@@ -4,10 +4,13 @@ Running this module installs the current commit with pin.install and prints the
 browser-access command. It does not turn access on and does not read Chrome.
 """
 
+import argparse
+import json
 import shlex
 import subprocess
 from pathlib import Path
 
+from evals.capability import container_lease
 from evals.capability.b3_home import SEARCH_CONFIG
 from evals.capability.isolation import OWNER, REPO, machine_policy
 from evals.capability.pin import install
@@ -49,10 +52,34 @@ def current_commit(repo: Path) -> str:
     return commit
 
 
+def pin_images(runtime: Path) -> None:
+    """Resolve the two local builds once, including for runtimes installed before B3 pins."""
+    path = runtime / "pin.json"
+    pin = json.loads(path.read_bytes())
+    container_lease.local_docker()
+    for key, tag in (
+        ("wigolo_image", "capbench-claude-wigolo:0.3.6"),
+        ("playwright_image", "capbench-claude-playwright:0.0.86"),
+    ):
+        image = container_lease.docker("image", "inspect", tag, "--format", "{{.Id}}")
+        if pin.get(key) and pin[key] != image:
+            raise ValueError(f"pin changed: {key}")
+        pin[key] = image
+    path.write_text(json.dumps(pin, indent=2) + "\n")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--images-only", action="store_true", help="pin builds in an existing runtime"
+    )
+    if parser.parse_args().images_only:
+        pin_images(RUNTIME)
+        return
     if machine_policy() is None:
         raise SystemExit("machine policy ~/.config/hearth/policy.toml is missing")
     hearth = install(RUNTIME, current_commit(REPO))
+    pin_images(RUNTIME)
     write_home(HOME)
     print(access_command(hearth, HOME, CHROME))
 

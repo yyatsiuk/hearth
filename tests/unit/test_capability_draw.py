@@ -15,6 +15,7 @@ from evals.capability.network import Network, Page, PoolError, QuotaError, Rejec
 from evals.capability.overlap import exclusions, key
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate, Index
+from evals.capability.shops_b3 import BILLIONS_CSV, PageView, SpecRow
 
 type Data = dict[str, Any]
 
@@ -352,3 +353,45 @@ def test_invalid_typed_downloads_have_fixed_rejection_reasons() -> None:
         pdf_text(b"%PDF-1.4\nmalformed fixture")
     with pytest.raises(Reject, match=r"^unreadable data file$"):
         table(b"PK\x03\x04malformed fixture", "xlsx")
+
+
+def test_w1_resume_after_two_keeps_matches_uninterrupted_draw_and_preserves_recipes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fetch(url: str, **_kwargs: object) -> Page:
+        if url == BILLIONS_CSV:
+            body = "Retailer,Domain\n" + "\n".join(f"Shop {i},s{i}.example" for i in range(20))
+        elif url.endswith("/sitemap.xml"):
+            host = urlsplit(url).hostname
+            links = "".join(f"<url><loc>https://{host}/p/{i}</loc></url>" for i in range(6))
+            body = f"<urlset>{links}</urlset>"
+        else:
+            raise Reject("no other sitemaps")
+        return Page(url, 200, {}, body.encode())
+
+    def source(root: Path) -> LiveSource:
+        net = Network(root, Rules((), frozenset()))
+        monkeypatch.setattr(net, "get", fetch)
+        live = LiveSource(net, date(2030, 1, 1))
+        live.page_view = lambda url: PageView(url, "Coat", (SpecRow("Lining", "wool"),), None, None)
+        return live
+
+    journal: list[Data] = []
+
+    def interrupt(event: Data) -> None:
+        journal.append(event)
+        if len(journal) == 2:
+            raise InterruptedError
+
+    plan = {"W1": ("shop",) * 6}
+    full: list[Data] = []
+    expected = sample.draw("seed", plan, source(tmp_path / "full"), write, full.append)
+    root = tmp_path / "resume"
+    with pytest.raises(InterruptedError):
+        sample.draw("seed", plan, source(root), write, interrupt)
+    recipe = root / "recipes/W1-02.json"
+    original = recipe.read_bytes()
+    actual = sample.draw("seed", plan, source(root), write, journal.append, restored=journal.copy())
+    assert actual == expected and journal == full
+    assert recipe.read_bytes() == original

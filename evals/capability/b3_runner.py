@@ -3,18 +3,20 @@
 import argparse
 import json
 import shlex
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from evals.capability import b3_canary
+from evals.capability import b3_canary, containers
 from evals.capability.b3_codex import require_effort
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks, plan
 from evals.capability.b3_services import Service, arm_services
 from evals.capability.commands import B3_ARMS, PROMPT, Pins, command
 from evals.capability.container_lease import docker
-from evals.capability.invalid import InvalidRun, record
+from evals.capability.invalid import InvalidRun, StopPass, record
 from evals.capability.isolation import CODEX
 from evals.capability.mcp_bridge import serve
 from evals.capability.runner import exhausted, pause_between_runs, stop_own
@@ -49,13 +51,20 @@ def _pins_for(arm: str, pins: Pins) -> Pins:
     return current
 
 
-def dry_run(task: BenchTask, runtime: Path, home: Path, pins: Pins) -> str:
+def dry_run(
+    task: BenchTask,
+    runtime: Path,
+    home: Path,
+    pins: Pins,
+    arms: tuple[str, ...] = B3_ARMS,
+    number: int = 1,
+) -> str:
     """Every arm's argv for this task. Secrets longer than 8 characters are masked."""
     prompt = PROMPT + "\n\n" + task.question
-    scheduled = " ".join(arm for _, arm in plan([task], 1))
+    scheduled = " ".join(arm for arm in arms_for(task, number) if arm in arms)
     lines = [f"scheduled {scheduled}"]
     scratch = Path("/capbench-scratch")
-    for arm in B3_ARMS:
+    for arm in arms:
         argv = command(arm, runtime, home, _pins_for(arm, pins), prompt, scratch)
         lines.append(arm)
         lines.append(shlex.join(mask(argv, pins.mcp_token)))
@@ -113,6 +122,8 @@ def run_arm(
         job.local_state,
     )
     try:
+        if arm.startswith("cx_"):
+            require_effort(job.pins, CODEX)
         with arm_services(
             service,
             run=run,
@@ -122,7 +133,23 @@ def run_arm(
             return measure_fn(
                 arm, job.runtime, job.home, ready.pins, prompt, transcript, ready.shared
             )
-    except InvalidRun as exc:
+    except StopPass:
+        raise
+    except (
+        ValueError,
+        RuntimeError,
+        OSError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+        ExceptionGroup,
+    ) as error:
+        # Docker and client exceptions can contain credentials or prompt text.
+        exc = (
+            error
+            if isinstance(error, InvalidRun)
+            else InvalidRun("arm setup", f"arm failed ({type(error).__name__})")
+        )
         record(
             job.batch,
             job.task.id,
@@ -155,6 +182,7 @@ def _prior(batch: Path, task_id: str, arm: str) -> list[dict[str, object]]:
 def run_task(
     job: Job,
     *,
+    arms: frozenset[str] = frozenset(B3_ARMS),
     run: Callable[..., str] = docker,
     measure_fn: Measure = measure,
     stop: Callable[[Path], None] | None = None,
@@ -163,6 +191,8 @@ def run_task(
     """Two attempts per invocation. The third invalid attempt publishes an exhausted row."""
     task, batch, number = job.task, job.batch, job.number
     for arm in arms_for(task, number):
+        if arm not in arms:
+            continue
         history = _prior(batch, task.id, arm)
         if len(history) >= 3:
             _save(batch, task, arm, number, exhausted(str(history[-1].get("reason", ""))))
@@ -198,10 +228,10 @@ def main() -> None:
     parser.add_argument("--local-state", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--only", default="")
+    parser.add_argument("--arms", nargs="+", choices=B3_ARMS, default=B3_ARMS)
     parser.add_argument("--pass", type=int, default=1, dest="pass_number", choices=(1, 2))
     args = parser.parse_args()
     pins = load_pins(args.runtime)
-    require_effort(pins, CODEX)
     rows = [
         (item["id"], item["row"], item["question"])
         for item in (
@@ -209,27 +239,52 @@ def main() -> None:
         )
     ]
     tasks = [task for task in number_tasks(rows) if not args.only or task.id == args.only]
+    if not tasks:
+        parser.error("no matching tasks")
     if args.dry_run:
-        print(dry_run(tasks[0], args.runtime, args.home, pins), end="")
+        print(
+            dry_run(tasks[0], args.runtime, args.home, pins, tuple(args.arms), args.pass_number),
+            end="",
+        )
         return
     if args.snapshot is None or args.batch is None:
         raise SystemExit("a live run needs --snapshot and --batch")
-    b3_canary.guard(args.batch, tasks, args.pass_number, "before")
-    for task in tasks:
-        pause_between_runs()
-        run_task(
-            Job(
-                task,
-                args.runtime,
-                args.home,
-                pins,
-                args.batch,
-                args.snapshot,
-                args.pass_number,
-                args.local_state,
+    number = args.pass_number
+    arms = frozenset(arm for _, arm in plan(tasks, number) if arm in args.arms)
+    grok = frozenset(arm for arm in arms if arm.startswith("gk_"))
+    args.batch.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if grok:
+        try:
+            b3_canary.guard(args.batch, tasks, number, "before")
+        except SystemExit as failure:
+            arms -= grok
+            if not arms:
+                raise
+            print(f"Skipping Grok arms. {failure}", file=sys.stderr)
+    if not arms:
+        return
+    pin = json.loads((args.runtime / "pin.json").read_bytes())
+    with containers.pass_services(args.runtime, pin, args.batch) as network:
+        pins = replace(pins, network=network)
+        for task in tasks:
+            if arms.isdisjoint(arms_for(task, number)):
+                continue
+            pause_between_runs()
+            run_task(
+                Job(
+                    task,
+                    args.runtime,
+                    args.home,
+                    pins,
+                    args.batch,
+                    args.snapshot,
+                    number,
+                    args.local_state,
+                ),
+                arms=arms,
             )
-        )
-    b3_canary.guard(args.batch, tasks, args.pass_number, "after")
+    if grok & arms:
+        b3_canary.guard(args.batch, tasks, number, "after")
 
 
 if __name__ == "__main__":

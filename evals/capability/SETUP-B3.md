@@ -1,5 +1,18 @@
 # Benchmark 3, one-time owner setup
 
+Build `Dockerfile.wigolo` and `Dockerfile.playwright` against the pinned Claude base
+image (see `b3_images.py`). Tag the local builds `capbench-claude-wigolo:0.3.6` and
+`capbench-claude-playwright:0.0.86`. Setup records their immutable image IDs in
+`runtime/pin.json`. For an existing runtime missing these IDs, run
+`uv run python -m evals.capability.b3_setup --images-only` before scoring.
+To run a subset, pass e.g. `--arms cc_default cc_hearth3` to `b3_runner`.
+
+Run `uv run python -m evals.capability.b3_analyze --grades final.jsonl` on the
+adjudicated main grades. Keep the separate W1 price prompts out of this file.
+Each arm's total includes all its first-pass grades. Paired counts use only tasks
+also graded for its default. Add `--exclude-flagged-crawl4ai` for the recount
+without Crawl4AI runs flagged in the transcript.
+
 Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the
 current commit under `~/.hearth-bench/capability/b3/runtime` and writes
 `~/.hearth-bench/capability/b3/home/config.toml` with `[fallback.firecrawl] enabled = false`.

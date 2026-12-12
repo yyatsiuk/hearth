@@ -83,3 +83,12 @@ def test_a_pass_without_grok_asks_nothing(tmp_path: Path) -> None:
     tasks = number_tasks([("t1", "R1", "q")])
     assert b3_canary.guard(tmp_path, tasks, 2, "before", asker()) is None
     assert not (tmp_path / b3_canary.LOG).exists()
+
+
+def test_unavailable_grok_is_a_failed_check_without_private_diagnostics(tmp_path: Path) -> None:
+    def unavailable(prompt: str, runtime: Path) -> str:
+        raise FileNotFoundError("private client path")
+
+    result = b3_canary.check(tmp_path, unavailable)
+    assert result["clean"] is False and result["counts"] == [None] * b3_canary.TRIES
+    assert "private client path" not in json.dumps(result)

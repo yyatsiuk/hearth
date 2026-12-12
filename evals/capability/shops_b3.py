@@ -16,6 +16,7 @@ import random
 import tomllib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 from xml.etree.ElementTree import ParseError
@@ -90,6 +91,7 @@ class ShopDraw:
     retailers: tuple[Retailer, ...]
     catalog: int
     other: int
+    reserves: tuple[Retailer, ...]
 
 
 @dataclass(frozen=True)
@@ -176,7 +178,7 @@ def draw_retailers(
     blocked: Callable[[str], bool],
     rng: random.Random,
 ) -> ShopDraw:
-    """Every surviving catalog host, then enough others to make 20. Denied hosts are out."""
+    """Keep the original 20 and use the rest of the seeded shuffle as reserves."""
     eligible = [item for item in retailers if not blocked(item.host)]
     inside = [item for item in eligible if item.host in known]
     outside = [item for item in eligible if item.host not in known]
@@ -189,7 +191,12 @@ def draw_retailers(
         )
     rng.shuffle(inside)
     rng.shuffle(outside)
-    return ShopDraw(tuple(inside[:catalog] + outside[:other]), catalog, other)
+    return ShopDraw(
+        tuple(inside[:catalog] + outside[:other]),
+        catalog,
+        other,
+        tuple(inside[catalog:] + outside[other:]),
+    )
 
 
 def product_urls(xml: str) -> list[str]:
@@ -261,24 +268,24 @@ def shop_candidates(
         options.report["catalog"] = drawn.catalog
         options.report["other"] = drawn.other
     state = options.kept if options.kept is not None else {"n": 0}
-    for retailer in drawn.retailers:
-        try:
-            urls = retailer_pages(fetch, retailer.host, options.category)
-        except Reject:
-            continue
-        if len(urls) < 3:
-            continue
-        start = state["n"]
-        order = list(urls)
-        rng.shuffle(order)
-        for url in order:
-            if state["n"] - start >= 3:
+    reserves = iter(drawn.reserves)
+    for primary in drawn.retailers:
+        # Already kept products stand. A reserve fills only this retailer's remaining slots.
+        target = state["n"] + 3
+        for retailer in chain((primary,), reserves):
+            try:
+                urls = retailer_pages(fetch, retailer.host, options.category)
+            except Reject:
+                urls = []
+            rng.shuffle(urls)
+            for url in urls:
+                yield Candidate(url, "page", retailer.name, catalog=retailer.host in known)
+                if state["n"] >= target:
+                    break
+            if state["n"] >= target:
                 break
-            yield Candidate(url, "page", retailer.name, catalog=retailer.host in known)
-        if state["n"] - start < 3 and options.report is not None:
-            # A retailer whose pages run out is dropped like one without a sitemap; the next
-            # drawn retailer continues the row (Home Depot, pilot 2026-12-12).
-            options.report["dropped"] = options.report.get("dropped", 0) + 1
+            if options.report is not None:
+                options.report["dropped"] = options.report.get("dropped", 0) + 1
 
 
 def _hosts(node: object, found: set[str]) -> None:

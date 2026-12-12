@@ -2,10 +2,13 @@
 
 import json
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import pytest
+from evals.capability import b3_canary, b3_runner, containers
 from evals.capability.b3_analyze import split_crawl4ai
 from evals.capability.b3_codex import require_effort
 from evals.capability.b3_home import restore_clean, snapshot_clean
@@ -15,12 +18,13 @@ from evals.capability.b3_plan import BenchTask, arms_for
 from evals.capability.b3_probe import probe_commands
 from evals.capability.b3_runner import Job, dry_run, run_task
 from evals.capability.b3_services import Service, arm_services
-from evals.capability.commands import B3_ARMS, Pins
+from evals.capability.commands import B3_ARMS, Pins, command
 from evals.capability.containers import PROXY
 from evals.capability.invalid import InvalidRun
 from evals.capability.isolation import Session
 from evals.capability.mcp_bridge import Endpoint
 from evals.capability.playwright_arm import profile_directory
+from evals.capability.tasks import read_jsonl
 
 PINS = Pins(
     "example-model",
@@ -193,3 +197,122 @@ def test_profile_directory_is_the_cache_key_not_the_display_name(tmp_path: Path)
     assert profile_directory(state) == "Profile 1"
     with pytest.raises(ValueError, match="capbench-gold"):
         profile_directory(state, "capbench-gold")
+
+
+@pytest.fixture
+def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    batch = tmp_path / "batch"
+    (tmp_path / "snapshot").mkdir()
+    (tmp_path / "tasks").write_text('{"id":"R1-01","row":"R1","question":"q"}\n')
+    pin = {
+        "codex_model": PINS.model,
+        "codex_effort": PINS.effort,
+        "image": PINS.image,
+        "wigolo_image": PINS.wigolo_image,
+        "playwright_image": PINS.playwright_image,
+    }
+    (tmp_path / "pin.json").write_text(json.dumps(pin))
+    argv = ["runner", "--runtime", str(tmp_path)]
+    for key in ("home", "tasks", "batch", "snapshot"):
+        argv.extend([f"--{key}", str(tmp_path / key)])
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(b3_runner, "pause_between_runs", lambda: None)
+    monkeypatch.setattr(b3_runner, "require_effort", lambda *_: None)
+    monkeypatch.setattr(b3_canary, "check", lambda *_: pytest.fail("unexpected Grok check"))
+
+    @contextmanager
+    def lease(runtime: Path, pins: dict[str, object], folder: Path) -> Iterator[str]:
+        assert runtime == tmp_path and pins == pin and folder == batch and batch.is_dir()
+        yield PINS.network
+
+    def measure(
+        arm: str, runtime: Path, home: Path, pins: Pins, *args: object
+    ) -> dict[str, object]:
+        argv = command(arm, runtime, home, pins, "q", tmp_path)
+        assert pins.network == PINS.network
+        if arm in {"cc_wigolo", "cc_playwright"}:
+            assert getattr(PINS, arm[3:] + "_image") in argv
+        return {"valid": True}
+
+    monkeypatch.setattr(containers, "pass_services", lease)
+    monkeypatch.setattr(
+        b3_runner,
+        "run_task",
+        partial(
+            run_task,
+            run=lambda *_: "simulate_user: true\n",
+            bridge=_bridge,
+            stop=lambda _: None,
+            measure_fn=measure,
+        ),
+    )
+    return batch
+
+
+def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
+    bench: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bench.mkdir()
+    monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": False, "counts": [1, 0, 0]})
+    b3_runner.main()
+    assert [r["stage"] for r in read_jsonl(bench / b3_canary.LOG)] == ["before"]
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == [
+        "cc_default",
+        "cc_hearth3",
+        "cc_wigolo",
+        "cc_playwright",
+        "cc_crawl4ai",
+        "cx_default",
+        "cx_hearth3",
+    ]
+
+
+def test_selected_arms_skip_unneeded_checks_and_keep_schedule_order(
+    bench: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        b3_runner, "require_effort", lambda *_: pytest.fail("unexpected Codex check")
+    )
+    sys.argv.extend(["--arms", "cc_playwright", "cc_hearth3", "cc_wigolo"])
+    b3_runner.main()
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == [
+        "cc_hearth3",
+        "cc_wigolo",
+        "cc_playwright",
+    ]
+
+
+def test_setup_error_is_private_and_does_not_stop_later_arms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(b3_runner, "require_effort", lambda *_: None)
+    task = BenchTask("W1-01", "W1", "q", 1, 1)
+    job = Job(task, tmp_path, tmp_path / "home", PINS, tmp_path, tmp_path / "snap", 1)
+    job.snapshot.mkdir()
+
+    def fail(*args: str) -> str:
+        raise ValueError("sensitive setup details")
+
+    run_task(
+        job, run=fail, stop=lambda _: None, bridge=_bridge, measure_fn=lambda *_: {"valid": True}
+    )
+    journal = read_jsonl(tmp_path / "invalid-runs.jsonl")
+    assert [r["attempt"] for r in journal if r["arm"] == "cc_hearth3"] == [1, 2]
+    assert "sensitive" not in str(journal)
+    assert all(r["cause"] == "harness" for r in journal)
+    assert read_jsonl(tmp_path / "runs.jsonl")[-1]["arm"] == "cx_hearth3"
+
+
+def test_clean_pass_uses_lease_and_checks_grok_before_and_after(
+    bench: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bench.mkdir()
+    monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": True, "counts": [0, 0, 0]})
+    b3_runner.main()
+    assert [r["stage"] for r in read_jsonl(bench / b3_canary.LOG)] == ["before", "after"]
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == arms_for(
+        BenchTask("R1-01", "R1", "q", 1, 1), 1
+    )

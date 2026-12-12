@@ -245,7 +245,14 @@ def validate_no_tools(data: Data, vendor: str, spec: Pins) -> None:
 
 def load_pins(runtime: Path) -> Pins:
     pin = json.loads((runtime / "pin.json").read_bytes())
-    return Pins(pin["codex_model"], pin["codex_effort"], pin["image"], pin.get("mode", "live"))
+    return Pins(
+        pin["codex_model"],
+        pin["codex_effort"],
+        pin["image"],
+        pin.get("mode", "live"),
+        wigolo_image=pin.get("wigolo_image", ""),
+        playwright_image=pin.get("playwright_image", ""),
+    )
 
 
 def failed_arm(tag: str) -> Data:

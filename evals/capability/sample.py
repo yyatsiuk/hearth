@@ -236,6 +236,9 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                     task = prior.get("task")
                     if task is None:
                         continue
+                    if row == "W1":
+                        # LiveSource also saves a recipe on a fresh keep. Replay only the count.
+                        getattr(source, "count_kept", source.kept)(task)
                 else:
                     try:
                         if row == "B1":
