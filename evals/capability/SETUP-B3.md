@@ -48,7 +48,9 @@ Gold capture drives the `capbench-gold` window with AppleScript (see CAPTURE-B3.
    Events.
 2. Leave that setting off in every other profile, `capbench` and your own included. Chrome
    keeps it per profile, so it is what tells the gold window apart: the capture runs a
-   one-word script in a blank tab, and Chrome refuses it everywhere else. Keep one
-   `capbench-gold` window open; it does not have to be in front.
+   one-word script in each window's active tab, and Chrome refuses it everywhere else.
+   Keep one `capbench-gold` window open on about:blank or any web page (not the new-tab
+   page, where Chrome runs no script). It does not have to be in front, and the draw never
+   brings Chrome forward.
    The draw stops with a `capbench-gold` error if the setting is off in `capbench-gold` or on
    in any other profile. No macOS Accessibility permission is needed.

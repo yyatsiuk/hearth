@@ -89,8 +89,8 @@ def test_a_wrong_tab_is_rejected_after_one_retry() -> None:
 
 def test_the_script_checks_the_gold_profile_and_opens_the_tab() -> None:
     script = applescript("https://shop.example/item", 7)
-    assert "make new tab" in script
-    assert "close theTab" in script
+    assert "location.href" in script
+    assert "location.replace('about:blank')" in script
     assert "ld+json" in script
     assert "itemprop" in script
 
@@ -136,30 +136,34 @@ def test_the_gold_check_needs_no_accessibility_permission() -> None:
     # Accessibility for the whole agent process. Chrome itself now tells the profiles apart.
     for script in (applescript("https://shop.example/item", 7), find_gold()):
         assert "System Events" not in script
-        assert "about:blank" in script
+        assert "javascript \"'gold'\"" in script
 
 
-def test_the_capture_never_depends_on_the_front_window() -> None:
-    # 2026-12-11: Chrome kept a full-screen window as its front window after the owner
-    # clicked capbench-gold, and the draw stopped. The read names its window by id.
-    script = applescript("https://shop.example/item", 7)
-    assert "front window" not in script and "front window" not in find_gold()
-    assert "window id 7" in script
+def test_the_capture_never_brings_chrome_forward() -> None:
+    # Measured 2026-12-11: AppleScript "make new tab" and "set URL" made Chrome the frontmost
+    # app over the owner's work; "execute ... javascript" and property reads did not.
+    for script in (applescript("https://shop.example/item", 7), find_gold()):
+        assert "make new tab" not in script
+        assert "set URL" not in script
+        assert "activate" not in script
+        assert "front window" not in script
+
+
+def test_the_capture_names_its_window_by_id() -> None:
+    assert "active tab of window id 7" in applescript("https://shop.example/item", 7)
 
 
 def test_the_profile_is_proven_before_the_asked_page_opens() -> None:
-    url = "https://shop.example/item"
-    script = applescript(url, 7)
+    script = applescript("https://shop.example/item", 7)
     probe = script.index("execute theTab javascript \"'gold'\"")
     refused = script.index("wrong profile")
-    opened = script.index(f'set URL of theTab to "{url}"')
+    opened = script.index("location.href")
     assert probe < refused < opened
 
 
-def test_the_window_search_opens_no_page_and_closes_its_tabs() -> None:
+def test_the_window_search_opens_no_page() -> None:
     script = find_gold()
-    assert "http" not in script
-    assert script.count("make new tab") == script.count("close theTab") == 1
+    assert "http" not in script and "location" not in script
 
 
 def test_the_gold_window_is_found_once_and_again_after_it_closes() -> None:

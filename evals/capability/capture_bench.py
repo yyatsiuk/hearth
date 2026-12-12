@@ -5,10 +5,13 @@ debugger, or import the hearth reader. It opens the asked URL in a new tab of th
 capbench-gold window, and only after Chrome proves that window's profile. See CAPTURE-B3.md.
 
 Chrome keeps "Allow JavaScript from Apple Events" per profile. The draw requires it on in
-capbench-gold and off in every other profile. A one-word script in a blank tab finds the
-window where Chrome runs it, wherever that window is, and every read runs it again before
-the asked page opens. Chrome refuses it in any other profile, so the page opens only in
-capbench-gold. The owner keeps using the Mac; no window has to stay in front.
+capbench-gold and off in every other profile. A one-word script run in each window's active
+tab finds the window where Chrome runs it, and every read runs it again first. Chrome
+refuses it in any other profile, so the page opens only in capbench-gold.
+
+The capture never opens a tab or sets a URL through AppleScript: on 2026-12-11 both brought
+Chrome to the front over the owner's work, while running a page script did not. The page
+script navigates the gold tab itself, and the tab returns to about:blank after each read.
 """
 
 from __future__ import annotations
@@ -28,26 +31,12 @@ Runner = Callable[[str], str]
 
 _PROFILE = "capbench-gold"
 CHROME = OWNER / "Library/Application Support/Google/Chrome"
-# A blank tab runs this before the asked URL loads. Chrome answers error 12, "Executing
-# JavaScript through AppleScript is turned off", in any profile where the setting is off
-# (seen 2026-12-11: one of five windows ran it, four refused).
-_PROBE = (
-    "set theTab to make new tab at end of tabs of {window} with properties "
-    '{{URL:"about:blank"}}\n'
-    "set spins to 0\n"
-    "repeat while loading of theTab is true and spins < 10\n"
-    "delay 0.2\n"
-    "set spins to spins + 1\n"
-    "end repeat\n"
-    'set probe to ""\n'
-    "try\n"
-    "set probe to execute theTab javascript \"'gold'\"\n"
-    "end try\n"
-)
-_REFUSE = (
-    'if probe is not "gold" then\nclose theTab\n'
-    'return "{\\"error\\":\\"wrong profile\\"}"\nend if\n'
-)
+# Runs in the gold window's active tab before anything else. Chrome answers error 12,
+# "Executing JavaScript through AppleScript is turned off", in any profile where the
+# setting is off (seen 2026-12-11: one of five windows ran it, four refused).
+_PROBE = 'set probe to ""\ntry\nset probe to execute {tab} javascript "\'gold\'"\nend try\n'
+_REFUSE = 'if probe is not "gold" then return "{\\"error\\":\\"wrong profile\\"}"\n'
+_BLANK = "try\nexecute theTab javascript \"location.replace('about:blank')\"\nend try\n"
 # Chrome's own "front window" is not the window the owner last clicked: on 2026-12-11 it
 # stayed a full-screen window after capbench-gold was clicked, and the draw stopped. The
 # capture therefore names its window by id and never depends on what is in front.
@@ -146,27 +135,28 @@ class PriceBracket:
 
 
 def applescript(url: str, window: int) -> str:
-    """Open the URL in a new tab of the gold window, after Chrome proves its profile again."""
+    """Navigate the gold window's tab by page script, read it, and leave it on about:blank."""
     asked = url.replace("\\", "\\\\").replace('"', '\\"')
+    navigate = f"location.href = {json.dumps(url)}".replace("\\", "\\\\").replace('"', '\\"')
     script = _JS.replace("\\", "\\\\").replace('"', '\\"')
     return (
         'tell application "Google Chrome"\n'
         + _gone(window)
-        + _PROBE.format(window=f"window id {window}")
+        + f"set theTab to active tab of window id {window}\n"
+        + _PROBE.format(tab="theTab")
         + _REFUSE
-        + f'set URL of theTab to "{asked}"\n'
+        + f'execute theTab javascript "{navigate}"\n'
         "set spins to 0\n"
-        "repeat while loading of theTab is true and spins < 20\n"
+        "repeat while spins < 40\n"
         "delay 0.5\n"
         "set spins to spins + 1\n"
+        'if URL of theTab is not "about:blank" and loading of theTab is false then exit repeat\n'
         "end repeat\n"
         "set seen to URL of theTab\n"
         f'if seen does not start with "{asked}" then\n'
-        "close theTab\n"
-        'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
-        f'set payload to execute theTab javascript "{script}"\n'
-        "close theTab\n"
-        "return payload\n"
+        + _BLANK
+        + 'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
+        f'set payload to execute theTab javascript "{script}"\n' + _BLANK + "return payload\n"
         "end tell\n"
     )
 
@@ -216,7 +206,10 @@ def read_page(url: str, run: Runner) -> PageView:
     for _attempt in range(2):
         window = gold_window(run)
         if window is None:
-            raise PoolError(f"{_PROFILE} window: {reason}; open one and resume the same draw")
+            raise PoolError(
+                f"{_PROFILE} window: {reason}; open one on about:blank or any web page "
+                "(not the new-tab page) and resume the same draw"
+            )
         try:
             return _read_once(url, window, run)
         except Reject as error:
@@ -226,7 +219,10 @@ def read_page(url: str, run: Runner) -> PageView:
             if reason not in _RETRY:
                 raise
     if reason in _WINDOW and gold_window(run) is None:
-        raise PoolError(f"{_PROFILE} window: {reason}; open one and resume the same draw")
+        raise PoolError(
+            f"{_PROFILE} window: {reason}; open one on about:blank or any web page "
+            "(not the new-tab page) and resume the same draw"
+        )
     raise Reject(reason)
 
 
@@ -246,11 +242,11 @@ def gold_window(run: Runner) -> int | None:
 
 
 def find_gold() -> str:
-    """Probe each window with a blank tab and answer the id of the one Chrome lets run it.
+    """Run the probe in each window's active tab; answer the id of the one Chrome lets run it.
 
-    The ids are read first: "window k" is a live position, and opening a tab reorders
-    Chrome's window list, so a position read after the probe can name another window
-    (seen 2026-12-11: the search answered a five-tab window of the owner's).
+    The ids are read first: "window k" is a live position that Chrome reorders, so a
+    position read after the probe can name another window (seen 2026-12-11). Other
+    profiles refuse the probe without running it, and no tab is opened anywhere.
     """
     return (
         'tell application "Google Chrome"\n'
@@ -258,9 +254,8 @@ def find_gold() -> str:
         "repeat with wid in ids\n"
         "set wid to contents of wid\n"
         'if mode of window id wid is "normal" then\n'
-        + _PROBE.format(window="window id wid")
-        + "close theTab\n"
-        'if probe is "gold" then return "{\\"window\\":" & wid & "}"\n'
+        + _PROBE.format(tab="active tab of window id wid")
+        + 'if probe is "gold" then return "{\\"window\\":" & wid & "}"\n'
         "end if\n"
         "end repeat\n"
         'return "{\\"error\\":\\"no window\\"}"\n'
