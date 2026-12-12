@@ -61,7 +61,10 @@ B3_PILOT = {
     "T1": ("nist-sp",),
     "W1": ("shop",),
     "W2": ("shared",),
-    "W3": ("walled",),
+    # The trial's W3 is a missing page. Walled pages failed the cross-vendor check four times
+    # in four (2026-12-12): their evidence block holds the headline and opening paragraphs, and
+    # the publisher's gate comes later. They are fixed before the scored draw.
+    "W3": ("missing",),
 }
 B3_PILOT_SEED = "pilot-3"
 
