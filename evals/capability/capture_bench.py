@@ -47,7 +47,8 @@ _FOUND: dict[str, int] = {}
 _WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer"})
 # A hidden gold tab is not what a person sees: on 2026-12-11 Home Depot served its error page
 # to the hidden capbench-gold tab and the real product page, price included, once the window
-# was on screen. Reading hidden would log those error pages as rejected candidates.
+# was on screen. Reading hidden would log those error pages as rejected candidates. Chrome
+# started with --disable-backgrounding-occluded-windows keeps a covered or locked window visible.
 _HIDDEN = "gold window hidden"
 _VISIBLE = (
     'if (execute theTab javascript "document.visibilityState") is not "visible" then\n'
@@ -260,7 +261,9 @@ def read_page(url: str, run: Runner) -> PageView:
             reason = str(error)
             if reason == _HIDDEN:
                 raise PoolError(
-                    f"{_PROFILE} window is hidden; put it on screen and resume the same draw"
+                    f"{_PROFILE} window is hidden; start Chrome with"
+                    " --disable-backgrounding-occluded-windows (CAPTURE-B3.md) or put the window"
+                    " on screen, then resume the same draw"
                 ) from error
             if reason in _WINDOW:
                 _FOUND.clear()
