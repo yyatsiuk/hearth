@@ -23,7 +23,7 @@ from urllib.parse import parse_qsl, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from defusedxml.ElementTree import fromstring
-from evals.capability.network import DownloadFailed, PoolError, Reject
+from evals.capability.network import DownloadFailed, PoolError, QuotaError, Reject
 from evals.capability.pools_index import Candidate
 
 BILLIONS_CSV = (
@@ -469,6 +469,10 @@ def _fetched(fetch: Fetch, url: str) -> str:
         return fetch(url)
     except DownloadFailed as failure:
         raise Reject("product sitemap refused") from failure
+    except QuotaError as failure:
+        # A retailer's 429 on its own sitemap is a refusal too: an uncounted quota pause
+        # retried it every 10 minutes in the first scored draw (2026-12-12).
+        raise Reject("product sitemap refused (rate limited)") from failure
 
 
 # A large retailer's sitemap index lists hundreds of child sitemaps; reading them all held the

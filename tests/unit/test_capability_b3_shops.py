@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from evals.capability import shops_b3
-from evals.capability.network import DownloadFailed, PoolError, Reject
+from evals.capability.network import DownloadFailed, PoolError, Reject, TooManyRequests
 from evals.capability.shops_b3 import (
     BILLIONS_CSV,
     PageView,
@@ -569,3 +569,19 @@ def test_a_large_sitemap_index_is_read_only_to_a_bound_product_sitemaps_first() 
     assert len(set(fetched) - {"https://big.example/robots.txt"}) <= shops_b3.SITEMAP_FILES
     assert sitemaps and all("products" in u for u in sitemaps)
     assert pages and all("/products/" in u for u in pages)
+
+
+def test_a_rate_limited_sitemap_is_skipped_like_a_refusal() -> None:
+    def fetch(url: str) -> str:
+        if url.endswith("/sitemap.xml"):
+            raise TooManyRequests("HTTP 429; pause before resuming the same draw")
+        if url.endswith("/sitemap.xml.gz"):
+            locs = "".join(
+                f"<url><loc>https://shop.example/products/{i}</loc></url>" for i in range(3)
+            )
+            return f"<urlset>{locs}</urlset>"
+        raise Reject("not found")
+
+    assert shops_b3._collected(fetch, "shop.example") == [
+        f"https://shop.example/products/{i}" for i in range(3)
+    ]
