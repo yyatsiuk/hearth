@@ -373,6 +373,7 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
     if args.design == "b3-first":
         # Six shop questions come from six retailers, not two.
         source.shop_per_retailer = 1
+        source.translated_429_rejects = True
     return source
 
 
