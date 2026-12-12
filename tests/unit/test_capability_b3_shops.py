@@ -18,6 +18,7 @@ from evals.capability.shops_b3 import (
     draw_retailers,
     looks_like_product,
     parse_retailers,
+    product_pages,
     product_urls,
     retailer_pages,
     shop_candidates,
@@ -341,3 +342,38 @@ def test_a_home_page_with_products_reads_no_category_page() -> None:
 
     assert retailer_pages(fetch, "shop.example", links) == sorted(home[:3])
     assert reads == ["shop.example"]
+
+
+def test_sitemap_store_and_browse_pages_are_not_drawn() -> None:
+    # Overnight pilot 2026-12-11: Home Depot's sitemaps gave store-locator (/l/) and browse (/b/)
+    # pages after the home-page fix, and every one was rejected.
+    urls = [
+        "https://shop.example/l/Bellevue/WA/Bellevue/98004/4703",
+        "https://shop.example/b/Appliances/N-5yc1vZbv1w",
+        "https://shop.example/p/Drill/312345678",
+        "https://shop.example/p/Saw/312345679",
+    ]
+    assert product_pages(urls) == urls[2:]
+
+
+def test_a_sitemap_without_product_markers_keeps_its_item_pages() -> None:
+    urls = [
+        "https://shop.example/wool-coat-blue",
+        "https://shop.example/collections/coats",
+        "https://shop.example/pages/about",
+        "https://shop.example/linen-shirt",
+    ]
+    assert product_pages(urls) == [
+        "https://shop.example/wool-coat-blue",
+        "https://shop.example/linen-shirt",
+    ]
+
+
+def test_a_sitemap_with_too_few_products_falls_back_to_the_category_page() -> None:
+    def fetch(url: str) -> str:
+        if url.endswith("/sitemap.xml"):
+            return "<urlset><url><loc>https://alpha.example/l/Store/1</loc></url></urlset>"
+        raise Reject("product sitemap refused")
+
+    links = [f"https://alpha.example/products/{name}" for name in "abc"]
+    assert retailer_pages(fetch, "alpha.example", lambda _host: links) == sorted(links)

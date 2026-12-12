@@ -55,6 +55,26 @@ _HUB_PARTS = (
     "/shop/",
 )
 _HUBS = 3
+# Sitemap paths that are not single products: store locators, browse, brand and content pages.
+# Home Depot's sitemaps list store-locator (/l/) and browse (/b/) pages beside products
+# (overnight pilot, 2026-12-11).
+_NOT_PRODUCT_PARTS = (
+    "/l/",
+    "/store/",
+    "/stores/",
+    "/locations/",
+    "/b/",
+    "/c/",
+    "/category",
+    "/categories",
+    "/brand/",
+    "/brands/",
+    "/collections/",
+    "/pages/",
+    "/blog",
+    "/help",
+    "/services/",
+)
 Fetch = Callable[[str], str]
 
 
@@ -282,6 +302,20 @@ def _locs(xml: str) -> list[str]:
     ]
 
 
+def product_pages(urls: list[str]) -> list[str]:
+    """Sitemap URLs that are single products: the product-shaped ones when a sitemap has any,
+    otherwise every URL that is not a store, browse, brand or content page."""
+    shaped = [url for url in urls if looks_like_product(url)]
+    if shaped:
+        return shaped
+    return [
+        url
+        for url in urls
+        if _product_page(url)
+        and not any(part in urlsplit(url).path.casefold() for part in _NOT_PRODUCT_PARTS)
+    ]
+
+
 def looks_like_product(url: str) -> bool:
     """A link whose path or query names a product, as retail sites mark product pages."""
     parts = urlsplit(url)
@@ -331,8 +365,8 @@ def retailer_pages(
     fetch: Fetch, host: str, category: Callable[[str], list[str]] | None = None
 ) -> list[str]:
     """Product pages from the sitemap, robots.txt and one index level, else a category page."""
-    pages = _collected(fetch, host)
-    if pages:
+    pages = product_pages(_collected(fetch, host))
+    if len(pages) >= 3:
         return pages
     if category is None:
         raise Reject("no product sitemap")
