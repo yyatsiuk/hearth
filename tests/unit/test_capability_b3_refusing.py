@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import random
+from datetime import date
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
-from evals.capability import authors
+from evals.capability import authors, capture
 from evals.capability.capture_manual import visitor_check
-from evals.capability.network import Page, Reject, TooManyRequests
+from evals.capability.network import (
+    DownloadFailed,
+    Network,
+    Page,
+    Reject,
+    RenderFailed,
+    Rules,
+    TooManyRequests,
+)
 from evals.capability.pools import LiveSource
 from evals.capability.refusing_b3 import admit, automated_blocked
 from evals.capability.shops_b3 import PageView
@@ -124,6 +134,18 @@ def test_w2_records_both_readers_when_only_the_gold_window_has_the_page() -> Non
     assert (evidence["chromium_status"], evidence["chromium_chars"]) == (403, 0)
     assert (evidence["plain_status"], evidence["plain_chars"]) == (200, 16)
     assert "grade 8" in evidence["blocks"][0]
+
+
+def test_w2_render_failure_pauses_before_opening_gold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2026, 12, 12))
+    failure = RenderFailed("render failed: TimeoutError")
+    monkeypatch.setattr(capture, "webpage", Mock(side_effect=failure))
+    source.page_view = Mock(side_effect=AssertionError("gold window opened"))
+    with pytest.raises(DownloadFailed) as caught:
+        source._refusing(CHECK.url, random.Random(0), {})
+    assert caught.value.__cause__ is failure
 
 
 @pytest.mark.parametrize(

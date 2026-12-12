@@ -301,18 +301,19 @@ class LiveSource:
         }
 
     def _automated(self, url: str) -> Data:
-        if self.chromium is not None:
-            return self.chromium(url)
-        if importlib.util.find_spec("playwright") is None:
-            raise PoolError("W2 needs Playwright Chromium and this environment has none")
         try:
+            if self.chromium is not None:
+                return self.chromium(url)
+            if importlib.util.find_spec("playwright") is None:
+                raise PoolError("W2 needs Playwright Chromium and this environment has none")
             return capture.webpage(self.net, url)
         except QuotaError as error:
             # curl runs before Chromium. Its 429 means we have no render to compare.
-            _pause_if_page(error)
+            if self.chromium is None:
+                _pause_if_page(error)
             raise
-        except RenderFailed:
-            return {"text": "", "status": 0, "url": url, "blocked": True}
+        except RenderFailed as error:
+            raise DownloadFailed("Chromium render failed; retry with the same seed") from error
 
     def check(self, url: str) -> None:
         self.net.rules.check(url)
