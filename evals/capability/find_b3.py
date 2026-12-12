@@ -50,13 +50,24 @@ def dial_for(kind: str) -> str:
 
 def document_name(evidence: dict[str, object], candidate: Candidate) -> DocumentName:
     """Title, publisher and a four-digit year. A missing part rejects the candidate."""
-    raw = _text(evidence.get("document_title") or evidence.get("title") or candidate.title)
+    # A reader's own name (a page or video title) comes first, then the index record, then a
+    # PDF's metadata, which is often a word processor's file name.
+    raw = _text(
+        evidence.get("document_title")
+        or evidence.get("title")
+        or candidate.title
+        or evidence.get("pdf_title")
+    )
     wiki = raw.endswith(" - Wikipedia")
     title = raw[: -len(" - Wikipedia")].strip() if wiki else raw
-    publisher = _text(evidence.get("publisher") or candidate.publisher)
+    publisher = _text(
+        evidence.get("publisher") or candidate.publisher or evidence.get("pdf_publisher")
+    )
     if wiki:
         publisher = publisher or "Wikipedia"
-    year = _year(evidence.get("year") or candidate.year or _year_in(title))
+    year = _year(
+        evidence.get("year") or candidate.year or evidence.get("pdf_year") or _year_in(title)
+    )
     if not title or not publisher or not year:
         raise Reject("document name incomplete")
     return DocumentName(title, publisher, year)
@@ -96,16 +107,14 @@ def name_is_unique(name: DocumentName, frame: list[DocumentName]) -> bool:
 
 
 def index_name(evidence: dict[str, object], meta: dict[str, str]) -> dict[str, object]:
-    """Index records supply the name. PDF metadata fills only a part they omit."""
-    filled = dict(evidence)
-    for key in ("title", "publisher", "year"):
-        current = filled.get(key)
-        if isinstance(current, str) and current.strip():
-            continue
-        fallback = meta.get(key, "").strip()
-        if fallback:
-            filled[key] = fallback
-    return filled
+    """Index records supply the name. PDF metadata fills only a part they omit.
+
+    PDF evidence has no name of its own, so the metadata is kept under its own keys: stored as
+    the title it outranked the index record in document_name (benchmark 3 pilot, 2026-12-11).
+    """
+    return evidence | {
+        f"pdf_{key}": meta.get(key, "").strip() for key in ("title", "publisher", "year")
+    }
 
 
 def _key(name: DocumentName) -> tuple[str, str, str]:
