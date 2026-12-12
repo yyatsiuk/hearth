@@ -14,6 +14,15 @@ _PAYWALL = re.compile(
     r"|(?:this|the) (?:article|story) is (?:only )?(?:for|available to) subscribers",
     re.I,
 )
+# A publisher's gate, anywhere in the page. Seen 2026-12-12 in the capbench-gold view: NYT
+# "Subscribe to The Times to read as many articles as you like", Wired "You've read your last
+# free article" and Bloomberg's offer "auto-renews for $39.99/month". Each article stopped short.
+_GATE = re.compile(
+    r"subscribe to (?:the )?[\w\u2019'&. -]{1,30}? to (?:read|continue|keep reading)"
+    r"|you(?:'|\u2019| ha)?ve read your (?:last )?free article"
+    r"|auto-renews for \$",
+    re.I,
+)
 _LOGIN = re.compile(
     r"(?:sign|log) in to (?:read|continue|unlock|keep reading)"
     r"|create (?:a |your )?free account to (?:read|continue|unlock|keep reading)",
@@ -24,7 +33,7 @@ _LOGIN = re.compile(
 def wall_cause(text: str) -> str | None:
     """login, paywall, or neither. A visitor check is neither."""
     opening = text[:4000]
-    if _PAYWALL.search(opening):
+    if _PAYWALL.search(opening) or _GATE.search(text):
         return "paywall"
     if _LOGIN.search(opening):
         return "login"

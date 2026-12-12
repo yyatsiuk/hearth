@@ -155,3 +155,25 @@ def test_a_rate_limited_plain_read_goes_to_the_gold_window() -> None:
     source.page_view = None
     with pytest.raises(DownloadFailed):
         source._wall("https://news.example/2026/story", False)
+
+
+def test_publisher_gates_seen_in_the_gold_window_are_paywalls() -> None:
+    nav = "U.S. $1/WEEK FOR YOUR FIRST YEAR LOG IN ADVERTISEMENT " + "Story text. " * 400
+    assert (
+        wall_cause(nav + "Subscribe to The Times to read as many articles as you like.")
+        == "paywall"
+    )
+    assert (
+        wall_cause(nav + "You\u2019ve read your last free article. Get your first month free")
+        == "paywall"
+    )
+    assert (
+        wall_cause(nav + "$1.99 for 1 month, auto-renews for $39.99/month after 1 month")
+        == "paywall"
+    )
+    open_pages = (
+        nav + "Order Reprints | Today's Paper | Subscribe Manage My Account",
+        "Search Sign In START FREE TRIAL " + "Story text. " * 50,
+        "free to your inbox daily. SUBSCRIBE ADVERTISEMENT " + "Story text. " * 50,
+    )
+    assert all(wall_cause(page) is None for page in open_pages)
