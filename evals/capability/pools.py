@@ -166,6 +166,8 @@ class LiveSource:
         # Benchmark 3: the signed-out capbench-gold window makes the ordinary logged-out
         # observation a person would otherwise make (capture_manual). Set by the draw.
         self.gold_observes = False
+        # Benchmark 3's R1: the fact's block must be JavaScript-only; the page need not be.
+        self.js_block_rule = False
         self.freeze = InputFreeze(net.root / "freeze")
         self.index.on_archive = self._archive_order
 
@@ -751,7 +753,7 @@ class LiveSource:
         if row == "C1":
             data["answer"] = url
         types = ["plain HTML"]
-        if qualify.javascript(snap["text"], snap["plain"]):
+        if qualify.javascript(snap["text"], snap["plain"]) or recipe.get("js_rule") == "block":
             types = ["needs JavaScript"]
         if len(snap["text"]) >= 200_000:
             types.append("long")
@@ -795,6 +797,8 @@ class LiveSource:
             # very hard rules key on. A recheck reads this frozen dial.
             recipe["dial"] = DIAL_ROW[row]
             recipe["tier"] = VERY_HARD
+            if self.js_block_rule and DIAL_ROW[row] == "B1":
+                recipe["js_rule"] = "block"
         if row == "W3" and c.frame == "missing":
             recipe["dial"] = "C2"
         if row == "T1":
