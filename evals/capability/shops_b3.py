@@ -104,6 +104,8 @@ class ShopRun:
     report: dict[str, int] | None = None
     # Pages per retailer: 3 fills the full plan's 60 from 20 retailers; a smaller plan takes 1.
     per_retailer: int = 3
+    # Candidate pages tried per retailer before the next retailer; None reads all of them.
+    tries_per_retailer: int | None = None
 
 
 @dataclass(frozen=True)
@@ -286,7 +288,7 @@ def shop_candidates(
             except Reject:
                 urls = []
             rng.shuffle(urls)
-            for url in urls:
+            for url in urls[: options.tries_per_retailer]:
                 yield Candidate(url, "page", retailer.name, catalog=retailer.host in known)
                 if state["n"] >= target:
                     break

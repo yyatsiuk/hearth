@@ -374,6 +374,9 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
         # Six shop questions come from six retailers, not two.
         source.shop_per_retailer = 1
         source.translated_429_rejects = True
+        # The first scored draw's second retailer showed no specification row on any of 47
+        # pages (2026-12-12). Set mid-draw at 47, the attempts journaled; later plans use 12.
+        source.shop_tries_per_retailer = 47
     return source
 
 
