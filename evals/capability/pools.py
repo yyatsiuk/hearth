@@ -826,6 +826,10 @@ class LiveSource:
         write_private(
             self.net.root / "recipes" / f"{ident}.json", json.dumps(self.pending).encode()
         )
+        self.count_kept(task)
+
+    def count_kept(self, task: Data) -> None:
+        """Advance the shop stream without replacing a journaled task's capture recipe."""
         if task.get("row") == "W1":
             self._shop_kept["n"] += 1
 
