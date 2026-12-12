@@ -456,7 +456,15 @@ class LiveSource:
 
     def _wall(self, url: str, fresh: bool) -> Data:
         """A W3 login or paywall. A visitor check is rejected so it can be drawn for W2."""
-        snap = self._snap(url, fresh, allow_missing=True)
+        try:
+            snap = self._snap(url, fresh, allow_missing=True)
+        except DownloadFailed as error:
+            # Subscription publishers answer the plain read with HTTP 429 more often than not
+            # (nytimes.com, 2026-12-12). The plain read is only a shortcut here, so a rate-limited
+            # one goes straight to the person's view instead of pausing the whole draw.
+            if self.page_view is None or CANDIDATE_429 not in str(error):
+                raise
+            snap = {"text": "", "title": ""}
         text = str(snap["text"])
         cause = wall_cause(text)
         if cause is None and self.page_view is not None:

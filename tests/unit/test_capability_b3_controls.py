@@ -8,8 +8,8 @@ import pytest
 from evals.capability.authors import prepare
 from evals.capability.controls_b3 import COULD_NOT_READ, wall_article, wall_cause
 from evals.capability.fixture import FixtureModels
-from evals.capability.network import Reject
-from evals.capability.pools import LiveSource
+from evals.capability.network import DownloadFailed, Reject
+from evals.capability.pools import CANDIDATE_429, LiveSource
 from evals.capability.pools_index import Candidate
 from evals.capability.sample import draw
 from evals.capability.shops_b3 import PageView
@@ -140,3 +140,18 @@ def test_wall_frame_keeps_only_articles_on_subscription_publishers() -> None:
     assert not wall_article("https://www.ft.com/world")
     assert not wall_article("https://blog.example/2026/12/post")
     assert not wall_article("https://notft.com/content/abc")
+
+
+def test_a_rate_limited_plain_read_goes_to_the_gold_window() -> None:
+    # 2026-12-12: nytimes.com answered the plain read with HTTP 429 and paused the whole draw.
+    source, opened = _source("Subscribe to continue reading.")
+
+    def _limited(_url: str, _fresh: bool, allow_missing: bool = False) -> dict[str, str]:
+        raise DownloadFailed(f"page {CANDIDATE_429}")
+
+    source._snap = _limited
+    assert source._wall("https://news.example/2026/story", False)["cause"] == "paywall"
+    assert opened == ["https://news.example/2026/story"]
+    source.page_view = None
+    with pytest.raises(DownloadFailed):
+        source._wall("https://news.example/2026/story", False)
