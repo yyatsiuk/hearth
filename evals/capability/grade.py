@@ -43,6 +43,7 @@ PUBLIC_RUN = (
     "total_tokens",
     "retry_browser",
     "archived_copy",
+    "crawl4ai_stealth",
     "budget_hit",
     "valid",
     "call_failed",
