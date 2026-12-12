@@ -101,6 +101,8 @@ class ShopRun:
     category: Callable[[str], list[str]] | None = None
     kept: dict[str, int] | None = None
     report: dict[str, int] | None = None
+    # Pages per retailer: 3 fills the full plan's 60 from 20 retailers; a smaller plan takes 1.
+    per_retailer: int = 3
 
 
 @dataclass(frozen=True)
@@ -276,7 +278,7 @@ def shop_candidates(
     reserves = iter(drawn.reserves)
     for primary in drawn.retailers:
         # Already kept products stand. A reserve fills only this retailer's remaining slots.
-        target = state["n"] + 3
+        target = state["n"] + options.per_retailer
         for retailer in chain((primary,), reserves):
             try:
                 urls = retailer_pages(fetch, retailer.host, options.category)

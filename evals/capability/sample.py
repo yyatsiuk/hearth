@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from evals.capability.authors import prepare as write_task
 from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
-from evals.capability.design_b3 import B3, B3_PILOT, B3_PILOT_SEED, tier_for
+from evals.capability.design_b3 import B3, B3_FIRST, B3_PILOT, B3_PILOT_SEED, tier_for
 from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
 from evals.capability.find_b3 import bind_name, document_name, name_is_unique
 from evals.capability.network import DownloadFailed, PoolError, Reject
@@ -113,6 +113,10 @@ def plan_for(seed: str, design: str, *, block_a_80: bool) -> Plan:
         if block_a_80:
             raise ValueError("the Block A cut belongs to the full design")
         return HARD_PILOT if seed == HARD_PILOT_SEED else HARD
+    if design == "b3-first":
+        if block_a_80 or seed in pilots:
+            raise ValueError("the first scored benchmark 3 plan takes a fresh seed and no cut")
+        return B3_FIRST
     if design == "b3":
         if block_a_80:
             raise ValueError("the Block A cut belongs to the full design")
@@ -341,9 +345,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--block-a-80", action="store_true", help="predeclared size cut before scoring")
     p.add_argument(
         "--design",
-        choices=["full", "hard", "b3"],
+        choices=["full", "hard", "b3", "b3-first"],
         default="full",
-        help="full: benchmark 1; hard: benchmark 2; b3: benchmark 3",
+        help="full: benchmark 1; hard: benchmark 2; b3: benchmark 3; b3-first: first scored plan",
     )
     p.add_argument(
         "--exclude-tasks",
@@ -359,9 +363,12 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
     source = LiveSource.open(
         private, instant, private_evals=args.private_evals, no_manual=args.no_manual
     )
-    if args.design == "b3":
+    if args.design in {"b3", "b3-first"}:
         # Shop and refusing pages are read from the capbench window, not from the driven browser.
         source.page_view = capture_page
+    if args.design == "b3-first":
+        # Six shop questions come from six retailers, not two.
+        source.shop_per_retailer = 1
     return source
 
 
