@@ -67,7 +67,7 @@ Changelog = "https://github.com/yyatsiuk/hearth/blob/main/CHANGELOG.md"
 hearth = "hearth.cli:app"
 
 [project.optional-dependencies]
-browser-http = ["curl-cffi==0.17.0"]
+browser-http = ["curl-cffi==0.17.1"]
 
 [dependency-groups]
 dev = [
