@@ -61,6 +61,9 @@ def check(folder: Path, ask: Ask = grok.ask, tries: int = TRIES) -> dict[str, ob
         except InvalidRun as failure:
             failures.append(failure.reason)
             listed = None
+        except (OSError, ValueError) as error:
+            failures.append(f"Grok check failed ({type(error).__name__})")
+            listed = None
         counts.append(None if listed is None else len(listed))
         if listed:
             hashes.add(hashlib.sha256("\n".join(listed).encode()).hexdigest()[:16])

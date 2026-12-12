@@ -1,10 +1,13 @@
 """The benchmark 3 home turns fallback off and only prints the browser command."""
 
+import json
 import tomllib
 from pathlib import Path
 
 import pytest
+from evals.capability import b3_setup, container_lease
 from evals.capability.b3_setup import CHROME, HOME, access_command, write_home
+from evals.capability.runtime import load_pins
 
 from hearth.config import Settings
 from hearth.tools.sets import CORE_TOOLS
@@ -44,3 +47,26 @@ def test_the_bench_home_keeps_unlock_listed_with_no_alert(tmp_path: Path) -> Non
     )
     assert settings.mcp.tools == "core" and "unlock" in CORE_TOOLS
     assert settings.unlock.notify is False
+
+
+def test_browser_images_are_pinned_by_id_and_reach_the_runner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tags = {
+        "capbench-claude-wigolo:0.3.6": "sha256:" + "a" * 64,
+        "capbench-claude-playwright:0.0.86": "sha256:" + "b" * 64,
+    }
+
+    def inspect(*args: str) -> str:
+        assert args == ("image", "inspect", args[2], "--format", "{{.Id}}")
+        return tags[args[2]]
+
+    monkeypatch.setattr(container_lease, "local_docker", lambda: None)
+    monkeypatch.setattr(container_lease, "docker", inspect)
+    pin = {"codex_model": "model", "codex_effort": "low", "image": "sha256:" + "c" * 64}
+    (tmp_path / "pin.json").write_text(json.dumps(pin))
+    b3_setup.pin_images(tmp_path)
+    pins = load_pins(tmp_path)
+    assert pins.image == pin["image"]
+    assert (pins.wigolo_image, pins.playwright_image) == tuple(tags.values())
