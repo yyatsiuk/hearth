@@ -85,10 +85,10 @@ def code(name: str) -> str:
 
 def test_b5_code_depth_and_ambiguity() -> None:
     shallow, deep, twice = code("shallow"), code("deep"), code("twice")
-    # The shallow block starts just short of character 30,000 and the deep one just past it.
-    text = "s" * 29_950 + shallow + "a" * 50 + deep + "b" * 10_000 + twice + "c" * 5_000
-    text += twice + "d" * 16_000
-    assert text.index(shallow) < 30_000 <= text.index(deep) and len(text) >= 60_000
+    # The shallow block starts just short of character 10,000 and the deep one just past it.
+    text = "s" * 9_950 + shallow + "a" * 50 + deep + "b" * 3_000 + twice + "c" * 2_000
+    text += twice + "d" * 5_000
+    assert text.index(shallow) < 10_000 <= text.index(deep) and len(text) >= 20_000
     snap = {
         "status": 200,
         "text": text,
@@ -104,7 +104,7 @@ def test_b5_code_depth_and_ambiguity() -> None:
             "B5", snap | {"code": snap["code"][:1]}, random.Random(1), dict(VERY)
         )
     with pytest.raises(Reject, match="very hard length"):
-        qualify_extreme.visible("B5", snap | {"text": text[:59_999]}, random.Random(1), dict(VERY))
+        qualify_extreme.visible("B5", snap | {"text": text[:19_999]}, random.Random(1), dict(VERY))
     # A recheck matches the frozen heading and prefix wherever the block now sits.
     recipe = dict(VERY)
     qualify_extreme.visible("B5", snap, random.Random(1), recipe)

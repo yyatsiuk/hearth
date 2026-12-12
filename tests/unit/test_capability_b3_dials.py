@@ -35,3 +35,10 @@ def test_benchmark_three_draws_nist_special_publications_and_benchmark_two_does_
     assert "nist-sp" in set(B3["R2"]) and "nist-sp" in set(B3["T1"])
     for plan in (FULL, HARD):
         assert all("nist-sp" not in families for families in plan.values())
+
+
+def test_the_code_page_dial_is_the_value_fixed_at_the_pilot() -> None:
+    # The 2026-12-10 pilot rendered 298 documentation pages: 4 met 60,000 characters with a block
+    # past 30,000, and its one R6 slot was kept at attempt 169 of 200. 21 met 20,000 and 10,000.
+    assert qualify_extreme.CODE_PAGE_MIN_CHARS == 20_000
+    assert qualify_extreme.CODE_MIN_OFFSET == 10_000
