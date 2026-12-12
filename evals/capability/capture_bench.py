@@ -1,7 +1,7 @@
 """Read a page from the owner's ordinary capbench-gold Chrome window.
 
-The script uses JavaScript for Automation (JXA) to talk to an existing Chrome window.
-It does not launch Chrome, attach a debugger, or import the hearth reader. See CAPTURE-B3.md.
+The script uses JavaScript for Automation (JXA) to talk to the running Chrome. If needed,
+it asks that instance for a blank gold window, then restores focus. See CAPTURE-B3.md.
 
 Chrome keeps "Allow JavaScript from Apple Events" per profile. The draw requires it on in
 capbench-gold and off in every other profile. A one-word script run in each window's active
@@ -16,7 +16,9 @@ script navigates the gold tab itself, and the tab returns to about:blank after e
 from __future__ import annotations
 
 import json
+import re
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,17 +28,30 @@ from urllib.parse import urlsplit
 import psutil
 from evals.capability.isolation import OWNER
 from evals.capability.network import PoolError, Reject
+from evals.capability.playwright_arm import profile_directory
 from evals.capability.shops_b3 import PageView, SpecRow
 
 Runner = Callable[[str], str]
 
 _PROFILE = "capbench-gold"
 CHROME = OWNER / "Library/Application Support/Google/Chrome"
+_CHROME_BINARY = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+_OPEN_TIMEOUT_S = 20
+_IDLE_S = 120.0
+_IDLE_POLL_S = 15.0
+_FRONTMOST = """
+function run() {
+  return Application("System Events").applicationProcesses.whose({frontmost: true})[0].unixId();
+}
+"""
 # Two Chrome instances on 2026-12-12: AppleScript by name, bundle id and path all saw
 # 0 windows. Scripting Bridge saw 5 by main PID and couldn't resolve the second PID.
 # Prefer that PID if it can execute the probe. JXA by name saw 5 and returned "gold",
 # so it is also the fallback. Never switch applications after starting navigation.
+# Restoring a minimized window or opening one can bring Chrome forward. Both wait until the
+# owner has not touched the keyboard or mouse for _IDLE_S, so nothing moves while he works.
 _PROBE = """
+const RESTORE = false;
 function probe(pid, wanted) {
   let windows, ids;
   if (pid) {
@@ -61,7 +76,19 @@ function probe(pid, wanted) {
       const execute = pid
         ? source => ObjC.unwrap(tab.executeJavascript(source))
         : source => tab.execute({javascript: source});
-      if (execute("'gold'") === "gold") return {id, pid, tab, execute};
+      if (execute("'gold'") === "gold") {
+        // Only restore a proven gold window. It can be minimized between cached reads.
+        const minimized = pid ? ObjC.unwrap(win.valueForKey("minimized")) : win.minimized();
+        if (minimized) {
+          if (!RESTORE) return {error: "minimized"};
+          if (pid) win.setValueForKey($(false), "minimized");
+          else win.minimized = false;
+          for (let i = 0; i < 10 && execute("document.visibilityState") !== "visible"; i++) {
+            delay(0.1);
+          }
+        }
+        return {id, pid, tab, execute};
+      }
     } catch (error) {
       // Chrome refuses the probe in profiles with JavaScript from Apple Events off.
     }
@@ -88,7 +115,7 @@ function goldTab(argv, wanted) {
 _FOUND: dict[str, int] = {}
 # A missing or wrong window says nothing about the page, so it stops the draw instead of
 # rejecting the candidate: a resumed draw replays every rejection (pilot 2026-12-10).
-_WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer"})
+_WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer", "minimized"})
 # A hidden gold tab is not what a person sees: on 2026-12-11 Home Depot served its error page
 # to the hidden capbench-gold tab and the real product page, price included, once the window
 # was on screen. Reading hidden would log those error pages as rejected candidates. Chrome
@@ -286,9 +313,11 @@ def require_only_gold(chrome: Path) -> None:
 
     Profiles are named by folder, not display name, so the log carries no personal name.
     """
-    cache = (
-        json.loads((chrome / "Local State").read_text()).get("profile", {}).get("info_cache", {})
-    )
+    try:
+        state = json.loads((chrome / "Local State").read_bytes())
+    except (OSError, ValueError) as exc:
+        raise PoolError(f"{_PROFILE}: cannot read Chrome Local State") from exc
+    cache = state.get("profile", {}).get("info_cache", {})
     gold = [folder for folder, entry in cache.items() if entry.get("name") == _PROFILE]
     if len(gold) != 1:
         raise PoolError(f"no Chrome profile named {_PROFILE}; see SETUP-B3.md and resume the draw")
@@ -322,11 +351,6 @@ def read_page(url: str, run: Runner, *, follow: bool = False) -> PageView:
     reason = "no window"
     for _attempt in range(2):
         window = gold_window(run)
-        if window is None:
-            raise PoolError(
-                f"{_PROFILE} window: {reason}; open one on about:blank or any web page "
-                "(not the new-tab page) and resume the same draw"
-            )
         try:
             return _read_once(url, window, run, follow)
         except Reject as error:
@@ -341,38 +365,129 @@ def read_page(url: str, run: Runner, *, follow: bool = False) -> PageView:
                 _FOUND.clear()
             if reason not in _RETRY:
                 raise
-    if reason in _WINDOW and gold_window(run) is None:
-        raise PoolError(
-            f"{_PROFILE} window: {reason}; open one on about:blank or any web page "
-            "(not the new-tab page) and resume the same draw"
-        )
+    if reason in _WINDOW:
+        gold_window(run)  # A broken window must stop the draw before logging a page rejection.
     raise Reject(reason)
 
 
-def gold_window(run: Runner) -> int | None:
-    """The id of the window where Chrome runs the probe, found once and kept while it answers."""
-    if "id" in _FOUND:
-        return _FOUND["id"]
+def gold_window(run: Runner) -> int:
+    """Keep a proven window id while it answers. Restore or open one only on a miss."""
+    if "id" not in _FOUND:
+        found = _probe_window(run)
+        if found == "minimized":
+            _wait_for_owner_idle()
+            found = _probe_window(run, restore=True)
+        _FOUND["id"] = found if isinstance(found, int) else _open_gold_window(run)
+    return _FOUND["id"]
+
+
+def owner_idle_seconds() -> float:
+    """Seconds since the owner last touched the keyboard or mouse; 0 when unreadable."""
+    result = subprocess.run(
+        ["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-d", "4"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    found = re.search(r'"HIDIdleTime" = (\d+)', result.stdout)
+    return int(found.group(1)) / 1e9 if found else 0.0
+
+
+def _wait_for_owner_idle() -> None:
+    if owner_idle_seconds() >= _IDLE_S:
+        return
+    print(
+        f"{_PROFILE}: waiting until the keyboard and mouse are idle for {_IDLE_S:.0f} s",
+        file=sys.stderr,
+        flush=True,
+    )
+    while owner_idle_seconds() < _IDLE_S:
+        time.sleep(_IDLE_POLL_S)
+
+
+def _probe_window(
+    run: Runner, *, deadline: float | None = None, restore: bool = False
+) -> int | str | None:
+    """The gold window id, "minimized" for a minimized one left as it is, or None."""
     try:
-        data = json.loads(run(find_gold()))
-    except (Reject, json.JSONDecodeError):
+        script = find_gold(restore=restore)
+        raw = osascript(script, deadline=deadline) if run is osascript else run(script)
+        data = json.loads(raw)
+    except (Reject, json.JSONDecodeError, subprocess.TimeoutExpired):
         return None
+    if isinstance(data, dict) and data.get("error") == "minimized":
+        return "minimized"
     found = data.get("window") if isinstance(data, dict) else None
     if not isinstance(found, int) or isinstance(found, bool):
         return None
-    _FOUND["id"] = found
     return found
 
 
-def find_gold() -> str:
+def _open_gold_window(run: Runner) -> int:
+    """Hand the request to the running default Chrome, then wait for the gold probe."""
+    try:
+        directory = profile_directory(CHROME / "Local State", name=_PROFILE)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PoolError(f"{_PROFILE}: cannot read Chrome Local State") from exc
+    except ValueError as exc:
+        raise PoolError(f"{_PROFILE}: {exc}") from exc
+    if _main_pid(include_single=True) is None:
+        raise PoolError(f"{_PROFILE}: cannot identify the running default Chrome")
+    _wait_for_owner_idle()
+    try:
+        front = int(run(_FRONTMOST))
+    except (Reject, ValueError) as exc:
+        raise PoolError(f"{_PROFILE}: could not identify the frontmost application") from exc
+    try:
+        request = subprocess.Popen(  # noqa: S603 - fixed binary and one profile directory argument
+            [_CHROME_BINARY, f"--profile-directory={directory}", "about:blank"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise PoolError(f"{_PROFILE}: could not request a Chrome window: {exc}") from exc
+    try:
+        deadline = time.monotonic() + _OPEN_TIMEOUT_S
+        while time.monotonic() < deadline:
+            found = _probe_window(run, deadline=deadline, restore=True)
+            if isinstance(found, int):
+                return found
+            time.sleep(max(0, min(0.5, deadline - time.monotonic())))
+        raise PoolError(f"{_PROFILE}: no window answered the probe within {_OPEN_TIMEOUT_S} s")
+    finally:
+        request.poll()  # Reap the handoff process if it exited. Never wait on or signal Chrome.
+        _restore_focus(run, front)
+
+
+def _restore_focus(run: Runner, pid: int) -> None:
+    # Target the original process, even when several apps share a name. Never relaunch it.
+    try:
+        restored = run(f"""
+ObjC.import("AppKit");
+function run() {{
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid});
+  if (app.isNil() || app.active) return true;
+  return app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+}}
+""")
+    except Reject as exc:
+        raise PoolError(f"{_PROFILE}: could not restore the frontmost application") from exc
+    if restored != "true":
+        raise PoolError(f"{_PROFILE}: could not restore the frontmost application")
+
+
+def find_gold(*, restore: bool = False) -> str:
     """Run the probe in each window's active tab; answer the id of the one Chrome lets run it.
 
     The ids are read first: "window k" is a live position that Chrome reorders, so a
     position read after the probe can name another window (seen 2026-12-11). Other
     profiles refuse the probe without running it, and no tab is opened anywhere.
     """
+    probe = _PROBE.replace("const RESTORE = false;", "const RESTORE = true;") if restore else _PROBE
     return (
-        _PROBE
+        probe
         + """
 function run(argv) {
   const match = goldTab(argv);
@@ -427,13 +542,13 @@ def accepted(marked: PriceBracket) -> frozenset[str]:
     return frozenset({first, second})
 
 
-def _main_pid() -> int | None:
-    """Only disambiguate multiple instances when exactly one uses Chrome's default data."""
+def _main_pid(*, include_single: bool = False) -> int | None:
+    """Disambiguate instances for JXA and verify the default instance before opening."""
     result = subprocess.run(
         ["/usr/bin/pgrep", "-x", "Google Chrome"], text=True, capture_output=True, check=False
     )
     pids = result.stdout.split()
-    if result.returncode or len(pids) < 2:
+    if result.returncode or (not include_single and len(pids) < 2):
         return None
     candidates = []
     for pid in map(int, pids):
@@ -448,7 +563,7 @@ def _main_pid() -> int | None:
     return candidates[0] if len(candidates) == 1 else None
 
 
-def osascript(script: str) -> str:
+def osascript(script: str, *, deadline: float | None = None) -> str:
     pid = _main_pid()
     args = [] if pid is None else [str(pid)]
     result = subprocess.run(  # noqa: S603 - the only variable argument is a numeric PID
@@ -457,6 +572,7 @@ def osascript(script: str) -> str:
         text=True,
         capture_output=True,
         check=False,
+        timeout=None if deadline is None else max(0, deadline - time.monotonic()),
     )
     if result.returncode != 0 or not result.stdout.strip():
         raise Reject("bench window did not answer")
