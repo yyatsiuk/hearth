@@ -270,16 +270,35 @@ class LiveSource:
         except TooManyRequests:
             # A 429 to the automated reader's first request is a refusal, not our quota.
             snap = {"text": "", "status": 429, "url": url, "blocked": True}
-        blocked = bool(snap.get("blocked")) or automated_blocked(
-            str(snap.get("text") or ""), int(snap.get("status") or 200)
-        )
-        if not blocked:
+        rendered = str(snap.get("text") or "")
+        status = int(snap.get("status", 200))
+        if not snap.get("blocked") and not automated_blocked(rendered, status):
             raise Reject("not a visitor check")
         if self.page_view is None:
             raise Reject("bench capture is not wired")
         text = gold_text(self.page_view(url))
-        shown: Data = {"text": text, "plain": "", "title": "", "status": 200, "url": url}
-        return qualify.visible("W2", shown, rng, recipe) | {"page_types": ["visitor check"]}
+        plain = snap.get("plain")
+        if not isinstance(plain, str):
+            raise DownloadFailed("missing plain HTTP comparison")
+        # As in R1, even one shared eight-word run reveals page text. Check short pages too.
+        whole = " ".join(text.casefold().split())
+        for reader, body in (("Chromium", rendered), ("plain HTTP", plain)):
+            if whole in " ".join(body.casefold().split()) or qualify.shared_runs(text, body)[0]:
+                raise Reject(f"{reader} shares page text", plain_status=snap.get("plain_status"))
+        outcomes = {
+            "chromium_status": status,
+            "chromium_chars": len(rendered),
+            "plain_status": snap.get("plain_status"),
+            "plain_chars": len(plain),
+        }
+        recipe.update(outcomes)
+        # The answer is chosen later. The writer's literal-answer check sees both full texts.
+        exclude = "\n".join(" ".join(s.split()) for s in (rendered, plain, snap.get("title", "")))
+        return qualify.visible("W2", {"text": text, "status": 200}, rng, recipe) | {
+            **outcomes,
+            "exclude": exclude,
+            "page_types": ["visitor check"],
+        }
 
     def _automated(self, url: str) -> Data:
         if self.chromium is not None:
@@ -288,6 +307,10 @@ class LiveSource:
             raise PoolError("W2 needs Playwright Chromium and this environment has none")
         try:
             return capture.webpage(self.net, url)
+        except QuotaError as error:
+            # curl runs before Chromium. Its 429 means we have no render to compare.
+            _pause_if_page(error)
+            raise
         except RenderFailed:
             return {"text": "", "status": 0, "url": url, "blocked": True}
 

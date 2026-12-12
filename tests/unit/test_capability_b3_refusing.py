@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import random
+from pathlib import Path
 
 import pytest
+from evals.capability import authors
 from evals.capability.capture_manual import visitor_check
 from evals.capability.network import Page, Reject, TooManyRequests
 from evals.capability.pools import LiveSource
@@ -77,6 +79,51 @@ def test_a_page_without_a_check_is_rejected() -> None:
         admit(PLAIN, _view("The bolt is grade 8 and the length is 40 mm."))
     with pytest.raises(Reject, match="ordinary browser"):
         admit(CHECK, _view("  "))
+
+
+def _blocked(*, text: str = "", plain: str = "") -> LiveSource:
+    source = LiveSource.__new__(LiveSource)
+    source.chromium = lambda _url: {
+        "status": 403,
+        "text": text,
+        "plain_status": 200,
+        "plain": plain,
+    }
+    source.page_view = lambda _url: _view("The bolt is grade 8 and the length is 40 mm.")
+    return source
+
+
+@pytest.mark.parametrize("transport", ["plain", "text"])
+def test_w2_rejects_real_text_even_under_a_refusal(transport: str) -> None:
+    article = "Access denied. The BOLT is grade 8 and the length..."
+    source = _blocked(**{transport: article})
+    with pytest.raises(Reject, match="shares"):
+        source._refusing(CHECK.url, random.Random(0), {})
+
+
+@pytest.mark.parametrize("transport", ["plain", "text"])
+def test_w2_cannot_ask_for_a_short_answer_shown_by_either_reader(
+    tmp_path: Path, transport: str
+) -> None:
+    source = _blocked(**{transport: "Reference: GRADE\n  8"})
+    evidence = source._refusing(CHECK.url, random.Random(0), {}) | {"valid_as_of": "2026-12-12"}
+
+    def writer(_vendor: str, prompt: str, _runtime: Path) -> str:
+        assert prompt.startswith(authors.WRITER)
+        return '{"question":"Which grade is the bolt?", "gold":"grade 8"}'
+
+    with pytest.raises(Reject, match="no checkable fact"):
+        authors.prepare(
+            "W2", 1, CHECK.url, evidence, random.Random(0), invoke=writer, runtime=tmp_path
+        )
+
+
+def test_w2_records_both_readers_when_only_the_gold_window_has_the_page() -> None:
+    source = _blocked(plain="Just a moment...")
+    evidence = source._refusing(CHECK.url, random.Random(0), {})
+    assert (evidence["chromium_status"], evidence["chromium_chars"]) == (403, 0)
+    assert (evidence["plain_status"], evidence["plain_chars"]) == (200, 16)
+    assert "grade 8" in evidence["blocks"][0]
 
 
 @pytest.mark.parametrize(

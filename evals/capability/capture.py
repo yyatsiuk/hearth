@@ -121,6 +121,7 @@ async def _render(
             net.rules.check(snap["url"])
             snap.update(
                 status=nav.status if nav else 0,
+                plain_status=initial.status,
                 plain=plain_text(initial.body),
                 chromium=browser.version,
                 suppressed=routes.suppressed,
