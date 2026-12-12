@@ -16,6 +16,8 @@ enabled = false
 [search]
 min_interval_s = 21
 searxng_url = "{SEARXNG_URL}"
+[unlock]
+notify = false
 """
 
 
