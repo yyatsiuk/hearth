@@ -3,6 +3,11 @@
 The script talks to Google Chrome with AppleScript. It does not launch Chrome, attach a
 debugger, or import the hearth reader. It opens the asked URL in a new tab of the front
 window, and only after that window's profile is capbench-gold. See CAPTURE-B3.md.
+
+Chrome keeps "Allow JavaScript from Apple Events" per profile. The draw requires it on in
+capbench-gold and off in every other profile, then runs a one-word script in a blank tab of
+the front window. Chrome refuses that script in any other profile, so the asked page opens
+only in capbench-gold, and no macOS Accessibility permission is needed.
 """
 
 from __future__ import annotations
@@ -11,14 +16,37 @@ import json
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
+from evals.capability.isolation import OWNER
 from evals.capability.network import PoolError, Reject
 from evals.capability.shops_b3 import PageView, SpecRow
 
 Runner = Callable[[str], str]
 
 _PROFILE = "capbench-gold"
+CHROME = OWNER / "Library/Application Support/Google/Chrome"
+# A blank tab of the front window runs this before the asked URL loads. Chrome answers
+# error 12, "Executing JavaScript through AppleScript is turned off", in any profile where
+# the setting is off (seen 2026-12-11: one of five windows ran it, four refused).
+_PROBE = (
+    "set theTab to make new tab at end of tabs of front window with properties "
+    '{URL:"about:blank"}\n'
+    "set spins to 0\n"
+    "repeat while loading of theTab is true and spins < 10\n"
+    "delay 0.2\n"
+    "set spins to spins + 1\n"
+    "end repeat\n"
+    'set probe to ""\n'
+    "try\n"
+    "set probe to execute theTab javascript \"'gold'\"\n"
+    "end try\n"
+    'if probe is not "gold" then\n'
+    "close theTab\n"
+    'return "{\\"error\\":\\"wrong profile\\"}"\n'
+    "end if\n"
+)
 # A missing or wrong window says nothing about the page, so it stops the draw instead of
 # rejecting the candidate: a resumed draw replays every rejection (pilot 2026-12-10).
 _WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer"})
@@ -113,22 +141,14 @@ class PriceBracket:
 
 
 def applescript(url: str) -> str:
-    """Open the URL in a new tab of the front window, after checking its profile."""
+    """Open the URL in a new tab of the front window, after Chrome proves its profile."""
     asked = url.replace("\\", "\\\\").replace('"', '\\"')
     script = _JS.replace("\\", "\\\\").replace('"', '\\"')
     return (
         'tell application "Google Chrome"\n'
         'if (count of windows) is 0 then return "{\\"error\\":\\"no window\\"}"\n'
-        "end tell\n"
-        'tell application "System Events" to tell process "Google Chrome"\n'
-        'set marked to name of (menu items of menu 1 of menu bar item "Profiles" '
-        'of menu bar 1 whose value of attribute "AXMenuItemMarkChar" is "✓")\n'
-        "end tell\n"
-        f'if marked does not contain "{_PROFILE}" then '
-        'return "{\\"error\\":\\"wrong profile\\"}"\n'
-        'tell application "Google Chrome"\n'
-        "set theTab to make new tab at end of tabs of front window\n"
-        f'set URL of theTab to "{asked}"\n'
+        + _PROBE
+        + f'set URL of theTab to "{asked}"\n'
         "set spins to 0\n"
         "repeat while loading of theTab is true and spins < 20\n"
         "delay 0.5\n"
@@ -147,7 +167,41 @@ def applescript(url: str) -> str:
 
 def capture_page(url: str) -> PageView:
     """The draw's capture. Tests call read_page with a stand-in runner instead."""
+    require_only_gold(CHROME)
     return read_page(url, osascript)
+
+
+def require_only_gold(chrome: Path) -> None:
+    """Stop the draw unless capbench-gold is the one profile that lets AppleScript run pages.
+
+    Profiles are named by folder, not display name, so the log carries no personal name.
+    """
+    cache = (
+        json.loads((chrome / "Local State").read_text()).get("profile", {}).get("info_cache", {})
+    )
+    gold = [folder for folder, entry in cache.items() if entry.get("name") == _PROFILE]
+    if len(gold) != 1:
+        raise PoolError(f"no Chrome profile named {_PROFILE}; see SETUP-B3.md and resume the draw")
+    allowing = sorted(folder for folder in cache if _allows_apple_events(chrome / folder))
+    if gold[0] not in allowing:
+        raise PoolError(
+            f"Allow JavaScript from Apple Events is off in {_PROFILE}; turn it on there "
+            "(View, Developer) and resume the same draw"
+        )
+    others = [folder for folder in allowing if folder != gold[0]]
+    if others:
+        raise PoolError(
+            f"Allow JavaScript from Apple Events is on in Chrome profile {', '.join(others)}; "
+            f"only {_PROFILE} may allow it. Turn it off there and resume the same draw"
+        )
+
+
+def _allows_apple_events(profile: Path) -> bool:
+    try:
+        prefs = json.loads((profile / "Preferences").read_text())
+    except (OSError, json.JSONDecodeError):
+        return False
+    return prefs.get("browser", {}).get("allow_javascript_apple_events") is True
 
 
 def read_page(url: str, run: Runner) -> PageView:
@@ -175,18 +229,14 @@ def _window_answers(run: Runner) -> bool:
 
 
 def window_check() -> str:
-    """The profile check from applescript(), without opening a tab."""
+    """The profile proof from applescript(), on a blank tab that is closed again."""
     return (
         'tell application "Google Chrome"\n'
         'if (count of windows) is 0 then return "{\\"error\\":\\"no window\\"}"\n'
-        "end tell\n"
-        'tell application "System Events" to tell process "Google Chrome"\n'
-        'set marked to name of (menu items of menu 1 of menu bar item "Profiles" '
-        'of menu bar 1 whose value of attribute "AXMenuItemMarkChar" is "✓")\n'
-        "end tell\n"
-        f'if marked does not contain "{_PROFILE}" then '
-        'return "{\\"error\\":\\"wrong profile\\"}"\n'
+        + _PROBE
+        + "close theTab\n"
         'return "{\\"window\\":\\"ok\\"}"\n'
+        "end tell\n"
     )
 
 

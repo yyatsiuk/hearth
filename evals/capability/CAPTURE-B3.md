@@ -2,7 +2,7 @@
 
 The capture reads text out of an ordinary Google Chrome window. It does not launch Chrome, it does not pass an automation flag, and it does not attach the DevTools Protocol. An unpacked extension was the other option. It would be a second program inside the page, closer to automation than a script the person allowed to read the window they already opened. AppleScript is the one used.
 
-The profile is the signed-out profile named capbench-gold, in the owner's existing Google Chrome. The script never passes a user-data directory. It checks that the front window's Profiles menu mark is capbench-gold and refuses any other window. It then opens the asked URL in a new tab, reads it, and closes that tab.
+The profile is the signed-out profile named capbench-gold, in the owner's existing Google Chrome. The script never passes a user-data directory. Chrome keeps Allow JavaScript from Apple Events per profile, and the draw refuses to start a read unless capbench-gold is the only profile with it on. The script then opens a blank tab in the front window and runs a one-word script there. Chrome refuses that script in every other profile, so the asked URL opens only in capbench-gold, and the capture needs no macOS Accessibility permission. Checked on 2026-12-11 with the setting on only in capbench-gold: of five open windows, one ran the script and four answered error 12, "Executing JavaScript through AppleScript is turned off". The script then opens the asked URL in that tab, reads it, and closes the tab.
 
 ## The one click
 
