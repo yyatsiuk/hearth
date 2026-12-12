@@ -470,3 +470,48 @@ def test_a_retailer_whose_pages_run_out_is_dropped_and_the_row_moves_on() -> Non
         next(found)
     assert urlsplit(next(found).url).hostname != first_host
     assert report["dropped"] == 1
+
+
+def test_seeded_reserves_fill_only_missing_slots_and_reach_sixty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sheet = "Retailer,Domain\n" + "\n".join(f"Shop {i},s{i}.example" for i in range(25))
+    visited: list[str] = []
+
+    def pages(_fetch: object, host: str, _category: object) -> list[str]:
+        visited.append(host)
+        if len(visited) == 2:
+            raise Reject("no product sitemap")
+        return [f"https://{host}/p/{i}" for i in range(4)]
+
+    monkeypatch.setattr("evals.capability.shops_b3.retailer_pages", pages)
+
+    def draw(seed: int) -> list[str]:
+        visited.clear()
+        state = {"n": 0}
+        stream = shop_candidates(
+            lambda _: pytest.fail("unexpected fetch"),
+            sheet,
+            'hosts = ["s0.example"]',
+            lambda host: host == "s1.example",
+            random.Random(seed),
+            ShopRun(kept=state),
+        )
+        kept = []
+        for candidate in stream:
+            if candidate.label == "Shop 0" and kept:
+                continue  # Only the first product from this catalog retailer qualifies.
+            kept.append(candidate.url)
+            state["n"] += 1
+        assert len(kept) == 60
+        assert len(set(visited)) == len(visited) == 22 and "s1.example" not in visited
+        assert visited[0] == "s0.example"
+        assert [urlsplit(url).hostname for url in kept[:4]] == [
+            visited[0],
+            visited[2],
+            visited[2],
+            visited[3],
+        ]
+        return kept
+
+    assert draw(23) == draw(23) != draw(24)
