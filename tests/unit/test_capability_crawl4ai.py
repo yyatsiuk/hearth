@@ -1,7 +1,12 @@
 """Crawl4AI joins the run's shell network with simulate_user forced off."""
 
 import re
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import Mock
 
+import pytest
+from evals.capability import crawl4ai_ready
 from evals.capability.crawl4ai import (
     IMAGE,
     NAME,
@@ -13,9 +18,30 @@ from evals.capability.crawl4ai import (
     without_simulate_user,
     write_config,
 )
+from evals.capability.invalid import InvalidRun
 
 SHIPPED = "crawler:\n  base_config:\n    simulate_user: true\n    magic: false\n"
 LEASE = "ab" * 16
+
+
+def test_probe_retries_refusal_and_waits_for_an_mcp_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    sock = Mock()
+    stream = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\r\n"
+    sock.makefile.side_effect = [
+        BytesIO(stream + b": ping\r\n\r\n"),
+        BytesIO(stream + b"event: endpoint\r\ndata: /mcp/messages/?session_id=test\r\n\r\n"),
+    ]
+    monkeypatch.setenv("CRAWL4AI_API_TOKEN", "fixture")
+    monkeypatch.setattr(
+        "socket.create_connection", Mock(side_effect=[ConnectionRefusedError(), sock, sock])
+    )
+    monkeypatch.setattr(crawl4ai_ready.time, "sleep", lambda _: None)
+
+    assert crawl4ai_ready.wait_for_mcp(11235, "/mcp/sse", 5)
+    assert sock.sendall.call_count == 2
+    request = sock.sendall.call_args.args[0]
+    assert request.startswith(b"GET /mcp/sse HTTP/")
+    assert b"Authorization: Bearer fixture\r\n" in request
 
 
 def test_only_simulate_user_changes_and_the_diff_records_it(tmp_path):
@@ -34,21 +60,44 @@ def test_only_simulate_user_changes_and_the_diff_records_it(tmp_path):
         raise AssertionError("missing simulate_user must fail")
 
 
-def test_running_removes_the_sidecar_after_the_block(tmp_path):
+def test_running_waits_for_mcp_before_yield_and_removes_the_sidecar(tmp_path: Path) -> None:
     calls: list[tuple[str, ...]] = []
 
     def fake(*args: str) -> str:
         calls.append(args)
-        if args[-1:] == ("-c",) or (len(args) >= 2 and args[-2] == "-c"):
+        if args[0] == "run":
             return SHIPPED
+        if args[:2] == ("exec", NAME):
+            assert calls[-2] == ("start", NAME)
+            assert "/mcp/sse" in args
+            return "ready"
         return ""
 
     network = f"capbench-shell-{LEASE}"
     with running(LEASE, tmp_path, network, run=fake) as token:
+        assert calls[-1][:2] == ("exec", NAME)
         assert re.fullmatch(r"[a-f0-9]{32}", token)
+        assert all(token not in " ".join(args) for args in calls)
         assert (tmp_path / "crawl4ai-config.diff").read_text()
     assert calls[-1] == ("rm", "--force", "--volumes", NAME)
-    assert any(args[0] == "start" for args in calls)
+
+
+def test_mcp_timeout_is_a_harness_failure_and_removes_the_sidecar(tmp_path: Path) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def fake(*args: str) -> str:
+        calls.append(args)
+        if args[0] == "run":
+            return SHIPPED
+        return "timeout" if args[0] == "exec" else ""
+
+    with (
+        pytest.raises(InvalidRun, match=r"Crawl4AI MCP.*timed out") as raised,
+        running(LEASE, tmp_path, f"capbench-shell-{LEASE}", run=fake),
+    ):
+        pytest.fail("Claude must not start without its MCP server")
+    assert raised.value.cause == "harness"
+    assert calls[-1] == ("rm", "--force", "--volumes", NAME)
 
 
 def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):

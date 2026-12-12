@@ -240,7 +240,7 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "run_task",
         partial(
             run_task,
-            run=lambda *_: "simulate_user: true\n",
+            run=lambda cmd, *_: "ready" if cmd == "exec" else "simulate_user: true\n",
             bridge=_bridge,
             stop=lambda _: None,
             measure_fn=measure,

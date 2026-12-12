@@ -8,12 +8,14 @@ import difflib
 import json
 import re
 import secrets
+import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from evals.capability.container_lease import LABEL, docker
 from evals.capability.containers import PROXY
+from evals.capability.invalid import InvalidRun
 
 # Repository digest. The image ID sha256:50c6d7d2… does not resolve as a repository reference.
 _DIGEST = "4603d7c4d69769673dfa1214fa9abbcac2a874d4d9af07d784782af528b65c68"
@@ -22,6 +24,8 @@ NAME = "capbench-crawl4ai"
 CONFIG_READER = "capbench-crawl4ai-config"
 CONFIG_PATH = "/app/config.yml"
 PORT = 11235
+_SSE_PATH = "/mcp/sse"
+_READY_SECONDS = 30
 _TRUE = re.compile(r"^([ \t]*)simulate_user:[ \t]*true[ \t]*$", re.M)
 
 
@@ -96,7 +100,7 @@ def write_mcp_config(directory: Path) -> Path:
         "mcpServers": {
             "crawl4ai": {
                 "type": "sse",
-                "url": f"http://{NAME}:{PORT}/mcp/sse",
+                "url": f"http://{NAME}:{PORT}{_SSE_PATH}",
                 "headers": {"Authorization": "Bearer ${CRAWL4AI_API_TOKEN}"},
             }
         }
@@ -160,7 +164,7 @@ def mcp_server(token: str) -> dict[str, object]:
     _token(token)
     return {
         "type": "sse",
-        "url": f"http://{NAME}:{PORT}/mcp/sse",
+        "url": f"http://{NAME}:{PORT}{_SSE_PATH}",
         "headers": {"Authorization": f"Bearer {token}"},
     }
 
@@ -169,6 +173,24 @@ def _call(argv: tuple[str, ...], run: Callable[..., str]) -> str:
     if argv[0] != "docker":
         raise ValueError("expected a docker command")
     return run(*argv[1:])
+
+
+def _wait_for_mcp(run: Callable[..., str]) -> None:
+    # Docker start returns before the worker serves SSE. Probe inside the unexposed
+    # sidecar so the bearer token stays in its environment and off the command line.
+    probe = Path(__file__).with_name("crawl4ai_ready.py").read_text()
+    try:
+        status = run(
+            "exec", NAME, "python3", "-I", "-c", probe, str(PORT), _SSE_PATH, str(_READY_SECONDS)
+        )
+    except subprocess.TimeoutExpired:
+        raise InvalidRun("arm setup", "Crawl4AI MCP readiness probe timed out in Docker") from None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise InvalidRun("arm setup", "Crawl4AI MCP readiness probe failed in Docker") from None
+    if status == "timeout":
+        raise InvalidRun("arm setup", f"Crawl4AI MCP readiness timed out after {_READY_SECONDS}s")
+    if status != "ready":
+        raise InvalidRun("arm setup", "Crawl4AI MCP readiness probe returned an unknown result")
 
 
 @contextmanager
@@ -185,6 +207,7 @@ def running(
     _call(server_plan(lease, directory / "crawl4ai.env", config, network, dns), invoke)
     try:
         _call(("docker", "start", NAME), invoke)
+        _wait_for_mcp(invoke)
         yield token
     finally:
         _call(remove_plan(), invoke)
