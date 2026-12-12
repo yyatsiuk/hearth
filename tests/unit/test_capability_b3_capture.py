@@ -227,3 +227,35 @@ def test_the_window_search_names_windows_by_id_not_position() -> None:
     assert "set ids to id of every window" in script
     assert "window id wid" in script
     assert "repeat with w in windows" not in script
+
+
+def test_a_hidden_gold_window_stops_the_draw_without_a_rejection() -> None:
+    # 2026-12-11: hidden, the gold tab got Home Depot's error page; on screen, the real page.
+    reads = {"n": 0}
+
+    def run(script: str) -> str:
+        if "set ids to id of every window" in script:
+            return '{"window":7}'
+        reads["n"] += 1
+        return '{"error":"gold window hidden"}'
+
+    with pytest.raises(PoolError, match="hidden"):
+        read_page("https://shop.example/item", run)
+    assert reads["n"] == 1
+
+
+def test_the_read_checks_the_window_is_on_screen_before_and_after_loading() -> None:
+    script = applescript("https://shop.example/item", 7)
+    checks = [i for i in range(len(script)) if script.startswith("document.visibilityState", i)]
+    assert len(checks) == 2
+    assert checks[0] < script.index("location.href") < checks[1] < script.index("set payload")
+
+
+def test_the_read_scrolls_to_the_bottom_before_extracting() -> None:
+    # A Home Depot product page showed 0 table rows on load and 21 after scrolling.
+    script = applescript("https://shop.example/item", 7)
+    assert (
+        script.index("location.href")
+        < script.index("window.scrollTo")
+        < script.index("set payload")
+    )

@@ -44,6 +44,23 @@ _FOUND: dict[str, int] = {}
 # A missing or wrong window says nothing about the page, so it stops the draw instead of
 # rejecting the candidate: a resumed draw replays every rejection (pilot 2026-12-10).
 _WINDOW = frozenset({"no window", "wrong profile", "bench window did not answer"})
+# A hidden gold tab is not what a person sees: on 2026-12-11 Home Depot served its error page
+# to the hidden capbench-gold tab and the real product page, price included, once the window
+# was on screen. Reading hidden would log those error pages as rejected candidates.
+_HIDDEN = "gold window hidden"
+_VISIBLE = (
+    'if (execute theTab javascript "document.visibilityState") is not "visible" then\n'
+    + "{blank}"
+    + 'return "{{\\"error\\":\\"gold window hidden\\"}}"\nend if\n'
+)
+# Shops load specification tables and offers only when scrolled into view: a Home Depot
+# product page showed 0 table rows on load and 21 after two scrolls to the bottom.
+_SCROLL = (
+    'execute theTab javascript "window.scrollTo(0, document.body.scrollHeight)"\n'
+    "delay 1.5\n"
+    'execute theTab javascript "window.scrollTo(0, document.body.scrollHeight)"\n'
+    "delay 1.5\n"
+)
 _RETRY = _WINDOW | {"wrong tab"}
 
 # The price is the structured offer only. A banner amount is not the item price.
@@ -145,6 +162,7 @@ def applescript(url: str, window: int) -> str:
         + f"set theTab to active tab of window id {window}\n"
         + _PROBE.format(tab="theTab")
         + _REFUSE
+        + _VISIBLE.format(blank="")
         + f'execute theTab javascript "{navigate}"\n'
         "set spins to 0\n"
         "repeat while spins < 40\n"
@@ -156,7 +174,11 @@ def applescript(url: str, window: int) -> str:
         f'if seen does not start with "{asked}" then\n'
         + _BLANK
         + 'return "{\\"error\\":\\"wrong tab\\"}"\nend if\n'
-        f'set payload to execute theTab javascript "{script}"\n' + _BLANK + "return payload\n"
+        + _SCROLL
+        + _VISIBLE.format(blank=_BLANK)
+        + f'set payload to execute theTab javascript "{script}"\n'
+        + _BLANK
+        + "return payload\n"
         "end tell\n"
     )
 
@@ -214,6 +236,10 @@ def read_page(url: str, run: Runner) -> PageView:
             return _read_once(url, window, run)
         except Reject as error:
             reason = str(error)
+            if reason == _HIDDEN:
+                raise PoolError(
+                    f"{_PROFILE} window is hidden; put it on screen and resume the same draw"
+                ) from error
             if reason in _WINDOW:
                 _FOUND.clear()
             if reason not in _RETRY:
