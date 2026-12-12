@@ -24,6 +24,7 @@ from evals.capability.commands import (
     write_grok_mcp,
 )
 from evals.capability.grok import GROK
+from evals.capability.grok_stream import listed_servers
 from evals.capability.invalid import InvalidRun, check_vendor
 from evals.capability.inventory import (
     MANIFEST,
@@ -343,6 +344,7 @@ def measure(
     with session(vendor) as s:
         if arm == "gk_hearth":
             write_grok_mcp(s.home, runtime, hh)
+        servers = listed_servers(s) if vendor == "grok" else None
         argv = command(arm, runtime, hh, pins, prompt, shared)
         _check_executable(arm, vendor, argv)
         if arm == "cx_hearth" and (failure := check_hearth(runtime, hh, s, arm)):
@@ -370,5 +372,6 @@ def measure(
                 s.root / "trace",
                 s.home,
                 tool_cap,
+                servers,
             )
         )
