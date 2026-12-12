@@ -36,8 +36,10 @@ TABLE_MIN_ROWS = 50  # the hard rule's floor, applied to each later sheet
 LONG_PAGE_MIN_CHARS = 200_000
 LONG_PAGE_TAIL = 1 / 3
 # B5: the fewest visible characters, and where the code block's single text match may start.
-CODE_PAGE_MIN_CHARS = 60_000
-CODE_MIN_OFFSET = 30_000
+# Lowered at the benchmark 3 pilot (2026-12-10) from 60,000 and 30,000: of 298 rendered
+# documentation pages 4 met those, and a slot needed about 170 of its 200 attempts.
+CODE_PAGE_MIN_CHARS = 20_000
+CODE_MIN_OFFSET = 10_000
 # B6: releases that must be published (by date) after the window's last day.
 NEWER_RELEASES = 30
 # B7: the HN frame of each video family (days back, minimum points); benchmark 1's "video" keeps

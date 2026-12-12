@@ -29,7 +29,7 @@ Seven rows, B1–B7. Each row has two strata of 30 tasks: hard (ordinals 01–30
 | B2 | A PDF of 100+ pages, with the fact on page 51 or later |
 | B3 | A CSV row past the first 5,000, or a later visible XLSX sheet |
 | B4 | 500,000+ visible characters, with the fact in the last third |
-| B5 | A code block starting at character 30,000+ on a page of 60,000+ |
+| B5 | A code block starting at character 10,000+ on a page of 20,000+ (lowered from 30,000 and 60,000 at the benchmark 3 pilot, 2026-12-10) |
 | B6 | 30 releases newer than the window |
 | B7 | A one-to-four-hour video, with the minute starting past 30:00 |
 
