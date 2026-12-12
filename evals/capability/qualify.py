@@ -100,6 +100,35 @@ def needs_manual(snap: Data) -> bool:
     )
 
 
+# Benchmark 3's R1 block rule: at least half of a block's eight-word runs are missing from the
+# plain HTML. A block cut mid-word has up to 14 boundary runs the plain HTML cannot match, so
+# "any run missing" admitted server-rendered blocks once the page-wide test was dropped.
+BLOCK_JS_SHARE = 0.5
+
+
+def _javascript_blocks(
+    text: str, plain_text: str, blocks: list[tuple[int, str]], recipe: Data
+) -> list[tuple[int, str]]:
+    plain = set(runs(plain_text))
+    if recipe.get("js_rule") == "block":
+        # Benchmark 3: a fact the plain HTML does not carry; the rest may be server-rendered.
+        if len(text) < 1000:
+            raise Reject("short rendered page")
+        kept = []
+        for i, block in blocks:
+            seq = runs(block)
+            missing = sum(run not in plain for run in seq)
+            if len(seq) >= 8 and missing >= BLOCK_JS_SHARE * len(seq):
+                kept.append((i, block))
+    else:
+        if not javascript(text, plain_text):
+            raise Reject("plain HTML contains browser text")
+        kept = [(i, b) for i, b in blocks if any(run not in plain for run in runs(b))]
+    if not kept:
+        raise Reject("no JS-only block")
+    return kept
+
+
 def visible(row: str, snap: Data, rng: random.Random, recipe: Data) -> Data:
     text = snap["text"]
     blocks = chunks(text)
@@ -129,12 +158,7 @@ def visible(row: str, snap: Data, rng: random.Random, recipe: Data) -> Data:
     if row == "B4" and "offset" not in recipe and len(text) < 200_000:
         raise Reject("short page")
     if row == "B1" and "offset" not in recipe:
-        if not javascript(text, snap["plain"]):
-            raise Reject("plain HTML contains browser text")
-        plain = set(runs(snap["plain"]))
-        blocks = [(i, b) for i, b in blocks if any(run not in plain for run in runs(b))]
-        if not blocks:
-            raise Reject("no JS-only block")
+        blocks = _javascript_blocks(text, snap["plain"], blocks, recipe)
     if "offset" not in recipe:
         recipe["offset"] = rng.randrange(len(text)) if row == "B4" else rng.choice(blocks)[0]
     pos = recipe["offset"]

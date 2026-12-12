@@ -368,6 +368,8 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
         source.page_view = capture_page
         # The gold window observes the rendered pages a person would otherwise be asked to.
         source.gold_observes = True
+        # R1's fact must be JavaScript-only, not its whole page (PROTOCOL-3, R1).
+        source.js_block_rule = True
     if args.design == "b3-first":
         # Six shop questions come from six retailers, not two.
         source.shop_per_retailer = 1

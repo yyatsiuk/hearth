@@ -66,7 +66,7 @@ def visible(row: str, snap: Data, rng: random.Random, recipe: Data) -> Data:
         _deep_code(snap, rng, recipe)
     fresh = "offset" not in recipe
     data = qualify.visible(row, snap, rng, recipe)
-    if row == "B1" and fresh:
+    if row == "B1" and fresh and recipe.get("js_rule") != "block":
         shared, total = qualify.shared_runs(snap["text"], snap["plain"])
         if len(snap["text"]) < JS_MIN_RENDERED_CHARS or not total or shared / total > JS_MAX_SHARE:
             raise Reject("plain HTML shares browser text")
