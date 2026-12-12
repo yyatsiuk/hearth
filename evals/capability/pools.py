@@ -243,13 +243,14 @@ class LiveSource:
     def _archive_order(self, order: list[int]) -> None:
         self.freeze.add("archive-order.json", json.dumps(order).encode())
 
-    def _shop_page(self, candidate: Candidate, url: str, rng: random.Random) -> Data:
+    def _shop_page(self, candidate: Candidate, url: str, rng: random.Random, recipe: Data) -> Data:
         if self.page_view is None:
             raise Reject("bench capture is not wired")
         view = self.page_view(url)
         if view.visitor_check:
             raise Reject("visitor check")
-        chosen = choose(view, rng)
+        chosen = choose(view, rng, label=recipe.get("spec_label"))
+        recipe["spec_label"] = chosen.label
         data: Data = {
             "blocks": [chosen.value],
             "question": chosen.question,
@@ -264,19 +265,25 @@ class LiveSource:
             data["price_unavailable"] = True
         return data
 
-    def _refusing(self, url: str, rng: random.Random, recipe: Data) -> Data:
-        try:
-            snap = self._automated(url)
-        except TooManyRequests:
-            # A 429 to the automated reader's first request is a refusal, not our quota.
-            snap = {"text": "", "status": 429, "url": url, "blocked": True}
-        rendered = str(snap.get("text") or "")
-        status = int(snap.get("status", 200))
-        if not snap.get("blocked") and not automated_blocked(rendered, status):
-            raise Reject("not a visitor check")
+    def _refusing(self, url: str, rng: random.Random, recipe: Data, *, fresh: bool = False) -> Data:
+        # The transport tests admit a page at draw time. Recheck only the frozen gold.
+        if not fresh:
+            try:
+                snap = self._automated(url)
+            except TooManyRequests:
+                # A 429 to the automated reader's first request is a refusal, not our quota.
+                snap = {"text": "", "status": 429, "url": url, "blocked": True}
+            rendered = str(snap.get("text") or "")
+            status = int(snap.get("status", 200))
+            if not snap.get("blocked") and not automated_blocked(rendered, status):
+                raise Reject("not a visitor check")
         if self.page_view is None:
             raise Reject("bench capture is not wired")
         text = gold_text(self.page_view(url))
+        data = qualify.visible("W2", {"text": text, "status": 200}, rng, recipe)
+        data["page_types"] = ["visitor check"]
+        if fresh:
+            return data
         plain = snap.get("plain")
         if not isinstance(plain, str):
             raise DownloadFailed("missing plain HTTP comparison")
@@ -294,11 +301,7 @@ class LiveSource:
         recipe.update(outcomes)
         # The answer is chosen later. The writer's literal-answer check sees both full texts.
         exclude = "\n".join(" ".join(s.split()) for s in (rendered, plain, snap.get("title", "")))
-        return qualify.visible("W2", {"text": text, "status": 200}, rng, recipe) | {
-            **outcomes,
-            "exclude": exclude,
-            "page_types": ["visitor check"],
-        }
+        return data | outcomes | {"exclude": exclude}
 
     def _automated(self, url: str) -> Data:
         try:
@@ -554,9 +557,9 @@ class LiveSource:
         if row == "W3":
             return self._wall(url, fresh)
         if row == "W1":
-            return self._shop_page(c, url, rng)
+            return self._shop_page(c, url, rng, recipe)
         if row == "W2":
-            return self._refusing(url, rng, recipe)
+            return self._refusing(url, rng, recipe, fresh=fresh)
         if recipe.get("manual_a"):
             return self._manual_a(row, url, rng, recipe, fresh, reason="recheck manual gold")
         if row == "B6":
@@ -864,6 +867,9 @@ class LiveSource:
         rec = json.loads((self.net.root / "recipes" / f"{ident}.json").read_text())
         if task["row"] != rec["row"] or task["url"] != rec["url"]:
             raise ValueError("frozen task and recipe disagree")
+        if rec["row"] == "W1" and "spec_label" not in rec["recipe"]:
+            # Older recipes kept the label only in the frozen task's locator.
+            rec["recipe"]["spec_label"] = task["locator"].removeprefix("spec ")
         self.check(rec["url"])
         with self.net.observing() as seen:
             data = self._evidence(

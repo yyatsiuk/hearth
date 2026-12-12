@@ -228,7 +228,7 @@ def decode_sitemap(body: bytes) -> str:
     return body.decode()
 
 
-def choose(page: PageView, rng: random.Random) -> ShopQuestion:
+def choose(page: PageView, rng: random.Random, *, label: str | None = None) -> ShopQuestion:
     if page.needs_zip:
         raise Reject("page asks for a ZIP")
     if page.needs_login:
@@ -238,10 +238,15 @@ def choose(page: PageView, rng: random.Random) -> ShopQuestion:
     if page.price_range or _ranged(page.price):
         raise Reject("price range")
     priced = bool(page.price and page.currency)
-    eligible = [row for row in page.specs if _spec_ok(row, page)]
-    if not eligible:
-        raise Reject("no specification row outside the url and title")
-    row = rng.choice(eligible)
+    if label is None:
+        eligible = [row for row in page.specs if _spec_ok(row, page)]
+        if not eligible:
+            raise Reject("no specification row outside the url and title")
+        label = rng.choice(eligible).label
+    matches = [row for row in page.specs if row.label == label]
+    if len(matches) != 1:
+        raise Reject("specification label missing or ambiguous")
+    row = matches[0]
     return ShopQuestion(
         label=row.label,
         value=row.value,

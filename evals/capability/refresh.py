@@ -450,6 +450,7 @@ def main() -> None:
     elif args.verb in {"finish", "tiebreak"}:
         _reread(args, tasks, parser)
     elif args.verb == "check":
+        from evals.capability.capture_bench import capture_page  # noqa: PLC0415 -- live command only
         from evals.capability.pools import LiveSource  # noqa: PLC0415 -- live command only
         from evals.capability.runtime import no_tools  # noqa: PLC0415 -- live command only
 
@@ -476,6 +477,7 @@ def main() -> None:
 
         def recapture(row: Record) -> Record:
             task = tasks[row["id"]]
+            source.page_view = capture_page if task.row in {"W1", "W2"} else None
             return check(
                 {task.id: task}, source.refresh, readers, args.runtime, args.phase, pauses=pauses
             )[0]
