@@ -105,7 +105,8 @@ def _source(gold: str, *, check: bool = False) -> tuple[LiveSource, list[str]]:
     opened: list[str] = []
     source._snap = lambda _url, _fresh, allow_missing=False: {"text": "Opinion | The long read"}
 
-    def _view(url: str) -> PageView:
+    def _view(url: str, *, follow: bool = False) -> PageView:
+        assert follow
         opened.append(url)
         return PageView(url, "t", (), None, None, text=gold, visitor_check=check)
 

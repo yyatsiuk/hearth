@@ -155,7 +155,7 @@ class LiveSource:
         self.as_of = self.index.day
         self.pending: Data = {}
         # The gold window and the logged-out Chromium reader. Tests replace either.
-        self.page_view: Callable[[str], PageView] | None = None
+        self.page_view: Callable[..., PageView] | None = None
         self.chromium: Callable[[str], Data] | None = None
         self.ocr: Callable[[Path], str] | None = None
         self._index_names: list[tuple[str, DocumentName]] = []
@@ -462,7 +462,7 @@ class LiveSource:
         if cause is None and self.page_view is not None:
             # Paywalls are drawn by the page's script, so a plain read rarely shows one. A
             # person's logged-out view decides (FT and The Economist on 2026-12-12).
-            view = self.page_view(url)
+            view = self.page_view(url, follow=True)
             if view.visitor_check:
                 raise Reject("visitor check")
             text = view.text
