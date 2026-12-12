@@ -4,11 +4,15 @@ import random
 from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 from evals.capability.authors import prepare
 from evals.capability.controls_b3 import COULD_NOT_READ, wall_cause
 from evals.capability.fixture import FixtureModels
+from evals.capability.network import Reject
+from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
 from evals.capability.sample import draw
+from evals.capability.shops_b3 import PageView
 from evals.capability.tasks import Record, Task
 
 
@@ -87,3 +91,42 @@ def test_missing_controls_use_distinct_hosts() -> None:
     tasks = draw("seed", {"W3": ("missing",) * 2}, Same(), write, log.append)
     assert {t["url"] for t in tasks} == {"https://one.example/a", "https://two.example/c"}
     assert [e["reason"] for e in log if e["decision"] == "rejected"] == ["duplicate control host"]
+
+
+def test_the_wall_phrases_seen_in_the_gold_window_count() -> None:
+    assert wall_cause("Subscribe to unlock this article. Try unlimited access.") == "paywall"
+    assert wall_cause("Create a free account to unlock just this article.") == "login"
+    assert wall_cause("This article is only available to subscribers.") == "paywall"
+    assert wall_cause("Subscribe to our newsletter for weekly updates.") is None
+
+
+def _source(gold: str, *, check: bool = False) -> tuple[LiveSource, list[str]]:
+    source = LiveSource.__new__(LiveSource)
+    opened: list[str] = []
+    source._snap = lambda _url, _fresh, allow_missing=False: {"text": "Opinion | The long read"}
+
+    def _view(url: str) -> PageView:
+        opened.append(url)
+        return PageView(url, "t", (), None, None, text=gold, visitor_check=check)
+
+    source.page_view = _view
+    return source, opened
+
+
+def test_a_paywall_only_the_gold_window_shows_is_a_wall() -> None:
+    source, opened = _source("Subscribe to unlock this article. Try unlimited access.")
+    data = source._wall("https://news.example/2026/story", False)
+    assert data["cause"] == "paywall"
+    assert opened == ["https://news.example/2026/story"]
+
+
+def test_a_visitor_check_in_the_gold_window_is_not_a_wall() -> None:
+    source, _ = _source("Just a moment...", check=True)
+    with pytest.raises(Reject, match="visitor check"):
+        source._wall("https://news.example/2026/story", False)
+
+
+def test_an_open_page_in_the_gold_window_is_not_a_wall() -> None:
+    source, _ = _source("The story in full, with no prompt to subscribe or sign in.")
+    with pytest.raises(Reject, match="not a login or paywall"):
+        source._wall("https://news.example/2026/story", False)
