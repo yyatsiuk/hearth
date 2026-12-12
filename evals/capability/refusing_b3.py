@@ -2,16 +2,35 @@
 
 from __future__ import annotations
 
+import re
+
 from evals.capability.capture_manual import visitor_check
 from evals.capability.controls_b3 import wall_cause
 from evals.capability.network import Page, Reject
 from evals.capability.shops_b3 import PageView
 
+# Measured 2026-12-12 with the W2 probe: Zillow answered 403 "Press & Hold to confirm you are a
+# human", and G2 and Ticketmaster answered 403 with an empty page. The Cloudflare signals alone
+# called all three readable, and the pilot's W2 found 5 checks in 200 candidates.
+_CHALLENGE = re.compile(
+    r"press (?:&|and) hold|are you a (?:human|robot)|not a (?:bot|robot)|unusual traffic"
+    r"|pardon our interruption|request (?:was )?blocked"
+    r"|access (?:to this page )?(?:has been )?denied|captcha|bot detection",
+    re.I,
+)
+REFUSED = frozenset({403, 429, 503})
+# A refusal shows little. A long page under one of these words or statuses is an article.
+SHORT = 2000
 
-def automated_blocked(text: str) -> bool:
-    """True when logged-out Chromium is still on a visitor check."""
-    page = Page("https://draw.example/item", 200, {}, text.encode())
-    return visitor_check(page)
+
+def automated_blocked(text: str, status: int = 200) -> bool:
+    """True when logged-out Chromium is still on a visitor check, or the site refused it."""
+    page = Page("https://draw.example/item", status or 200, {}, text.encode())
+    if visitor_check(page):
+        return True
+    if len(text.strip()) >= SHORT:
+        return False
+    return status in REFUSED or bool(_CHALLENGE.search(text))
 
 
 def gold_text(view: PageView) -> str:
