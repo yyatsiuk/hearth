@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 from evals.capability import capture, network, sample
-from evals.capability.draw_pauses import KEPT_FAILING, DownloadPauses
+from evals.capability.draw_pauses import B3_PAUSES, B3_SPAN, KEPT_FAILING, DownloadPauses
 from evals.capability.network import (
     DownloadFailed,
     Network,
@@ -448,3 +448,24 @@ def test_no_connection_anywhere_is_still_a_pause(
     offline.setattr(network, "reachable", lambda _ip, _port: False)
     with pytest.raises(DownloadFailed, match="pause and retry"):
         data_file(Network(tmp_path, Rules((), frozenset())), FLAKY, False)
+
+
+def test_the_b3_first_rule_rejects_after_two_pauses_ten_minutes_apart(tmp_path: Path) -> None:
+    now = [datetime(2026, 12, 12, 19, 37, tzinfo=UTC)]
+    pauses = DownloadPauses(
+        tmp_path / "draw-pauses.jsonl", lambda: now[0], least=B3_PAUSES, span=B3_SPAN
+    )
+    event = {
+        "row": "R1",
+        "ordinal": 1,
+        "attempt": 56,
+        "pool": "js",
+        "source_url": "https://a.test/",
+    }
+    assert not pauses.exhausted(event, "page answered HTTP 429")
+    now[0] += timedelta(minutes=9)
+    assert not pauses.exhausted(event, "page answered HTTP 429")
+    now[0] += timedelta(minutes=1)
+    assert pauses.exhausted(event, "page answered HTTP 429")
+    assert pauses.reason == "download kept failing for 10 minutes"
+    assert DownloadPauses(tmp_path / "other.jsonl").reason == KEPT_FAILING
