@@ -20,7 +20,7 @@ from evals.capability.fixture import FixtureModels
 from evals.capability.grade_model import decide
 from evals.capability.network import Reject
 from evals.capability.pools_index import Candidate
-from evals.capability.sample import draw
+from evals.capability.sample import _attempt_cap, draw
 from evals.capability.tasks import Record, Task
 from pypdf import PdfWriter
 
@@ -266,3 +266,8 @@ def test_an_index_name_beats_pdf_metadata() -> None:
     assert document_name(filled, bare) == DocumentName("Tile notes", "Example Press", "1999")
     partial = Candidate("https://reports.example/3.pdf", "pdf", "", "", "Index title", "", "2001")
     assert document_name(pdf, partial) == DocumentName("Index title", "Word", "2001")
+
+
+def test_w2_gets_a_longer_attempt_cap_than_the_other_rows() -> None:
+    assert _attempt_cap("W2") == 400
+    assert _attempt_cap("W1") == _attempt_cap("R1") == 200
