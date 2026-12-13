@@ -15,12 +15,15 @@ script navigates the gold tab itself, and the tab returns to about:blank after e
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -312,11 +315,30 @@ GOLD_PACE_S = 15.0
 _LAST_READ: dict[str, float] = {}
 
 
+# Draws run in parallel processes share the one capbench-gold window: one read at a time.
+WINDOW_LOCK = Path(
+    os.environ.get("CAPBENCH_GOLD_LOCK", Path.home() / ".hearth-bench" / "capability" / "gold.lock")
+)
+
+
+@contextmanager
+def window_lock(path: Path = WINDOW_LOCK) -> Iterator[None]:
+    """Hold the gold window across processes until the read ends."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def capture_page(url: str, *, follow: bool = False) -> PageView:
     """The draw's capture. Tests call read_page with a stand-in runner instead."""
     require_only_gold(CHROME)
     pace(urlsplit(url).hostname or "")
-    return read_page(url, osascript, follow=follow)
+    with window_lock():
+        return read_page(url, osascript, follow=follow)
 
 
 def pace(
