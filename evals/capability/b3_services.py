@@ -6,13 +6,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from evals.capability.b3_home import restore_clean
-from evals.capability.commands import Pins, hearth_stdio
+from evals.capability.commands import B3_CC_HEARTH, Pins, hearth_stdio
 from evals.capability.crawl4ai import running
 from evals.capability.mcp_bridge import MCP_ALIAS, StdioSpec, relay_plan, serve
 from evals.capability.playwright_arm import extension_argv, extension_env, profile_directory
 
-HEARTH = frozenset({"cc_hearth3", "cc_hearth_public", "cx_hearth3", "gk_hearth"})
-BRIDGE = frozenset({"cc_hearth3", "cc_hearth_public", "cc_playwright_ext"})
+HEARTH = frozenset({*B3_CC_HEARTH, "cx_hearth3", "gk_hearth"})
+BRIDGE = frozenset({*B3_CC_HEARTH, "cc_playwright_ext"})
 Docker = Callable[..., str]
 
 
@@ -42,7 +42,7 @@ def lease_of(network: str) -> str:
 
 def _spec(arm: str, runtime: Path, home: Path, local_state: Path | None) -> StdioSpec:
     if arm != "cc_playwright_ext":
-        return hearth_stdio(runtime, home, connected=arm == "cc_hearth3")
+        return hearth_stdio(runtime, home, connected=arm in {"cc_hearth3", "cc_hearth_added"})
     if local_state is None:
         raise ValueError("Playwright extension needs Chrome Local State")
     argv = extension_argv(profile_directory(local_state))

@@ -8,6 +8,7 @@ from evals.capability.invalid import InvalidRun
 REQUIRED: dict[str, tuple[str, ...]] = {
     "cc_default": (),
     "cc_hearth3": ("hearth",),
+    "cc_hearth_added": ("hearth",),
     "cc_hearth_public": ("hearth",),
     "cc_wigolo": ("wigolo",),
     "cc_playwright": ("playwright",),

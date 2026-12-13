@@ -4,12 +4,12 @@ import json
 import re
 from pathlib import Path
 
-from evals.capability.commands import CC, Pins
+from evals.capability.commands import B3_CC_HEARTH, CC, Pins
 from evals.capability.container_lease import LABEL
 from evals.capability.containers import PROXY, shell_flags
 from evals.capability.playwright_arm import playwright_launch_args
 
-_HOST_ARMS = frozenset({"cc_hearth3", "cc_hearth_public", "cc_playwright_ext", "cc_crawl4ai"})
+_HOST_ARMS = frozenset({*B3_CC_HEARTH, "cc_playwright_ext", "cc_crawl4ai"})
 _PROXY_BYPASS = "capbench-mcp,capbench-crawl4ai"
 
 
@@ -47,7 +47,7 @@ def _bridge_url(pins: Pins) -> str:
 def _servers(arm: str, pins: Pins) -> dict[str, object]:
     if arm == "cc_default":
         return {}
-    if arm in {"cc_hearth3", "cc_hearth_public"}:
+    if arm in B3_CC_HEARTH:
         return {"hearth": {"type": "http", "url": _bridge_url(pins)}}
     if arm == "cc_playwright_ext":
         return {"playwright": {"type": "http", "url": _bridge_url(pins)}}
@@ -113,9 +113,8 @@ def claude_docker(arm: str, pins: Pins, prompt: str, shared: Path | None) -> lis
         _image(arm, pins),
         *CC,
         "--tools",
-        # A tool arm reads the web only through its tool, as in benchmark 1: with the built-in
-        # fetch beside it, the agent mostly never called the tool (first scored set, R1).
-        "default" if arm == "cc_default" else "Read",
+        # Keep built-ins for the installation comparison. The other arms isolate each reader.
+        "default" if arm in {"cc_default", "cc_hearth_added"} else "Read",
         "--permission-mode",
         "auto",
         *_mcp_flags(arm, _servers(arm, pins), pins),

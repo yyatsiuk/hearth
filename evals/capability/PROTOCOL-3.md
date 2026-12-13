@@ -87,12 +87,13 @@ All arms get the same instruction as PROTOCOL.md, a clean config home, an empty 
 
 Every Claude arm also carries the benchmark 1 runner flags `--setting-sources "" --disable-slash-commands --strict-mcp-config --no-session-persistence --verbose --output-format stream-json --model claude-sonnet-5-5 --max-turns 25`. The model is pinned. The label is "default tools and permissions, model pinned". The literal default model on the owner's plan is not this one. Each run also spends Haiku tokens on WebFetch page digests; they are counted separately.
 
-Every Claude tool arm (hearth, hearth public, wigolo, Playwright, Crawl4AI) runs with `--tools Read`: it reads the web only through its own tool, as in benchmarks 1 and 2. `cc_default` keeps `--tools default`. Changed 2026-12-12 before any valid tool-arm run: with the built-in fetch beside it, the agent called its tool in 1 of 4 hearth runs and 0 of 4 Playwright and Crawl4AI runs on R1, so the arms measured the built-in fetch. Codex's hearth arm already has no live fetch besides hearth. Grok's built-in web tools stay, a labelled limit.
+The Claude arms that isolate a reader (hearth, hearth public, wigolo, Playwright, Crawl4AI) run with `--tools Read`. Only `cc_default` and `cc_hearth_added` keep `--tools default`. The reader comparison changed on 2026-12-12 before any valid tool-arm run. With the built-in fetch available, the agent called its tool in 1 of 4 hearth runs and 0 of 4 Playwright and Crawl4AI runs on R1. Codex's hearth arm already has no live fetch besides hearth. Grok's built-in web tools stay, a labelled limit.
 
 | Arm | Command | Runs on |
 |---|---|---|
 | `cc_default` | `claude -p --tools default --permission-mode auto`. No MCP server. No `--allowedTools`. | all 360 |
-| `cc_hearth` | `cc_default` with `--tools Read` (no built-in fetch, search or shell) plus the hearth MCP server, five `core` tools, `--allowedTools mcp__hearth__*`. Any-site connected browser on, attached to the `capbench` profile. Paid fallback off. Machine policy file passed through. | all 360 |
+| `cc_hearth` (runner name `cc_hearth3`) | `cc_default` with `--tools Read` (no built-in fetch, search or shell) plus the hearth MCP server, five `core` tools, `--allowedTools mcp__hearth__*`. Any-site connected browser on, attached to the `capbench` profile. Paid fallback off. Machine policy file passed through. | all 360 |
+| `cc_hearth_added` | `cc_default` (`--tools default --permission-mode auto`, including WebFetch, WebSearch and Bash) plus the same connected hearth MCP server, bridge, relay and `--allowedTools mcp__hearth__*` as `cc_hearth3`. Paired with `cc_default` to measure the benefit of installing hearth. | all 360, pass 1 only |
 | `cc_hearth_public` | `cc_hearth` with the connected browser off, which is hearth's shipped default. | W1 and W2 (90) |
 | `cc_wigolo` | `cc_default` plus wigolo 0.3.6, a separate process inside the container, never vendored. `WIGOLO_STEALTH=off` (its default is `auto`, a labelled deviation) and `WIGOLO_TLS_TIER=off` (its default). `WIGOLO_STEALTH_DRIVER` stays at its default, plain Playwright; patchright is an optional dependency that this setting never selects. The argv is the slot `wigolo_argv`, fixed at the pilot from that version's Claude Code quick start. | same 190 as `cc_playwright` |
 | `cc_playwright` | `cc_default` plus `@playwright/mcp`. Default launch (its own browser) on R and T. `--extension` attached to `capbench` on W. | first 15 of each R and T row, first 30 of W1, first 15 of W2, first 10 of W3 (190) |
@@ -118,16 +119,16 @@ Record classifier denials on every `cc_default` run. Pre-register tool and skill
 
 | Block | Runs |
 |---|---:|
-| `cc_default` and `cc_hearth`, 360 tasks | 720 |
+| `cc_default`, `cc_hearth` and `cc_hearth_added`, 360 tasks each | 1,080 |
 | `cc_wigolo`, `cc_playwright` and `cc_crawl4ai`, 190 tasks each | 570 |
 | `cc_hearth_public` on W1 and W2 | 90 |
-| Repeat of the Claude pair on a later day, first 10 tasks of each row | 240 |
-| Claude total before the price prompts | 1,620 |
+| Repeat of `cc_default` and `cc_hearth` on a later day, first 10 tasks of each row | 240 |
+| Claude total before the price prompts | 1,980 |
 | Price prompts: `cc_default`, `cc_hearth`, `cc_playwright`, 60 W1 pages | 180 |
 | Grok pair, 120 tasks | 240 |
 | Codex pair, 48 tasks | 96 |
 
-Price prompts are a second prompt on the same page and are not part of the 1,620.
+Price prompts are a second prompt on the same page and are not part of the 1,980.
 
 Codex may need two weekly windows for 96 runs. Grok is paced 20 seconds apart. Other spacing follows PROTOCOL.md: one task and one lane at a time, at least 20 seconds between arms and 21 seconds between hearth searches. No Firecrawl fallback, no paid search, no proxies.
 

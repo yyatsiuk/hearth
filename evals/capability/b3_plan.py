@@ -42,7 +42,7 @@ def arms_for(task: BenchTask, number: int) -> list[str]:
         return ["cc_default", "cc_hearth3"] if task.index <= 10 else []
     if number != 1:
         raise ValueError("unknown pass")
-    arms = ["cc_default", "cc_hearth3"]
+    arms = ["cc_default", "cc_hearth3", "cc_hearth_added"]
     if task.row in {"W1", "W2"}:
         arms.append("cc_hearth_public")
     if task.index <= _limit(task.row):

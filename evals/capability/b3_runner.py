@@ -13,7 +13,7 @@ from pathlib import Path
 from evals.capability import b3_canary, containers
 from evals.capability.b3_codex import require_effort
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks, plan
-from evals.capability.b3_services import Service, arm_services
+from evals.capability.b3_services import BRIDGE, Service, arm_services
 from evals.capability.commands import B3_ARMS, PROMPT, Pins, command
 from evals.capability.container_lease import docker
 from evals.capability.invalid import InvalidRun, StopPass, record
@@ -23,8 +23,6 @@ from evals.capability.runner import exhausted, pause_between_runs, stop_own
 from evals.capability.runtime import load_pins, measure
 
 Measure = Callable[..., dict[str, object]]
-
-_HOST = frozenset({"cc_hearth3", "cc_hearth_public", "cc_playwright_ext"})
 
 
 def mask(argv: list[str], *secrets: str) -> list[str]:
@@ -40,7 +38,7 @@ def mask(argv: list[str], *secrets: str) -> list[str]:
 
 def _pins_for(arm: str, pins: Pins) -> Pins:
     current = pins
-    if arm in _HOST and not current.mcp_url:
+    if arm in BRIDGE and not current.mcp_url:
         current = replace(current, mcp_url="http://capbench-mcp:9/mcp")
     if arm == "cc_crawl4ai" and not current.mcp_config:
         current = replace(
