@@ -189,3 +189,49 @@ def test_a_429_to_the_automated_reader_is_a_refusal_that_opens_the_gold_window()
     with pytest.raises(Reject, match="ordinary browser"):
         source._refusing("https://draw.example/item", random.Random(0), {})
     assert opened == ["https://draw.example/item"]
+
+
+def _plain_source(page: Page | Exception) -> tuple[LiveSource, list[str]]:
+    source = LiveSource.__new__(LiveSource)
+    source.w2_plain_first = True
+    rendered: list[str] = []
+
+    def get(url: str) -> Page:
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+    source.net = Mock(get=get)
+    source.chromium = lambda url: (
+        rendered.append(url)
+        or {
+            "status": 403,
+            "text": "",
+            "plain_status": 200,
+            "plain": "",
+        }
+    )
+    source.page_view = lambda _url: _view("The bolt is grade 8 and the length is 40 mm.")
+    return source, rendered
+
+
+def test_w2_rejects_a_page_plain_http_reads_without_rendering_it() -> None:
+    article = "<p>" + "The bolt is grade 8 and the length is 40 mm. " * 80 + "</p>"
+    source, rendered = _plain_source(Page(CHECK.url, 200, {}, article.encode()))
+    with pytest.raises(Reject, match="plain HTTP reads the page"):
+        source._refusing(CHECK.url, random.Random(0), {})
+    assert rendered == []
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        Page("https://draw.example/item", 403, {}, b"<p>Access denied</p>"),
+        Page("https://draw.example/item", 200, {}, b"<p>Please verify you are a human</p>"),
+        DownloadFailed("transfer stalled"),
+    ],
+)
+def test_w2_renders_when_plain_http_is_refused_or_short(page: Page | Exception) -> None:
+    source, rendered = _plain_source(page)
+    source._refusing("https://draw.example/item", random.Random(0), {})
+    assert rendered == ["https://draw.example/item"]
