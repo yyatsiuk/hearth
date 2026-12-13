@@ -441,6 +441,29 @@ def test_a_host_that_takes_no_connection_while_the_internet_answers_is_rejected(
         data_file(Network(tmp_path, Rules((), frozenset())), FLAKY, False)
 
 
+@pytest.mark.parametrize("code", [28, 56])  # timeout, failed receive
+def test_benchmark_3_rejects_a_failed_transfer_while_the_internet_answers(
+    tmp_path: Path, offline: pytest.MonkeyPatch, code: int
+) -> None:
+    offline.setattr(network.subprocess, "run", _curl_exit(code))
+    offline.setattr(network, "reachable", lambda _ip, _port: True)
+    net = Network(tmp_path, Rules((), frozenset()))
+    net.online_failure_rejects = True
+    with pytest.raises(Reject, match=f"transfer failed while online \\(curl exit {code}\\)"):
+        data_file(net, FLAKY, False)
+
+
+def test_benchmark_3_still_pauses_when_the_internet_is_down(
+    tmp_path: Path, offline: pytest.MonkeyPatch
+) -> None:
+    offline.setattr(network.subprocess, "run", _curl_exit(28))
+    offline.setattr(network, "reachable", lambda _ip, _port: False)
+    net = Network(tmp_path, Rules((), frozenset()))
+    net.online_failure_rejects = True
+    with pytest.raises(DownloadFailed, match="pause and retry"):
+        data_file(net, FLAKY, False)
+
+
 def test_no_connection_anywhere_is_still_a_pause(
     tmp_path: Path, offline: pytest.MonkeyPatch
 ) -> None:

@@ -316,6 +316,9 @@ class Network:
         self._held: list[list[tuple[Path, Path, Page, datetime]]] = []
         # Fetch times of the replies, renders and files read inside observing() blocks.
         self._observers: list[list[datetime]] = []
+        # Benchmark 3: a transfer that fails while the internet answers is this host's failure,
+        # so the candidate is rejected instead of paused. Set by the draw.
+        self.online_failure_rejects = False
 
     @contextlib.contextmanager
     def observing(self) -> Iterator[list[datetime]]:
@@ -564,6 +567,11 @@ class Network:
                 # The host takes no connection while the internet answers: a dead site, not a
                 # pause. yuka.dev stalled the overnight pilot this way (2026-12-11).
                 raise Reject("host unreachable")
+            if proc.returncode and self.online_failure_rejects and reachable(*ONLINE_PROBE):
+                # One stalled data file held a whole draw part in pauses for 15 of 16 minutes
+                # (2026-12-12): the rejection rule needs two pauses 10 minutes apart. A transfer
+                # that fails while the internet answers says nothing about our network.
+                raise Reject(f"transfer failed while online (curl exit {proc.returncode})")
             if proc.returncode:
                 # Any curl failure, its timeout (exit 28) included.
                 raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")

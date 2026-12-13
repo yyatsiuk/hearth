@@ -409,6 +409,8 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
         source.w2_plain_first = True
     if args.design in {"b3", "b3-first"}:
         source.translated_429_rejects = True
+        # A failed transfer while the internet answers rejects the candidate (PROTOCOL-3, draw).
+        source.net.online_failure_rejects = True
         # The first scored draw's second retailer showed no specification row on any of 47
         # pages (2026-12-12), and four more retailers did the same. A retailer gets 12 tries.
         # In the first set, retailers the journal already tried keep the 47 they were drawn under.
