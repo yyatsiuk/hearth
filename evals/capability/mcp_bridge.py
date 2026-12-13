@@ -31,6 +31,7 @@ import socket, sys, threading
 port = int(sys.argv[1])
 host = sys.argv[2] if len(sys.argv) > 2 else "host.docker.internal"
 target = int(sys.argv[3]) if len(sys.argv) > 3 else port
+connect_s = float(sys.argv[4]) if len(sys.argv) > 4 else 10.0
 
 def copy(src, dst):
     try:
@@ -47,10 +48,13 @@ def copy(src, dst):
 
 def handle(client):
     try:
-        remote = socket.create_connection((host, target), timeout=10)
+        remote = socket.create_connection((host, target), timeout=connect_s)
     except OSError:
         client.close()
         return
+    # The timeout bounds the connect only. Left on the socket, it cut every reply slower than
+    # 10 s (a rendered page, a long PDF) and the client saw ECONNRESET.
+    remote.settimeout(None)
     with client, remote:
         left = threading.Thread(target=copy, args=(client, remote))
         right = threading.Thread(target=copy, args=(remote, client))
