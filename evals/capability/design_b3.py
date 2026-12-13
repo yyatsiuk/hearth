@@ -76,7 +76,10 @@ B3_FIRST = {
     "R4": ("csv", "xlsx"),
     "R8": ("video-long",) * 4,
     "W1": ("shop",) * 6,
-    "W2": ("docs", "shared", "tranco") * 2,
+    # Documentation pages gave no visitor check in 68 candidates of the first scored draw
+    # (2026-12-12), against a 200-attempt row cap. The first set draws W2 from shared pages
+    # and Tranco only; no arm had run, so the change follows yield, not results.
+    "W2": ("shared", "tranco") * 3,
     "W3": ("missing",) * 2,
 }
 
