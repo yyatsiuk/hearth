@@ -199,7 +199,9 @@ def hearth_server(runtime: Path, home: Path, *, connected: bool) -> dict[str, ob
         "env": {
             **env,
             "HEARTH_CONNECTED_BROWSER__ALLOW_MCP": flag,
-            "HEARTH_CONNECTED_ANY_SITE__ENABLED": flag,
+            # A strict boolean refuses the text "true", and hearth then cannot start its daemon.
+            # The section as JSON decodes to a real boolean.
+            "HEARTH_CONNECTED_ANY_SITE": json.dumps({"enabled": connected}),
         },
     }
 
