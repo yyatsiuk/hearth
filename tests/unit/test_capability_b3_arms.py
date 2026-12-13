@@ -53,7 +53,9 @@ def test_claude_arms_use_auto_mode_in_the_benchmark_container(arm, monkeypatch):
     argv = _argv(arm)
     assert argv[0] == "docker"
     assert "--permission-mode" in argv and argv[argv.index("--permission-mode") + 1] == "auto"
-    assert "--tools" in argv and argv[argv.index("--tools") + 1] == "default"
+    # Default keeps Claude Code's built-in tools; a tool arm reads the web only through its tool.
+    tools = argv[argv.index("--tools") + 1]
+    assert tools == ("default" if arm == "cc_default" else "Read")
     assert "--max-turns" in argv and argv[argv.index("--max-turns") + 1] == "25"
     assert SONNET in argv
     assert argv[-1] == PROMPT
@@ -84,7 +86,7 @@ def _comparable(argv: list[str]) -> list[str]:
     index = 0
     while index < len(argv):
         arg = argv[index]
-        if arg in {"--allowedTools", "--mcp-config", "--env-file", "--mount"}:
+        if arg in {"--allowedTools", "--mcp-config", "--env-file", "--mount", "--tools"}:
             index += 2
             continue
         if arg.startswith(("--env=NO_PROXY=", "--env=no_proxy=")):
