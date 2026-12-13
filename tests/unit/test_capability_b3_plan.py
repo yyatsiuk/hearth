@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 from evals.capability import sample
+from evals.capability.b3_plan import arms_for, number_tasks
 from evals.capability.design_b3 import (
     B3,
     B3_FIRST,
@@ -56,6 +57,21 @@ def test_b3_rows_sizes_and_labels() -> None:
     assert LABELS["W1"] == "Shop product pages"
     assert LABELS["W3"] == "Unreadable pages"
     assert set(LABELS) == set(B3)
+
+
+def test_hearth_added_runs_once_on_every_first_pass_task_and_never_repeats() -> None:
+    tasks = number_tasks(
+        [
+            (f"{row}-{i:02d}", row, "q")
+            for row, frames in B3.items()
+            for i in range(1, len(frames) + 1)
+        ]
+    )
+    for task in tasks:
+        first = arms_for(task, 1)
+        assert first.count("cc_hearth_added") == first.count("cc_hearth3") == 1
+        assert first.count("cc_default") == 1
+        assert arms_for(task, 2) == (["cc_default", "cc_hearth3"] if task.index <= 10 else [])
 
 
 def test_reused_rows_keep_benchmark_2_very_hard_families() -> None:

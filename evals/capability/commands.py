@@ -1,4 +1,4 @@
-"""Argument vectors shared by pre-freeze probes, dry runs, and the five arms."""
+"""Argument vectors shared by pre-freeze probes, dry runs, and benchmark arms."""
 
 import json
 import re
@@ -17,10 +17,10 @@ from evals.capability.playwright_arm import (  # noqa: F401 -- re-exported for a
 )
 
 ARMS = ("cc_builtin", "cc_hearth", "cc_shell", "cx_builtin", "cx_hearth")
+B3_CC_HEARTH = ("cc_hearth3", "cc_hearth_added", "cc_hearth_public")
 B3_ARMS = (
     "cc_default",
-    "cc_hearth3",
-    "cc_hearth_public",
+    *B3_CC_HEARTH,
     "cc_wigolo",
     "cc_playwright",
     "cc_playwright_ext",

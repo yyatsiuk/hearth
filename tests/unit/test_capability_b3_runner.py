@@ -3,7 +3,7 @@
 import json
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from functools import partial
 from pathlib import Path
 
@@ -22,7 +22,7 @@ from evals.capability.commands import B3_ARMS, Pins, command
 from evals.capability.containers import PROXY
 from evals.capability.invalid import InvalidRun
 from evals.capability.isolation import Session
-from evals.capability.mcp_bridge import Endpoint
+from evals.capability.mcp_bridge import Endpoint, StdioSpec
 from evals.capability.playwright_arm import profile_directory
 from evals.capability.tasks import read_jsonl
 
@@ -58,13 +58,15 @@ def test_w_draw_alternates_which_browser_arm_goes_first() -> None:
     assert even.index("cc_hearth3") < even.index("cc_playwright_ext")
     assert odd.index("cc_playwright_ext") < odd.index("cc_hearth3")
     late = arms_for(BenchTask("R1-99", "R1", "q", 9, 99), 1)
-    assert late == ["cc_default", "cc_hearth3"]
+    assert late == ["cc_default", "cc_hearth3", "cc_hearth_added"]
 
 
 def test_missing_mcp_server_is_a_harness_invalid_run() -> None:
-    with pytest.raises(InvalidRun, match="not connected") as raised:
-        require_connected("cc_hearth3", {"catalog": {"servers": []}})
-    assert raised.value.cause == "harness"
+    for arm in ("cc_hearth3", "cc_hearth_added"):
+        with pytest.raises(InvalidRun, match="not connected") as raised:
+            require_connected(arm, {"catalog": {"servers": []}})
+        assert raised.value.cause == "harness"
+        require_connected(arm, {"catalog": {"servers": ["hearth"]}})
     require_connected("cx_hearth3", {"catalog": {"servers": ["mcp__hearth"]}})
     with pytest.raises(InvalidRun, match="cc_default"):
         require_connected("cc_default", {"catalog": {"servers": ["hearth"]}})
@@ -88,7 +90,8 @@ def test_dry_run_prints_every_arm_and_masks_the_secret() -> None:
         assert arm in text
 
 
-def test_hearth_service_restores_the_home_and_starts_the_relay(tmp_path: Path) -> None:
+@pytest.mark.parametrize("arm", ["cc_hearth3", "cc_hearth_added"])
+def test_hearth_service_restores_the_home_and_starts_the_relay(tmp_path: Path, arm: str) -> None:
     home = tmp_path / "home"
     home.mkdir()
     (home / "config.toml").write_text("clean")
@@ -98,10 +101,15 @@ def test_hearth_service_restores_the_home_and_starts_the_relay(tmp_path: Path) -
     stopped: list[Path] = []
     calls: list[tuple[str, ...]] = []
 
+    def connected_bridge(spec: StdioSpec) -> AbstractContextManager[Endpoint]:
+        assert spec.env["HEARTH_CONNECTED_BROWSER__ALLOW_MCP"] == "true"
+        assert json.loads(spec.env["HEARTH_CONNECTED_ANY_SITE"]) == {"enabled": True}
+        return _bridge(spec)
+
     with arm_services(
-        Service("cc_hearth3", PINS, Path("/bench/runtime"), home, tmp_path / "work", snap),
+        Service(arm, PINS, Path("/bench/runtime"), home, tmp_path / "work", snap),
         run=lambda *args: calls.append(args) or "",
-        bridge=_bridge,
+        bridge=connected_bridge,
         stop=stopped.append,
     ) as ready:
         assert ready.pins.mcp_url == "http://capbench-mcp:9/mcp"
@@ -114,6 +122,7 @@ def test_probe_sends_container_browsers_through_the_egress_proxy(tmp_path: Path)
     env = tmp_path / "crawl4ai.env"
     env.write_text("CRAWL4AI_API_TOKEN=not-in-argv\n")
     commands = probe_commands("sha256:" + "ab" * 32, "capbench-shell-" + "cd" * 16, str(env))
+    assert commands["cc_hearth_added"] == commands["cc_hearth3"]
     browser = " ".join(commands["cc_playwright"])
     assert PROXY in browser and "example.com" in browser
     crawl = " ".join(commands["cc_crawl4ai"])
@@ -152,7 +161,7 @@ def test_grok_run_stops_after_the_tool_cap(tmp_path: Path) -> None:
 
 
 @contextmanager
-def _bridge(_spec: object):
+def _bridge(_spec: object) -> Iterator[Endpoint]:
     yield Endpoint(9, "http://127.0.0.1:9/mcp", "http://capbench-mcp:9/mcp")
 
 
@@ -172,11 +181,11 @@ def test_invalid_run_is_journaled_and_a_third_failure_is_exhausted(tmp_path: Pat
     job = Job(task, Path("/bench/runtime"), home, PINS, batch, snap, 1)
     run_task(job, run=lambda *_args: "", measure_fn=fail, stop=lambda _path: None, bridge=_bridge)
     journal = (batch / "invalid-runs.jsonl").read_text()
-    assert journal.count("inventory") == 4
+    assert journal.count("inventory") == 6
     assert not (batch / "runs.jsonl").exists()
     run_task(job, run=lambda *_args: "", measure_fn=fail, stop=lambda _path: None, bridge=_bridge)
     saved = [json.loads(line) for line in (batch / "runs.jsonl").read_text().splitlines()]
-    assert {row["arm"] for row in saved} == {"cc_default", "cc_hearth3"}
+    assert {row["arm"] for row in saved} == {"cc_default", "cc_hearth3", "cc_hearth_added"}
     assert all(row["failure_cause"] == "invalid_exhausted" for row in saved)
 
 
@@ -260,6 +269,7 @@ def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
     assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == [
         "cc_default",
         "cc_hearth3",
+        "cc_hearth_added",
         "cc_wigolo",
         "cc_playwright",
         "cc_crawl4ai",
@@ -364,5 +374,5 @@ def test_a_finished_run_is_not_run_again(tmp_path: Path) -> None:
         assert not run_task(
             job, run=lambda *_a: "", measure_fn=measure, stop=lambda _p: None, bridge=_bridge
         )
-    assert calls == ["cc_default", "cc_hearth3"]
-    assert len(read_jsonl(job.batch / "runs.jsonl")) == 2
+    assert calls == ["cc_default", "cc_hearth3", "cc_hearth_added"]
+    assert len(read_jsonl(job.batch / "runs.jsonl")) == 3

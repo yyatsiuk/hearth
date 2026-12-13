@@ -42,7 +42,7 @@ def _argv(arm: str, pins: Pins = PINS, shared: Path | None = None) -> list[str]:
 
 def test_new_names_do_not_replace_benchmark_1():
     assert "cc_hearth" not in B3_ARMS and "cc_shell" not in B3_ARMS
-    assert "cx_hearth" not in B3_ARMS and len(B3_ARMS) == 11
+    assert "cx_hearth" not in B3_ARMS and len(B3_ARMS) == 12
 
 
 @pytest.mark.parametrize("arm", [name for name in B3_ARMS if name.startswith("cc_")])
@@ -53,9 +53,8 @@ def test_claude_arms_use_auto_mode_in_the_benchmark_container(arm, monkeypatch):
     argv = _argv(arm)
     assert argv[0] == "docker"
     assert "--permission-mode" in argv and argv[argv.index("--permission-mode") + 1] == "auto"
-    # Default keeps Claude Code's built-in tools; a tool arm reads the web only through its tool.
     tools = argv[argv.index("--tools") + 1]
-    assert tools == ("default" if arm == "cc_default" else "Read")
+    assert tools == ("default" if arm in {"cc_default", "cc_hearth_added"} else "Read")
     assert "--max-turns" in argv and argv[argv.index("--max-turns") + 1] == "25"
     assert SONNET in argv
     assert argv[-1] == PROMPT
@@ -109,6 +108,18 @@ def test_claude_arms_share_model_prompt_turns_and_budget(monkeypatch):
             assert _comparable(_argv(arm)) == base
 
 
+def test_hearth_added_keeps_default_tools_and_the_connected_hearth_command() -> None:
+    added = _argv("cc_hearth_added")
+    hearth = _argv("cc_hearth3")
+    tools = hearth.index("--tools") + 1
+    assert hearth[tools] == "Read"
+    assert added == [*hearth[:tools], "default", *hearth[tools + 1 :]]
+    assert added[added.index("--allowedTools") + 1] == "mcp__hearth__*"
+    assert json.loads(added[added.index("--mcp-config") + 1]) == {
+        "mcpServers": {"hearth": {"type": "http", "url": PINS.mcp_url}}
+    }
+
+
 def test_hearth_bridge_env_is_any_site_or_public(monkeypatch):
     monkeypatch.setattr(
         "evals.capability.commands.machine_policy", lambda: Path("/policy/policy.toml")
@@ -120,7 +131,7 @@ def test_hearth_bridge_env_is_any_site_or_public(monkeypatch):
     assert public["HEARTH_CONNECTED_BROWSER__ALLOW_MCP"] == "false"
     assert json.loads(public["HEARTH_CONNECTED_ANY_SITE"]) == {"enabled": False}
     assert connected["HEARTH_HOME"] == str(HOME)
-    for arm in ("cc_hearth3", "cc_hearth_public"):
+    for arm in ("cc_hearth3", "cc_hearth_added", "cc_hearth_public"):
         argv = _argv(arm)
         assert "http://capbench-mcp:44123/mcp" in argv[argv.index("--mcp-config") + 1]
 

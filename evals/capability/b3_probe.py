@@ -90,6 +90,7 @@ def probe_commands(image: str, network: str, env_file: str) -> dict[str, tuple[s
     return {
         "cc_default": _curl(image, network),
         "cc_hearth3": hearth,
+        "cc_hearth_added": hearth,
         "cc_hearth_public": hearth,
         "cc_wigolo": _browser(image, network),
         "cc_playwright": _browser(image, network),
