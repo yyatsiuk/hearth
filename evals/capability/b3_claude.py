@@ -106,7 +106,9 @@ def claude_docker(arm: str, pins: Pins, prompt: str, shared: Path | None) -> lis
         _image(arm, pins),
         *CC,
         "--tools",
-        "default",
+        # A tool arm reads the web only through its tool, as in benchmark 1: with the built-in
+        # fetch beside it, the agent mostly never called the tool (first scored set, R1).
+        "default" if arm == "cc_default" else "Read",
         "--permission-mode",
         "auto",
         *_mcp_flags(arm, _servers(arm, pins), pins),
