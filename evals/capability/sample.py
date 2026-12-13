@@ -218,7 +218,19 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             )
             queue = iter([primary, *fallback])
             family = next(queue)
-            for attempt in range(1, _attempt_cap(row) + 1):
+            cap = _attempt_cap(row)
+            # Only the full R4 draw can replace a CSV after 200 rejections (PROTOCOL-3).
+            # Keep numbering within the slot so the old journal replays up to the switch.
+            csv_slot = row == "R4" and families == B3["R4"] and primary == "csv"
+            limit = 2 * cap if csv_slot else cap
+            for attempt in range(1, limit + 1):
+                event: Data = {"row": row, "ordinal": n, "attempt": attempt}
+                if attempt > cap:
+                    family = "xlsx"
+                    event["shortfall_from"] = primary
+                event["pool"] = family
+                if tier:
+                    event["tier"] = tier
                 if (name, family) not in streams:
                     streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
                 try:
@@ -226,15 +238,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                 except Reject as cause:
                     # A refusal while the stream is still producing candidates is that
                     # candidate's rejection. It must not abort the draw.
-                    rejected: Data = {
-                        "row": row,
-                        "ordinal": n,
-                        "attempt": attempt,
-                        "pool": family,
-                    }
-                    if tier:
-                        rejected["tier"] = tier
-                    log(rejected | {"decision": "rejected", "reason": str(cause)})
+                    log(event | {"decision": "rejected", "reason": str(cause)})
                     streams[name, family] = iter(())
                     continue
                 if candidate is None:
@@ -243,9 +247,6 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         raise PoolError(f"{row} {primary} exhausted before task {n}")
                     family = replacement
                     continue
-                event: Data = {"row": row, "ordinal": n, "attempt": attempt, "pool": family}
-                if tier:
-                    event["tier"] = tier
                 prior = next(history, None)
                 if prior is not None:
                     if prior.get("tier") != tier or any(
