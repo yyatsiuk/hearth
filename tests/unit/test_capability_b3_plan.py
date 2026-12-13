@@ -16,6 +16,7 @@ from evals.capability.design_b3 import (
     behaves_as,
     tier_for,
 )
+from evals.capability.network import PoolError, Reject
 from evals.capability.pools_index import Candidate
 from evals.capability.sample import journaled_retailers
 from evals.capability.tasks import Record, Task
@@ -156,6 +157,58 @@ def test_reused_rows_are_captured_at_the_very_hard_tier() -> None:
     assert [t["row"] for t in tasks] == ["R1", "R6", "W1"]
     assert source.tiers == ["very hard", "very hard", None]
     assert tasks[0]["tier"] == "very hard" and "tier" not in tasks[2]
+
+
+class Tables(Recording):
+    def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+        for number in range(1, 501):
+            yield Candidate(f"https://draw.example/{number}.{family}", family)
+
+    def capture(
+        self, row: str, n: int, c: Candidate, rng: random.Random, *, tier: str | None = None
+    ) -> tuple[str, Record]:
+        if n == 13 and c.kind == "csv":
+            raise Reject("too few data rows")
+        if c.url == "https://draw.example/7.xlsx":
+            raise Reject("no qualifying later sheet")
+        return super().capture(row, n, c, rng, tier=tier)
+
+
+def test_full_r4_resumes_a_csv_shortfall_in_the_same_xlsx_stream() -> None:
+    plan = {"R4": B3["R4"]}
+    journal: list[Record] = []
+    tasks = sample.draw("seed", plan, Tables(), write, journal.append)
+    assert len(tasks) == 30
+    # Six keeps per format, then CSVs 7 through 206 fail. The next workbook fails too.
+    assert [(e["attempt"], e["pool"], e.get("shortfall_from")) for e in journal[211:215]] == [
+        (200, "csv", None),
+        (201, "xlsx", "csv"),
+        (202, "xlsx", "csv"),
+        (1, "xlsx", None),
+    ]
+    assert [t["url"] for t in tasks[12:15]] == [
+        "https://draw.example/8.xlsx",
+        "https://draw.example/9.xlsx",
+        "https://draw.example/207.csv",
+    ]
+    # Resume at the old stop, during the replacement and after its keep.
+    for cut in (212, 213, 214):
+        prior = journal[:cut]
+        more: list[Record] = []
+        resumed = sample.draw("seed", plan, Tables(), write, more.append, restored=prior)
+        assert resumed == tasks and more == journal[cut:]
+        assert all(resumed[i] is prior[i]["task"] for i in range(12))
+
+
+def test_full_r4_stops_if_the_replacement_workbooks_also_fail() -> None:
+    class Unusable(Tables):
+        def check(self, url: str) -> None:
+            raise Reject("ineligible address")
+
+    events: list[Record] = []
+    with pytest.raises(PoolError, match="R4 attempt limit exceeded"):
+        sample.draw("seed", {"R4": B3["R4"]}, Unusable(), write, events.append)
+    assert Counter(e["pool"] for e in events) == {"csv": 200, "xlsx": 200}
 
 
 def test_an_r6_task_is_a_code_task() -> None:
