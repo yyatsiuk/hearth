@@ -359,6 +359,20 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+# The per-retailer cap the first scored draw used before 2026-12-12 4:15 PM PT.
+B3_FIRST_TRIES = 47
+
+
+def journaled_retailers(prior: list[Data], cap: int) -> dict[str, int]:
+    """Hosts with a journaled W1 candidate, without "www.", each mapped to cap."""
+    hosts = {
+        (urlsplit(str(event.get("source_url") or "")).hostname or "").removeprefix("www.")
+        for event in prior
+        if event.get("row") == "W1"
+    }
+    return {host: cap for host in sorted(hosts) if host}
+
+
 def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> LiveSource:
     source = LiveSource.open(
         private, instant, private_evals=args.private_evals, no_manual=args.no_manual
@@ -375,8 +389,9 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
         source.shop_per_retailer = 1
         source.translated_429_rejects = True
         # The first scored draw's second retailer showed no specification row on any of 47
-        # pages (2026-12-12). Set mid-draw at 47, the attempts journaled; later plans use 12.
-        source.shop_tries_per_retailer = 47
+        # pages (2026-12-12), and four more retailers did the same. Retailers the journal
+        # already tried keep the 47 they were drawn under (main), new ones get 12.
+        source.shop_tries_per_retailer = 12
     return source
 
 
@@ -421,6 +436,9 @@ def main() -> None:
     prior = (
         [json.loads(line) for line in journal.read_bytes().splitlines()] if journal.exists() else []
     )
+
+    if args.design == "b3-first":
+        source.shop_tries_by_host = journaled_retailers(prior, B3_FIRST_TRIES)
 
     def record(event: Data) -> None:
         prior.append(event)

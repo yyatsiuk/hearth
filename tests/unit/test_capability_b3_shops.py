@@ -608,3 +608,30 @@ def test_a_retailer_is_left_after_its_tries_even_without_a_keep() -> None:
     )
     hosts = [urlsplit(next(found).url).hostname for _ in range(8)]
     assert len(set(hosts[:4])) == 1 and len(set(hosts[4:])) == 1 and hosts[0] != hosts[4]
+
+
+def test_a_journaled_retailer_keeps_its_own_cap() -> None:
+    rows = [f"Shop {i},shop-{i}.example,x" for i in range(20)]
+    text = "Retailer,Domain\n" + "\n".join(rows)
+
+    def fetch(url: str) -> str:
+        if not url.endswith("/sitemap.xml"):
+            raise Reject("product sitemap refused")
+        host = urlsplit(url).hostname
+        locs = "".join(f"<url><loc>https://{host}/products/{i}</loc></url>" for i in range(20))
+        return f"<urlset>{locs}</urlset>"
+
+    def hosts(by_host: dict[str, int]) -> list[str]:
+        found = shop_candidates(
+            fetch,
+            text,
+            "# none\n",
+            lambda _host: False,
+            random.Random(0),
+            ShopRun(kept={"n": 0}, per_retailer=1, tries_per_retailer=4, tries_by_host=by_host),
+        )
+        return [urlsplit(next(found).url).hostname or "" for _ in range(10)]
+
+    first = hosts({})[0]
+    seen = hosts({first: 6})
+    assert seen[:6] == [first] * 6 and seen[6] != first and len(set(seen[6:10])) == 1
