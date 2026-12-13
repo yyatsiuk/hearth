@@ -80,7 +80,7 @@ def test_reused_rows_keep_benchmark_2_very_hard_families() -> None:
         "wikipedia": 7,
         "video-long": 7,
     }
-    assert Counter(B3["W2"]) == {"docs": 10, "shared": 10, "tranco": 10}
+    assert Counter(B3["W2"]) == {"shared": 15, "tranco": 15}
     assert B3["W3"] == ("missing",) * 10 + ("walled",) * 10
     assert B3["W1"] == ("shop",) * 60 and B3["R3"] == ("scanned",) * 20
 
