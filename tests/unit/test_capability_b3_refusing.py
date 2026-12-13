@@ -14,6 +14,7 @@ from evals.capability.network import (
     DownloadFailed,
     Network,
     Page,
+    QuotaError,
     Reject,
     RenderFailed,
     Rules,
@@ -272,3 +273,24 @@ def test_a_stalled_transfer_to_the_automated_reader_still_pauses() -> None:
     source.chromium = stalled
     with pytest.raises(DownloadFailed, match="transfer failed"):
         source._refusing("https://draw.example/item", random.Random(0), {})
+
+
+def test_a_live_429_to_the_automated_reader_is_a_refusal_not_a_pause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On 2026-12-12 the live path turned this 429 into a 10-minute pause before W2 saw it.
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2026, 12, 12))
+    monkeypatch.setattr(capture, "webpage", Mock(side_effect=TooManyRequests("HTTP 429")))
+    source.page_view = lambda _url: _view("The bolt is grade 8 and the length is 40 mm.")
+    evidence = source._refusing(CHECK.url, random.Random(0), {})
+    assert evidence["chromium_status"] == 429
+
+
+def test_another_quota_to_the_automated_reader_still_pauses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2026, 12, 12))
+    monkeypatch.setattr(capture, "webpage", Mock(side_effect=QuotaError("search quota")))
+    source.page_view = Mock(side_effect=AssertionError("gold window opened"))
+    with pytest.raises(QuotaError):
+        source._refusing(CHECK.url, random.Random(0), {})

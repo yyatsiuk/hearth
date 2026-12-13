@@ -339,9 +339,12 @@ class LiveSource:
         if not fresh:
             try:
                 snap = self._automated(url)
-            except TooManyRequests:
-                # A 429 to the automated reader's first request is a refusal, not our quota.
-                snap = _refused(url, 429)
+            except QuotaError as error:
+                # A 429, or a 403 with rate-limit headers, to the automated reader's first
+                # request is the page refusing it, not our quota. Any other quota still pauses.
+                if not page_rate_limit(error):
+                    raise
+                snap = _refused(url, 429 if isinstance(error, TooManyRequests) else 403)
             except DownloadFailed as error:
                 # So is a server error: on 2026-12-12 Tranco pages answered the automated
                 # reader 503 and 567 while a person could read them. A stalled transfer or a
@@ -399,11 +402,6 @@ class LiveSource:
             if importlib.util.find_spec("playwright") is None:
                 raise PoolError("W2 needs Playwright Chromium and this environment has none")
             return capture.webpage(self.net, url)
-        except QuotaError as error:
-            # curl runs before Chromium. Its 429 means we have no render to compare.
-            if self.chromium is None:
-                _pause_if_page(error)
-            raise
         except RenderFailed as error:
             raise DownloadFailed("Chromium render failed; retry with the same seed") from error
 
