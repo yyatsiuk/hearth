@@ -136,6 +136,10 @@ def prior_pages(paths: list[Path]) -> frozenset[bytes]:
 
 def _attempt_cap(row: str) -> int:
     """Benchmark 3 stops a row that cannot fill. Earlier draws keep the long cap."""
+    if row == "W2":
+        # Visitor checks are rare: about 1 in 40 candidates in the pilot, none in the first
+        # 45 shared pages of the first scored draw (2026-12-12). 200 would stop the draw.
+        return 400
     if row[:1] in {"R", "T", "W"}:
         return 200
     return 1_000_000
