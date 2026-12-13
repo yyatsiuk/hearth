@@ -180,6 +180,16 @@ class LiveSource:
         self.translated_429_rejects = False
         self.freeze = InputFreeze(net.root / "freeze")
         self.index.on_archive = self._archive_order
+        # W1's refused sitemaps and its home and category page links, kept for the whole draw.
+        # A resume re-read them before (2026-12-12): every stalled sitemap waited 150 s again and
+        # every home page was read again in the gold window, so one resume took over 20 minutes,
+        # and a page that answered differently could break the journal's replay.
+        self._w1_path = net.root / "w1-sources.json"
+        self._w1: Data = (
+            json.loads(self._w1_path.read_bytes())
+            if self._w1_path.is_file()
+            else {"refused": [], "links": {}}
+        )
 
     @classmethod
     def open(
@@ -222,8 +232,18 @@ class LiveSource:
             ),
         )
 
+    def _keep_w1(self) -> None:
+        write_private(self._w1_path, json.dumps(self._w1, sort_keys=True).encode())
+
     def _sitemap(self, url: str) -> str:
-        page = self.net.get(url, browser_ua=True)
+        if url in self._w1["refused"]:
+            raise Reject("product sitemap refused")
+        try:
+            page = self.net.get(url, browser_ua=True)
+        except (DownloadFailed, QuotaError):
+            self._w1["refused"].append(url)
+            self._keep_w1()
+            raise
         if page.status != 200:
             raise Reject("product sitemap refused")
         text = decode_sitemap(page.body)
@@ -237,9 +257,21 @@ class LiveSource:
         """Links on a retailer's home page (a bare host) or on one of its category pages."""
         if self.page_view is None:
             raise Reject("bench capture is not wired")
-        view = self.page_view(where if where.startswith("https://") else f"https://{where}/")
-        if view.visitor_check:
-            raise Reject("visitor check")
+        known = self._w1["links"].get(where)
+        if known is not None:
+            if isinstance(known, str):
+                raise Reject(known)
+            return list(known)
+        try:
+            view = self.page_view(where if where.startswith("https://") else f"https://{where}/")
+            if view.visitor_check:
+                raise Reject("visitor check")
+        except Reject as error:
+            self._w1["links"][where] = str(error)
+            self._keep_w1()
+            raise
+        self._w1["links"][where] = list(view.links)
+        self._keep_w1()
         return list(view.links)
 
     def _blocked(self, host: str) -> bool:
