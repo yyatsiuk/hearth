@@ -15,8 +15,8 @@ import io
 import random
 import re
 import tomllib
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -106,6 +106,9 @@ class ShopRun:
     per_retailer: int = 3
     # Candidate pages tried per retailer before the next retailer; None reads all of them.
     tries_per_retailer: int | None = None
+    # Per-retailer caps that differ, keyed by host without "www.": a resumed draw keeps the cap
+    # its journal was drawn under for the retailers it already tried.
+    tries_by_host: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -288,7 +291,10 @@ def shop_candidates(
             except Reject:
                 urls = []
             rng.shuffle(urls)
-            for url in urls[: options.tries_per_retailer]:
+            cap = options.tries_by_host.get(
+                retailer.host.removeprefix("www."), options.tries_per_retailer
+            )
+            for url in urls[:cap]:
                 yield Candidate(url, "page", retailer.name, catalog=retailer.host in known)
                 if state["n"] >= target:
                     break

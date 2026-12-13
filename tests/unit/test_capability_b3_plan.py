@@ -16,6 +16,7 @@ from evals.capability.design_b3 import (
     tier_for,
 )
 from evals.capability.pools_index import Candidate
+from evals.capability.sample import journaled_retailers
 from evals.capability.tasks import Record, Task
 
 
@@ -180,3 +181,12 @@ def test_the_first_scored_plan_is_24_questions_with_a_fresh_seed() -> None:
     assert all(frame in set(B3[row]) for row, frames in B3_FIRST.items() for frame in frames)
     with pytest.raises(ValueError):
         sample.plan_for("pilot-3", "b3-first", block_a_80=False)
+
+
+def test_a_resumed_first_draw_keeps_the_cap_for_journaled_retailers() -> None:
+    prior = [
+        {"row": "W1", "source_url": "https://www.shop-a.example/p/1"},
+        {"row": "W1", "source_url": "https://shop-b.example/p/2"},
+        {"row": "R1", "source_url": "https://docs.example/x"},
+    ]
+    assert journaled_retailers(prior, 47) == {"shop-a.example": 47, "shop-b.example": 47}
