@@ -473,7 +473,7 @@ def test_no_connection_anywhere_is_still_a_pause(
         data_file(Network(tmp_path, Rules((), frozenset())), FLAKY, False)
 
 
-def test_the_b3_first_rule_rejects_after_two_pauses_ten_minutes_apart(tmp_path: Path) -> None:
+def test_the_b3_rule_rejects_after_two_pauses_three_minutes_apart(tmp_path: Path) -> None:
     now = [datetime(2026, 12, 12, 19, 37, tzinfo=UTC)]
     pauses = DownloadPauses(
         tmp_path / "draw-pauses.jsonl", lambda: now[0], least=B3_PAUSES, span=B3_SPAN
@@ -486,9 +486,9 @@ def test_the_b3_first_rule_rejects_after_two_pauses_ten_minutes_apart(tmp_path: 
         "source_url": "https://a.test/",
     }
     assert not pauses.exhausted(event, "page answered HTTP 429")
-    now[0] += timedelta(minutes=9)
+    now[0] += timedelta(minutes=2)
     assert not pauses.exhausted(event, "page answered HTTP 429")
     now[0] += timedelta(minutes=1)
     assert pauses.exhausted(event, "page answered HTTP 429")
-    assert pauses.reason == "download kept failing for 10 minutes"
+    assert pauses.reason == "download kept failing for 3 minutes"
     assert DownloadPauses(tmp_path / "other.jsonl").reason == KEPT_FAILING
