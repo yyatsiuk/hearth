@@ -112,9 +112,9 @@ def test_hearth_bridge_env_is_any_site_or_public(monkeypatch):
     connected = hearth_stdio(RUNTIME, HOME, connected=True).env
     public = hearth_stdio(RUNTIME, HOME, connected=False).env
     assert connected["HEARTH_CONNECTED_BROWSER__ALLOW_MCP"] == "true"
-    assert connected["HEARTH_CONNECTED_ANY_SITE__ENABLED"] == "true"
+    assert json.loads(connected["HEARTH_CONNECTED_ANY_SITE"]) == {"enabled": True}
     assert public["HEARTH_CONNECTED_BROWSER__ALLOW_MCP"] == "false"
-    assert public["HEARTH_CONNECTED_ANY_SITE__ENABLED"] == "false"
+    assert json.loads(public["HEARTH_CONNECTED_ANY_SITE"]) == {"enabled": False}
     assert connected["HEARTH_HOME"] == str(HOME)
     for arm in ("cc_hearth3", "cc_hearth_public"):
         argv = _argv(arm)
@@ -190,3 +190,20 @@ def test_codex_default_is_the_memo_command_and_hearth_is_added(monkeypatch):
     assert 'default_tools_approval_mode="approve"' in joined
     assert "HEARTH_CONNECTED_BROWSER__ALLOW_MCP" in joined
     assert '"true"' in joined
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_hearth_settings_accept_the_bridge_env(connected, monkeypatch, tmp_path):
+    """The daemon starts only if hearth's own Settings accept the arm's environment."""
+    from hearth.config import Settings  # noqa: PLC0415
+
+    monkeypatch.setattr(
+        "evals.capability.commands.machine_policy", lambda: Path("/policy/policy.toml")
+    )
+    env = hearth_stdio(RUNTIME, HOME, connected=connected).env
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    for key in ("HEARTH_CONNECTED_BROWSER__ALLOW_MCP", "HEARTH_CONNECTED_ANY_SITE"):
+        monkeypatch.setenv(key, env[key])
+    settings = Settings()
+    assert settings.connected_any_site.enabled is connected
+    assert settings.connected_browser.allow_mcp is connected
