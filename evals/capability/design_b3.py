@@ -44,7 +44,8 @@ B3 = {
     "R8": ("video-long",) * 30,
     "T1": _T1,
     "W1": ("shop",) * 60,
-    "W2": ("docs", "shared", "tranco") * 10,
+    # Documentation pages gave no visitor check in 68 candidates (first scored draw, 2026-12-12).
+    "W2": ("shared", "tranco") * 15,
     "W3": ("missing",) * 10 + ("walled",) * 10,
 }
 # One slot per row. A row whose families differ takes the second, so the pilot
