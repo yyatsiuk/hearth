@@ -388,6 +388,8 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
         source.gold_observes = True
         # R1's fact must be JavaScript-only, not its whole page (PROTOCOL-3, R1).
         source.js_block_rule = True
+        # W2 skips the Chromium render for a page plain HTTP already reads (PROTOCOL-3, W2).
+        source.w2_plain_first = True
     if args.design == "b3-first":
         # Six shop questions come from six retailers, not two.
         source.shop_per_retailer = 1

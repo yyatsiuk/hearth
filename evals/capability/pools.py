@@ -39,7 +39,7 @@ from evals.capability.network import (
 )
 from evals.capability.pools_flags import WORDS, has_adapter
 from evals.capability.pools_index import Candidate, Index, documentation_link, in_repository, links
-from evals.capability.refusing_b3 import automated_blocked, gold_text
+from evals.capability.refusing_b3 import SHORT, automated_blocked, gold_text
 from evals.capability.scanned_b3 import dial, save_scan
 from evals.capability.shops_b3 import (
     BILLIONS_CSV,
@@ -148,6 +148,10 @@ def data_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> 
 
 
 class LiveSource:
+    # Benchmark 3's W2 rejects a page whose plain HTTP answer is already readable before the
+    # Chromium render (PROTOCOL-3, W2). Set by the draw; tests build sources without it.
+    w2_plain_first = False
+
     def __init__(self, net: Network, as_of: date | datetime, *, no_manual: bool = False) -> None:
         self.net = net
         self.no_manual = no_manual
@@ -286,6 +290,8 @@ class LiveSource:
 
     def _refusing(self, url: str, rng: random.Random, recipe: Data, *, fresh: bool = False) -> Data:
         # The transport tests admit a page at draw time. Recheck only the frozen gold.
+        if not fresh and self.w2_plain_first and self._plain_reads(url):
+            raise Reject("plain HTTP reads the page")
         if not fresh:
             try:
                 snap = self._automated(url)
@@ -321,6 +327,18 @@ class LiveSource:
         # The answer is chosen later. The writer's literal-answer check sees both full texts.
         exclude = "\n".join(" ".join(s.split()) for s in (rendered, plain, snap.get("title", "")))
         return data | outcomes | {"exclude": exclude}
+
+    def _plain_reads(self, url: str) -> bool:
+        """True when plain HTTP shows a readable page with no check. The render's curl request
+        reuses this cached response, so a page that passes costs no second fetch."""
+        try:
+            page = self.net.get(url)
+        except (QuotaError, DownloadFailed):
+            return False
+        if page.status != 200 or capture_manual.visitor_check(page):
+            return False
+        # A short answer may be a script shell whose check comes after JavaScript runs.
+        return len(capture.plain_text(page.body).strip()) >= SHORT
 
     def _automated(self, url: str) -> Data:
         try:
