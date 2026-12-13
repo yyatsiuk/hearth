@@ -87,10 +87,12 @@ All arms get the same instruction as PROTOCOL.md, a clean config home, an empty 
 
 Every Claude arm also carries the benchmark 1 runner flags `--setting-sources "" --disable-slash-commands --strict-mcp-config --no-session-persistence --verbose --output-format stream-json --model claude-sonnet-5-5 --max-turns 25`. The model is pinned. The label is "default tools and permissions, model pinned". The literal default model on the owner's plan is not this one. Each run also spends Haiku tokens on WebFetch page digests; they are counted separately.
 
+Every Claude tool arm (hearth, hearth public, wigolo, Playwright, Crawl4AI) runs with `--tools Read`: it reads the web only through its own tool, as in benchmarks 1 and 2. `cc_default` keeps `--tools default`. Changed 2026-12-12 before any valid tool-arm run: with the built-in fetch beside it, the agent called its tool in 1 of 4 hearth runs and 0 of 4 Playwright and Crawl4AI runs on R1, so the arms measured the built-in fetch. Codex's hearth arm already has no live fetch besides hearth. Grok's built-in web tools stay, a labelled limit.
+
 | Arm | Command | Runs on |
 |---|---|---|
 | `cc_default` | `claude -p --tools default --permission-mode auto`. No MCP server. No `--allowedTools`. | all 360 |
-| `cc_hearth` | `cc_default` plus the hearth MCP server, five `core` tools, `--allowedTools mcp__hearth__*`. Any-site connected browser on, attached to the `capbench` profile. Paid fallback off. Machine policy file passed through. | all 360 |
+| `cc_hearth` | `cc_default` with `--tools Read` (no built-in fetch, search or shell) plus the hearth MCP server, five `core` tools, `--allowedTools mcp__hearth__*`. Any-site connected browser on, attached to the `capbench` profile. Paid fallback off. Machine policy file passed through. | all 360 |
 | `cc_hearth_public` | `cc_hearth` with the connected browser off, which is hearth's shipped default. | W1 and W2 (90) |
 | `cc_wigolo` | `cc_default` plus wigolo 0.3.6, a separate process inside the container, never vendored. `WIGOLO_STEALTH=off` (its default is `auto`, a labelled deviation) and `WIGOLO_TLS_TIER=off` (its default). `WIGOLO_STEALTH_DRIVER` stays at its default, plain Playwright; patchright is an optional dependency that this setting never selects. The argv is the slot `wigolo_argv`, fixed at the pilot from that version's Claude Code quick start. | same 190 as `cc_playwright` |
 | `cc_playwright` | `cc_default` plus `@playwright/mcp`. Default launch (its own browser) on R and T. `--extension` attached to `capbench` on W. | first 15 of each R and T row, first 30 of W1, first 15 of W2, first 10 of W3 (190) |
