@@ -34,8 +34,11 @@ IDENTITY = ("row", "ordinal", "attempt", "pool", "source_url")
 
 # Benchmark 3's scored draws wait less: a page still answering 429 ten minutes later is
 # refusing the reader, and each stubborn page held the whole draw for 30 minutes (2026-12-12).
+# Shortened to one retry 3 minutes later (2026-12-12, 50 of 360 questions into the full draw):
+# a server error or stalled page waited 5 pauses (13 minutes) per candidate, and three of four
+# draw parts sat in such pauses at once. One retry still rides out a passing hiccup.
 B3_PAUSES = 2
-B3_SPAN = timedelta(minutes=10)
+B3_SPAN = timedelta(minutes=3)
 
 
 class DownloadPauses:
