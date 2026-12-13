@@ -191,3 +191,12 @@ def test_a_resumed_first_draw_keeps_the_cap_for_journaled_retailers() -> None:
         {"row": "R1", "source_url": "https://docs.example/x"},
     ]
     assert journaled_retailers(prior, 47) == {"shop-a.example": 47, "shop-b.example": 47}
+
+
+def test_rows_cut_the_b3_plan_and_nothing_else() -> None:
+    cut = sample.rows_of(B3, "R2, T1", "b3")
+    assert list(cut) == ["R2", "T1"] and cut["R2"] == B3["R2"]
+    with pytest.raises(ValueError, match="unknown rows"):
+        sample.rows_of(B3, "R9", "b3")
+    with pytest.raises(ValueError, match="benchmark 3 plan only"):
+        sample.rows_of(B3_FIRST, "R1", "b3-first")

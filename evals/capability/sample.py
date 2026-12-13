@@ -126,6 +126,17 @@ def plan_for(seed: str, design: str, *, block_a_80: bool) -> Plan:
     return {k: v[:40] if block_a_80 and k.startswith("A") else v for k, v in FULL.items()}
 
 
+def rows_of(plan: Plan, rows: str, design: str) -> Plan:
+    """The plan cut to some of its rows, in plan order. Benchmark 3 only."""
+    if design != "b3":
+        raise ValueError("--rows draws part of the benchmark 3 plan only")
+    wanted = {row.strip() for row in rows.split(",") if row.strip()}
+    unknown = wanted - set(plan)
+    if not wanted or unknown:
+        raise ValueError(f"unknown rows: {', '.join(sorted(unknown)) or 'none given'}")
+    return {row: frames for row, frames in plan.items() if row in wanted}
+
+
 def prior_pages(paths: list[Path]) -> frozenset[bytes]:
     """The task pages of earlier benchmarks; a later benchmark never draws them again."""
     urls = [record["url"] for path in paths for record in read_jsonl(path)]
@@ -354,6 +365,12 @@ def _parser() -> argparse.ArgumentParser:
         help="full: benchmark 1; hard: benchmark 2; b3: benchmark 3; b3-first: first scored plan",
     )
     p.add_argument(
+        "--rows",
+        help="b3 only: draw these rows of the plan (comma-separated), e.g. R2,R3. Each row's "
+        "stream depends only on the seed and the row, so rows drawn apart pick the same pages "
+        "a single draw would, except that a page can then repeat across draws",
+    )
+    p.add_argument(
         "--exclude-tasks",
         type=Path,
         action="append",
@@ -420,6 +437,8 @@ def main() -> None:
         p.error("use a separate private directory for the task draw")
     try:
         plan = plan_for(args.seed, args.design, block_a_80=args.block_a_80)
+        if args.rows:
+            plan = rows_of(plan, args.rows, args.design)
     except ValueError as error:
         p.error(str(error))
     excluded = prior_pages(args.exclude_tasks)
