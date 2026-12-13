@@ -179,6 +179,7 @@ def test_the_first_scored_plan_is_24_questions_with_a_fresh_seed() -> None:
     assert sum(map(len, B3_FIRST.values())) == 24
     assert sample.plan_for("0123456789abcdef", "b3-first", block_a_80=False) == B3_FIRST
     assert all(frame in set(B3[row]) for row, frames in B3_FIRST.items() for frame in frames)
+    assert Counter(B3_FIRST["W2"]) == {"shared": 3, "tranco": 3}
     with pytest.raises(ValueError):
         sample.plan_for("pilot-3", "b3-first", block_a_80=False)
 
