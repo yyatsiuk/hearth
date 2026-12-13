@@ -159,6 +159,15 @@ def _refused(url: str, status: int) -> Data:
     }
 
 
+# Top-site and shared-link frames include adult sites. No benchmark question is set on one, so a
+# host carrying one of these words is rejected before anything is read (PROTOCOL-3, W2).
+ADULT_HOST = re.compile(
+    r"porn|xxx|xvideo|xnxx|xhamster|hentai|nsfw|onlyfans|chaturbate|stripchat|redtube"
+    r"|spankbang|livejasmin|bongacams|camsoda|rule34|brazzers|erome"
+    r"|(?:^|[.-])(?:sex|adult|nude|milf|erotic|escort)"
+)
+
+
 class LiveSource:
     # Benchmark 3's W2 rejects a page whose plain HTTP answer is already readable before the
     # Chromium render (PROTOCOL-3, W2). Set by the draw; tests build sources without it.
@@ -407,6 +416,8 @@ class LiveSource:
 
     def check(self, url: str) -> None:
         self.net.rules.check(url)
+        if ADULT_HOST.search(urlsplit(url).hostname or ""):
+            raise Reject("adult site")
         if any(
             k.casefold()
             in {"api_key", "apikey", "access_token", "token", "signature", "x-amz-signature"}

@@ -294,3 +294,18 @@ def test_another_quota_to_the_automated_reader_still_pauses(
     source.page_view = Mock(side_effect=AssertionError("gold window opened"))
     with pytest.raises(QuotaError):
         source._refusing(CHECK.url, random.Random(0), {})
+
+
+@pytest.mark.parametrize(
+    "url", ["https://pornsite365.test/", "https://www.sexshop.test/", "https://m.xnxx-mirror.test/"]
+)
+def test_an_adult_host_is_rejected_before_any_read(url: str, tmp_path: Path) -> None:
+    source = LiveSource(Network(tmp_path, Rules((), frozenset())), date(2026, 12, 12))
+    with pytest.raises(Reject, match="adult site"):
+        source.check(url)
+
+
+def test_a_county_name_is_not_an_adult_host(tmp_path: Path) -> None:
+    LiveSource(Network(tmp_path, Rules((), frozenset())), date(2026, 12, 12)).check(
+        "https://www.middlesex.test/"
+    )
