@@ -147,6 +147,18 @@ def data_file(net: Network, url: str, fresh: bool, limit: int = 150_000_000) -> 
     return res.body
 
 
+def _refused(url: str, status: int) -> Data:
+    """The automated reader's refusal: its first request, plain HTTP, got the status and no page."""
+    return {
+        "text": "",
+        "status": status,
+        "url": url,
+        "blocked": True,
+        "plain": "",
+        "plain_status": status,
+    }
+
+
 class LiveSource:
     # Benchmark 3's W2 rejects a page whose plain HTTP answer is already readable before the
     # Chromium render (PROTOCOL-3, W2). Set by the draw; tests build sources without it.
@@ -329,7 +341,15 @@ class LiveSource:
                 snap = self._automated(url)
             except TooManyRequests:
                 # A 429 to the automated reader's first request is a refusal, not our quota.
-                snap = {"text": "", "status": 429, "url": url, "blocked": True}
+                snap = _refused(url, 429)
+            except DownloadFailed as error:
+                # So is a server error: on 2026-12-12 Tranco pages answered the automated
+                # reader 503 and 567 while a person could read them. A stalled transfer or a
+                # failed render still pauses the draw.
+                code = re.match(r"HTTP (5\d\d);", str(error))
+                if code is None:
+                    raise
+                snap = _refused(url, int(code.group(1)))
             rendered = str(snap.get("text") or "")
             status = int(snap.get("status", 200))
             if not snap.get("blocked") and not automated_blocked(rendered, status):

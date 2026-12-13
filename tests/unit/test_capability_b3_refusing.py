@@ -235,3 +235,40 @@ def test_w2_renders_when_plain_http_is_refused_or_short(page: Page | Exception) 
     source, rendered = _plain_source(page)
     source._refusing("https://draw.example/item", random.Random(0), {})
     assert rendered == ["https://draw.example/item"]
+
+
+@pytest.mark.parametrize("status", [503, 567])
+def test_a_server_error_to_the_automated_reader_is_a_refusal(status: int) -> None:
+    source = LiveSource.__new__(LiveSource)
+
+    def refused(_url: str) -> dict[str, object]:
+        raise DownloadFailed(f"HTTP {status}; pause and retry with the same seed")
+
+    source.chromium = refused
+    source.page_view = lambda _url: _view("The bolt is grade 8 and the length is 40 mm.")
+    evidence = source._refusing("https://draw.example/item", random.Random(0), {})
+    assert evidence["page_types"] == ["visitor check"]
+    assert (evidence["chromium_status"], evidence["plain_status"]) == (status, status)
+
+
+def test_a_429_with_a_readable_gold_window_becomes_a_task() -> None:
+    source = LiveSource.__new__(LiveSource)
+
+    def limited(_url: str) -> dict[str, object]:
+        raise TooManyRequests("HTTP 429; pause before resuming the same draw")
+
+    source.chromium = limited
+    source.page_view = lambda _url: _view("The bolt is grade 8 and the length is 40 mm.")
+    evidence = source._refusing("https://draw.example/item", random.Random(0), {})
+    assert (evidence["chromium_status"], evidence["plain_chars"]) == (429, 0)
+
+
+def test_a_stalled_transfer_to_the_automated_reader_still_pauses() -> None:
+    source = LiveSource.__new__(LiveSource)
+
+    def stalled(_url: str) -> dict[str, object]:
+        raise DownloadFailed("HTTP transfer failed; pause and retry with the same seed")
+
+    source.chromium = stalled
+    with pytest.raises(DownloadFailed, match="transfer failed"):
+        source._refusing("https://draw.example/item", random.Random(0), {})
