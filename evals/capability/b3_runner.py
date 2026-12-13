@@ -12,7 +12,8 @@ from pathlib import Path
 
 from evals.capability import b3_canary, containers
 from evals.capability.b3_codex import require_effort
-from evals.capability.b3_plan import BenchTask, arms_for, number_tasks, plan
+from evals.capability.b3_manifest import PASSES, expected
+from evals.capability.b3_plan import BenchTask, arms_for, number_tasks
 from evals.capability.b3_services import BRIDGE, Service, arm_services
 from evals.capability.commands import B3_ARMS, PROMPT, Pins, command
 from evals.capability.container_lease import docker
@@ -109,7 +110,8 @@ def run_arm(
 ) -> dict[str, object] | InvalidRun:
     """One attempt. An invalid run is journaled and returned for the retry rule."""
     prompt = PROMPT + "\n\n" + job.task.question
-    transcript = job.batch / "transcripts" / f"{job.task.id}-{arm}.jsonl"
+    suffix = "" if job.number == 1 else f"-pass{job.number}"
+    transcript = job.batch / "transcripts" / f"{job.task.id}-{arm}{suffix}.jsonl"
     service = Service(
         arm,
         job.pins,
@@ -162,7 +164,7 @@ def run_arm(
         return exc
 
 
-def _prior(batch: Path, task_id: str, arm: str) -> list[dict[str, object]]:
+def _prior(batch: Path, task_id: str, arm: str, number: int) -> list[dict[str, object]]:
     path = batch / "invalid-runs.jsonl"
     if not path.is_file():
         return []
@@ -171,7 +173,7 @@ def _prior(batch: Path, task_id: str, arm: str) -> list[dict[str, object]]:
         if not line.strip():
             continue
         row = json.loads(line)
-        same = row.get("task") == task_id and row.get("arm") == arm
+        same = (row.get("task"), row.get("arm"), row.get("pass", 1)) == (task_id, arm, number)
         # A vendor limit or login says nothing about the arm; it never counts toward exhaustion.
         if same and row.get("origin", "runner") == "runner" and row.get("cause") != "vendor":
             rows.append(row)
@@ -211,7 +213,7 @@ def run_task(
     for arm in arms_for(task, number):
         if arm not in arms or (task.id, arm) in done or _vendor(arm) in blocked:
             continue
-        history = _prior(batch, task.id, arm)
+        history = _prior(batch, task.id, arm, number)
         if len(history) >= 3:
             _save(batch, task, arm, number, exhausted(str(history[-1].get("reason", ""))))
             continue
@@ -244,7 +246,7 @@ def run_task(
 VENDOR_WAIT = 75
 
 
-def main() -> None:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--home", type=Path, required=True)
@@ -255,7 +257,12 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--only", default="")
     parser.add_argument("--arms", nargs="+", choices=B3_ARMS, default=B3_ARMS)
-    parser.add_argument("--pass", type=int, default=1, dest="pass_number", choices=(1, 2))
+    parser.add_argument("--pass", type=int, default=1, dest="pass_number", choices=PASSES)
+    return parser
+
+
+def main() -> None:
+    parser = _parser()
     args = parser.parse_args()
     pins = load_pins(args.runtime)
     rows = [
@@ -276,7 +283,8 @@ def main() -> None:
     if args.snapshot is None or args.batch is None:
         raise SystemExit("a live run needs --snapshot and --batch")
     number = args.pass_number
-    arms = frozenset(arm for _, arm in plan(tasks, number) if arm in args.arms)
+    scheduled = {(t, a) for t, a, _ in expected(number, tasks) if a in args.arms}
+    arms = frozenset(arm for _, arm in scheduled)
     grok = frozenset(arm for arm in arms if arm.startswith("gk_"))
     args.batch.mkdir(mode=0o700, parents=True, exist_ok=True)
     if grok:
@@ -316,6 +324,13 @@ def main() -> None:
     if blocked:
         print(f"Waiting on a vendor: {', '.join(sorted(blocked))}", file=sys.stderr)
         raise SystemExit(VENDOR_WAIT)
+    missing = scheduled - _done(args.batch, number)
+    if missing:
+        task_id, arm = min(missing)
+        parser.error(
+            f"incomplete pass {number}: {len(missing)} missing runs, "
+            f"including {task_id} {arm}. Resume with the same command."
+        )
 
 
 if __name__ == "__main__":

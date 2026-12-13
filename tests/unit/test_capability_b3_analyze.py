@@ -19,7 +19,7 @@ def grade(task: str, arm: str, outcome: str, number: int = 1) -> Record:
     }
 
 
-def test_b3_scores_use_each_arms_own_denominator_and_only_matched_defaults(
+def test_partial_compares_only_matched_tasks_and_reports_grounding_for_both_sides(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -28,39 +28,47 @@ def test_b3_scores_use_each_arms_own_denominator_and_only_matched_defaults(
     write_jsonl(
         grades,
         [
+            grade("R1-01", "cc_default", "WRONG") | {"grounded": False},
+            grade("R1-01", "cc_hearth3", "CORRECT") | {"grounded": True},
+            grade("R1-02", "cc_default", "CORRECT") | {"grounded": True},
+            grade("R1-02", "cc_hearth3", "NO ANSWER") | {"grounded": False},
+            grade("R1-03", "cc_default", "CORRECT"),
+            grade("R1-03", "cc_hearth3", "CORRECT"),
+            grade("R1-04", "cc_default", "WRONG"),
+            grade("R1-04", "cc_hearth3", "NO ANSWER"),
+            grade("R1-05", "cc_hearth3", "CORRECT"),
+            grade("R1-01", "cc_hearth3", "WRONG", 2),
+            grade("R1-01", "cc_hearth_added", "WRONG"),
             grade("W3-01", "gk_default", "NO ANSWER"),
             grade("W3-01", "gk_hearth", "CORRECT"),
-            grade("T1-01", "cc_playwright", "CORRECT"),
-            grade("R1-01", "cc_default", "WRONG"),
-            grade("R1-02", "cc_default", "CORRECT"),
-            grade("R1-03", "cc_default", "CORRECT"),
-            grade("R1-02", "cc_hearth3", "NO ANSWER"),
-            grade("R1-01", "cc_hearth3", "CORRECT"),
-            grade("R1-04", "cc_hearth3", "CORRECT"),
-            grade("R1-03", "cc_hearth3", "CORRECT"),
-            grade("R1-01", "cc_hearth_added", "CORRECT"),
-            grade("R1-02", "cc_hearth_added", "CORRECT"),
-            grade("R1-04", "cc_hearth_added", "WRONG"),
-            grade("R1-01", "cx_default", "CORRECT"),
-            grade("R1-01", "cx_hearth3", "WRONG"),
-            grade("R1-01", "cc_hearth3", "WRONG", 2),
-            grade("A1-01", "cc_default", "CORRECT"),
-            grade("R1-05", "cc_builtin", "CORRECT"),
         ],
     )
-    monkeypatch.setattr(sys, "argv", ["b3_analyze", "--grades", str(grades)])
+    monkeypatch.setattr(sys, "argv", ["b3_analyze", "--partial", "--grades", str(grades)])
     b3_analyze.main()
-    assert [line.split() for line in capsys.readouterr().out.splitlines()] == [
-        ["row", "arm", "correct/N", "default", "paired", "wins", "losses"],
-        ["R1", "cc_default", "2/3", "cc_default", "3", "0", "0"],
-        ["R1", "cc_hearth3", "3/4", "cc_default", "3", "1", "1"],
-        ["R1", "cc_hearth_added", "2/3", "cc_default", "2", "1", "0"],
-        ["R1", "cx_default", "1/1", "cx_default", "1", "0", "0"],
-        ["R1", "cx_hearth3", "0/1", "cx_default", "1", "0", "1"],
-        ["T1", "cc_playwright", "1/1", "cc_default", "0", "0", "0"],
-        ["W3", "gk_default", "0/1", "gk_default", "1", "0", "0"],
-        ["W3", "gk_hearth", "1/1", "gk_default", "1", "1", "0"],
-    ]
+    report = capsys.readouterr().out
+    assert "A\tB\tn\tboth_correct\tonly_A\tonly_B\tboth_wrong" in report
+    assert "cc_default\tcc_hearth3\t4\t1\t1\t1\t1" in report
+    assert "cc_hearth3\tcc_hearth_added\t1\t0\t1\t0\t0" in report
+    assert "R1-01\tcc_default\tcc_hearth3\tB\tfalse\ttrue" in report
+    assert "R1-02\tcc_default\tcc_hearth3\tA\ttrue\tfalse" in report
+    assert "W3-01\tgk_default\tgk_hearth\tB\tunknown\tunknown" in report
+    assert "R1-05" not in report and "3/5" not in report
+    assert "cc_default\tcc_default" not in report
+    assert "R1\tcc_hearth3\tcc_default\t4\t2\t2\t1\t1" in report
+
+
+def test_grades_alone_require_explicit_partial_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "grades"
+    write_jsonl(path, [grade("R1-01", "cc_default", "CORRECT")])
+    monkeypatch.setattr(sys, "argv", ["b3_analyze", "--grades", str(path)])
+    with pytest.raises(SystemExit) as exc:
+        b3_analyze.main()
+    assert exc.value.code == 2
+    assert "--partial" in capsys.readouterr().err
 
 
 def test_analyzer_does_not_score_duplicates_or_pending_decisions() -> None:
@@ -98,3 +106,27 @@ def test_crawl4ai_flag_survives_script_grading_for_the_filtered_recount(tmp_path
     assert not queue and grades[0]["crawl4ai_stealth"] is True
     assert "cc_crawl4ai" in b3_analyze.analyze(grades)
     assert "cc_crawl4ai" not in b3_analyze.analyze(grades, exclude_flagged=True)
+
+
+def test_grades_keep_read_evidence_even_when_the_budget_was_hit(tmp_path: Path) -> None:
+    task = Task.model_construct(id="R1-01", row="R1", url="https://source.test/p")
+    run = {
+        "id": task.id,
+        "row": task.row,
+        "pass": 1,
+        "valid": True,
+        "answer": "",
+        "call_failed": False,
+        "budget_hit": True,
+    }
+    runs = [
+        run | {"arm": "cc_default", "grounded": True, "grounded_tool": "Bash"},
+        run | {"arm": "cc_hearth3", "grounded": False},
+        run | {"arm": "cx_default"},
+    ]
+    grades, _ = grade_runs({task.id: task}, runs, lambda *_: pytest.fail("model"), tmp_path)
+    assert [(g["grounded"], g["grounded_tool"]) for g in grades] == [
+        (True, "Bash"),
+        (False, None),
+        (None, None),
+    ]

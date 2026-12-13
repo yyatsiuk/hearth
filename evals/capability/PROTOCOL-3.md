@@ -146,6 +146,10 @@ Publish runner INVALID counts, NO ANSWER counts, agreement rate, adjudicated cas
 
 ## Analysis
 
+**2026-12-13.** Before reporting final results, check both passes against the tasks in draw order. Each scheduled task, arm and pass needs exactly one valid run and one final grade. The manifest lists gaps, extra records, duplicates and unfinished grades. For a partial report, use `--partial`. Compare each pair only on first-pass tasks both arms have grades for, and show that count as `n`.
+
+**2026-12-13.** For each pair, count both correct, only A correct, only B correct and neither correct. For each task only one arm got right, show whether each arm read the page host. Keep that observation and the tool name with the grade. A refusal or error does not count as a read. A successful Bash download with curl or wget counts for `cc_default`. Missing evidence is shown as unknown.
+
 Only the first pass enters the paired tests. On the same tasks, count the tasks only the left arm got right and the tasks only the right arm got right. Conditional on their sum, use the exact two-sided binomial sign test, as in PROTOCOL.md. A zero-discordance pair has p = 1. Use p < 0.05. Each task contributes once. The direction named for each comparison is the prediction it is read against, not a one-sided test.
 
 **Primary, one per harness.** The predicted direction is that default + hearth is correct on more of the discordant tasks than default.

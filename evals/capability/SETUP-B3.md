@@ -7,11 +7,17 @@ image (see `b3_images.py`). Tag the local builds `capbench-claude-wigolo:0.3.6` 
 `uv run python -m evals.capability.b3_setup --images-only` before scoring.
 To run a subset, pass e.g. `--arms cc_default cc_hearth3` to `b3_runner`.
 
-Run `uv run python -m evals.capability.b3_analyze --grades final.jsonl` on the
-adjudicated main grades. Keep the separate W1 price prompts out of this file.
-Each arm's total includes all its first-pass grades. Paired counts use only tasks
-also graded for its default. Add `--exclude-flagged-crawl4ai` for the recount
-without Crawl4AI runs flagged in the transcript.
+Keep the separate W1 price prompts out of the main results. With runs and final grades
+from both passes, check completeness and compare the matched first-pass results.
+
+```bash
+uv run python -m evals.capability.b3_manifest --tasks tasks.jsonl --runs runs.jsonl --grades final.jsonl
+uv run python -m evals.capability.b3_analyze --tasks tasks.jsonl --runs runs.jsonl --grades final.jsonl
+```
+
+Omit `--grades` from the manifest to see run progress. It exits nonzero until all runs
+and grades are present and valid. Add `--partial` to the analyzer for a preview or
+`--exclude-flagged-crawl4ai` for the recount without flagged Crawl4AI runs.
 
 Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the
 current commit under `~/.hearth-bench/capability/b3/runtime` and writes

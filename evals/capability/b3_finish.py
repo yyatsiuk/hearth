@@ -88,7 +88,7 @@ def _claude(arm: str, events: list[Data], prompt: str) -> Data:
         raise
     if arm in _DOCKER:
         require_auto(events)
-        data.update(claude_extra(events, prompt))
+        data.update(claude_extra(events, prompt, arm=arm))
     return data
 
 

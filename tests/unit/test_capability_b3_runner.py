@@ -264,7 +264,9 @@ def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
 ) -> None:
     bench.mkdir()
     monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": False, "counts": [1, 0, 0]})
-    b3_runner.main()
+    with pytest.raises(SystemExit) as exc:
+        b3_runner.main()
+    assert exc.value.code != 0
     assert [r["stage"] for r in read_jsonl(bench / b3_canary.LOG)] == ["before"]
     assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == [
         "cc_default",
@@ -376,3 +378,73 @@ def test_a_finished_run_is_not_run_again(tmp_path: Path) -> None:
         )
     assert calls == ["cc_default", "cc_hearth3", "cc_hearth_added"]
     assert len(read_jsonl(job.batch / "runs.jsonl")) == 3
+
+
+def test_runner_exits_incomplete_after_two_invalid_attempts_and_resumes(
+    bench: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sys.argv.extend(["--arms", "cc_default", "cc_hearth3"])
+    original = b3_runner.run_task
+
+    def measure(arm: str, *_args: object) -> dict[str, object]:
+        if arm == "cc_default":
+            raise InvalidRun("inventory", "missing tool")
+        return {"valid": True}
+
+    monkeypatch.setattr(b3_runner, "run_task", partial(original, measure_fn=measure))
+    with pytest.raises(SystemExit) as exc:
+        b3_runner.main()
+    assert exc.value.code != 0
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == ["cc_hearth3"]
+    assert len(read_jsonl(bench / "invalid-runs.jsonl")) == 2
+    b3_runner.main()
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == ["cc_hearth3", "cc_default"]
+    assert len(read_jsonl(bench / "invalid-runs.jsonl")) == 3
+
+
+def test_first_pass_invalid_attempts_do_not_exhaust_the_repeat(tmp_path: Path) -> None:
+    task = BenchTask("R1-01", "R1", "", 1, 1)
+    job = _job(tmp_path, task)
+
+    def fail(*_args: object) -> dict[str, object]:
+        raise InvalidRun("inventory", "missing tool")
+
+    arms = frozenset({"cc_default"})
+    for number in (1, 2):
+        run_task(
+            Job(task, job.runtime, job.home, job.pins, job.batch, job.snapshot, number),
+            arms=arms,
+            measure_fn=fail,
+            run=lambda *_: "",
+        )
+    assert [r["attempt"] for r in read_jsonl(job.batch / "invalid-runs.jsonl")] == [1, 2, 1, 2]
+    assert not (job.batch / "runs.jsonl").exists()
+
+
+def test_repeat_cannot_overwrite_first_pass_evidence(tmp_path: Path) -> None:
+    task = BenchTask("R1-01", "R1", "", 1, 1)
+    job = _job(tmp_path, task)
+
+    def store(
+        _arm: str,
+        _runtime: Path,
+        _home: Path,
+        _pins: Pins,
+        _prompt: str,
+        path: Path,
+        _shared: object,
+    ) -> dict[str, object]:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(str(number))
+        return {"valid": True, "transcript_path": str(path)}
+
+    for number in (1, 2):
+        run_task(
+            Job(task, job.runtime, job.home, job.pins, job.batch, job.snapshot, number),
+            arms=frozenset({"cc_default"}),
+            measure_fn=store,
+            run=lambda *_: "",
+        )
+    runs = read_jsonl(job.batch / "runs.jsonl")
+    assert [Path(row["transcript_path"]).read_text() for row in runs] == ["1", "2"]

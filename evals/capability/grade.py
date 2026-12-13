@@ -98,6 +98,11 @@ def _tool_results(run: Record) -> str:
     return "\n".join(result_text(event) for event in read_jsonl(Path(run["transcript_path"])))
 
 
+def _grounding(run: Record) -> Record:
+    # Older runs and clients without telemetry leave the observation unknown.
+    return {"grounded": run.get("grounded"), "grounded_tool": run.get("grounded_tool")}
+
+
 def grade_runs(
     tasks: dict[str, Task],
     runs: list[Record],
@@ -127,6 +132,7 @@ def grade_runs(
             )
         grade: Record = {
             **{k: run[k] for k in PUBLIC_RUN if k in run},
+            **_grounding(run),
             "outcome": verdict.outcome,
             "script": verdict.script,
             "votes": [vote.model_dump() for vote in verdict.votes],
@@ -320,7 +326,10 @@ def main() -> None:
         **({"preview_graders": list(vendors)} if panel.preview else {}),
     }
     rows = completed(args.runtime, args.out, identity, runs, measure)
-    results = bind_tasks([row["grade"] for row in rows], args.tasks)
+    # Resumed checkpoints may predate the grounding fields. Reuse the saved verdict.
+    results = bind_tasks(
+        [row["grade"] | _grounding(run) for row, run in zip(rows, runs, strict=True)], args.tasks
+    )
     queue = blind_order([review for row in rows for review in row["blind"]])
     write_jsonl(args.queue, queue)
     write_jsonl(args.out, results)
