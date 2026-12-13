@@ -174,9 +174,22 @@ def _prior(batch: Path, task_id: str, arm: str) -> list[dict[str, object]]:
             continue
         row = json.loads(line)
         same = row.get("task") == task_id and row.get("arm") == arm
-        if same and row.get("origin", "runner") == "runner":
+        # A vendor limit or login says nothing about the arm; it never counts toward exhaustion.
+        if same and row.get("origin", "runner") == "runner" and row.get("cause") != "vendor":
             rows.append(row)
     return rows
+
+
+def _vendor(arm: str) -> str:
+    return arm.split("_", 1)[0]
+
+
+def _done(batch: Path, number: int) -> frozenset[tuple[str, str]]:
+    path = batch / "runs.jsonl"
+    if not path.is_file():
+        return frozenset()
+    rows = (json.loads(line) for line in path.read_text().splitlines() if line.strip())
+    return frozenset((str(r["id"]), str(r["arm"])) for r in rows if r.get("pass") == number)
 
 
 def run_task(
@@ -187,11 +200,18 @@ def run_task(
     measure_fn: Measure = measure,
     stop: Callable[[Path], None] | None = None,
     bridge: object = serve,
-) -> None:
-    """Two attempts per invocation. The third invalid attempt publishes an exhausted row."""
+    blocked: frozenset[str] = frozenset(),
+) -> frozenset[str]:
+    """Two attempts per invocation. The third invalid attempt publishes an exhausted row.
+
+    A finished run is skipped, so the command can be run again to resume. A vendor failure
+    (a usage limit or login) blocks that vendor's arms for the rest of the invocation and is
+    returned, with the other vendors' arms still run. Returns the blocked vendors.
+    """
     task, batch, number = job.task, job.batch, job.number
+    done = _done(batch, number)
     for arm in arms_for(task, number):
-        if arm not in arms:
+        if arm not in arms or (task.id, arm) in done or _vendor(arm) in blocked:
             continue
         history = _prior(batch, task.id, arm)
         if len(history) >= 3:
@@ -212,10 +232,18 @@ def run_task(
             if not isinstance(result, InvalidRun):
                 _save(batch, task, arm, number, result)
                 break
+            if result.cause == "vendor":
+                blocked = blocked | {_vendor(arm)}
+                break
             history.append({"reason": result.reason})
             if len(history) >= 3:
                 _save(batch, task, arm, number, exhausted(result.reason))
                 break
+    return blocked
+
+
+# EX_TEMPFAIL: some arms wait on a vendor; run the same command again later to resume.
+VENDOR_WAIT = 75
 
 
 def main() -> None:
@@ -266,11 +294,12 @@ def main() -> None:
     pin = json.loads((args.runtime / "pin.json").read_bytes())
     with containers.pass_services(args.runtime, pin, args.batch) as network:
         pins = replace(pins, network=network)
+        blocked: frozenset[str] = frozenset()
         for task in tasks:
             if arms.isdisjoint(arms_for(task, number)):
                 continue
             pause_between_runs()
-            run_task(
+            blocked = run_task(
                 Job(
                     task,
                     args.runtime,
@@ -282,9 +311,13 @@ def main() -> None:
                     args.local_state,
                 ),
                 arms=arms,
+                blocked=blocked,
             )
     if grok & arms:
         b3_canary.guard(args.batch, tasks, number, "after")
+    if blocked:
+        print(f"Waiting on a vendor: {', '.join(sorted(blocked))}", file=sys.stderr)
+        raise SystemExit(VENDOR_WAIT)
 
 
 if __name__ == "__main__":

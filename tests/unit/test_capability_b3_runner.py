@@ -316,3 +316,53 @@ def test_clean_pass_uses_lease_and_checks_grok_before_and_after(
     assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == arms_for(
         BenchTask("R1-01", "R1", "q", 1, 1), 1
     )
+
+
+def _job(tmp_path: Path, task: BenchTask) -> Job:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text("clean")
+    snap = tmp_path / "snap"
+    snapshot_clean(home, snap)
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    return Job(task, Path("/bench/runtime"), home, PINS, batch, snap, 1)
+
+
+def test_vendor_limit_blocks_the_vendor_and_never_exhausts(tmp_path: Path) -> None:
+    job = _job(tmp_path, BenchTask("R1-04", "R1", "q", 4, 4))
+    calls: list[str] = []
+
+    def measure(arm: str, *_args: object, **_kwargs: object) -> dict[str, object]:
+        calls.append(arm)
+        if arm.startswith("cc_"):
+            raise InvalidRun("vendor", "claude rate limit", cause="vendor")
+        return {"outcome": "answered"}
+
+    for _ in range(3):
+        blocked = run_task(
+            job, run=lambda *_a: "", measure_fn=measure, stop=lambda _p: None, bridge=_bridge
+        )
+        assert blocked == {"cc"}
+    saved = read_jsonl(job.batch / "runs.jsonl")
+    assert {row["arm"] for row in saved} == {"gk_default", "gk_hearth", "cx_default", "cx_hearth3"}
+    # One Claude call per invocation, then the vendor waits; nothing Claude is ever published.
+    assert calls.count("cc_default") == 3
+    assert not {a for a in calls if a.startswith("cc_")} - {"cc_default"}
+    assert all(not row["arm"].startswith("cc_") for row in saved)
+
+
+def test_a_finished_run_is_not_run_again(tmp_path: Path) -> None:
+    job = _job(tmp_path, BenchTask("R1-99", "R1", "q", 1, 99))
+    calls: list[str] = []
+
+    def measure(arm: str, *_args: object, **_kwargs: object) -> dict[str, object]:
+        calls.append(arm)
+        return {"outcome": "answered"}
+
+    for _ in range(2):
+        assert not run_task(
+            job, run=lambda *_a: "", measure_fn=measure, stop=lambda _p: None, bridge=_bridge
+        )
+    assert calls == ["cc_default", "cc_hearth3"]
+    assert len(read_jsonl(job.batch / "runs.jsonl")) == 2
