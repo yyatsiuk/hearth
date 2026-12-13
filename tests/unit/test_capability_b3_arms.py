@@ -71,6 +71,8 @@ def test_claude_arms_use_auto_mode_in_the_benchmark_container(arm, monkeypatch):
         assert config["mcpServers"]["wigolo"]["env"] == {
             "WIGOLO_STEALTH": "off",
             "WIGOLO_TLS_TIER": "off",
+            "PROXY_URL": "http://capbench-egress:3128",
+            "USE_PROXY": "true",
         }
     if arm == "cc_playwright":
         assert PINS.playwright_image in argv

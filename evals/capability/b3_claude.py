@@ -6,7 +6,7 @@ from pathlib import Path
 
 from evals.capability.commands import CC, Pins
 from evals.capability.container_lease import LABEL
-from evals.capability.containers import shell_flags
+from evals.capability.containers import PROXY, shell_flags
 from evals.capability.playwright_arm import playwright_launch_args
 
 _HOST_ARMS = frozenset({"cc_hearth3", "cc_hearth_public", "cc_playwright_ext", "cc_crawl4ai"})
@@ -56,7 +56,14 @@ def _servers(arm: str, pins: Pins) -> dict[str, object]:
             "wigolo": {
                 "command": "wigolo",
                 "args": [],
-                "env": {"WIGOLO_STEALTH": "off", "WIGOLO_TLS_TIER": "off"},
+                # Its browser takes no HTTPS_PROXY (browser-pool.js strips it); without these
+                # two its page loads failed name resolution behind the bench proxy.
+                "env": {
+                    "WIGOLO_STEALTH": "off",
+                    "WIGOLO_TLS_TIER": "off",
+                    "PROXY_URL": PROXY,
+                    "USE_PROXY": "true",
+                },
             }
         }
     if arm == "cc_playwright":
