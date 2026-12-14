@@ -399,6 +399,11 @@ def _parser() -> argparse.ArgumentParser:
         help="replay cached pools and export the journal so far without advancing the draw",
     )
     p.add_argument(
+        "--fetch-indexes",
+        action="store_true",
+        help="with --kept-only on a copied capture folder, fetch public index replies it lacks",
+    )
+    p.add_argument(
         "--runtime", type=Path, required=True, help="clean no-tool author runtime config"
     )
     p.add_argument("--private-evals", type=Path)
@@ -450,7 +455,7 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
         instant,
         private_evals=args.private_evals,
         no_manual=args.no_manual,
-        cache_only=getattr(args, "kept_only", False),
+        cache_only=getattr(args, "kept_only", False) and not getattr(args, "fetch_indexes", False),
     )
     source.r8_duration_first = args.design == "b3" and args.seed != B3_PILOT_SEED
     if args.design in {"b3", "b3-first"}:
