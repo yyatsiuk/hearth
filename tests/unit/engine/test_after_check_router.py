@@ -430,9 +430,9 @@ def not_rendered() -> Document:
 async def test_any_site_reads_a_page_that_drew_no_text_in_the_public_reader(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 2026-12-14 benchmark 3: on product pages of online shops the public reader returned
-    # `not_rendered` 15 times; Playwright, reading through the same signed-out Chrome
-    # profile, answered 9 of the questions where that was hearth's first result.
+    # 2026-12-14 benchmark 3: the public reader's first result on 20 of 60 shop product
+    # pages was `not_rendered`; Playwright, reading through the same signed-out Chrome
+    # profile, answered 16 of those 20, including 9 of the 13 that hearth missed.
     spy = Spy()
     result = await scrape(
         monkeypatch, FakeBrowser({PAGE: not_rendered()}), await any_site_browser(monkeypatch, spy)

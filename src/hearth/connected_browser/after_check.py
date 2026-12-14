@@ -57,9 +57,10 @@ def _qualifies(public: Document, any_site: bool) -> bool:
     if not any_site:
         return False
     if public.status == "error" and block is not None:
-        # Benchmark 3 (2026-12-14): shop product pages drew no text in the public reader 15
-        # times; Playwright, reading through the same signed-out Chrome profile, answered 9 of
-        # those questions. The error's own advice is to open the page in your own browser.
+        # Benchmark 3 (2026-12-14): on 20 of 60 shop product pages the public reader's first
+        # result was not_rendered. Playwright, reading through the same signed-out Chrome
+        # profile, answered 16 of those 20, including 9 of the 13 that hearth missed. The
+        # error's own advice is to open the page in your own browser.
         if block.kind == "not_rendered":
             return True
         # A shop answered this reader's listing page with a bare 503 and served the user's
