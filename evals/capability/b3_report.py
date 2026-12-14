@@ -72,10 +72,14 @@ def _rival(summary: dict[str, Any], arm: str) -> str:
     if pair is None:
         return ""
     text = f"{setup_name(arm)} {pair['right_correct']}"
-    # verdict() is about the left side, hearth only: 'ahead' there means this rival is behind.
-    result = {"ahead": "behind", "behind": "ahead"}.get(verdict(pair), "no difference measured")
-    text += f" ({result})"
-    if result != "behind":
+    # verdict() is about the left side, hearth only: 'ahead' means hearth beat this rival.
+    result = verdict(pair)
+    label = {
+        "ahead": f"hearth ahead, {p_text(pair['p'])}",
+        "behind": f"ahead of hearth, {p_text(pair['p'])}",
+    }.get(result, "no difference measured")
+    text += f" ({label})"
+    if result != "ahead":
         cost, tokens = _ratio(pair["medians"], "cost_usd"), _ratio(pair["medians"], "total_tokens")
         if cost and tokens:
             text += f" at {cost} the cost and {tokens} the tokens"

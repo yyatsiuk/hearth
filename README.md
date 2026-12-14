@@ -41,7 +41,7 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 
 - **Adding hearth to Claude Code raised correct answers from 224 to 281 of 360** (only the setup with hearth right on 69, only Claude Code alone on 12, p < 0.001). As installed, without Chrome†: 271.
 - **Largest gains:** long videos 10 → 29 of 30, shop pages 14 → 26 of 60, JavaScript pages 15 → 22 of 30, refusing pages 11 → 18 of 30.
-- **Against other readers**, each as Claude Code's only web tool: hearth with Chrome 297 (as installed, without Chrome†: 293); Playwright MCP† 303 (no difference measured) at 1.9× the cost and 3.3× the tokens; Tavily† 252 (behind); PageSift† 189 (behind); Wigolo† 187 (behind); Crawl4AI (self-hosted)† 186 (behind).
+- **Against other readers**, each as Claude Code's only web tool: hearth with Chrome 297 (as installed, without Chrome†: 293); Playwright MCP† 303 (no difference measured) at 1.9× the cost and 3.3× the tokens; Tavily† 252 (hearth ahead, p < 0.001); PageSift† 189 (hearth ahead, p < 0.001); Wigolo† 187 (hearth ahead, p < 0.001); Crawl4AI (self-hosted)† 186 (hearth ahead, p < 0.001).
 
 360 questions with answers in files, deep in long pages, on JavaScript pages and on pages that refuse automated readers. **Chrome**: hearth may read a page through a signed-out Chrome profile on the same machine (opt-in). † Added, or extended to all 360 questions, after the first results were seen. [Method, every setup, paired tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
 <!-- b3-readme:end -->
