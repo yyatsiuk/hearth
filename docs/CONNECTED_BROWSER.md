@@ -42,9 +42,9 @@ closed the public reader's HTTP/2 stream (`net::ERR_HTTP2_PROTOCOL_ERROR`) on ev
 product page tested and served those pages to the connected browser. An airline returned
 a six-word loading shell (`incomplete:`) publicly and 1,681 words through the connected
 browser. Hearth replaces the public shell only when your Chrome returns more words. In
-benchmark 3 (2026-12-14), shop product pages drew no text in the public reader 15 times
-(`not_rendered`), and a browser reading through the same signed-out Chrome profile answered
-most of those questions; such a page gets the same read in any-site mode. Other
+benchmark 3 (2026-12-14), the public reader's first result on 20 of 60 shop product pages
+was `not_rendered`, and a browser reading through the same signed-out Chrome profile
+answered 16 of those 20 questions; such a page gets the same read in any-site mode. Other
 network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
 the hourly limits below. When those slots are used up, the public ladder continues. Pages supplied to `evidence(urls=…)` get the same retry,
