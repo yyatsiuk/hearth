@@ -561,6 +561,8 @@ class SecondRun:
     kept: dict[str, int]
     # Product URLs the first cycle already drew; read when the cycle opens.
     used: Callable[[], Iterable[str]] = tuple
+    # Product URLs of the first cycle's kept questions; read when the later passes open.
+    first_kept: Callable[[], Iterable[str]] = tuple
 
 
 def wide_product(url: str) -> bool:
@@ -596,6 +598,7 @@ def second_candidates(
     rng.shuffle(retailers)
     used: set[ProductKey] | None = None
     state = run.kept
+    gave: set[str] = set()
     for retailer in retailers:
         if used is None:
             used = {product_key(url) for url in run.used()}
@@ -613,6 +616,87 @@ def second_candidates(
             yield Candidate(url, SECOND_KIND, retailer.name, catalog=retailer.host in known)
             if state["n"] >= target:
                 break
+        if state["n"] > start:
+            gave.add(retailer.host)
+    if used is None:
+        return
+    # Later passes (PROTOCOL-3, 2026-12-13) start only here, so the yields above replay as drawn.
+    first = [urlsplit(url).hostname or "" for url in run.first_kept()]
+    keepers = [r for r in retailers if r.host in gave or any(_owns(r.host, h) for h in first)]
+    yield from later_passes(fetch, keepers, known, rng, run, used)
+
+
+def later_passes(
+    fetch: Fetch,
+    keepers: list[Retailer],
+    known: frozenset[str],
+    rng: random.Random,
+    run: SecondRun,
+    used: set[ProductKey],
+) -> Iterator[Candidate]:
+    """Pass 3 and on: the retailers with a kept W1 question, in the second cycle's order, with
+    the same limits. A retailer with no fresh page drops out; a pass with no candidate ends."""
+    state = run.kept
+    number = 3
+    while keepers:
+        live: list[Retailer] = []
+        for retailer in keepers:
+            try:
+                urls = later_pages(fetch, retailer.host, run.category, used, rng)
+            except Reject:
+                continue
+            live.append(retailer)
+            start = state["n"]
+            target = start + SECOND_PER_RETAILER
+            for tried, url in enumerate(urls[:SECOND_TRIES]):
+                if tried >= SECOND_EARLY_LEAVE and state["n"] == start:
+                    break
+                used.add(product_key(url))
+                yield Candidate(
+                    url,
+                    SECOND_KIND,
+                    retailer.name,
+                    catalog=retailer.host in known,
+                    shop_pass=number,
+                )
+                if state["n"] >= target:
+                    break
+        keepers = live
+        number += 1
+
+
+def later_pages(
+    fetch: Fetch,
+    host: str,
+    category: Callable[[str], list[str]] | None,
+    used: set[ProductKey],
+    rng: random.Random,
+) -> list[str]:
+    """Every fresh page the second cycle's readers find, not only the first list with three:
+    the sitemaps' wide product paths, then the wide home and category reads, then the
+    sitemaps' other item pages. Each group is shuffled on its own."""
+    listed = _collected(fetch, host)
+    groups = (
+        [url for url in listed if wide_product(url)],
+        _wide_linked(category, host) if category is not None else [],
+        product_pages(listed),
+    )
+    seen = set(used)
+    found: list[str] = []
+    for group in groups:
+        fresh = [url for url in distinct_products(group) if product_key(url) not in seen]
+        rng.shuffle(fresh)
+        seen.update(product_key(url) for url in fresh)
+        found.extend(fresh)
+    if not found:
+        raise Reject("no fresh product page")
+    return found
+
+
+def _owns(host: str, found: str) -> bool:
+    """Whether a page host belongs to a retailer's domain: itself or a subdomain."""
+    mine, theirs = host_key(host), host_key(found)
+    return bool(theirs) and (theirs == mine or theirs.endswith(f".{mine}"))
 
 
 def second_pages(
