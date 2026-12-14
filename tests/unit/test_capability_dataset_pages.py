@@ -219,3 +219,32 @@ def test_a_failing_page_is_the_catalogues_only_when_the_internet_answers(
     with pytest.raises(expected) as caught, net.held():
         index._dataset(ENDPOINT, PARAMS, 1, 3)
     assert isinstance(caught.value, CatalogueUnusable) == unusable
+
+
+@pytest.mark.parametrize(
+    "failure,unusable",
+    [
+        ((504, {}, b""), True),
+        ((502, {}, b""), True),
+    ],
+)
+def test_a_failing_fresh_count_is_the_catalogues_too(
+    tmp_path: Path,
+    serve: Callable[[Handler], Server],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Reply,
+    unusable: bool,
+) -> None:
+    # On 2026-12-13 the page answered and the fresh count that checks it answered HTTP 504,
+    # which paused the R4 part instead of handing the slot to the reserve.
+    monkeypatch.setattr("evals.capability.pools_index.sleep", lambda _s: None)
+    server = serve(_ckan)
+    net = _net(tmp_path)
+    net.online_failure_rejects = True
+    server.handler = lambda url, n: (
+        failure if "rows=0" in url and "start=" in url else _ckan(url, n)
+    )
+    index = Index(net, date(2026, 12, 13))
+    with pytest.raises(CatalogueUnusable, match="catalogue count failed") as caught, net.held():
+        index._dataset(ENDPOINT, PARAMS, 1, 3)
+    assert isinstance(caught.value, CatalogueUnusable) == unusable

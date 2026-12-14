@@ -753,7 +753,14 @@ class Index:
         # frame has gone, and the page holds every record its count says it should. data.gov.au
         # once answered a page with a count of 84 and no records for a 5,597-dataset frame
         # (2026-12-13). Anything else stops the draw, and nothing in the block is cached.
-        fresh = self.api(url, **params, rows=0, start=first)["result"]["count"]
+        try:
+            fresh = self.api(url, **params, rows=0, start=first)["result"]["count"]
+        except (DownloadFailed, Reject) as error:
+            # The count that checks the page fails the same way the page can (HTTP 504,
+            # 2026-12-13): the same rule hands the slot to the reserve.
+            if not _transient(error) or str(error).startswith("HTTP transfer failed"):
+                raise
+            raise CatalogueUnusable(f"catalogue count failed: {error}") from error
         if fresh * CATALOGUE_KEPT[1] < total * CATALOGUE_KEPT[0]:
             raise CatalogueUnusable(f"catalogue holds {fresh} of the frame's {total} datasets")
         if now != fresh or len(records) < min(CATALOGUE_PAGE, now - first):
