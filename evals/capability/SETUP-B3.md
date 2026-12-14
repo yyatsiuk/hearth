@@ -89,6 +89,52 @@ In the same `capbench` profile, install the Playwright MCP browser extension tha
 Point `CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE` at that file. The token is read at
 run time and is not an argument and not a log line.
 
+## Running in parallel
+
+After setup and `uv sync`, put three disjoint sets of **whole rows** in
+`b3/tasks-1.jsonl`, `b3/tasks-2.jsonl` and `b3/tasks-3.jsonl`, in draw order.
+Keep each task's `url`, including T1. Run from the checkout in Bash or zsh.
+The original setup home stays stopped. Its Chrome launcher reaches only the
+connected runner's socket while that runner holds the Chrome lock.
+
+```sh
+(
+  set -e
+  umask 077
+  b3="$HOME/.hearth-bench/capability/b3"
+  export CAPBENCH_CHROME_HOME="$b3/home"
+  export CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE="$b3/playwright-extension-token"
+  hearth="$b3/runtime/source/.venv/bin/hearth"
+  for i in 1 2 3; do
+    test -s "$b3/tasks-$i.jsonl"
+    d="$b3/runner-$i"
+    if test -d "$d/home"; then HEARTH_HOME="$d/home" "$hearth" daemon stop; fi
+    mkdir -p "$d/snapshot"
+    test -f "$d/snapshot/config.toml" || cp "$b3/home/config.toml" "$d/snapshot/config.toml"
+  done
+  HEARTH_HOME="$b3/home" "$hearth" daemon stop
+  pids=()
+  for i in 1 2 3; do
+    d="$b3/runner-$i"
+    .venv/bin/python -m evals.capability.b3_runner --runtime "$b3/runtime" \
+      --tasks "$b3/tasks-$i.jsonl" --home "$d/home" --snapshot "$d/snapshot" \
+      --batch "$d/batch" --local-state "$HOME/Library/Application Support/Google/Chrome/Local State" \
+      >>"$d/runner.log" 2>&1 &
+    pids+=("$!")
+  done
+  result=0
+  for pid in "${pids[@]}"; do wait "$pid" || result=$?; done
+  exit "$result"
+)
+```
+
+Each runner restores its disposable home from its config-only snapshot. Keep
+`CAPBENCH_CHROME_LOCK` and `CAPBENCH_PACING_DIR` identical across processes
+(defaults under `~/.hearth-bench/capability/`). Attempts on one task host wait
+21 seconds after the previous attempt ends. Record parallel execution as a
+departure from the protocol's single lane. Resume with the same inputs and batches
+after all three processes exit.
+
 ## Gold capture permissions
 
 Gold capture drives the `capbench-gold` window with AppleScript (see CAPTURE-B3.md).

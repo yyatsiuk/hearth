@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from psutil import pid_exists
+
 LABEL = "org.hearth.capbench.lease"
 
 
@@ -44,7 +46,8 @@ def persist(batch: Path, token: str, daemon: str) -> None:
     marker = batch / "docker-lease.json"
     temp = marker.with_suffix(".new")
     with temp.open("w") as stream:
-        json.dump({"batch": identity(batch), "token": token, "daemon": daemon}, stream)
+        record = {"batch": identity(batch), "token": token, "daemon": daemon, "pid": os.getpid()}
+        json.dump(record, stream)
         stream.flush()
         os.fsync(stream.fileno())
     temp.replace(marker)
@@ -56,14 +59,14 @@ def persist(batch: Path, token: str, daemon: str) -> None:
 
 
 def resources(token: str, *, networks: bool) -> dict[str, str]:
+    # Old leases used fixed names. As with new names, require the exact lease label.
+    services = ("searxng", "crawl4ai", "crawl4ai-config")
     allowed = (
         {f"capbench-{role}-{token}" for role in ("shell", "search", "egress")}
         if networks
         else {
-            "capbench-searxng",
-            "capbench-crawl4ai",
-            "capbench-crawl4ai-config",
-            *(f"capbench-{role}-{token}" for role in ("arm", "probe", "proxy", "mcp")),
+            *(f"capbench-{role}" for role in services),
+            *(f"capbench-{role}-{token}" for role in ("arm", "probe", "proxy", "mcp", *services)),
         }
     )
     names = "{{.Name}}" if networks else "{{.Names}}"
@@ -84,7 +87,7 @@ def resources(token: str, *, networks: bool) -> dict[str, str]:
     return found
 
 
-def recover(batch: Path) -> None:
+def _recover(batch: Path, *, releasing: str | None = None) -> None:
     marker = batch / "docker-lease.json"
     if not marker.exists():
         return
@@ -92,6 +95,12 @@ def recover(batch: Path) -> None:
     token = record["token"]
     if record["batch"] != identity(batch) or not re.fullmatch(r"[a-f0-9]{32}", token):
         raise ValueError("Docker lease does not belong to this batch")
+    pid = record.get("pid")
+    if releasing is not None:
+        if token != releasing or pid != os.getpid():
+            raise ValueError("Docker lease changed while running")
+    elif pid is not None and pid_exists(pid):
+        return
     local_docker()
     if docker("info", "--format", "{{.ID}}") != record["daemon"]:
         raise ValueError("resume the Docker lease on its original daemon")
@@ -117,17 +126,27 @@ def batch_lock(batch: Path) -> Iterator[None]:
 
 def recover_services(batch: Path) -> None:
     with batch_lock(batch):
-        recover(batch)
+        _recover(batch)
+
+
+def recover(batch: Path) -> None:
+    """Best-effort recovery never competes with a runner holding the batch lock."""
+    try:
+        recover_services(batch)
+    except BlockingIOError:
+        return
 
 
 @contextmanager
 def service_lease(batch: Path) -> Iterator[str]:
     with batch_lock(batch):
-        recover(batch)
+        _recover(batch)
+        if (batch / "docker-lease.json").exists():
+            raise BlockingIOError("a live runner owns this Docker lease")
         local_docker()
         token = uuid4().hex
         persist(batch, token, docker("info", "--format", "{{.ID}}"))
         try:
             yield token
         finally:
-            recover(batch)
+            _recover(batch, releasing=token)

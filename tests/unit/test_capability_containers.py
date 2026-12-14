@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -95,13 +96,24 @@ def test_shell_image_cannot_reach_host_and_can_read_public_https(tmp_path):
             containers.docker("image", "rm", image)
 
 
-def test_lease_recovery_removes_interrupted_arm_first_and_keeps_other_batch(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_lease_recovery_removes_interrupted_arm_first_and_keeps_other_batch(
+    tmp_path, monkeypatch, legacy
+):
     owner = tmp_path / "owner"
     other = tmp_path / "other"
     owner.mkdir()
     other.mkdir()
     token = uuid4().hex
     container_lease.persist(owner, token, "test-daemon")
+    marker = owner / "docker-lease.json"
+    if legacy:
+        old = json.loads(marker.read_bytes())
+        del old["pid"]
+        marker.write_text(json.dumps(old))
+    else:
+        monkeypatch.setattr(container_lease, "pid_exists", lambda pid: False)
+    suffix = "" if legacy else f"-{token}"
     label = f"label={container_lease.LABEL}={token}"
     arm, search, net = ("a" * 64, "b" * 64, "c" * 64)
     operations = []
@@ -112,7 +124,7 @@ def test_lease_recovery_removes_interrupted_arm_first_and_keeps_other_batch(tmp_
             return "test-daemon"
         if args[0] == "ps":
             assert label in args
-            return f"{arm} capbench-arm-{token}\n{search} capbench-searxng"
+            return f"{arm} capbench-arm-{token}\n{search} capbench-searxng{suffix}"
         if args[:2] == ("network", "ls"):
             assert label in args
             return f"{net} capbench-shell-{token}"
@@ -138,6 +150,52 @@ def test_lease_recovery_removes_interrupted_arm_first_and_keeps_other_batch(tmp_
             container_lease, "docker", lambda *args: "test-daemon" if args[0] == "info" else ""
         )
     assert not (owner / "docker-lease.json").exists()
+
+
+def test_live_lease_cannot_be_reaped_or_replaced_even_without_batch_lock(tmp_path, monkeypatch):
+    marker = tmp_path / "docker-lease.json"
+    container_lease.persist(tmp_path, uuid4().hex, "fixture")
+    record = json.loads(marker.read_bytes())
+    assert record["pid"] == os.getpid()
+    record["pid"] = os.getppid()
+    marker.write_text(json.dumps(record))
+    monkeypatch.setattr(container_lease, "docker", lambda *_: pytest.fail("touched live lease"))
+    container_lease.recover(tmp_path)
+    with pytest.raises(BlockingIOError), container_lease.service_lease(tmp_path):
+        pytest.fail("overwrote a live lease")
+    assert json.loads(marker.read_bytes()) == record
+
+
+def test_two_search_services_use_their_own_docker_assigned_loopback_ports(tmp_path, monkeypatch):
+    (tmp_path / "searxng").mkdir()
+    (tmp_path / "searxng/settings.yml").touch()
+    ports = iter(["41001", "41002"])
+    names = set()
+    connection = Mock()
+    connection.return_value.getresponse.return_value.status = 200
+    monkeypatch.setattr(containers.http.client, "HTTPConnection", connection)
+    monkeypatch.setattr(containers, "verify_search_pin", lambda *_: None)
+
+    def fake_docker(*args):
+        if args[0] == "create":
+            assert args[args.index("--publish") + 1] == "127.0.0.1::8080"
+            name = args[args.index("--name") + 1]
+            assert name not in names
+            names.add(name)
+            return name
+        if "{{json .NetworkSettings.Ports}}" in args:
+            assert args[-1] in names
+            return json.dumps({"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": next(ports)}]})
+        return "fixture"
+
+    monkeypatch.setattr(containers, "docker", fake_docker)
+    pins = {"searxng_image_digest": "fixture", "searxng_settings_sha256": "fixture"}
+    for port in (41001, 41002):
+        token = uuid4().hex
+        url = containers.start_search(token, tmp_path, pins)
+        assert f"capbench-searxng-{token}" in names
+        assert url == f"http://127.0.0.1:{port}"
+        connection.assert_called_with("127.0.0.1", port, timeout=3)
 
 
 def test_foreign_search_name_conflict_never_triggers_deletion(tmp_path, monkeypatch):

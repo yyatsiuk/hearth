@@ -72,7 +72,7 @@ def shipped_argv(lease: str) -> tuple[str, ...]:
         "run",
         "--rm",
         "--name",
-        CONFIG_READER,
+        f"{CONFIG_READER}-{lease}",
         "--label",
         f"{LABEL}={lease}",
         "--network",
@@ -134,11 +134,13 @@ def server_plan(
         "docker",
         "create",
         "--name",
-        NAME,
+        f"{NAME}-{lease}",
         "--label",
         f"{LABEL}={lease}",
         "--network",
         network,
+        "--network-alias",
+        NAME,
         "--shm-size=1g",
         "--log-driver=none",
         "--env-file",
@@ -156,8 +158,9 @@ def server_plan(
     )
 
 
-def remove_plan() -> tuple[str, ...]:
-    return ("docker", "rm", "--force", "--volumes", NAME)
+def remove_plan(lease: str) -> tuple[str, ...]:
+    _lease(lease)
+    return ("docker", "rm", "--force", "--volumes", f"{NAME}-{lease}")
 
 
 def mcp_server(token: str) -> dict[str, object]:
@@ -175,13 +178,13 @@ def _call(argv: tuple[str, ...], run: Callable[..., str]) -> str:
     return run(*argv[1:])
 
 
-def _wait_for_mcp(run: Callable[..., str]) -> None:
+def _wait_for_mcp(run: Callable[..., str], name: str) -> None:
     # Docker start returns before the worker serves SSE. Probe inside the unexposed
     # sidecar so the bearer token stays in its environment and off the command line.
     probe = Path(__file__).with_name("crawl4ai_ready.py").read_text()
     try:
         status = run(
-            "exec", NAME, "python3", "-I", "-c", probe, str(PORT), _SSE_PATH, str(_READY_SECONDS)
+            "exec", name, "python3", "-I", "-c", probe, str(PORT), _SSE_PATH, str(_READY_SECONDS)
         )
     except subprocess.TimeoutExpired:
         raise InvalidRun("arm setup", "Crawl4AI MCP readiness probe timed out in Docker") from None
@@ -206,8 +209,9 @@ def running(
     dns = Path(__file__).with_name("crawl4ai_dns.py").resolve()
     _call(server_plan(lease, directory / "crawl4ai.env", config, network, dns), invoke)
     try:
-        _call(("docker", "start", NAME), invoke)
-        _wait_for_mcp(invoke)
+        name = f"{NAME}-{lease}"
+        _call(("docker", "start", name), invoke)
+        _wait_for_mcp(invoke, name)
         yield token
     finally:
-        _call(remove_plan(), invoke)
+        _call(remove_plan(lease), invoke)

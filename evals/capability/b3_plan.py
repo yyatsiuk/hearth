@@ -10,6 +10,7 @@ class BenchTask:
     question: str
     draw: int
     index: int
+    url: str = ""
 
 
 _OPEN = frozenset({"R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "T1"})
