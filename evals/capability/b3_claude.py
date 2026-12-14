@@ -59,7 +59,7 @@ def _servers(arm: str, pins: Pins) -> dict[str, object]:
                 # Its browser takes no HTTPS_PROXY (browser-pool.js strips it); without these
                 # two its page loads failed name resolution behind the bench proxy.
                 "env": {
-                    "WIGOLO_STEALTH": "off",
+                    "WIGOLO_STEALTH": "auto",  # its shipped default (owner, 2026-12-14)
                     "WIGOLO_TLS_TIER": "off",
                     "PROXY_URL": PROXY,
                     "USE_PROXY": "true",

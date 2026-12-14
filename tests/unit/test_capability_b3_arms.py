@@ -68,7 +68,7 @@ def test_claude_arms_use_auto_mode_in_the_benchmark_container(arm, monkeypatch):
         assert PINS.wigolo_image in argv
         config = json.loads(argv[argv.index("--mcp-config") + 1])
         assert config["mcpServers"]["wigolo"]["env"] == {
-            "WIGOLO_STEALTH": "off",
+            "WIGOLO_STEALTH": "auto",  # its shipped default (owner, 2026-12-14)
             "WIGOLO_TLS_TIER": "off",
             "PROXY_URL": "http://capbench-egress:3128",
             "USE_PROXY": "true",
