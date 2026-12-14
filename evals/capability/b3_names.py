@@ -109,6 +109,6 @@ ROWS = {
 
 GROUPS = {
     "files": "Files and long pages",
-    "refused": "Pages that refused the agent",
+    "refused": "Shop pages and pages that refuse automated readers",
     "control": "Control: correct is saying the page could not be read",
 }

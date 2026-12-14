@@ -96,11 +96,12 @@ We asked Claude Code 360 questions whose answers sit where web tools often miss 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
-    <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360: Claude Code alone 224, Claude Code + hearth and Chrome 281, hearth only, with Chrome 297.">
+    <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360: Claude Code alone 224, Claude Code + hearth and Chrome 281, Claude Code + hearth, as installed† 271, hearth only, as installed† 293, hearth only, with Chrome 297, Playwright MCP† 303, Wigolo† 187, Crawl4AI (self-hosted)† 186, Tavily† 252, PageSift† 189.">
   </picture>
 </p>
 
 - **Adding hearth, with Chrome, to Claude Code raised correct answers from 224 to 281 of 360.** Only the setup with hearth was right on 69 questions, only Claude Code alone on 12 (p < 0.001, exact sign test). This is the comparison the protocol named before the draw. With hearth, and Chrome, as its only web tools, Claude Code answered 297.
+- **hearth as installed, without Chrome, also helped: 224 to 271 of 360** with Claude Code's own tools kept (only the setup with hearth right on 60, only Claude Code alone on 13, p < 0.001). This setup is marked †: it was added after the first results were seen.
 - **Where hearth made the difference (4 of 12 question groups):** what was said after minute 30 of a long video, from 10 to 29 of 30; product pages on 19 online shops, from 14 to 26 of 60; pages that need JavaScript to show the fact, from 15 to 22 of 30; pages that refuse automated readers, from 11 to 18 of 30.
 - **Claude Code alone mostly came back empty-handed.** On the 69 questions only the hearth setup got right, Claude Code alone gave no answer on 62 and a wrong answer on 7.
 - **No difference measured in the other 8 groups**; Claude Code alone was nominally ahead in 2: a package's recent releases, 28 against 29; pages nobody can read (gone, or behind a login or paywall), 15 against 17.
@@ -122,16 +123,28 @@ We asked Claude Code 360 questions whose answers sit where web tools often miss 
 |---|---|---:|---|---|---|
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 224 | 57% to 67% | — | — |
 | Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 281 | 73% to 82% | 69 / 12 (p < 0.001) | $0.047 / $0.049, 21 s / 22 s, 158k / 182k |
-
-Not measured yet (a setup is shown once all 360 of its answers are graded): Claude Code + hearth, as installed†.
+| Claude Code + hearth, as installed† | built-in tools kept; hearth added with default settings | 271 | 71% to 79% | 60 / 13 (p < 0.001) | $0.048 / $0.049, 23 s / 22 s, 173k / 181k |
 
 **One reader each.** The same Claude Code with its built-in web tools and shell off, and one reader as its only way to the web.
 
 | Setup | Web tools | Correct of 360 | 95% interval | Only this right / only hearth with Chrome right | Where both right: median cost, time, tokens (this / hearth with Chrome) |
 |---|---|---:|---|---|---|
+| hearth only, as installed† | hearth with its default settings (Chrome not connected) | 293 | 77% to 85% | 13 / 17 (p = 0.58) | $0.017 / $0.017, 16 s / 13 s, 15k / 15k |
 | hearth only, with Chrome | hearth, which may also read through Chrome | 297 | 78% to 86% | — | — |
+| Playwright MCP† | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | 303 | 80% to 88% | 30 / 24 (p = 0.5) | $0.032 / $0.017, 16 s / 14 s, 49k / 15k |
+| Wigolo† | its quick-start setup at its shipped defaults (stealth set to auto) | 187 | 47% to 57% | 7 / 117 (p < 0.001) | $0.119 / $0.016, 34 s / 12 s, 138k / 15k |
+| Crawl4AI (self-hosted)† | its server image with its shipped config | 186 | 47% to 57% | 17 / 128 (p < 0.001) | $0.076 / $0.016, 13 s / 13 s, 47k / 15k |
+| Tavily† | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | 252 | 65% to 75% | 26 / 71 (p < 0.001) | $0.025 / $0.017, 12 s / 13 s, 22k / 15k |
+| PageSift† | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | 189 | 47% to 58% | 9 / 117 (p < 0.001) | $0.039 / $0.016, 9 s / 13 s, 78k / 14k |
 
-Not measured yet (a setup is shown once all 360 of its answers are graded): hearth only, as installed†; Playwright MCP†; Wigolo†; Crawl4AI (self-hosted)†; Tavily†; PageSift†. hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
+- **hearth only, as installed†: 293 of 360, hearth only with Chrome 297** (no difference measured: only hearth right on 17, only hearth only, as installed† on 13, p = 0.58). On shop pages and pages that refuse automated readers: 51 against 58 of 90.
+- **Playwright MCP†: 303 of 360, hearth only with Chrome 297** (no difference measured: only hearth right on 24, only Playwright MCP† on 30, p = 0.5). On shop pages and pages that refuse automated readers: 69 against 58 of 90.
+- **Wigolo†: 187 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 117, only Wigolo† on 7, p < 0.001). On shop pages and pages that refuse automated readers: 25 against 58 of 90.
+- **Crawl4AI (self-hosted)†: 186 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 128, only Crawl4AI (self-hosted)† on 17, p < 0.001). On shop pages and pages that refuse automated readers: 52 against 58 of 90. In 2 of its 360 runs the agent switched on Crawl4AI's per-call stealth option; without those runs it answered 186 of 358.
+- **Tavily†: 252 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 71, only Tavily† on 26, p < 0.001). On shop pages and pages that refuse automated readers: 48 against 58 of 90.
+- **PageSift†: 189 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 117, only PageSift† on 9, p < 0.001). On shop pages and pages that refuse automated readers: 23 against 58 of 90.
+
+hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
 
 † Added, or extended to all 360 questions, after the first results were seen; see the [amendments](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14).
 

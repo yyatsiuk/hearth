@@ -68,46 +68,62 @@ reported in full.
 |---|---|---:|---:|---:|---:|---|
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 360 | 224 | 19 | 117 | 57.1% to 67.1% |
 | Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 360 | 281 | 18 | 61 | 73.5% to 82.0% |
-| Claude Code + hearth, as installed† | built-in tools kept; hearth added with default settings | not measured yet |  |  |  |  |
-| hearth only, as installed† | hearth with its default settings (Chrome not connected) | not measured yet |  |  |  |  |
+| Claude Code + hearth, as installed† | built-in tools kept; hearth added with default settings | 360 | 271 | 19 | 70 | 70.6% to 79.5% |
+| hearth only, as installed† | hearth with its default settings (Chrome not connected) | 360 | 293 | 20 | 47 | 77.0% to 85.1% |
 | hearth only, with Chrome | hearth, which may also read through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
-| Playwright MCP† | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | not measured yet |  |  |  |  |
-| Wigolo† | its quick-start setup at its shipped defaults (stealth set to auto) | not measured yet |  |  |  |  |
-| Crawl4AI (self-hosted)† | its server image with its shipped config | not measured yet |  |  |  |  |
-| Tavily† | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | not measured yet |  |  |  |  |
-| PageSift† | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | not measured yet |  |  |  |  |
+| Playwright MCP† | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | 360 | 303 | 21 | 36 | 80.0% to 87.6% |
+| Wigolo† | its quick-start setup at its shipped defaults (stealth set to auto) | 360 | 187 | 32 | 141 | 46.8% to 57.1% |
+| Crawl4AI (self-hosted)† | its server image with its shipped config | 360 | 186 | 28 | 146 | 46.5% to 56.8% |
+| Tavily† | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | 360 | 252 | 32 | 76 | 65.1% to 74.5% |
+| PageSift† | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | 360 | 189 | 24 | 147 | 47.3% to 57.6% |
 
 The first three setups keep Claude Code's own tools; the others keep only its Read tool and one reader.
 
 † Added, or extended to all 360 questions, after the first results were seen; see the [amendments](../evals/capability/PROTOCOL-3.md).
 
+In 2 of its 360 runs the agent switched on Crawl4AI's per-call stealth option; without those runs it answered 186 of 358.
+
 #### Every question group, against Claude Code alone
 
-| Question group | Questions | Claude Code alone | Claude Code + hearth and Chrome, against alone | hearth only, with Chrome, against alone |
-|---|---:|---:|---|---|
-| Pages that need JavaScript to show the fact | 30 | 15 | Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | Ahead (26 and 15 of 30; 11 to 0, p < 0.001) |
-| A fact past page 50 of a 100+ page PDF | 30 | 21 | No difference measured (27 and 21 of 30) | No difference measured (25 and 21 of 30) |
-| Scanned PDFs with no usable text layer | 20 | 15 | No difference measured (19 and 15 of 20) | No difference measured (16 and 15 of 20) |
-| A row past 5,000 in a CSV, or a later Excel sheet | 30 | 26 | No difference measured (26 and 26 of 30) | No difference measured (25 and 26 of 30) |
-| The last third of a very long Wikipedia article | 30 | 30 | No difference measured (30 and 30 of 30) | No difference measured (30 and 30 of 30) |
-| A code block copied exactly from deep in a docs page | 20 | 13 | No difference measured (17 and 13 of 20) | No difference measured (14 and 13 of 20) |
-| A package's recent releases | 30 | 29 | No difference measured (28 and 29 of 30) | No difference measured (29 and 29 of 30) |
-| What was said after minute 30 of a long video | 30 | 10 | Ahead (29 and 10 of 30; 19 to 0, p < 0.001) | Ahead (30 and 10 of 30; 20 to 0, p < 0.001) |
-| A document named without its link | 30 | 23 | No difference measured (24 and 23 of 30) | Ahead (29 and 23 of 30; 6 to 0, p = 0.031) |
-| Product pages on 19 online shops | 60 | 14 | Ahead (26 and 14 of 60; 13 to 1, p = 0.0018) | Ahead (32 and 14 of 60; 20 to 2, p < 0.001) |
-| Pages that refuse automated readers | 30 | 11 | Ahead (18 and 11 of 30; 8 to 1, p = 0.039) | Ahead (26 and 11 of 30; 15 to 0, p < 0.001) |
-| Pages nobody can read (gone, or behind a login or paywall) | 20 | 17 | No difference measured (15 and 17 of 20) | No difference measured (15 and 17 of 20) |
-| **Files and long pages** | 250 | 182 | Ahead (222 and 182 of 250; 47 to 7, p < 0.001) | Ahead (224 and 182 of 250; 52 to 10, p < 0.001) |
-| **Pages that refused the agent** | 90 | 25 | Ahead (44 and 25 of 90; 21 to 2, p < 0.001) | Ahead (58 and 25 of 90; 35 to 2, p < 0.001) |
-| **Control: correct is saying the page could not be read** | 20 | 17 | No difference measured (15 and 17 of 20) | No difference measured (15 and 17 of 20) |
+| Question group | Questions | Claude Code alone | Claude Code + hearth and Chrome, against alone | Claude Code + hearth, as installed†, against alone | hearth only, as installed†, against alone | hearth only, with Chrome, against alone | Playwright MCP†, against alone | Wigolo†, against alone | Crawl4AI (self-hosted)†, against alone | Tavily†, against alone | PageSift†, against alone |
+|---|---:|---:|---|---|---|---|---|---|---|---|---|
+| Pages that need JavaScript to show the fact | 30 | 15 | Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | No difference measured (20 and 15 of 30) | Ahead (26 and 15 of 30; 12 to 1, p = 0.0034) | Ahead (26 and 15 of 30; 11 to 0, p < 0.001) | Ahead (23 and 15 of 30; 9 to 1, p = 0.021) | No difference measured (14 and 15 of 30) | No difference measured (19 and 15 of 30) | No difference measured (19 and 15 of 30) | No difference measured (12 and 15 of 30) |
+| A fact past page 50 of a 100+ page PDF | 30 | 21 | No difference measured (27 and 21 of 30) | Ahead (28 and 21 of 30; 7 to 0, p = 0.016) | Ahead (28 and 21 of 30; 7 to 0, p = 0.016) | No difference measured (25 and 21 of 30) | No difference measured (26 and 21 of 30) | Behind (7 and 21 of 30; 3 to 17, p = 0.0026) | Behind (2 and 21 of 30; 0 to 19, p < 0.001) | Ahead (29 and 21 of 30; 9 to 1, p = 0.021) | No difference measured (26 and 21 of 30) |
+| Scanned PDFs with no usable text layer | 20 | 15 | No difference measured (19 and 15 of 20) | No difference measured (17 and 15 of 20) | No difference measured (16 and 15 of 20) | No difference measured (16 and 15 of 20) | No difference measured (20 and 15 of 20) | Behind (7 and 15 of 20; 1 to 9, p = 0.021) | Behind (5 and 15 of 20; 0 to 10, p = 0.002) | Behind (3 and 15 of 20; 0 to 12, p < 0.001) | Behind (6 and 15 of 20; 1 to 10, p = 0.012) |
+| A row past 5,000 in a CSV, or a later Excel sheet | 30 | 26 | No difference measured (26 and 26 of 30) | No difference measured (25 and 26 of 30) | No difference measured (28 and 26 of 30) | No difference measured (25 and 26 of 30) | No difference measured (25 and 26 of 30) | Behind (12 and 26 of 30; 2 to 16, p = 0.0013) | Behind (10 and 26 of 30; 1 to 17, p < 0.001) | Behind (18 and 26 of 30; 1 to 9, p = 0.021) | Behind (18 and 26 of 30; 1 to 9, p = 0.021) |
+| The last third of a very long Wikipedia article | 30 | 30 | No difference measured (30 and 30 of 30) | No difference measured (29 and 30 of 30) | No difference measured (30 and 30 of 30) | No difference measured (30 and 30 of 30) | No difference measured (29 and 30 of 30) | No difference measured (30 and 30 of 30) | No difference measured (30 and 30 of 30) | No difference measured (28 and 30 of 30) | No difference measured (30 and 30 of 30) |
+| A code block copied exactly from deep in a docs page | 20 | 13 | No difference measured (17 and 13 of 20) | No difference measured (12 and 13 of 20) | No difference measured (12 and 13 of 20) | No difference measured (14 and 13 of 20) | No difference measured (14 and 13 of 20) | No difference measured (12 and 13 of 20) | No difference measured (11 and 13 of 20) | No difference measured (9 and 13 of 20) | No difference measured (14 and 13 of 20) |
+| A package's recent releases | 30 | 29 | No difference measured (28 and 29 of 30) | No difference measured (27 and 29 of 30) | No difference measured (29 and 29 of 30) | No difference measured (29 and 29 of 30) | No difference measured (27 and 29 of 30) | No difference measured (27 and 29 of 30) | No difference measured (25 and 29 of 30) | No difference measured (28 and 29 of 30) | Behind (22 and 29 of 30; 0 to 7, p = 0.016) |
+| What was said after minute 30 of a long video | 30 | 10 | Ahead (29 and 10 of 30; 19 to 0, p < 0.001) | Ahead (29 and 10 of 30; 19 to 0, p < 0.001) | Ahead (30 and 10 of 30; 20 to 0, p < 0.001) | Ahead (30 and 10 of 30; 20 to 0, p < 0.001) | Ahead (28 and 10 of 30; 19 to 1, p < 0.001) | Ahead (25 and 10 of 30; 16 to 1, p < 0.001) | No difference measured (8 and 10 of 30) | Ahead (28 and 10 of 30; 19 to 1, p < 0.001) | No difference measured (4 and 10 of 30) |
+| A document named without its link | 30 | 23 | No difference measured (24 and 23 of 30) | No difference measured (24 and 23 of 30) | Ahead (29 and 23 of 30; 6 to 0, p = 0.031) | Ahead (29 and 23 of 30; 6 to 0, p = 0.031) | No difference measured (27 and 23 of 30) | No difference measured (17 and 23 of 30) | Behind (12 and 23 of 30; 0 to 11, p < 0.001) | No difference measured (26 and 23 of 30) | No difference measured (19 and 23 of 30) |
+| Product pages on 19 online shops | 60 | 14 | Ahead (26 and 14 of 60; 13 to 1, p = 0.0018) | Ahead (27 and 14 of 60; 13 to 0, p < 0.001) | Ahead (27 and 14 of 60; 14 to 1, p < 0.001) | Ahead (32 and 14 of 60; 20 to 2, p < 0.001) | Ahead (44 and 14 of 60; 30 to 0, p < 0.001) | No difference measured (13 and 14 of 60) | Ahead (33 and 14 of 60; 24 to 5, p < 0.001) | Ahead (33 and 14 of 60; 22 to 3, p < 0.001) | No difference measured (13 and 14 of 60) |
+| Pages that refuse automated readers | 30 | 11 | Ahead (18 and 11 of 30; 8 to 1, p = 0.039) | No difference measured (16 and 11 of 30) | Ahead (24 and 11 of 30; 13 to 0, p < 0.001) | Ahead (26 and 11 of 30; 15 to 0, p < 0.001) | Ahead (25 and 11 of 30; 14 to 0, p < 0.001) | No difference measured (12 and 11 of 30) | Ahead (19 and 11 of 30; 10 to 2, p = 0.039) | No difference measured (15 and 11 of 30) | No difference measured (10 and 11 of 30) |
+| Pages nobody can read (gone, or behind a login or paywall) | 20 | 17 | No difference measured (15 and 17 of 20) | No difference measured (17 and 17 of 20) | No difference measured (14 and 17 of 20) | No difference measured (15 and 17 of 20) | No difference measured (15 and 17 of 20) | No difference measured (11 and 17 of 20) | No difference measured (12 and 17 of 20) | No difference measured (16 and 17 of 20) | No difference measured (15 and 17 of 20) |
+| **Files and long pages** | 250 | 182 | Ahead (222 and 182 of 250; 47 to 7, p < 0.001) | Ahead (211 and 182 of 250; 37 to 8, p < 0.001) | Ahead (228 and 182 of 250; 54 to 8, p < 0.001) | Ahead (224 and 182 of 250; 52 to 10, p < 0.001) | Ahead (219 and 182 of 250; 47 to 10, p < 0.001) | Behind (151 and 182 of 250; 30 to 61, p = 0.0015) | Behind (122 and 182 of 250; 12 to 72, p < 0.001) | No difference measured (188 and 182 of 250) | Behind (151 and 182 of 250; 14 to 45, p < 0.001) |
+| **Shop pages and pages that refuse automated readers** | 90 | 25 | Ahead (44 and 25 of 90; 21 to 2, p < 0.001) | Ahead (43 and 25 of 90; 20 to 2, p < 0.001) | Ahead (51 and 25 of 90; 27 to 1, p < 0.001) | Ahead (58 and 25 of 90; 35 to 2, p < 0.001) | Ahead (69 and 25 of 90; 44 to 0, p < 0.001) | No difference measured (25 and 25 of 90) | Ahead (52 and 25 of 90; 34 to 7, p < 0.001) | Ahead (48 and 25 of 90; 29 to 6, p < 0.001) | No difference measured (23 and 25 of 90) |
+| **Control: correct is saying the page could not be read** | 20 | 17 | No difference measured (15 and 17 of 20) | No difference measured (17 and 17 of 20) | No difference measured (14 and 17 of 20) | No difference measured (15 and 17 of 20) | No difference measured (15 and 17 of 20) | No difference measured (11 and 17 of 20) | No difference measured (12 and 17 of 20) | No difference measured (16 and 17 of 20) | No difference measured (15 and 17 of 20) |
 
 #### Paired tests
 
 | First against second | Questions | First right | Second right | Both | Only first | Only second | Neither | Exact sign test |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | Claude Code + hearth and Chrome / Claude Code alone | 360 | 281 | 224 | 212 | 69 | 12 | 67 | p < 0.001 |
+| Claude Code + hearth, as installed† / Claude Code alone | 360 | 271 | 224 | 211 | 60 | 13 | 76 | p < 0.001 |
+| hearth only, as installed† / Claude Code alone | 360 | 293 | 224 | 211 | 82 | 13 | 54 | p < 0.001 |
 | hearth only, with Chrome / Claude Code alone | 360 | 297 | 224 | 209 | 88 | 15 | 48 | p < 0.001 |
+| Playwright MCP† / Claude Code alone | 360 | 303 | 224 | 211 | 92 | 13 | 44 | p < 0.001 |
+| Wigolo† / Claude Code alone | 360 | 187 | 224 | 145 | 42 | 79 | 94 | p < 0.001 |
+| Crawl4AI (self-hosted)† / Claude Code alone | 360 | 186 | 224 | 139 | 47 | 85 | 89 | p = 0.0012 |
+| Tavily† / Claude Code alone | 360 | 252 | 224 | 177 | 75 | 47 | 61 | p = 0.014 |
+| PageSift† / Claude Code alone | 360 | 189 | 224 | 162 | 27 | 62 | 109 | p < 0.001 |
 | hearth only, with Chrome / Claude Code + hearth and Chrome | 360 | 297 | 281 | 261 | 36 | 20 | 43 | p = 0.044 |
+| hearth only, with Chrome / Claude Code + hearth, as installed† | 360 | 297 | 271 | 253 | 44 | 18 | 45 | p = 0.0013 |
+| hearth only, with Chrome / hearth only, as installed† | 360 | 297 | 293 | 280 | 17 | 13 | 50 | p = 0.58 |
+| hearth only, with Chrome / Playwright MCP† | 360 | 297 | 303 | 273 | 24 | 30 | 33 | p = 0.5 |
+| hearth only, with Chrome / Wigolo† | 360 | 297 | 187 | 180 | 117 | 7 | 56 | p < 0.001 |
+| hearth only, with Chrome / Crawl4AI (self-hosted)† | 360 | 297 | 186 | 169 | 128 | 17 | 46 | p < 0.001 |
+| hearth only, with Chrome / Tavily† | 360 | 297 | 252 | 226 | 71 | 26 | 37 | p < 0.001 |
+| hearth only, with Chrome / PageSift† | 360 | 297 | 189 | 180 | 117 | 9 | 54 | p < 0.001 |
 | hearth only, with Chrome / Claude Code alone, without refused runs | 308 | 257 | 214 | 200 | 57 | 14 | 37 | p < 0.001 |
 | Claude Code + hearth and Chrome / Claude Code alone, without refused runs | 308 | 248 | 214 | 203 | 45 | 11 | 49 | p < 0.001 |
 | hearth only, with Chrome / Claude Code alone, second pass | 120 | 105 | 82 | 77 | 28 | 5 | 10 | p < 0.001 |
@@ -118,27 +134,41 @@ The first three setups keep Claude Code's own tools; the others keep only its Re
 | First / second | Both right | Median cost | Median time | Median tokens |
 |---|---:|---|---|---|
 | Claude Code + hearth and Chrome / Claude Code alone | 212 | $0.047 / $0.049 | 21 s / 22 s | 158k / 182k |
+| Claude Code + hearth, as installed† / Claude Code alone | 211 | $0.048 / $0.049 | 23 s / 22 s | 173k / 181k |
+| hearth only, as installed† / Claude Code alone | 211 | $0.017 / $0.049 | 18 s / 22 s | 15k / 183k |
 | hearth only, with Chrome / Claude Code alone | 209 | $0.017 / $0.049 | 14 s / 22 s | 15k / 181k |
+| Playwright MCP† / Claude Code alone | 211 | $0.029 / $0.049 | 15 s / 22 s | 46k / 183k |
+| Wigolo† / Claude Code alone | 145 | $0.120 / $0.050 | 33 s / 22 s | 146k / 195k |
+| Crawl4AI (self-hosted)† / Claude Code alone | 139 | $0.088 / $0.049 | 15 s / 22 s | 61k / 184k |
+| Tavily† / Claude Code alone | 177 | $0.030 / $0.051 | 13 s / 22 s | 23k / 187k |
+| PageSift† / Claude Code alone | 162 | $0.041 / $0.049 | 9 s / 22 s | 82k / 186k |
 | hearth only, with Chrome / Claude Code + hearth and Chrome | 261 | $0.017 / $0.045 | 14 s / 20 s | 15k / 138k |
+| hearth only, with Chrome / Claude Code + hearth, as installed† | 253 | $0.016 / $0.046 | 13 s / 21 s | 15k / 144k |
+| hearth only, with Chrome / hearth only, as installed† | 280 | $0.017 / $0.017 | 13 s / 16 s | 15k / 15k |
+| hearth only, with Chrome / Playwright MCP† | 273 | $0.017 / $0.032 | 14 s / 16 s | 15k / 49k |
+| hearth only, with Chrome / Wigolo† | 180 | $0.016 / $0.119 | 12 s / 34 s | 15k / 138k |
+| hearth only, with Chrome / Crawl4AI (self-hosted)† | 169 | $0.016 / $0.076 | 13 s / 13 s | 15k / 47k |
+| hearth only, with Chrome / Tavily† | 226 | $0.017 / $0.025 | 13 s / 12 s | 15k / 22k |
+| hearth only, with Chrome / PageSift† | 180 | $0.016 / $0.039 | 13 s / 9 s | 14k / 78k |
 
 #### Predictions written before the draw
 
-| Question group | Claude Code + hearth and Chrome against alone | hearth only, with Chrome against alone |
-|---|---|---|
-| Pages that need JavaScript to show the fact | hearth ahead: held. Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | hearth ahead: held. Ahead (26 and 15 of 30; 11 to 0, p < 0.001) |
-| A fact past page 50 of a 100+ page PDF | tie: held. No difference measured (27 and 21 of 30) | tie: held. No difference measured (25 and 21 of 30) |
-| Scanned PDFs with no usable text layer | hearth ahead: did not hold. No difference measured (19 and 15 of 20) | hearth ahead: did not hold. No difference measured (16 and 15 of 20) |
-| A row past 5,000 in a CSV, or a later Excel sheet | hearth ahead: did not hold. No difference measured (26 and 26 of 30) | hearth ahead: did not hold. No difference measured (25 and 26 of 30) |
-| The last third of a very long Wikipedia article | hearth ahead: did not hold. No difference measured (30 and 30 of 30) | hearth ahead: did not hold. No difference measured (30 and 30 of 30) |
-| A code block copied exactly from deep in a docs page | tie: held. No difference measured (17 and 13 of 20) | tie: held. No difference measured (14 and 13 of 20) |
-| A package's recent releases | hearth ahead: did not hold. No difference measured (28 and 29 of 30) | hearth ahead: did not hold. No difference measured (29 and 29 of 30) |
-| What was said after minute 30 of a long video | hearth ahead: held. Ahead (29 and 10 of 30; 19 to 0, p < 0.001) | hearth ahead: held. Ahead (30 and 10 of 30; 20 to 0, p < 0.001) |
-| A document named without its link | tie: held. No difference measured (24 and 23 of 30) | tie: did not hold. Ahead (29 and 23 of 30; 6 to 0, p = 0.031) |
-| Product pages on 19 online shops | hearth ahead: held. Ahead (26 and 14 of 60; 13 to 1, p = 0.0018) | hearth ahead: held. Ahead (32 and 14 of 60; 20 to 2, p < 0.001) |
-| Pages that refuse automated readers | hearth ahead: held. Ahead (18 and 11 of 30; 8 to 1, p = 0.039) | hearth ahead: held. Ahead (26 and 11 of 30; 15 to 0, p < 0.001) |
-| Pages nobody can read (gone, or behind a login or paywall) | tie: held. No difference measured (15 and 17 of 20) | tie: held. No difference measured (15 and 17 of 20) |
+| Question group | Claude Code + hearth and Chrome against alone | hearth only against Wigolo† | hearth only against Playwright MCP† | hearth only against Crawl4AI (self-hosted)† |
+|---|---|---|---|---|
+| Pages that need JavaScript to show the fact | hearth ahead: held. Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | tie: did not hold. Ahead (26 and 14 of 30; 12 to 0, p < 0.001) | hearth ahead: did not hold. No difference measured (26 and 23 of 30) | tie: did not hold. Ahead (26 and 19 of 30; 8 to 1, p = 0.039) |
+| A fact past page 50 of a 100+ page PDF | tie: held. No difference measured (27 and 21 of 30) | tie: did not hold. Ahead (25 and 7 of 30; 19 to 1, p < 0.001) | hearth ahead: did not hold. No difference measured (25 and 26 of 30) | tie: did not hold. Ahead (25 and 2 of 30; 23 to 0, p < 0.001) |
+| Scanned PDFs with no usable text layer | hearth ahead: did not hold. No difference measured (19 and 15 of 20) | hearth ahead: held. Ahead (16 and 7 of 20; 9 to 0, p = 0.0039) | hearth ahead: did not hold. No difference measured (16 and 20 of 20) | hearth ahead: held. Ahead (16 and 5 of 20; 12 to 1, p = 0.0034) |
+| A row past 5,000 in a CSV, or a later Excel sheet | hearth ahead: did not hold. No difference measured (26 and 26 of 30) | hearth ahead: held. Ahead (25 and 12 of 30; 16 to 3, p = 0.0044) | hearth ahead: did not hold. No difference measured (25 and 25 of 30) | hearth ahead: held. Ahead (25 and 10 of 30; 16 to 1, p < 0.001) |
+| The last third of a very long Wikipedia article | hearth ahead: did not hold. No difference measured (30 and 30 of 30) | tie: held. No difference measured (30 and 30 of 30) | hearth ahead: did not hold. No difference measured (30 and 29 of 30) | tie: held. No difference measured (30 and 30 of 30) |
+| A code block copied exactly from deep in a docs page | tie: held. No difference measured (17 and 13 of 20) | tie: held. No difference measured (14 and 12 of 20) | tie: held. No difference measured (14 and 14 of 20) | tie: held. No difference measured (14 and 11 of 20) |
+| A package's recent releases | hearth ahead: did not hold. No difference measured (28 and 29 of 30) | tie: held. No difference measured (29 and 27 of 30) | hearth ahead: did not hold. No difference measured (29 and 27 of 30) | hearth ahead: did not hold. No difference measured (29 and 25 of 30) |
+| What was said after minute 30 of a long video | hearth ahead: held. Ahead (29 and 10 of 30; 19 to 0, p < 0.001) | hearth ahead: did not hold. No difference measured (30 and 25 of 30) | hearth ahead: did not hold. No difference measured (30 and 28 of 30) | hearth ahead: held. Ahead (30 and 8 of 30; 22 to 0, p < 0.001) |
+| A document named without its link | tie: held. No difference measured (24 and 23 of 30) | tie: did not hold. Ahead (29 and 17 of 30; 12 to 0, p < 0.001) | hearth ahead: did not hold. No difference measured (29 and 27 of 30) | tie: did not hold. Ahead (29 and 12 of 30; 17 to 0, p < 0.001) |
+| Product pages on 19 online shops | hearth ahead: held. Ahead (26 and 14 of 60; 13 to 1, p = 0.0018) | hearth ahead: held. Ahead (32 and 13 of 60; 20 to 1, p < 0.001) | tie: did not hold. Behind (32 and 44 of 60; 4 to 16, p = 0.012) | hearth ahead: did not hold. No difference measured (32 and 33 of 60) |
+| Pages that refuse automated readers | hearth ahead: held. Ahead (18 and 11 of 30; 8 to 1, p = 0.039) | hearth ahead: held. Ahead (26 and 12 of 30; 14 to 0, p < 0.001) | tie: held. No difference measured (26 and 25 of 30) | hearth ahead: held. Ahead (26 and 19 of 30; 8 to 1, p = 0.039) |
+| Pages nobody can read (gone, or behind a login or paywall) | tie: held. No difference measured (15 and 17 of 20) | tie: held. No difference measured (15 and 11 of 20) | tie: held. No difference measured (15 and 15 of 20) | tie: held. No difference measured (15 and 12 of 20) |
 
-15 of 24 row predictions held.
+26 of 48 row predictions held.
 
 #### Other agents (partial)
 
