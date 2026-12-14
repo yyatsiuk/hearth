@@ -135,11 +135,222 @@ _OPEN_SPECS = (
     "for(var i=0;i<c.length&&n<3;i++){if(/specification/i.test(c[i].innerText||'')){"
     "c[i].click();n++}}return n})()"
 )
+# W1's second cycle also opens a closed Details, Product details, Features or Specifications
+# control that has no aria-expanded: a closed <details>, an unselected tab, or a button whose
+# controlled region or next block is empty or hidden. An open one is left as it is, since a
+# click would close it, and a link that leaves the page is never clicked (PROTOCOL-3).
+_OPEN_WIDE = r"""
+(function(){
+  var re = new RegExp('^(product |item |technical |full )?(specifications?|specs|details|features)'
+    + '( *(&|and) *(specifications?|specs|details|care|features|benefits|dimensions))?$', 'i');
+  function shown(el){ return !!(el && el.getClientRects().length && (el.innerText || '').trim()); }
+  var n = 0;
+  var c = document.querySelectorAll(
+    'button,summary,[role=button],[role=tab],[aria-expanded],[aria-controls]');
+  for (var i = 0; i < c.length && n < 4; i++) {
+    var el = c[i];
+    var t = (el.innerText || '').replace(/\s+/g, ' ').trim().replace(/[^A-Za-z&)]+$/, '').trim();
+    if (!t || t.length > 60 || !re.test(t) || !el.getClientRects().length) continue;
+    if (el.getAttribute('aria-expanded') === 'true') continue;
+    if (el.getAttribute('aria-selected') === 'true') continue;
+    var href = el.tagName === 'A' ? (el.getAttribute('href') || '') : '#';
+    if (href && href.charAt(0) !== '#') continue;
+    if (el.tagName === 'BUTTON' && el.type === 'submit' && el.form) continue;
+    if (el.tagName === 'SUMMARY') {
+      if (el.parentElement && el.parentElement.open) continue;
+    } else if (el.getAttribute('aria-expanded') !== 'false' && el.getAttribute('role') !== 'tab') {
+      var ctl = el.getAttribute('aria-controls');
+      var region = ctl ? document.getElementById(ctl) : el.nextElementSibling ||
+        (el.parentElement && el.parentElement.nextElementSibling);
+      if (shown(region)) continue;
+    }
+    el.click();
+    n++;
+  }
+  return n;
+})()
+""".strip()
 _RETRY = _WINDOW | {"wrong tab"}
 
 # The price is the structured offer only. A banner amount is not the item price.
-_JS = r"""
+_JS_TEMPLATE = r"""
 (function () {
+  var WIDE = false;
+  // Counts of the rows each wide pattern added, for the draw's own checks. No page text.
+  var wideStats = {};
+  // W1's second cycle (PROTOCOL-3, 2026-12-13). Rows the first extractor missed, read only from
+  // text a person sees on the page: a hidden element's innerText is skipped, and nothing comes
+  // from JSON-LD. A label the first extractor already found is not added again, and a label
+  // seen with two values is dropped, so a chosen label names one row.
+  function shown(el) {
+    return !!(el && el.getClientRects && el.getClientRects().length);
+  }
+  function classOf(el) {
+    var cls = el && el.getAttribute ? el.getAttribute('class') : '';
+    return cls || '';
+  }
+  var SPEC_HEAD = new RegExp(
+    '^(product |item |technical |full )?'
+    + '(specifications?|specs|details|features|information|description|highlights)'
+    + '( *(&|and) *(specifications?|specs|details|care|features|benefits|dimensions))?$', 'i');
+  function headText(el) {
+    var t = (el.innerText || '').replace(/\s+/g, ' ').trim();
+    return t.replace(/[^A-Za-z&)]+$/, '').trim();
+  }
+  function wideSpecs(first) {
+    var have = {};
+    for (var f = 0; f < first.length; f++) have[first[f].label] = true;
+    var order = [];
+    var value = {};
+    function add(label, cell) {
+      label = (label || '').trim();
+      cell = (cell || '').trim();
+      if (label.charAt(label.length - 1) === ':') label = label.slice(0, -1).trim();
+      if (!label || !cell || label.length > 60 || cell.length > 200) return false;
+      if (label.indexOf('\n') >= 0 || cell.indexOf('\n') >= 0) return false;
+      if (!/[A-Za-z]/.test(label) || label === cell || have[label]) return false;
+      if (!(label in value)) {
+        order.push(label);
+        value[label] = cell;
+      } else if (value[label] !== cell) {
+        value[label] = null;
+      }
+      return true;
+    }
+    function pair(a, b, kind) {
+      if (shown(a) && shown(b) && add(a.innerText, b.innerText)) {
+        wideStats[kind] = (wideStats[kind] || 0) + 1;
+      }
+    }
+    // 1. A label element beside a value element, named by their classes.
+    var marked = document.querySelectorAll('[class]');
+    for (var i = 0; i < marked.length; i++) {
+      if (!/label|key|name|term|attr|propert/i.test(classOf(marked[i]))) continue;
+      var sib = marked[i].nextElementSibling;
+      if (!sib || !/value|desc|data|detail|content/i.test(classOf(sib))) continue;
+      pair(marked[i], sib, 'classes');
+    }
+    // 2. ARIA grids: a rowheader and a cell, or a row of exactly two cells.
+    var arows = document.querySelectorAll('[role=row]');
+    for (var r = 0; r < arows.length; r++) {
+      var head = arows[r].querySelector('[role=rowheader],[role=columnheader]');
+      var cells = arows[r].querySelectorAll('[role=cell],[role=gridcell]');
+      if (head && cells.length >= 1) pair(head, cells[0], 'aria');
+      else if (!head && cells.length === 2) pair(cells[0], cells[1], 'aria');
+    }
+    // 3. Inside a section headed Specifications, Details, Product details, Features,
+    // Description or Highlights: "Label: value" lines, and the innermost elements whose shown
+    // text is exactly two lines, a label above its value (Walmart and Total Wine, 2026-12-13).
+    var regions = specRegions();
+    wideStats.regions = regions.length;
+    for (var g = 0; g < regions.length; g++) {
+      var lines = (regions[g].innerText || '').split('\n');
+      for (var l = 0; l < lines.length; l++) {
+        var line = lines[l].trim();
+        var cut = line.indexOf(':');
+        if (cut < 1 || cut > 60) continue;
+        var name = line.slice(0, cut).trim();
+        if (name.split(/\s+/).length > 6 || /https?$/i.test(name)) continue;
+        if (add(name, line.slice(cut + 1))) wideStats.lines = (wideStats.lines || 0) + 1;
+      }
+      var inner = regions[g].querySelectorAll('*');
+      for (var k = 0; k < inner.length && k < 3000; k++) {
+        var two = twoLines(inner[k]);
+        if (two && add(two[0], two[1])) wideStats.twoLine = (wideStats.twoLine || 0) + 1;
+        var alt = alternating(inner[k]);
+        for (var x = 0; x < alt.length; x += 2) pair(alt[x], alt[x + 1], 'alternating');
+      }
+    }
+    var rows = [];
+    for (var o = 0; o < order.length && rows.length < 40; o++) {
+      if (value[order[o]] !== null) rows.push({label: order[o], value: value[order[o]]});
+    }
+    wideStats.rows = rows.length;
+    return rows;
+  }
+  // A flat list of label and value elements whose tags and classes alternate, as in
+  // <span class=k>Country</span><a class=v>USA</a><span class=k>Region</span>... (Total Wine).
+  function alternating(el) {
+    var kids = el.children;
+    if (kids.length < 4 || kids.length % 2 || kids.length > 80) return [];
+    function sig(node) { return node.tagName + '.' + classOf(node); }
+    if (sig(kids[0]) === sig(kids[1])) return [];
+    for (var a = 0; a < kids.length; a++) {
+      var text = (kids[a].innerText || '').trim();
+      if (sig(kids[a]) !== sig(kids[a % 2]) || !text || text.indexOf('\n') >= 0) return [];
+    }
+    return Array.prototype.slice.call(kids);
+  }
+  function twoLines(el) {
+    var whole = (el.innerText || '').trim();
+    if (!whole || whole.length > 260 || !shown(el)) return null;
+    var parts = whole.split('\n');
+    var kept = [];
+    for (var p = 0; p < parts.length; p++) if (parts[p].trim()) kept.push(parts[p].trim());
+    if (kept.length !== 2) return null;
+    // A wrapper around the same two lines: its child is the row.
+    for (var c = 0; c < el.children.length; c++) {
+      if ((el.children[c].innerText || '').trim() === whole) return null;
+    }
+    var colon = kept[0].indexOf(':');
+    if (colon >= 0 && colon < kept[0].length - 1) return null;
+    return kept;
+  }
+  function headMatch(el) {
+    return (el.textContent || '').length <= 80 && SPEC_HEAD.test(headText(el));
+  }
+  function specRegions() {
+    var found = [];
+    var heads = document.querySelectorAll(
+      'h1,h2,h3,h4,h5,h6,[role=heading],button,summary,[role=tab],[aria-controls],legend,'
+      + 'strong,b,span,p,div,a'
+    );
+    for (var h = 0; h < heads.length && found.length < 30; h++) {
+      var el = heads[h];
+      if (!shown(el) || !headMatch(el)) continue;
+      // Only the innermost element that carries the heading.
+      var inner = false;
+      for (var c = 0; c < el.children.length && !inner; c++) inner = headMatch(el.children[c]);
+      if (inner) continue;
+      var ctl = el.getAttribute('aria-controls');
+      var target = ctl ? document.getElementById(ctl) : null;
+      var holder = el.closest('details');
+      var picked = [];
+      if (target && shown(target)) {
+        picked.push(target);
+      } else if (holder && holder.open) {
+        picked.push(holder);
+      } else {
+        // The content after the heading: the next siblings of the heading or of an ancestor.
+        for (var node = el, up = 0; node && up < 4 && !picked.length; up++) {
+          for (var s = node.nextElementSibling; s && picked.length < 3; s = s.nextElementSibling) {
+            if (shown(s) && (s.innerText || '').trim()) picked.push(s);
+          }
+          node = node.parentElement;
+        }
+      }
+      for (var q = 0; q < picked.length; q++) {
+        var size = (picked[q].innerText || '').length;
+        if (size <= 20000 && found.indexOf(picked[q]) < 0) found.push(picked[q]);
+      }
+    }
+    return found;
+  }
+  // Distinct links, those outside menus, headers and footers first.
+  function wideLinks(anchors) {
+    var seen = {};
+    var inside = [];
+    var outside = [];
+    for (var w = 0; w < anchors.length; w++) {
+      var href = anchors[w].href;
+      if (!/^https?:/i.test(href) || seen[href]) continue;
+      seen[href] = true;
+      var menu = anchors[w].closest(
+        'nav,header,footer,[role=navigation],[role=menu],[role=banner]');
+      (menu ? outside : inside).push(href);
+    }
+    return inside.concat(outside).slice(0, 400);
+  }
   function offerOf(node) {
     if (!node || typeof node !== 'object') return null;
     if (Object.prototype.toString.call(node) === '[object Array]') {
@@ -213,6 +424,8 @@ _JS = r"""
       if (name && val && val.length <= 200) specs.push({label: name, value: val});
     }
   }
+  specs = specs.slice(0, 40);
+  if (WIDE) specs = specs.concat(wideSpecs(specs));
   var price = null;
   var currency = null;
   var scripts = document.querySelectorAll('script[type="application/ld+json"]');
@@ -237,7 +450,11 @@ _JS = r"""
   var lower = text.toLowerCase();
   var links = [];
   var anchors = document.querySelectorAll('a[href]');
-  for (var a = 0; a < anchors.length && links.length < 80; a++) links.push(anchors[a].href);
+  if (WIDE) {
+    links = wideLinks(anchors);
+  } else {
+    for (var a = 0; a < anchors.length && links.length < 80; a++) links.push(anchors[a].href);
+  }
   var ranged = /(?:\$|€|£)\s?\d[\d,]*(?:\.\d{2})?\s+-\s+(?:\$|€|£)/.test(text);
   var visitor = lower.indexOf('just a moment') >= 0 || lower.indexOf('verify you are human') >= 0
     || lower.indexOf('checking your browser') >= 0
@@ -246,7 +463,7 @@ _JS = r"""
     url: location.href,
     title: document.title,
     text: text.slice(0, 20000),
-    specs: specs.slice(0, 40),
+    specs: specs,
     links: links,
     price: price,
     currency: currency,
@@ -255,10 +472,14 @@ _JS = r"""
       || lower.indexOf('log in to read') >= 0 || lower.indexOf('log in to continue') >= 0,
     multiVariant: lower.indexOf('select a size') >= 0 || lower.indexOf('select a color') >= 0,
     priceRange: ranged,
-    visitorCheck: visitor
+    visitorCheck: visitor,
+    wideStats: WIDE ? wideStats : undefined
   });
 })()
 """.strip()
+_JS = _JS_TEMPLATE
+# W1's second cycle: the wide extractor and up to 400 distinct links (PROTOCOL-3, 2026-12-13).
+_JS_WIDE = _JS_TEMPLATE.replace("var WIDE = false;", "var WIDE = true;", 1)
 
 
 @dataclass(frozen=True)
@@ -269,9 +490,19 @@ class PriceBracket:
     volatile: bool
 
 
-def read_script(url: str, window: int) -> str:
-    """Navigate the gold window's tab by page script, read it, and leave it on about:blank."""
+def read_script(url: str, window: int, *, wide: bool = False) -> str:
+    """Navigate the gold window's tab by page script, read it, and leave it on about:blank.
+
+    wide is W1's second-cycle read: more sections opened, wider rows and links."""
     navigate = f"location.href = {json.dumps(url)}"
+    reader = _JS_WIDE if wide else _JS
+    opening = (
+        f"""
+  execute({json.dumps(_OPEN_WIDE)});
+  delay(1.5);"""
+        if wide
+        else ""
+    )
     return (
         _PROBE
         + f"""
@@ -299,11 +530,11 @@ function run(argv) {{
     delay(1.5);
   }}
   execute({json.dumps(_OPEN_SPECS)});
-  delay(1.5);
+  delay(1.5);{opening}
   if (execute("document.visibilityState") !== "visible") {{
     return finish(JSON.stringify({{error: "{_HIDDEN}"}}));
   }}
-  return finish(execute({json.dumps(_JS)}));
+  return finish(execute({json.dumps(reader)}));
 }}
 """
     )
@@ -333,12 +564,12 @@ def window_lock(path: Path = WINDOW_LOCK) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def capture_page(url: str, *, follow: bool = False) -> PageView:
+def capture_page(url: str, *, follow: bool = False, wide: bool = False) -> PageView:
     """The draw's capture. Tests call read_page with a stand-in runner instead."""
     require_only_gold(CHROME)
     pace(urlsplit(url).hostname or "")
     with window_lock():
-        return read_page(url, osascript, follow=follow)
+        return read_page(url, osascript, follow=follow, wide=wide)
 
 
 def pace(
@@ -390,7 +621,7 @@ def _allows_apple_events(profile: Path) -> bool:
     return prefs.get("browser", {}).get("allow_javascript_apple_events") is True
 
 
-def read_page(url: str, run: Runner, *, follow: bool = False) -> PageView:
+def read_page(url: str, run: Runner, *, follow: bool = False, wide: bool = False) -> PageView:
     """Read twice at most. A wrong tab rejects the candidate; a window problem stops the draw.
 
     With follow, the page a redirect lands on is the page: a login wall is usually a redirect.
@@ -399,7 +630,7 @@ def read_page(url: str, run: Runner, *, follow: bool = False) -> PageView:
     for _attempt in range(2):
         window = gold_window(run)
         try:
-            return _read_once(url, window, run, follow)
+            return _read_once(url, window, run, follow, wide)
         except Reject as error:
             reason = str(error)
             if reason == _HIDDEN:
@@ -544,8 +775,10 @@ function run(argv) {
     )
 
 
-def _read_once(url: str, window: int, run: Runner, follow: bool = False) -> PageView:
-    raw = run(read_script(url, window))
+def _read_once(
+    url: str, window: int, run: Runner, follow: bool = False, wide: bool = False
+) -> PageView:
+    raw = run(read_script(url, window, wide=wide))
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:

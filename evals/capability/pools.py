@@ -7,7 +7,7 @@ import json
 import os
 import random
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
@@ -27,7 +27,13 @@ from evals.capability import (
 )
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.controls_b3 import wall_cause
-from evals.capability.design_b3 import OSTI_LONG, R8_RESERVE, SCOTUS_RESERVE, W3_RESERVE
+from evals.capability.design_b3 import (
+    OSTI_LONG,
+    R8_RESERVE,
+    SCOTUS_RESERVE,
+    W1_SECOND,
+    W3_RESERVE,
+)
 from evals.capability.find_b3 import DocumentName, SearchHit, dial_for, index_name, pdf_identity
 from evals.capability.freeze_b3 import InputFreeze
 from evals.capability.network import (
@@ -49,11 +55,14 @@ from evals.capability.refusing_b3 import SHORT, automated_blocked, gold_text
 from evals.capability.scanned_b3 import dial, save_scan
 from evals.capability.shops_b3 import (
     BILLIONS_CSV,
+    SECOND_KIND,
     PageView,
+    SecondRun,
     ShopRun,
     catalog_text,
     choose,
     decode_sitemap,
+    second_candidates,
     shop_candidates,
 )
 from evals.capability.tasks import DIAL_ROW, TASK_ID, VERY_HARD, Tier
@@ -205,6 +214,9 @@ class LiveSource:
         self.shop_tries_by_host: dict[str, int] = {}
         self.shop_early_leave: int | None = None
         self.shop_early_after = 0
+        # Product URLs the W1 journal's first cycle drew; the second cycle skips them. Set by
+        # the draw and read only when the second cycle opens.
+        self.shop_used: Callable[[], Iterable[str]] = tuple
         # Benchmark 3: the signed-out capbench-gold window makes the ordinary logged-out
         # observation a person would otherwise make (capture_manual). Set by the draw.
         self.gold_observes = False
@@ -244,6 +256,15 @@ class LiveSource:
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         if family == "shop":
             return self._shops(rng)
+        if family == W1_SECOND:
+            return second_candidates(
+                self._sitemap,
+                self._sheet(),
+                catalog_text(),
+                self._blocked,
+                rng,
+                SecondRun(self._wide_links, self._shop_kept, self.shop_used),
+            )
         if family in _RESERVES:
             # T1's PDF and video slots continue into these too, so reserve names join its
             # uniqueness frame. Other rows never read the frame.
@@ -253,14 +274,17 @@ class LiveSource:
             return found
         return self._note_names(found)
 
-    def _shops(self, rng: random.Random) -> Iterator[Candidate]:
+    def _sheet(self) -> str:
         page = self.net.get(BILLIONS_CSV, browser_ua=True)
         if page.status != 200:
             raise PoolError(f"retailer sheet returned HTTP {page.status}")
         self.freeze.add("retailers.csv", page.body)
+        return page.body.decode()
+
+    def _shops(self, rng: random.Random) -> Iterator[Candidate]:
         return shop_candidates(
             self._sitemap,
-            page.body.decode(),
+            self._sheet(),
             catalog_text(),
             self._blocked,
             rng,
@@ -320,6 +344,32 @@ class LiveSource:
         self._keep_w1()
         return list(view.links)
 
+    def _wide_links(self, where: str) -> list[str]:
+        """W1's second-cycle read of a home or category page: up to 400 links, content first,
+        following a redirect. Kept under its own key so the first cycle's reads stay as drawn."""
+        if self.page_view is None:
+            raise Reject("bench capture is not wired")
+        cache = self._w1.setdefault("wide", {})
+        known = cache.get(where)
+        if known is not None:
+            if isinstance(known, str):
+                raise Reject(known)
+            return list(known)
+        if self.net.cache_only:
+            raise PoolError("missing cached wide shop links for draw replay")
+        try:
+            url = where if where.startswith("https://") else f"https://{where}/"
+            view = self.page_view(url, follow=True, wide=True)
+            if view.visitor_check:
+                raise Reject("visitor check")
+        except Reject as error:
+            cache[where] = str(error)
+            self._keep_w1()
+            raise
+        cache[where] = list(view.links)
+        self._keep_w1()
+        return list(view.links)
+
     def _blocked(self, host: str) -> bool:
         try:
             self.net.rules.check(f"https://{host}/")
@@ -347,7 +397,9 @@ class LiveSource:
     def _shop_page(self, candidate: Candidate, url: str, rng: random.Random, recipe: Data) -> Data:
         if self.page_view is None:
             raise Reject("bench capture is not wired")
-        view = self.page_view(url)
+        # A second-cycle page is read, and refreshed, with the wide extractor it was drawn by.
+        wide = candidate.kind == SECOND_KIND
+        view = self.page_view(url, wide=True) if wide else self.page_view(url)
         if view.visitor_check:
             raise Reject("visitor check")
         chosen = choose(view, rng, label=recipe.get("spec_label"))
