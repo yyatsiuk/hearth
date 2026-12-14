@@ -12,7 +12,6 @@ from evals.capability.b3_names import (
 )
 from evals.capability.b3_words import (
     BASELINE,
-    HEARTH_ONLY,
     PRIMARY,
     median_cells,
     p_text,
@@ -157,14 +156,14 @@ def _held(predicted_ahead: bool, pair: dict[str, Any]) -> str:
 
 
 def predictions_table(summary: dict[str, Any]) -> list[str]:
-    """Each row's prediction against Claude Code alone and against each measured rival."""
+    """PROTOCOL-3's four pre-registered columns: Claude Code + hearth and Chrome against alone,
+    and hearth only (with Chrome) against Wigolo, Playwright MCP and Crawl4AI."""
     columns: list[
         tuple[str, str, str]
     ] = []  # (heading, arm whose rows hold the pair, prediction key)
     by_arm = {p["left"]: p for p in summary.get("against_claude_code_alone", [])}
-    for arm in (PRIMARY, HEARTH_ONLY):
-        if arm in by_arm:
-            columns.append((f"{setup_name(arm)} against alone", arm, BASELINE))
+    if PRIMARY in by_arm:
+        columns.append((f"{setup_name(PRIMARY)} against alone", PRIMARY, BASELINE))
     rivals = {p["right"]: p for p in summary.get("against_hearth_only", [])}
     for arm in ("cc_wigolo", "cc_playwright", "cc_crawl4ai"):
         if arm in rivals:
@@ -174,7 +173,8 @@ def predictions_table(summary: dict[str, Any]) -> list[str]:
     for row, label in ROWS.items():
         cells = [label]
         for _, arm, key in columns:
-            pair = (by_arm.get(arm) or rivals[arm])["rows"][row]
+            # A rival column is hearth only against that rival, never the rival against alone.
+            pair = (by_arm[arm] if key == BASELINE else rivals[arm])["rows"][row]
             ahead = row in PREDICTED_AHEAD[key]
             outcome = _held(ahead, pair)
             held += outcome == "held"

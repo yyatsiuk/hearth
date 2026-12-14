@@ -250,3 +250,18 @@ def test_the_shop_and_refusing_group_is_not_called_pages_that_refused() -> None:
     readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
     assert "On shop pages and pages that refuse automated readers: 0 against 1 of 90." in readme
     assert "refused the agent" not in readme
+
+
+def test_rival_prediction_columns_compare_hearth_only_with_the_rival() -> None:
+    # Wigolo matches Claude Code alone on every task but is far behind hearth only.
+    hearth = {f"R1-{i:02d}" for i in range(1, 31)}
+    grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
+    grades += _full("cc_hearth3", hearth) + _full("cc_wigolo", set())
+    table = "\n".join(b3_tables.predictions_table(b3_summary.summarise(grades, {}, flags=set())))
+    header = table.splitlines()[0]
+    assert "hearth only, with Chrome against alone" not in header  # never pre-registered
+    rows = table.splitlines()
+    js = next(line for line in rows if line.startswith("| Pages that need JavaScript"))
+    wigolo_cell = js.split("|")[3]
+    assert "(30 and 0 of 30" in wigolo_cell  # hearth only 30, Wigolo 0; not Wigolo 0 vs alone 0
+    assert "of 24 row predictions held." in table  # two columns measured here
