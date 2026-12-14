@@ -157,10 +157,11 @@ def test_a_measured_rival_gets_its_line_table_columns_and_bar() -> None:
     grades = _full("cc_default", {"R1-01"}) + _full("cc_hearth3", {"R1-01", "W1-01", "W1-02"})
     grades += _full("cc_hearth_added", {"R1-01", "R1-02"}) + _full("cc_playwright", {"W1-01"})
     summary = b3_summary.summarise(grades, {}, flags=set())
-    readme = b3_report.readme_block(summary)
-    assert "**Playwright MCP†: 1 of 360, hearth only with Chrome 3**" in readme
-    assert "Playwright MCP;" not in readme  # not listed as unmeasured
-    assert "hearth only against Playwright MCP" in b3_tables.results_block(summary)
+    details = b3_tables.results_block(summary)
+    assert "**Playwright MCP†: 1 of 360, hearth only with Chrome 3**" in details
+    assert "Playwright MCP†;" not in details  # not listed as unmeasured
+    assert "hearth only against Playwright MCP" in details
+    assert "Playwright MCP† 1 (no difference measured)" in b3_report.readme_block(summary)
     assert "Playwright MCP†: 1 of 360 correct" in b3_chart.headline(
         summary, b3_chart.THEMES["dark"]
     )
@@ -189,11 +190,12 @@ def test_every_setup_added_after_the_results_is_marked_wherever_it_appears() -> 
         bare = re.compile(re.escape(b3_names.ARMS[arm].label) + r"(?!†|'s)")
         for where, text in outputs.items():
             assert not bare.search(text), f"{arm} unmarked in {where}"
-        assert f"{b3_names.ARMS[arm].label}†" in outputs["readme"]
+        assert f"{b3_names.ARMS[arm].label}†" in outputs["benchmarks"]
     assert "† Added, or extended to all 360 questions" in outputs["readme"]
     assert "† Added, or extended to all 360 questions" in outputs["benchmarks"]
     for arm in b3_names.PRE_REGISTERED:
         assert f"{b3_names.ARMS[arm].label}†" not in outputs["readme"]
+        assert f"{b3_names.ARMS[arm].label}†" not in outputs["benchmarks"]
 
 
 def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: Path) -> None:
@@ -216,7 +218,7 @@ def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: 
     grades = [g for arm in arms for g in _full(arm, {"R1-01", "R1-02", "R1-03"})]
     plain = b3_summary.summarise(grades, {}, flags=set())
     assert plain["arms"]["cc_crawl4ai"]["stealth"]["flagged"] == 0
-    assert "per-call stealth" not in b3_report.readme_block(plain)
+    assert "per-call stealth" not in b3_tables.results_block(plain)
 
     stealthy = {"R1-01", "R1-05"}  # one correct, one not
     grades = [replace(g, stealth=g.id in stealthy) if g.arm == "cc_crawl4ai" else g for g in grades]
@@ -225,8 +227,8 @@ def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: 
         "In 2 of its 360 runs the agent switched on Crawl4AI's per-call stealth option;"
         " without those runs it answered 2 of 358."
     )
-    assert sentence in b3_report.readme_block(summary)
     assert sentence in b3_tables.results_block(summary)
+    assert "stealth" not in b3_report.readme_block(summary)  # the short README links to it
     assert summary["arms"]["cc_crawl4ai"]["stealth"]["without_flagged"]["wilson95"]
 
 
@@ -237,7 +239,7 @@ def test_hearth_as_installed_gets_its_own_marked_finding_when_ahead() -> None:
     summary = b3_summary.summarise(grades, {}, flags=set())
     assert b3_words.installed_finding(summary) == ""  # not measured: no line
     grades += _full("cc_hearth_installed", ahead)
-    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    readme = b3_tables.results_block(b3_summary.summarise(grades, {}, flags=set()))
     assert "**hearth as installed, without Chrome, also helped: 0 to 10 of 360**" in readme
     assert "only Claude Code alone on 0, p = 0.002" in readme
     assert "This setup is marked †" in readme
@@ -247,7 +249,7 @@ def test_the_shop_and_refusing_group_is_not_called_pages_that_refused() -> None:
     assert "refused the agent" not in b3_names.GROUPS["refused"]
     grades = _full("cc_default", set()) + _full("cc_hearth3", {"W1-01"})
     grades += _full("cc_wigolo", set())
-    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    readme = b3_tables.results_block(b3_summary.summarise(grades, {}, flags=set()))
     assert "On shop pages and pages that refuse automated readers: 0 against 1 of 90." in readme
     assert "refused the agent" not in readme
 
@@ -265,3 +267,19 @@ def test_rival_prediction_columns_compare_hearth_only_with_the_rival() -> None:
     wigolo_cell = js.split("|")[3]
     assert "(30 and 0 of 30" in wigolo_cell  # hearth only 30, Wigolo 0; not Wigolo 0 vs alone 0
     assert "of 24 row predictions held." in table  # two columns measured here
+
+
+def test_the_readme_block_stays_short_and_carries_the_three_lines_of_value() -> None:
+    arms = list(b3_summary.CLAUDE_ARMS)
+    gain = {f"R8-{i:02d}" for i in range(1, 21)}
+    grades = [g for arm in arms if arm != "cc_default" for g in _full(arm, gain)]
+    grades = [*_full("cc_default", set()), *grades]
+    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    assert len(readme.splitlines()) <= 12, "the README block must stay at 12 lines or fewer"
+    assert "**Adding hearth to Claude Code raised correct answers from 0 to 20 of 360**" in readme
+    assert "As installed, without Chrome†: 20." in readme
+    assert "**Largest gains:** long videos 0 → 20 of 30." in readme
+    ratios = f"at 1.0{b3_report.TIMES} the cost and 1.0{b3_report.TIMES} the tokens"
+    assert f"Playwright MCP† 20 (no difference measured) {ratios}" in readme
+    assert "|" not in readme and "###" not in readme  # no tables, no heading
+    assert "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14" in readme

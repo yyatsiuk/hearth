@@ -14,191 +14,112 @@ from pathlib import Path
 from typing import Any
 
 from evals.capability import b3_chart, b3_words
-from evals.capability.b3_names import (
-    ARMS,
-    ONE_READER,
-    OWN_TOOLS,
-    POST_RESULTS_MARK,
-    post_results_note,
-    setup_name,
-)
+from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
+from evals.capability.b3_names import POST_RESULTS_MARK, ROW_SHORT, setup_name
 from evals.capability.b3_tables import results_block
-from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, p_text
+from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, p_text, verdict
 
+TIMES = "\u00d7"  # the multiplication sign, as in "1.9x the cost"
+# The readers compared with hearth only in the README; hearth as installed is shown beside it.
+RIVALS = ("cc_playwright", "cc_tavily", "cc_pagesift", "cc_wigolo", "cc_crawl4ai")
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SUMMARY = HERE / "b3-summary.json"
-WRITEUP = "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14"
-NOT_RUN = "Firecrawl: not measured; its free credits (559) do not cover 360 questions."
-SHORT = {BASELINE: "Claude Code alone", HEARTH_ONLY: "hearth with Chrome"}
-OTHER_AGENTS = "Grok and Codex: not yet run on all 360 questions; results to come."
 
 
-def measured(summary: dict[str, Any]) -> list[str]:
-    return [arm for arm, v in summary["arms"].items() if v["status"] == "measured"]
-
-
-def picture(stem: str, alt: str) -> str:
-    return "\n".join(
-        [
-            '<p align="center">',
-            "  <picture>",
-            f'    <source media="(prefers-color-scheme: dark)" srcset="assets/{stem}-dark.svg">',
-            f'    <source media="(prefers-color-scheme: light)" srcset="assets/{stem}-light.svg">',
-            f'    <img src="assets/{stem}-light.svg" width="560" alt="{alt}">',
-            "  </picture>",
-            "</p>",
-        ]
-    )
-
-
-def headline_alt(summary: dict[str, Any]) -> str:
-    total = summary["tasks"]
-    parts = [f"{setup_name(a)} {summary['arms'][a]['correct']}" for a in measured(summary)]
-    return f"Correct answers out of {total}: " + ", ".join(parts) + "."
-
-
-def _table(summary: dict[str, Any], setups: tuple[str, ...], against: str) -> list[str]:
-    """One row per measured setup; the pair columns compare it with `against`."""
-    total, other = summary["tasks"], SHORT.get(against, setup_name(against))
-    lines = [
-        f"| Setup | Web tools | Correct of {total} | 95% interval | Only this right / only"
-        f" {other} right | Where both right: median cost, time, tokens (this / {other}) |",
-        "|---|---|---:|---|---|---|",
-    ]
-    for arm in (a for a in setups if a in measured(summary)):
-        counts = summary["arms"][arm]
-        low, high = counts["wilson95"]
-        cells = [setup_name(arm), ARMS[arm].tools, str(counts["correct"])]
-        cells.append(f"{low:.0%} to {high:.0%}")
-        pair = _against(summary, arm, against)
-        if pair is None:
-            cells.extend(["—", "—"])
-        else:
-            cells.append(f"{pair['this_only']} / {pair['that_only']} ({p_text(pair['p'])})")
-            cells.append(", ".join(b3_words.median_cells(pair["medians"])))
-        lines.append("| " + " | ".join(cells) + " |")
-    return lines
-
-
-def _against(summary: dict[str, Any], arm: str, against: str) -> dict[str, Any] | None:
-    """The pair of `arm` and `against`, turned so that 'this' is `arm`."""
-    if arm == against:
-        return None
-    pair = b3_words.comparison(summary, arm, against)
-    if pair is not None:
-        return {**pair, "this_only": pair["left_only"], "that_only": pair["right_only"]}
-    pair = b3_words.comparison(summary, against, arm)
+def primary_bullet(summary: dict[str, Any]) -> str:
+    pair = b3_words.comparison(summary, PRIMARY)
     if pair is None:
-        return None
-    medians = {
-        key: {**value, "left": value["right"], "right": value["left"]}
-        if isinstance(value, dict)
-        else value
-        for key, value in pair["medians"].items()
-    }
-    return {
-        **pair,
-        "medians": medians,
-        "this_only": pair["right_only"],
-        "that_only": pair["left_only"],
-    }
+        return ""
+    added, alone, total = pair["left_correct"], pair["right_correct"], summary["tasks"]
+    lead = {
+        "ahead": f"Adding hearth to Claude Code raised correct answers from {alone} to {added}",
+        "behind": f"Adding hearth to Claude Code lowered correct answers from {alone} to {added}",
+    }.get(verdict(pair), f"With hearth added, Claude Code answered {added}; alone, {alone}")
+    text = (
+        f"**{lead} of {total}** (only the setup with hearth right on {pair['left_only']}, only"
+        f" Claude Code alone on {pair['right_only']}, {p_text(pair['p'])})."
+    )
+    if "cc_hearth_installed" in measured(summary):
+        installed = summary["arms"]["cc_hearth_installed"]["correct"]
+        text += f" As installed, without Chrome{POST_RESULTS_MARK}: {installed}."
+    return text
 
 
-def waiting_line(summary: dict[str, Any], setups: tuple[str, ...]) -> str:
-    waiting = [setup_name(a) for a in setups if a not in measured(summary)]
-    if not waiting:
+def gains_bullet(summary: dict[str, Any]) -> str:
+    pair = b3_words.comparison(summary, PRIMARY)
+    if pair is None:
+        return ""
+    ahead = b3_words.split_rows(pair)[0]
+    if not ahead:
+        return ""
+    rows = pair["rows"]
+    parts = [
+        f"{ROW_SHORT[r]} {rows[r]['right_correct']} → {rows[r]['left_correct']} of {rows[r]['n']}"
+        for r in ahead
+    ]
+    return "**Largest gains:** " + ", ".join(parts) + "."
+
+
+def _ratio(medians: dict[str, Any], key: str) -> str:
+    """Rival over hearth on the questions both got right, rounded once to one decimal."""
+    rival, hearth = medians[key]["right"], medians[key]["left"]
+    return f"{rival / hearth:.1f}{TIMES}" if rival is not None and hearth else ""
+
+
+def _rival(summary: dict[str, Any], arm: str) -> str:
+    pair = b3_words.comparison(summary, HEARTH_ONLY, arm)
+    if pair is None:
+        return ""
+    text = f"{setup_name(arm)} {pair['right_correct']}"
+    # verdict() is about the left side, hearth only: 'ahead' there means this rival is behind.
+    result = {"ahead": "behind", "behind": "ahead"}.get(verdict(pair), "no difference measured")
+    text += f" ({result})"
+    if result != "behind":
+        cost, tokens = _ratio(pair["medians"], "cost_usd"), _ratio(pair["medians"], "total_tokens")
+        if cost and tokens:
+            text += f" at {cost} the cost and {tokens} the tokens"
+    return text
+
+
+def readers_bullet(summary: dict[str, Any]) -> str:
+    if HEARTH_ONLY not in measured(summary):
+        return ""
+    head = f"hearth with Chrome {summary['arms'][HEARTH_ONLY]['correct']}"
+    if "cc_hearth_public" in measured(summary):
+        public = summary["arms"]["cc_hearth_public"]["correct"]
+        head += f" (as installed, without Chrome{POST_RESULTS_MARK}: {public})"
+    rivals = sorted(
+        (a for a in RIVALS if a in measured(summary)),
+        key=lambda a: -summary["arms"][a]["correct"],
+    )
+    parts = [part for part in (_rival(summary, a) for a in rivals) if part]
+    if not parts:
         return ""
     return (
-        "Not measured yet (a setup is shown once all 360 of its answers are graded): "
-        + "; ".join(waiting)
+        "**Against other readers**, each as Claude Code's only web tool: "
+        + "; ".join([head, *parts])
         + "."
     )
 
 
-def findings(summary: dict[str, Any]) -> list[str]:
-    items = [
-        b3_words.headline(summary),
-        b3_words.installed_finding(summary),
-        b3_words.gains_finding(summary),
-        b3_words.failure_finding(summary),
-        b3_words.level_finding(summary),
-        b3_words.denial_finding(summary),
-        b3_words.repeat_finding(summary),
-        b3_words.cost_finding(summary),
-    ]
-    return [f"- {item}" for item in items if item]
-
-
-def readers_section(summary: dict[str, Any]) -> list[str]:
-    lines = [
-        "**One reader each.** The same Claude Code with its built-in web tools and shell off,"
-        " and one reader as its only way to the web.",
-        "",
-    ]
-    if HEARTH_ONLY in measured(summary):
-        lines.extend([*_table(summary, ONE_READER, HEARTH_ONLY), ""])
-    rivals = [b3_words.reader_finding(summary, a) for a in ONE_READER if a in measured(summary)]
-    lines.extend(f"- {line}" for line in rivals if line)
-    if any(rivals):
-        lines.append("")
-    waiting = waiting_line(summary, ONE_READER)
-    tail = f"hearth itself reads pages with the Playwright library. {NOT_RUN}"
-    lines.append(f"{waiting} {tail}" if waiting else tail)
-    return lines
-
-
 def readme_block(summary: dict[str, Any]) -> str:
+    """The README's short block: the chart, three lines of value, and links to the details."""
     total = summary["tasks"]
-    lines = [
-        "### Hard reading tasks (2026-12-14)",
-        "",
-        f"We asked Claude Code {total} questions whose answers sit where web tools often miss them:"
-        " in files, deep in long pages, on pages that need JavaScript and on pages that refuse"
-        " automated readers.",
-        "",
-        "**Chrome** below is an opt-in setting that lets hearth read a page in a Chrome profile on"
-        " the same machine; here a signed-out profile. Shop and refusing pages were read through a"
-        " Chrome on the same machine. Those groups favour browser setups by construction: their"
-        " answers were captured in a real browser, and a refusing page was kept only if one could"
-        " read it.",
-        "",
-        picture("benchmark3", headline_alt(summary)),
-        "",
-        *findings(summary),
-        "",
-    ]
-    if PRIMARY in measured(summary):
-        alt = f"Correct share per question group, {setup_name(BASELINE)} and {setup_name(PRIMARY)}."
-        lines.extend([picture("benchmark3-groups", alt), ""])
-    lines.extend(["**With Claude Code's own tools.**", ""])
-    lines.extend([*_table(summary, OWN_TOOLS, BASELINE), ""])
-    waiting = waiting_line(summary, OWN_TOOLS)
-    if waiting:
-        lines.extend([waiting, ""])
-    lines.extend([*readers_section(summary), ""])
+    bullets = [primary_bullet(summary), gains_bullet(summary), readers_bullet(summary)]
+    footer = (
+        f"{total} questions with answers in files, deep in long pages, on JavaScript pages and on"
+        " pages that refuse automated readers. **Chrome**: hearth may read a page through a"
+        " signed-out Chrome profile on the same machine (opt-in)."
+    )
+    lines = [picture("benchmark3", headline_alt(summary)), "", *(f"- {b}" for b in bullets if b)]
     if any(POST_RESULTS_MARK in line for line in lines):
-        lines.extend([post_results_note(WRITEUP), ""])
-    lines.append(
-        "Tokens count every input, cached input and output token of a run, including the page"
-        " digests Claude Code's WebFetch makes with a smaller model. Every setup ran Claude Sonnet"
-        " 5.5 with 300 seconds and 25 turns a question; Claude Code alone kept its default tools"
-        " and automatic permission mode, as shipped."
-    )
-    lines.extend(["", OTHER_AGENTS, ""])
-    lines.append(
-        "An earlier benchmark on 190 questions, 100 of them random pages from Python package"
-        " documentation and Hacker News links, gave Claude Code with hearth 181, with a"
-        " pre-approved network shell 170 and with WebSearch and WebFetch only 158."
-    )
-    lines.extend(
-        [
-            "",
-            "We chose the question groups, so these questions are not a sample of the web."
-            f" [Method, every question group, paired tests, predictions and caveats]({WRITEUP})",
-        ]
-    )
-    return "\n".join(lines)
+        footer += (
+            f" {POST_RESULTS_MARK} Added, or extended to all 360 questions, after the first results"
+            " were seen."
+        )
+    footer += f" [Method, every setup, paired tests and caveats]({WRITEUP})"
+    return "\n".join([*lines, "", footer])
 
 
 def splice(document: str, name: str, body: str) -> str:

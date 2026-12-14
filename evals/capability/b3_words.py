@@ -95,7 +95,7 @@ def headline(summary: dict[str, Any]) -> str:
     return text
 
 
-def _split(pair: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
+def split_rows(pair: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
     rows = pair["rows"]
     ahead = sorted(
         (r for r in rows if verdict(rows[r]) == "ahead"),
@@ -124,7 +124,7 @@ def gains_finding(summary: dict[str, Any]) -> str:
     pair = comparison(summary, PRIMARY)
     if pair is None:
         return ""
-    ahead, _, _ = _split(pair)
+    ahead, _, _ = split_rows(pair)
     if not ahead:
         return ""
     rows = pair["rows"]
@@ -158,7 +158,7 @@ def level_finding(summary: dict[str, Any]) -> str:
     if pair is None:
         return ""
     rows = pair["rows"]
-    _, behind, level = _split(pair)
+    _, behind, level = split_rows(pair)
     text = f"**No difference measured in the other {len(level)} groups**"
     nominal = [r for r in level if rows[r]["right_correct"] > rows[r]["left_correct"]]
     if nominal:
