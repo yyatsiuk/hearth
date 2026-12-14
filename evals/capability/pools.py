@@ -195,6 +195,8 @@ class LiveSource:
         self.shop_per_retailer = 3
         self.shop_tries_per_retailer: int | None = None
         self.shop_tries_by_host: dict[str, int] = {}
+        self.shop_early_leave: int | None = None
+        self.shop_early_after = 0
         # Benchmark 3: the signed-out capbench-gold window makes the ordinary logged-out
         # observation a person would otherwise make (capture_manual). Set by the draw.
         self.gold_observes = False
@@ -261,6 +263,8 @@ class LiveSource:
                 per_retailer=self.shop_per_retailer,
                 tries_per_retailer=self.shop_tries_per_retailer,
                 tries_by_host=self.shop_tries_by_host,
+                early_leave=self.shop_early_leave,
+                early_after=self.shop_early_after,
             ),
         )
 
