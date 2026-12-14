@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
 from functools import partial
+from itertools import islice
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -22,6 +23,9 @@ from evals.capability.design_b3 import (
     B3_FIRST,
     B3_PILOT,
     B3_PILOT_SEED,
+    OSTI_LONG,
+    OSTI_ORIGINAL,
+    R2_NEXT,
     R8_RESERVE,
     W3_RESERVE,
     tier_for,
@@ -154,6 +158,10 @@ def prior_pages(paths: list[Path]) -> frozenset[bytes]:
     return frozenset(key(url) for url in urls)
 
 
+# Full rows whose failed index lookup pauses the draw, like full R4's catalogue (2026-12-13).
+INDEX_PAUSE_ROWS = frozenset({"R2", "R6", "T1"})
+
+
 def _attempt_cap(row: str) -> int:
     """Benchmark 3 stops a row that cannot fill. Earlier draws keep the long cap."""
     if row == "W2":
@@ -219,12 +227,24 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     """
     streams: dict[tuple[str, str], Iterator[Candidate]] = {}
 
+    history = restored or []
+    # Full T1 closes its original OSTI order after the OSTI candidates its journal already
+    # holds. Afterwards T1 journals no "osti" event, so every later resume counts the same.
+    t1_osti = sum(1 for e in history if e.get("row") == "T1" and e.get("pool") == "osti")
+
     def stream(name: str, family: str) -> Iterator[Candidate]:
         if (name, family) not in streams:
-            streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
+            found = source.stream(family, _rng(seed, name, family, "pool"))
+            row = stratum(name)[0]
+            if family == "osti" and plan[name] == B3.get(row):
+                # Full R2 and T1 close the original OSTI order after their journaled candidates.
+                if row == "R2":
+                    found = islice(found, OSTI_ORIGINAL)
+                elif row == "T1":
+                    found = islice(found, t1_osti)
+            streams[name, family] = found
         return streams[name, family]
 
-    history = restored or []
     cursor = 0
     seen: set[bytes] = set()
     hosts: set[str | None] = set()
@@ -235,14 +255,18 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
         full_r4 = row == "R4" and families == B3["R4"]
         full_r8 = row == "R8" and families == B3["R8"]
         full_w3 = row == "W3" and families == B3["W3"]
+        full_r2 = row == "R2" and families == B3["R2"]
         full_t1 = row == "T1" and families == B3["T1"]
+        index_pause = full_r4 or (row in INDEX_PAUSE_ROWS and families == B3[row])
         first = taken[row] + 1
         taken[row] += len(families)
         for n, primary in enumerate(families, first):
             if not slots_b3.within(slots, n):
                 continue
-            # Full T1's data and video slots take R4's and R8's supply rules (PROTOCOL-3).
+            # Full T1's slots take the supply rules of the full row whose frame they draw:
+            # R2 for PDFs, R4 for data files, R8 for videos (PROTOCOL-3).
             data_slot = full_r4 or (full_t1 and primary in {"csv", "xlsx"})
+            pdf_slot = full_r2 or (full_t1 and primary in {"nist-sp", "osti", "scotus"})
             video_reserve = full_r8 or (full_t1 and primary == "video-long")
             fallback = (
                 [f for f in B4_FRAMES if f != primary]
@@ -289,10 +313,18 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         family = W3_RESERVE
                         event["pool"] = family
                         candidate = next(stream(name, family), None)
+                    elif candidate is None and pdf_slot and family in R2_NEXT:
+                        # Full R2 continues an ended list from its reserve, and a Supreme Court
+                        # reserve that ends from the OSTI one. The attempt keeps its number.
+                        while candidate is None and family in R2_NEXT:
+                            family = R2_NEXT[family]
+                            event["pool"] = family
+                            candidate = next(stream(name, family), None)
                 except Reject as cause:
-                    if data_slot:
-                        # A failed CKAN lookup closes the generator before yielding a file.
-                        # Logging a rejection here also duplicates the attempt on replay.
+                    if index_pause:
+                        # A failed index lookup closes the generator before it yields a
+                        # candidate. Logging a rejection here would consume a real candidate
+                        # and duplicate the attempt on replay (PROTOCOL-3, 2026-12-13).
                         raise PoolError(
                             f"{row} {family} catalogue failed: {cause}; retry with the same seed"
                         ) from cause
@@ -315,7 +347,9 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         raise PoolError(f"{row} {primary} exhausted before task {n}")
                     family = replacement
                     continue
-                if data_slot and family != primary:
+                if (data_slot and family != primary) or (
+                    pdf_slot and primary == "scotus" and family == OSTI_LONG
+                ):
                     event["shortfall_from"] = primary
                 if cursor < len(history):
                     prior = history[cursor]
@@ -373,7 +407,9 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             evidence = bind_name(evidence, candidate)
                             named = document_name(evidence, candidate)
                             names = getattr(source, "frame_names", None)
-                            frame = list(names(url)) if names is not None else []
+                            # Leave out the candidate's own index record. A NIST record's
+                            # captured URL is its linked PDF, not the record (PROTOCOL-3).
+                            frame = list(names(candidate.url)) if names is not None else []
                             if not name_is_unique(named, frame):
                                 raise Reject("document name is not unique")
                         event["qualified"] = True

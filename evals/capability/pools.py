@@ -18,6 +18,7 @@ from evals.capability import (
     capture,
     capture_hard,
     capture_manual,
+    long_pdf_b3,
     overlap,
     qualify,
     qualify_extreme,
@@ -26,7 +27,7 @@ from evals.capability import (
 )
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.controls_b3 import wall_cause
-from evals.capability.design_b3 import R8_RESERVE, W3_RESERVE
+from evals.capability.design_b3 import OSTI_LONG, R8_RESERVE, SCOTUS_RESERVE, W3_RESERVE
 from evals.capability.find_b3 import DocumentName, SearchHit, dial_for, index_name, pdf_identity
 from evals.capability.freeze_b3 import InputFreeze
 from evals.capability.network import (
@@ -80,6 +81,13 @@ NOT_PUBLIC = frozenset({401, 403, 451})
 # A candidate page's own HTTP 429, from its render or its own plain read, recorded as a pause
 # against the candidate (draw_pauses.py). A provider's or index's 429 stays a quota pause.
 CANDIDATE_429 = "answered HTTP 429; pause and retry with the same seed"
+# Frozen reserves that a full row opens only after its original list ends (PROTOCOL-3).
+_RESERVES: dict[str, Callable[[Index, random.Random, InputFreeze], Iterator[Candidate]]] = {
+    R8_RESERVE: video_b3.reserve,
+    W3_RESERVE: walled_b3.reserve,
+    OSTI_LONG: long_pdf_b3.osti_long,
+    SCOTUS_RESERVE: long_pdf_b3.scotus_reserve,
+}
 # Families whose index records carry the document name T1 compares.
 _NAMED_FAMILIES = frozenset(
     {
@@ -236,11 +244,10 @@ class LiveSource:
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         if family == "shop":
             return self._shops(rng)
-        if family == R8_RESERVE:
-            # T1's video slots continue here too; their uniqueness frame includes the reserve.
-            return self._note_names(video_b3.reserve(self.index, rng, self.freeze))
-        if family == W3_RESERVE:
-            return walled_b3.reserve(self.index, rng, self.freeze)
+        if family in _RESERVES:
+            # T1's PDF and video slots continue into these too, so reserve names join its
+            # uniqueness frame. Other rows never read the frame.
+            return self._note_names(_RESERVES[family](self.index, rng, self.freeze))
         found = self.index.stream(family, rng)
         if family not in _NAMED_FAMILIES:
             return found

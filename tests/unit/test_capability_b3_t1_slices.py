@@ -1,4 +1,4 @@
-"""T1 drawn in slices: one part per frame, R4's data rule and R8's reserve (PROTOCOL-3)."""
+"""T1 drawn in slices, one part per frame, with R2's, R4's and R8's supply rules (PROTOCOL-3)."""
 
 import json
 import random
@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.capability import sample, slots_b3, video_b3
-from evals.capability.design_b3 import B3, R8_RESERVE
+from evals.capability import pools, sample, slots_b3
+from evals.capability.design_b3 import B3, OSTI_LONG, R8_RESERVE, SCOTUS_RESERVE
+from evals.capability.find_b3 import DocumentName
 from evals.capability.network import PoolError, Reject
 from evals.capability.pools_index import Candidate
 from evals.capability.tasks import Record
@@ -19,21 +20,46 @@ SEED = "0123456789abcdef"
 PLAN = {"T1": B3["T1"]}
 KIND = {"nist-sp": "pdf", "osti": "pdf", "scotus": "pdf", "wikipedia": "page"}
 KIND |= {"video-long": "video", R8_RESERVE: "video", "csv": "csv", "xlsx": "xlsx"}
+KIND |= {OSTI_LONG: "pdf", SCOTUS_RESERVE: "pdf"}
 
 
 class Frames:
-    """Each family yields `size` named documents; `bad` URLs fail qualification."""
+    """Each family yields `size` named documents; `bad` URLs fail qualification.
 
-    def __init__(self, sizes: dict[str, int] | None = None, bad: frozenset[str] = frozenset()):
+    `lists` replaces a family's documents. Yielded names form the uniqueness frame, as in
+    LiveSource.
+    """
+
+    def __init__(
+        self,
+        sizes: dict[str, int] | None = None,
+        bad: frozenset[str] = frozenset(),
+        lists: dict[str, list[Candidate]] | None = None,
+    ):
         self.sizes = sizes or {}
         self.bad = bad
+        self.lists = lists or {}
         self.opened: list[str] = []
+        self.names: list[tuple[str, DocumentName]] = []
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         self.opened.append(family)
-        for i in range(self.sizes.get(family, 40)):
-            url = f"https://draw.example/{family}/{i}"
-            yield Candidate(url, KIND[family], title=f"{family} {i}", publisher="P", year="2020")
+        for c in self.lists.get(family) or [self.make(family, i) for i in range(self.size(family))]:
+            if c.title:
+                self.names.append((c.url, DocumentName(c.title, c.publisher, c.year)))
+            yield c
+
+    def size(self, family: str) -> int:
+        return self.sizes.get(family, 40)
+
+    @staticmethod
+    def make(family: str, i: int, title: str = "") -> Candidate:
+        url = f"https://draw.example/{family}/{i}"
+        name = title or f"{family} {i}"
+        return Candidate(url, KIND[family], title=name, publisher="P", year="2020")
+
+    def frame_names(self, url: str) -> list[DocumentName]:
+        return [name for seen, name in self.names if seen != url]
 
     def check(self, url: str) -> None:
         return None
@@ -85,7 +111,9 @@ def test_a_slice_opens_only_its_own_streams() -> None:
 
 
 def test_a_part_begun_without_slots_replays_unchanged_as_the_first_slice() -> None:
-    bad = frozenset(f"https://draw.example/{f}/{i}" for f in ("osti", "scotus") for i in range(5))
+    bad = frozenset(
+        f"https://draw.example/{f}/{i}" for f in (OSTI_LONG, "scotus") for i in range(5)
+    )
     whole: list[Record] = []
     sample.draw(SEED, PLAN, Frames(bad=bad), write, whole.append)
     first = [e for e in whole if e["ordinal"] <= 8]
@@ -95,7 +123,7 @@ def test_a_part_begun_without_slots_replays_unchanged_as_the_first_slice() -> No
     frames = Frames(bad=bad)
     tasks = sample.draw(SEED, PLAN, frames, write, more.append, restored=whole[:cut], slots=(1, 8))
     assert whole[:cut] + more == first
-    assert len(tasks) == 8 and set(frames.opened) == {"nist-sp", "osti", "scotus"}
+    assert len(tasks) == 8 and set(frames.opened) == {"nist-sp", OSTI_LONG, "scotus"}
     replayed: list[Record] = []
     kept = sample.draw(
         SEED, PLAN, frames, write, replayed.append, restored=first, kept_only=True, slots=(1, 8)
@@ -160,7 +188,7 @@ def test_reserve_names_join_the_t1_uniqueness_frame(
         Candidate(f"https://youtu.be/{i}", "video", title=f"Talk {i}", publisher="P", year="2020")
         for i in range(2)
     ]
-    monkeypatch.setattr(video_b3, "reserve", lambda index, rng, freeze: iter(reserve))
+    monkeypatch.setitem(pools._RESERVES, R8_RESERVE, lambda index, rng, freeze: iter(reserve))
     assert [c.url for c in live.stream(R8_RESERVE, random.Random(1))] == [c.url for c in reserve]
     assert [n.title for n in live.frame_names("https://youtu.be/0")] == ["Talk 1"]
 
@@ -186,3 +214,82 @@ def test_manifest_records_a_new_slice_and_lets_an_unsliced_part_resume(tmp_path:
     assert old.read_bytes() == before
     with pytest.raises(ValueError, match="outside --slots"):
         _manifest(old, meta, (1, 8), [{"ordinal": 9}])
+
+
+def kept(n: int, family: str, i: int, attempt: int = 1) -> Record:
+    url = f"https://draw.example/{family}/{i}"
+    task = {"id": f"T1-{n:02d}", "row": "T1", "url": url}
+    event = {"row": "T1", "ordinal": n, "attempt": attempt, "pool": family}
+    return event | {"decision": "kept", "reason": "verified and screened", "task": task}
+
+
+def rejected(n: int, family: str, attempt: int) -> Record:
+    event = {"row": "T1", "ordinal": n, "attempt": attempt, "pool": family}
+    return event | {"decision": "rejected", "reason": "too few PDF pages"}
+
+
+# A part begun on the old code: two OSTI candidates journaled in slot 2 (as p9's journal was).
+BEGUN = [kept(1, "nist-sp", 0), rejected(2, "osti", 1), kept(2, "osti", 1, attempt=2)]
+
+
+def test_t1_closes_its_osti_order_after_the_journaled_osti_candidates() -> None:
+    log: list[Record] = []
+    frames = Frames()
+    tasks = sample.draw(SEED, PLAN, frames, write, log.append, restored=BEGUN, slots=(1, 8))
+    assert len(tasks) == 8 and tasks[1]["url"] == "https://draw.example/osti/1"
+    osti_slots = [(e["ordinal"], e["attempt"], e["pool"]) for e in log if e["ordinal"] in {5, 8}]
+    assert osti_slots == [(5, 1, OSTI_LONG), (8, 1, OSTI_LONG)]
+    assert not any(e["pool"] == "osti" for e in log)
+    # Each later resume counts the same two OSTI events, wherever it stops.
+    journal = BEGUN + log
+    for cut in range(len(BEGUN), len(journal)):
+        more: list[Record] = []
+        again = sample.draw(
+            SEED, PLAN, Frames(), write, more.append, restored=journal[:cut], slots=(1, 8)
+        )
+        assert again == tasks and journal[:cut] + more == journal
+    # A part stopped after one more live OSTI rejection closes after three.
+    later = [*BEGUN, kept(3, "scotus", 0), kept(4, "nist-sp", 1), rejected(5, "osti", 1)]
+    more = []
+    sample.draw(SEED, PLAN, Frames(), write, more.append, restored=later, slots=(1, 8))
+    assert (more[0]["ordinal"], more[0]["attempt"], more[0]["pool"]) == (5, 2, OSTI_LONG)
+
+
+def test_t1_court_slots_continue_into_the_court_reserve_then_the_osti_reserve() -> None:
+    frames = Frames({"scotus": 0, SCOTUS_RESERVE: 1})
+    log: list[Record] = []
+    sample.draw(SEED, PLAN, frames, write, log.append, slots=(1, 8))
+    court = [(e["ordinal"], e["attempt"], e["pool"], e.get("shortfall_from")) for e in log]
+    assert [c for c in court if c[0] in {3, 6}] == [
+        (3, 1, SCOTUS_RESERVE, None),
+        (6, 1, OSTI_LONG, "scotus"),
+    ]
+    assert not any(e.get("shortfall_from") for e in log if e["ordinal"] != 6)
+
+
+def test_t1_reserve_candidates_keep_the_name_rules() -> None:
+    unnamed = Candidate("https://draw.example/osti-long/x", "pdf")
+    twins = [Frames.make(OSTI_LONG, i, title="Same report") for i in (1, 2)]
+    good = Frames.make(OSTI_LONG, 3)
+    rest = [Frames.make(OSTI_LONG, i) for i in range(4, 8)]
+    frames = Frames(lists={OSTI_LONG: [unnamed, *twins, good, *rest]})
+    log: list[Record] = []
+    tasks = sample.draw(SEED, PLAN, frames, write, log.append, slots=(1, 8))
+    reserve = [(e["ordinal"], e["decision"], e["reason"]) for e in log if e["pool"] == OSTI_LONG]
+    assert reserve[:4] == [
+        (2, "rejected", "document name incomplete"),
+        (2, "kept", "verified and screened"),
+        (5, "rejected", "document name is not unique"),
+        (5, "kept", "verified and screened"),
+    ]
+    assert (tasks[1]["url"], tasks[4]["url"]) == (twins[0].url, good.url)
+
+
+def test_osti_reserve_names_join_the_t1_uniqueness_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = source(tmp_path)
+    reports = [Frames.make(OSTI_LONG, i) for i in range(2)]
+    monkeypatch.setitem(pools._RESERVES, OSTI_LONG, lambda index, rng, freeze: iter(reports))
+    assert list(live.stream(OSTI_LONG, random.Random(1))) == reports
+    assert live.frame_names(reports[0].url) == [DocumentName("osti-long 1", "P", "2020")]

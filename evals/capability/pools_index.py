@@ -9,12 +9,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cached_property
+from time import sleep
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 from defusedxml.ElementTree import fromstring
 from evals.capability.controls_b3 import frame_family, wall_article
-from evals.capability.network import Network, Page, PoolError
+from evals.capability.network import DownloadFailed, Network, Page, PoolError, Reject
 from evals.capability.qualify_extreme import VIDEO_FRAMES
 from evals.capability.scanned_b3 import scanned_candidates
 from lxml import html
@@ -100,6 +101,37 @@ DISPLAYED = re.compile(r"Displaying\s+([\d,]+)\s*-\s*([\d,]+)\s+of\s+([\d,]+)")
 # 2026-12-10, 4 of 20 Special Publications had 100+ pages against about 2 of 73 records from
 # the whole search, which is mostly journal articles; benchmark 2 keeps the whole search.
 NIST_SPECIAL_PUBLICATIONS = "8681"
+
+
+def _nist_records(page: Page, series: str | None) -> list[Candidate]:
+    """One record per URL, as before T1 used the Special Publication listing's names."""
+    records: dict[str, Candidate] = {}
+    for anchor in html.fromstring(page.body).xpath("//a[@href]"):
+        url = urljoin(page.url, anchor.get("href"))
+        parts = urlsplit(url)
+        if (
+            parts.hostname != "www.nist.gov"
+            or not re.fullmatch(r"/publications/[\w-]+/?", parts.path)
+            or parts.path.rstrip("/") == "/publications/search"
+        ):
+            continue
+        records.setdefault(url, Candidate(url, "nist-detail"))
+        if series != NIST_SPECIAL_PUBLICATIONS or records[url].title:
+            continue
+        # A year in the title can be the subject year. Use the listing's publication date.
+        dates = anchor.xpath(
+            'ancestor::article[1]//*[contains(@class, "nist-teaser__date")]//text()'
+        )
+        title = " ".join("".join(anchor.itertext()).split())
+        if title and (year := _year_in(" ".join(dates))):
+            records[url] = Candidate(
+                url,
+                "nist-detail",
+                title=title,
+                publisher="National Institute of Standards and Technology",
+                year=year,
+            )
+    return list(records.values())
 
 
 def displayed_last_page(page: Page) -> int | None:
@@ -206,6 +238,18 @@ def _decided_year(cell: str) -> str:
         return ""
 
 
+# Seconds before the second and third tries of an index request. data.gov.au timed out at 60 s
+# and answered in under a second on the next two requests (2026-12-13); every such timeout
+# paused the R4 draw for five minutes.
+INDEX_RETRY_WAITS = (10.0, 30.0)
+
+
+def _transient(error: Exception) -> bool:
+    if isinstance(error, DownloadFailed):
+        return True
+    return isinstance(error, Reject) and str(error).startswith("transfer failed while online")
+
+
 class Index:
     def __init__(self, net: Network, as_of: date | datetime) -> None:
         self.net = net
@@ -219,11 +263,21 @@ class Index:
 
     def source(self, url: str, *, expect_json: bool = False) -> Page:
         # A refused index reply stops the draw, so it is never cached: the resume asks again.
-        with self.net.held():
-            page = self.net.get(url, expect_json=expect_json)
-            if page.status != 200:
-                raise PoolError(f"index returned HTTP {page.status}; retry with the same seed")
-        return page
+        # A timed-out or failed transfer is asked twice more first (PROTOCOL-3, 2026-12-13).
+        for wait in (*INDEX_RETRY_WAITS, None):
+            try:
+                with self.net.held():
+                    page = self.net.get(url, expect_json=expect_json)
+                    if page.status != 200:
+                        raise PoolError(
+                            f"index returned HTTP {page.status}; retry with the same seed"
+                        )
+                return page
+            except (DownloadFailed, Reject) as error:
+                if wait is None or not _transient(error):
+                    raise
+                sleep(wait)
+        raise AssertionError("unreachable")
 
     def api(self, url: str, **query: Any) -> Any:
         return self.source(url + ("?" + urlencode(query) if query else "")).json()
@@ -567,17 +621,7 @@ class Index:
                 if number == 0
                 else self.source(base + "?" + urlencode(scope | {"page": number}))
             )
-            rows = []
-            for u, _ in links(page):
-                parts = urlsplit(u)
-                if parts.hostname != urlsplit(base).hostname:
-                    continue
-                if (
-                    re.fullmatch(r"/publications/[\w-]+/?", parts.path)
-                    and parts.path.rstrip("/") != "/publications/search"
-                ):
-                    rows.append(Candidate(u, kind + "-detail"))
-            yield from shuffle(rows, rng)
+            yield from shuffle(_nist_records(page, series), rng)
 
     def osti(self, rng: random.Random) -> Iterator[Candidate]:
         # GAO's CDN answers 403 to every automated client, robots.txt included (checked
