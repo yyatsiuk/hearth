@@ -148,9 +148,8 @@ def gains_finding(summary: dict[str, Any]) -> str:
         for r in ahead
     ]
     return (
-        f"**Where hearth made the difference ({len(ahead)} of {len(rows)} question groups):** "
-        + "; ".join(parts)
-        + "."
+        f"**Where hearth made the difference, with Chrome on ({len(ahead)} of {len(rows)} question"
+        f" groups):** " + "; ".join(parts) + "."
     )
 
 
@@ -177,7 +176,9 @@ def level_finding(summary: dict[str, Any]) -> str:
     nominal = [r for r in level if rows[r]["right_correct"] > rows[r]["left_correct"]]
     if nominal:
         parts = [
-            f"{lower_first(ROWS[r])}, {rows[r]['left_correct']} against {rows[r]['right_correct']}"
+            # Claude Code alone is the subject of the sentence, so its count comes first.
+            f"{lower_first(ROWS[r])}, {rows[r]['right_correct']} against"
+            f" {rows[r]['left_correct']} with hearth"
             for r in nominal
         ]
         text += f"; Claude Code alone was nominally ahead in {len(nominal)}: " + "; ".join(parts)

@@ -10,9 +10,9 @@ name a different build. The [README](../README.md#benchmark) shows the hard read
 never for any setup's result, how many more does Claude Code, as shipped, answer correctly once
 hearth is added, and what does a correct answer cost in money, seconds and tokens?
 
-The protocol is [PROTOCOL-3.md](../evals/capability/PROTOCOL-3.md). It was committed before the
-draw on 2026-12-10, with its predictions, and every later change to it is a dated amendment in
-that file. The commitment is a private push, so it has no public timestamp.
+The protocol is [PROTOCOL-3.md](../evals/capability/PROTOCOL-3.md). It was committed on
+2026-12-10, with its predictions, two days before the questions were drawn, and every later
+change to it is a dated amendment in that file. The commitment is a private push, so it has no public timestamp.
 
 **Questions.** 360 in twelve groups. A seeded script drew each page from a public list and kept
 it only if the page had the property its group names, never for any setup's result; the seed is the end of a Bitcoin block
@@ -67,9 +67,9 @@ reported in full.
 
 - **Adding hearth (Chrome on) to Claude Code raised correct answers from 224 to 281 of 360.** Only the setup with hearth was right on 69 questions, only Claude Code alone on 12 (p < 0.001, exact sign test). This is the comparison the protocol named before the draw. As hearth only, Chrome on, with hearth as its only web tool, Claude Code answered 297.
 - **Claude Code + hearth, with hearth's default settings (Chrome off), also helped: 224 to 271 of 360** with Claude Code's own tools kept (only the setup with hearth right on 60, only Claude Code alone on 13, p < 0.001). This setup was added after the first results were seen.
-- **Where hearth made the difference (4 of 12 question groups):** what was said after minute 30 of a long video, from 10 to 29 of 30; product pages on 19 online shops, from 14 to 26 of 60; pages that need JavaScript to show the fact, from 15 to 22 of 30; pages that refuse automated readers, from 11 to 18 of 30.
+- **Where hearth made the difference, with Chrome on (4 of 12 question groups):** what was said after minute 30 of a long video, from 10 to 29 of 30; product pages on 19 online shops, from 14 to 26 of 60; pages that need JavaScript to show the fact, from 15 to 22 of 30; pages that refuse automated readers, from 11 to 18 of 30.
 - **Claude Code alone mostly came back empty-handed.** On the 69 questions only the hearth setup got right, Claude Code alone gave no answer on 62 and a wrong answer on 7.
-- **No difference measured in the other 8 groups**; Claude Code alone was nominally ahead in 2: a package's recent releases, 28 against 29; pages nobody can read (gone, or behind a login or paywall), 15 against 17.
+- **No difference measured in the other 8 groups**; Claude Code alone was nominally ahead in 2: a package's recent releases, 29 against 28 with hearth; pages nobody can read (gone, or behind a login or paywall), 17 against 15 with hearth.
 - **Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of Claude Code alone.** Leaving out those 52 questions, the questions only one setup got right still split 45 to 11 for Claude Code + hearth, Chrome on (p < 0.001) and 57 to 14 for hearth only, Chrome on (p < 0.001).
 - **A second pass, run the same night, held.** On 120 questions (the first 10 of each group), hearth only, Chrome on answered 105 and Claude Code alone 82; the same questions in the first pass gave 103 and 80.
 - **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, Chrome on cost $0.017 against $0.049 and took 14 s against 22 s, but part of that saving comes from its shorter tool list (Read plus hearth), so the like-for-like figures are the first ones.
@@ -133,7 +133,7 @@ Grok and Codex: not yet run on all 360 questions; results to come.
 
 The first three setups keep Claude Code's own tools; the others keep only its Read tool and one reader.
 
-Planned before any question was drawn: Claude Code alone, Claude Code + hearth (Chrome on), hearth only (Chrome on). The other seven setups were added after the first results were seen ([amendments](../evals/capability/PROTOCOL-3.md)).
+Planned before the questions were drawn (the protocol was committed on 2026-12-10): the main comparison, Claude Code alone against Claude Code + hearth (Chrome on), on all 360 questions, and four readers added to Claude Code's own tools: hearth with Chrome off on 90 questions, and Playwright MCP, Wigolo and Crawl4AI on 190 each. On 2026-12-12, during the draw and before any valid run of a reader setup, each reader became Claude Code's only web tool, because with Claude Code's own fetch beside it the agent rarely called the reader; hearth with Chrome on joined them on all 360 (hearth only, Chrome on). After the first results were seen, the reader setups were extended to all 360 questions, Wigolo and Crawl4AI were switched to their makers' default settings, Claude Code + hearth with Chrome off came back as its own setup on all 360, and Tavily and PageSift were added ([amendments](../evals/capability/PROTOCOL-3.md)).
 
 | Setup | Median time | Median context | Mean cost | Median cost | Total cost (360) | Median tokens processed (all requests, incl. cached re-reads) | No token or cost record |
 |---|---:|---:|---:|---:|---:|---:|---:|

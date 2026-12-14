@@ -9,7 +9,7 @@ from typing import Any
 
 from evals.capability import b3_words
 from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
-from evals.capability.b3_names import KINDS, ROW_SHORT, setup_name
+from evals.capability.b3_names import GROUPS, KINDS, ROW_SHORT, setup_name
 from evals.capability.b3_row_cost import cost_rows_finding
 from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, verdict
 
@@ -26,6 +26,22 @@ HOW_TO_READ = (
     " value per question: the seconds it took, how many tokens the model was holding when it"
     " answered, and the spend at API prices."
 )
+
+
+def how_to_read(summary: dict[str, Any]) -> str:
+    """The fixed reading guide, plus how many runs each total leaves out."""
+    missing = [
+        a["per_question"]["cost_usd_missing"]
+        for a in summary["arms"].values()
+        if a.get("status") == "measured" and "per_question" in a
+    ]
+    worst = max(missing, default=0)
+    if not worst:
+        return HOW_TO_READ
+    return (
+        HOW_TO_READ + f" Totals leave out runs that hit the time limit without logging a cost:"
+        f" at most {worst} of {summary['tasks']} per setup."
+    )
 
 
 def kinds_table(summary: dict[str, Any]) -> list[str]:
@@ -93,7 +109,7 @@ def gains_bullet(summary: dict[str, Any]) -> str:
         f"{ROW_SHORT[r]} {rows[r]['right_correct']} → {rows[r]['left_correct']} of {rows[r]['n']}"
         for r in ahead
     ]
-    return "**The largest gains:** " + ", ".join(parts) + "."
+    return "**The largest gains, with Chrome on:** " + ", ".join(parts) + "."
 
 
 def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
@@ -103,10 +119,37 @@ def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
     cost = both("cost_usd", b3_words.money)
     context = both("context_tokens", b3_words.tokens)
     totals = f"{_total(summary, left)} against {_total(summary, right)}"
+    gaps = [
+        f"{setup_name(arm)}'s total leaves out {n} time-outs that logged no cost"
+        for arm in (left, right)
+        if (n := summary["arms"][arm]["per_question"]["cost_usd_missing"])
+    ]
+    note = f" ({'; '.join(gaps)})" if gaps else ""
     return (
         f"while a typical question cost {cost} and held {context} tokens of context; all"
-        f" {summary['tasks']} questions cost {totals}"
+        f" {summary['tasks']} questions cost {totals}{note}"
     )
+
+
+def _group_exceptions(pair: dict[str, Any], hearth_name: str, rival: str) -> str:
+    """A question group whose clear result differs from the overall one."""
+    overall = verdict(pair)
+    text = ""
+    for key, group in pair.get("groups", {}).items():
+        result = verdict(group)
+        if result in ("none", overall):
+            continue
+        won, lost = (hearth_name, rival) if result == "ahead" else (rival, hearth_name)
+        first, second = (
+            (group["left_correct"], group["right_correct"])
+            if result == "ahead"
+            else (group["right_correct"], group["left_correct"])
+        )
+        text += (
+            f" On {GROUPS[key][0].lower() + GROUPS[key][1:]}, {won} was clearly ahead of {lost}:"
+            f" {first} against {second} of {group['n']}."
+        )
+    return text
 
 
 def readers_bullet(summary: dict[str, Any]) -> str:
@@ -143,7 +186,8 @@ def readers_bullet(summary: dict[str, Any]) -> str:
     for result, names in groups.items():
         if names:
             text += f" {words[result]} {_listing(names)}."
-    return text
+    # After the rivals, so "It" above still means hearth.
+    return text + _group_exceptions(pair, hearth_name, name)
 
 
 def _listing(names: list[str]) -> str:
@@ -167,7 +211,7 @@ def readme_block(summary: dict[str, Any]) -> str:
         "",
         picture("benchmark3", headline_alt(summary)),
         "",
-        HOW_TO_READ,
+        how_to_read(summary),
         "",
         "**What it shows**",
         *(f"- {b}" for b in bullets if b),

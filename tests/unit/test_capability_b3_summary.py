@@ -195,16 +195,16 @@ def test_no_dagger_in_the_readme_or_charts_and_one_plain_sentence_in_benchmarks(
     for where, text in shown.items():
         assert "\u2020" not in text, f"a dagger in {where}"
     benchmarks = b3_tables.results_block(summary)
-    assert (
-        "Planned before any question was drawn: Claude Code alone, Claude Code + hearth (Chrome"
-        " on), hearth only (Chrome on). The other seven setups were added after the first"
-        " results were seen" in benchmarks
-    )
-    assert set(arms) - b3_names.PRE_REGISTERED == set(arms) - {
-        "cc_default",
-        "cc_hearth_added",
-        "cc_hearth3",
-    }
+    # The protocol's history, as PROTOCOL-3 and its git log record it (2026-12-10 to 12-14).
+    for fact in (
+        "Planned before the questions were drawn (the protocol was committed on 2026-12-10):",
+        "Claude Code alone against Claude Code + hearth (Chrome on), on all 360 questions",
+        "hearth with Chrome off on 90 questions, and Playwright MCP, Wigolo and Crawl4AI on 190",
+        "On 2026-12-12, during the draw and before any valid run of a reader setup",
+        "After the first results were seen, the reader setups were extended to all 360",
+        "and Tavily and PageSift were added",
+    ):
+        assert fact in benchmarks, fact
 
 
 def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: Path) -> None:
@@ -296,7 +296,8 @@ def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_value
     assert "**How to read it.**" in readme
     assert "**Adding hearth made Claude Code right more often:** 0 → 20 correct" in readme
     assert "with hearth's default settings and 20 with Chrome on" in readme
-    assert "**The largest gains:** speech late in long videos 0 → 20 of 30." in readme
+    gains = "**The largest gains, with Chrome on:** speech late in long videos 0 → 20 of 30."
+    assert gains in readme
     assert (
         "**As the only web tool, hearth (Chrome on) matched Playwright MCP:** 20 against 20"
         in readme
@@ -406,6 +407,21 @@ def _row_costs(hearth: dict[str, float], playwright: dict[str, float]) -> dict[s
     for arm, costs in (("cc_hearth3", hearth), ("cc_playwright", playwright)):
         grades += [replace(g, cost_usd=costs.get(g.row, 1.0)) for g in _full(arm, {"R1-01"})]
     return b3_summary.summarise(grades, {}, flags=set())
+
+
+def test_the_readers_bullet_names_a_group_that_goes_the_other_way_and_missing_costs() -> None:
+    # Level overall (10 to 10), but Playwright alone right on 10 shop pages: p = 0.002 there.
+    grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
+    grades += _full("cc_hearth3", {f"R1-{i:02d}" for i in range(1, 11)})
+    rival = _full("cc_playwright", {f"W1-{i:02d}" for i in range(1, 11)})
+    grades += [replace(g, cost_usd=None) if g.id in {"R2-01", "R2-02"} else g for g in rival]
+    text = b3_readme.readers_bullet(b3_summary.summarise(grades, {}, flags=set()))
+    assert "hearth (Chrome on) matched Playwright MCP:** 10 against 10 correct" in text
+    assert (
+        "On shop pages and pages that refuse automated readers, Playwright MCP was clearly"
+        " ahead of hearth (Chrome on): 10 against 0 of 90." in text
+    )
+    assert "(Playwright MCP's total leaves out 2 time-outs that logged no cost)" in text
 
 
 def test_the_row_cost_sentence_follows_the_data_and_drops_empty_clauses() -> None:

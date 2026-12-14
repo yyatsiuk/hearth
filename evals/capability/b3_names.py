@@ -60,13 +60,6 @@ ARMS = {
     ),
 }
 
-# Written into the protocol before the draw. Every other setup was added, or extended to all 360
-# questions, after the first results were seen (PROTOCOL-3's 2026-12-14 amendments). The method
-# page names them in one sentence (`planned_note`); the summary and charts carry no mark, at the
-# owner's request (PROTOCOL-3, 2026-12-14).
-PRE_REGISTERED = frozenset({"cc_default", "cc_hearth_added", "cc_hearth3"})
-NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
-
 
 def setup_name(arm: str) -> str:
     """The reader-facing name."""
@@ -74,14 +67,29 @@ def setup_name(arm: str) -> str:
 
 
 def planned_note(measured: list[str], link: str) -> str:
-    """One plain sentence naming the setups planned before the draw and counting the others."""
-    planned = [a for a in ARMS if a in PRE_REGISTERED]
-    names = [ARMS[a].label.replace(", Chrome on", " (Chrome on)") for a in planned]
-    others = len([a for a in measured if a not in PRE_REGISTERED])
-    count = NUMBER_WORDS[others] if others < len(NUMBER_WORDS) else str(others)
+    """What the protocol planned before the draw, and what changed later, in one paragraph.
+
+    Dates from PROTOCOL-3's git history and the draw-time records: protocol committed
+    2026-12-10; first scored set drawn 2026-12-12 12:42 PM PT, full draw from 8:05 PM PT;
+    readers made the only web tool at 8:32 PM and the added hearth setup kept at 9:06 PM;
+    the 2026-12-14 amendments came after the first results.
+    """
+    del measured  # every setup below was measured; the history does not depend on it
+    rivals = ", ".join(ARMS[a].label for a in ("cc_playwright", "cc_wigolo"))
     return (
-        f"Planned before any question was drawn: {', '.join(names)}. The other {count} setups"
-        f" were added after the first results were seen ([amendments]({link}))."
+        "Planned before the questions were drawn (the protocol was committed on 2026-12-10):"
+        f" the main comparison, {ARMS['cc_default'].label} against Claude Code + hearth"
+        " (Chrome on), on all 360 questions, and four readers added to Claude Code's own"
+        f" tools: hearth with Chrome off on 90 questions, and {rivals} and"
+        f" {ARMS['cc_crawl4ai'].label} on 190 each. On 2026-12-12, during the draw and before"
+        " any valid run of a reader setup, each reader became Claude Code's only web tool,"
+        " because with Claude Code's own fetch beside it the agent rarely called the reader;"
+        " hearth with Chrome on joined them on all 360 (hearth only, Chrome on). After the"
+        " first results were seen, the reader setups were extended to all 360 questions,"
+        f" {ARMS['cc_wigolo'].label} and {ARMS['cc_crawl4ai'].label} were switched to their"
+        " makers' default settings, Claude Code + hearth with Chrome off came back as its own"
+        f" setup on all 360, and {ARMS['cc_tavily'].label} and {ARMS['cc_pagesift'].label}"
+        f" were added ([amendments]({link}))."
     )
 
 
