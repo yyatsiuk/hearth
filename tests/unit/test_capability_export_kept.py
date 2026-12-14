@@ -3,6 +3,7 @@
 import json
 import shutil
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -111,3 +112,26 @@ def test_export_interrupted_row_replays_only_the_copied_journal(
     with pytest.raises(PoolError, match="missing cached"):
         run(copy, partial, "--kept-only")
     forbidden.assert_not_called()
+
+
+@pytest.mark.parametrize(("fetch", "cache_only"), [(False, True), (True, False)])
+def test_kept_only_fetches_missing_indexes_only_when_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fetch: bool, cache_only: bool
+) -> None:
+    seen: dict[str, object] = {}
+
+    class Stop(Exception):
+        pass
+
+    def opened(*_args: Any, **kwargs: Any) -> None:
+        seen.update(kwargs)
+        raise Stop
+
+    monkeypatch.setattr(sample.LiveSource, "open", opened)
+    flags = ["--kept-only", *(["--fetch-indexes"] if fetch else [])]
+    base = ["--seed", "0123456789abcdef", "--as-of", "2030-01-01T00:00:00Z"]
+    paths = ["--private", str(tmp_path), "--out", str(tmp_path / "out"), "--runtime", "x"]
+    args = sample._parser().parse_args([*base, *paths, *flags])
+    with pytest.raises(Stop):
+        sample._open_source(args, tmp_path, datetime(2030, 1, 1, tzinfo=UTC))
+    assert seen["cache_only"] is cache_only
