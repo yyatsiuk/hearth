@@ -68,16 +68,18 @@ reported in full.
 |---|---|---:|---:|---:|---:|---|
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 360 | 224 | 19 | 117 | 57.1% to 67.1% |
 | Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 360 | 281 | 18 | 61 | 73.5% to 82.0% |
-| Claude Code + hearth, as installed | built-in tools kept; hearth added with default settings | not measured yet |  |  |  |  |
-| hearth only, as installed | hearth with its default settings (Chrome not connected) | not measured yet |  |  |  |  |
+| Claude Code + hearth, as installed† | built-in tools kept; hearth added with default settings | not measured yet |  |  |  |  |
+| hearth only, as installed† | hearth with its default settings (Chrome not connected) | not measured yet |  |  |  |  |
 | hearth only, with Chrome | hearth, which may also read through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
-| Playwright MCP | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | not measured yet |  |  |  |  |
-| Wigolo | its quick-start setup at its shipped defaults (stealth on) | not measured yet |  |  |  |  |
-| Crawl4AI (self-hosted) | its server image with its shipped config | not measured yet |  |  |  |  |
-| Tavily | quick-start, free plan | not measured yet |  |  |  |  |
-| PageSift | self-hosted | not measured yet |  |  |  |  |
+| Playwright MCP† | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | not measured yet |  |  |  |  |
+| Wigolo† | its quick-start setup at its shipped defaults (stealth set to auto) | not measured yet |  |  |  |  |
+| Crawl4AI (self-hosted)† | its server image with its shipped config | not measured yet |  |  |  |  |
+| Tavily† | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | not measured yet |  |  |  |  |
+| PageSift† | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | not measured yet |  |  |  |  |
 
 The first three setups keep Claude Code's own tools; the others keep only its Read tool and one reader.
+
+† Added, or extended to all 360 questions, after the first results were seen; see the [amendments](../evals/capability/PROTOCOL-3.md).
 
 #### Every question group, against Claude Code alone
 
