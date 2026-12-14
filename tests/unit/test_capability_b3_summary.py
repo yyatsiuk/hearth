@@ -5,18 +5,28 @@ import re
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
-from evals.capability import b3_chart, b3_names, b3_report, b3_summary, b3_tables, b3_words
+from evals.capability import (
+    b3_chart,
+    b3_context,
+    b3_names,
+    b3_readme,
+    b3_report,
+    b3_row_cost,
+    b3_summary,
+    b3_tables,
+    b3_words,
+)
 from evals.capability.b3_summary import Grade
 
 
 def _grade(
     task: str, arm: str, correct: bool, *, row: str = "R1", run_pass: int = 1, cost: float = 1.0
 ) -> Grade:
-    return Grade(
-        task, row, arm, run_pass, "CORRECT" if correct else "NO ANSWER", cost, cost, cost, False
-    )
+    outcome = "CORRECT" if correct else "NO ANSWER"
+    return Grade(task, row, arm, run_pass, outcome, cost, cost, cost, False, context_tokens=cost)
 
 
 def _full(arm: str, correct: set[str], *, run_pass: int = 1) -> list[Grade]:
@@ -158,16 +168,18 @@ def test_a_measured_rival_gets_its_line_table_columns_and_bar() -> None:
     grades += _full("cc_hearth_added", {"R1-01", "R1-02"}) + _full("cc_playwright", {"W1-01"})
     summary = b3_summary.summarise(grades, {}, flags=set())
     details = b3_tables.results_block(summary)
-    assert "**Playwright MCP†: 1 of 360, hearth only with Chrome 3**" in details
-    assert "Playwright MCP†;" not in details  # not listed as unmeasured
-    assert "hearth only against Playwright MCP" in details
-    assert "Playwright MCP† 1 (no difference measured)" in b3_report.readme_block(summary)
-    assert "Playwright MCP†: 1 of 360 correct" in b3_chart.headline(
-        summary, b3_chart.THEMES["dark"]
+    assert "**Playwright MCP: 1 of 360, hearth only, Chrome on 3**" in details
+    assert "Playwright MCP;" not in details  # not listed as unmeasured
+    assert "hearth only, Chrome on against Playwright MCP" in details
+    readme = b3_readme.readme_block(summary)
+    assert (
+        "**As the only web tool, hearth (Chrome on) matched Playwright MCP:** 3 against 1 correct"
+        in readme
     )
+    assert "Playwright MCP: 1 of 360 correct" in b3_chart.headline(summary, b3_chart.THEMES["dark"])
 
 
-def test_every_setup_added_after_the_results_is_marked_wherever_it_appears() -> None:
+def test_no_dagger_in_the_readme_or_charts_and_one_plain_sentence_in_benchmarks() -> None:
     arms = list(b3_summary.CLAUDE_ARMS)
     grades = [
         g
@@ -176,26 +188,23 @@ def test_every_setup_added_after_the_results_is_marked_wherever_it_appears() -> 
     ]
     summary = b3_summary.summarise(grades, {}, flags=set())
     assert all(v["status"] == "measured" for v in summary["arms"].values())
-    outputs = {
-        "readme": b3_report.readme_block(summary),
-        "benchmarks": b3_tables.results_block(summary),
-        "chart": b3_chart.headline(summary, b3_chart.THEMES["light"]),
-        "groups": b3_chart.by_row(
-            summary, b3_chart.THEMES["light"], "cc_default", "cc_hearth_installed"
-        ),
-    }
-    marked = [a for a in arms if a not in b3_names.PRE_REGISTERED]
-    assert set(marked) == set(arms) - {"cc_default", "cc_hearth_added", "cc_hearth3"}
-    for arm in marked:
-        bare = re.compile(re.escape(b3_names.ARMS[arm].label) + r"(?!†|'s)")
-        for where, text in outputs.items():
-            assert not bare.search(text), f"{arm} unmarked in {where}"
-        assert f"{b3_names.ARMS[arm].label}†" in outputs["benchmarks"]
-    assert "† Added, or extended to all 360 questions" in outputs["readme"]
-    assert "† Added, or extended to all 360 questions" in outputs["benchmarks"]
-    for arm in b3_names.PRE_REGISTERED:
-        assert f"{b3_names.ARMS[arm].label}†" not in outputs["readme"]
-        assert f"{b3_names.ARMS[arm].label}†" not in outputs["benchmarks"]
+    shown = {"readme": b3_readme.readme_block(summary)}
+    for mode, theme in b3_chart.THEMES.items():
+        shown[f"chart-{mode}"] = b3_chart.headline(summary, theme)
+        shown[f"groups-{mode}"] = b3_chart.by_row(summary, theme, "cc_default", "cc_hearth_added")
+    for where, text in shown.items():
+        assert "\u2020" not in text, f"a dagger in {where}"
+    benchmarks = b3_tables.results_block(summary)
+    # The protocol's history, as PROTOCOL-3 and its git log record it (2026-12-10 to 12-14).
+    for fact in (
+        "Planned before the questions were drawn (the protocol was committed on 2026-12-10):",
+        "Claude Code alone against Claude Code + hearth (Chrome on), on all 360 questions",
+        "hearth with Chrome off on 90 questions, and Playwright MCP, Wigolo and Crawl4AI on 190",
+        "On 2026-12-12, during the draw and before any valid run of a reader setup",
+        "After the first results were seen, the reader setups were extended to all 360",
+        "and Tavily and PageSift were added",
+    ):
+        assert fact in benchmarks, fact
 
 
 def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: Path) -> None:
@@ -228,7 +237,7 @@ def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: 
         " without those runs it answered 2 of 358."
     )
     assert sentence in b3_tables.results_block(summary)
-    assert "stealth" not in b3_report.readme_block(summary)  # the short README links to it
+    assert "stealth" not in b3_readme.readme_block(summary)  # the short README links to it
     assert summary["arms"]["cc_crawl4ai"]["stealth"]["without_flagged"]["wilson95"]
 
 
@@ -240,9 +249,12 @@ def test_hearth_as_installed_gets_its_own_marked_finding_when_ahead() -> None:
     assert b3_words.installed_finding(summary) == ""  # not measured: no line
     grades += _full("cc_hearth_installed", ahead)
     readme = b3_tables.results_block(b3_summary.summarise(grades, {}, flags=set()))
-    assert "**hearth as installed, without Chrome, also helped: 0 to 10 of 360**" in readme
+    assert (
+        "**Claude Code + hearth, with hearth's default settings (Chrome off), also helped: 0 to 10"
+        " of 360**" in readme
+    )
     assert "only Claude Code alone on 0, p = 0.002" in readme
-    assert "This setup is marked †" in readme
+    assert "This setup was added after the first results were seen." in readme
 
 
 def test_the_shop_and_refusing_group_is_not_called_pages_that_refused() -> None:
@@ -261,7 +273,7 @@ def test_rival_prediction_columns_compare_hearth_only_with_the_rival() -> None:
     grades += _full("cc_hearth3", hearth) + _full("cc_wigolo", set())
     table = "\n".join(b3_tables.predictions_table(b3_summary.summarise(grades, {}, flags=set())))
     header = table.splitlines()[0]
-    assert "hearth only, with Chrome against alone" not in header  # never pre-registered
+    assert "hearth only, Chrome on against alone" not in header  # never pre-registered
     rows = table.splitlines()
     js = next(line for line in rows if line.startswith("| Pages that need JavaScript"))
     wigolo_cell = js.split("|")[3]
@@ -269,26 +281,163 @@ def test_rival_prediction_columns_compare_hearth_only_with_the_rival() -> None:
     assert "of 24 row predictions held." in table  # two columns measured here
 
 
-def test_the_readme_block_stays_short_and_carries_the_three_lines_of_value() -> None:
-    arms = list(b3_summary.CLAUDE_ARMS)
+def _every_setup(gain: set[str], *, alone_cost: float = 1.0) -> dict[str, Any]:
+    arms = [a for a in b3_summary.CLAUDE_ARMS if a != "cc_default"]
+    grades = [g for arm in arms for g in _full(arm, gain)]
+    alone = [replace(g, cost_usd=alone_cost) for g in _full("cc_default", set())]
+    return b3_summary.summarise([*alone, *grades], {}, flags=set())
+
+
+def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_values() -> None:
     gain = {f"R8-{i:02d}" for i in range(1, 21)}
-    grades = [g for arm in arms if arm != "cc_default" for g in _full(arm, gain)]
-    grades = [*_full("cc_default", set()), *grades]
-    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
-    assert len(readme.splitlines()) <= 12, "the README block must stay at 12 lines or fewer"
-    assert "**Adding hearth to Claude Code raised correct answers from 0 to 20 of 360**" in readme
-    assert "As installed, without Chrome†: 20." in readme
-    assert "**Largest gains:** long videos 0 → 20 of 30." in readme
-    ratios = f"at 1.0{b3_report.TIMES} the cost and 1.0{b3_report.TIMES} the tokens"
-    assert f"Playwright MCP† 20 (no difference measured) {ratios}" in readme
-    assert "|" not in readme and "###" not in readme  # no tables, no heading
+    readme = b3_readme.readme_block(_every_setup(gain))
+    assert len(readme.splitlines()) <= 40, "the README block must stay at 40 lines or fewer"
+    assert "| Kind of question | Questions |" in readme
+    assert "**How to read it.**" in readme
+    assert "**Adding hearth made Claude Code right more often:** 0 → 20 correct" in readme
+    assert "with hearth's default settings and 20 with Chrome on" in readme
+    gains = "**The largest gains, with Chrome on:** speech late in long videos 0 → 20 of 30."
+    assert gains in readme
+    assert (
+        "**As the only web tool, hearth (Chrome on) matched Playwright MCP:** 20 against 20"
+        in readme
+    )
+    assert "It showed no measurable difference from Tavily (20)" in readme
+    assert "while a typical question cost $1.000 against $1.000 and held 0k against 0k" in readme
+    assert "all 360 questions cost $360.00 against $360.00" in readme
+    assert "and $360.00 / $360.00 instead of $360.00 for all 360 questions" in readme
+    assert "p =" not in readme and "p <" not in readme  # p-values stay in BENCHMARKS
+    assert "as installed" not in readme
     assert "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14" in readme
+
+
+def test_cheaper_is_said_only_when_the_mean_costs_are_lower() -> None:
+    gain = {f"R8-{i:02d}" for i in range(1, 21)}
+    assert "right more often and cheaper to run:" in b3_readme.readme_block(
+        _every_setup(gain, alone_cost=2.0)
+    )
+    dearer = b3_readme.readme_block(_every_setup(gain, alone_cost=0.5))
+    assert "cheaper" not in dearer and "right more often, but dearer to run:" in dearer
+    level = b3_readme.readme_block(_every_setup(gain))
+    assert "cheaper" not in level and "dearer" not in level
+
+
+def test_the_kinds_table_covers_every_row_once_and_sums_to_360() -> None:
+    rows = [r for _, kind in b3_names.KINDS for r in kind]
+    assert sorted(rows) == sorted(b3_summary.ROW_TASKS) and len(rows) == len(set(rows))
+    summary = _every_setup(set())
+    table = b3_readme.kinds_table(summary)[2:]
+    assert sum(int(line.rstrip(" |").rsplit("|", 1)[1]) for line in table) == 360
+    assert summary["tasks"] == 360
+
+
+def test_per_question_medians_cover_every_run_and_count_runs_without_tokens() -> None:
+    grades = _full("cc_playwright", {"R1-01"})
+    grades = [replace(grades[0], total_tokens=None, cost_usd=None), *grades[1:]]
+    grades = [*grades[:-1], replace(grades[-1], cost_usd=360.0)]  # one expensive question
+    stats = b3_summary.per_question({g.id: g for g in grades})
+    assert stats["runs"] == 360
+    assert stats["total_tokens_missing"] == 1 and stats["cost_usd_missing"] == 1
+    assert stats["seconds_missing"] == 0 and stats["context_tokens_missing"] == 0
+    assert stats["total_tokens"] == 1.0 and stats["cost_usd"] == 1.0  # medians
+    assert stats["cost_usd_total"] == 358.0 + 360.0
+    assert stats["cost_usd_mean"] == pytest.approx(718.0 / 359)  # the mean counts it
+
+
+def test_every_headline_chart_row_carries_its_time_context_and_median_cost_line() -> None:
+    summary = _every_setup({"R1-01"})
+    # One expensive question moves the mean, not the median shown under the bar.
+    arm = summary["arms"]["cc_hearth3"]["per_question"]
+    assert arm["cost_usd"] == 1.0
+    assert "$1.000 per question" in b3_words.per_question_text({**arm, "cost_usd_mean": 9.0})
+    chart = b3_chart.headline(summary, b3_chart.THEMES["light"])
+    measured = [a for a, v in summary["arms"].items() if v["status"] == "measured"]
+    assert len(measured) == 10
+    lines = re.findall(r">([^<]* per question)</text>", chart)
+    assert len(lines) == len(measured)
+    line = r"\d+ s · \d+k tokens in context · \$\d\.\d{3} per question"
+    assert all(re.fullmatch(line, x) for x in lines)
+    assert "Claude Code with its own web tools" in chart and "One web tool only" in chart
+
+
+def test_context_is_the_input_of_the_last_main_model_request(tmp_path: Path) -> None:
+    def event(message_id: str, model: str, new: int, read: int, written: int) -> dict[str, Any]:
+        usage = {
+            "input_tokens": new,
+            "cache_read_input_tokens": read,
+            "cache_creation_input_tokens": written,
+            "output_tokens": 999,  # output is not context
+        }
+        return {"type": "assistant", "message": {"id": message_id, "model": model, "usage": usage}}
+
+    record = {"id": "R1-01", "row": "R1", "arm": "cc_playwright", "pass": 1}
+    path = b3_context.transcript_path(tmp_path, record)
+    assert path.name == "R1-01-cc_playwright.jsonl"
+    events = [
+        event("m1", "claude-sonnet-5-5", 5, 100, 10),
+        event("m2", "claude-sonnet-5-5", 2, 7000, 1000),
+        event("m2", "claude-sonnet-5-5", 0, 0, 0),  # a repeat of m2: its first event counts
+        event("m3", "claude-haiku-4-5", 1, 50000, 0),  # a page digest, not the answering model
+        {"type": "result", "total_cost_usd": 0.01},
+    ]
+    _jsonl(path, events)
+    assert b3_context.context_tokens(path) == 8002.0
+    assert b3_context.context_tokens(tmp_path / "missing.jsonl") is None
 
 
 def test_a_rival_hearth_beat_says_who_was_ahead() -> None:
     hearth = {f"R1-{i:02d}" for i in range(1, 31)}
     grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
     grades += _full("cc_hearth3", hearth) + _full("cc_wigolo", set())
-    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
-    assert "Wigolo† 0 (hearth ahead, p < 0.001)" in readme
-    assert "(behind)" not in readme
+    readme = b3_readme.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    assert (
+        "**As the only web tool, hearth (Chrome on) was clearly ahead of Wigolo:** 30 against 0"
+        in readme
+    )
+    assert "clearly behind" not in readme
+
+
+def test_a_row_is_named_only_when_one_typical_cost_is_at_least_twice_the_other() -> None:
+    ratios = {"R1": 2.0, "R2": 1.99, "R3": 0.5, "R4": 0.51, "R5": 6.5}
+    assert b3_row_cost.split(ratios) == (["R1", "R5"], ["R3"], ["R2", "R4"])
+
+
+def _row_costs(hearth: dict[str, float], playwright: dict[str, float]) -> dict[str, Any]:
+    grades = []
+    for arm, costs in (("cc_hearth3", hearth), ("cc_playwright", playwright)):
+        grades += [replace(g, cost_usd=costs.get(g.row, 1.0)) for g in _full(arm, {"R1-01"})]
+    return b3_summary.summarise(grades, {}, flags=set())
+
+
+def test_the_readers_bullet_names_a_group_that_goes_the_other_way_and_missing_costs() -> None:
+    # Level overall (10 to 10), but Playwright alone right on 10 shop pages: p = 0.002 there.
+    grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
+    grades += _full("cc_hearth3", {f"R1-{i:02d}" for i in range(1, 11)})
+    rival = _full("cc_playwright", {f"W1-{i:02d}" for i in range(1, 11)})
+    grades += [replace(g, cost_usd=None) if g.id in {"R2-01", "R2-02"} else g for g in rival]
+    text = b3_readme.readers_bullet(b3_summary.summarise(grades, {}, flags=set()))
+    assert "hearth (Chrome on) matched Playwright MCP:** 10 against 10 correct" in text
+    assert (
+        "On shop pages and pages that refuse automated readers, Playwright MCP was clearly"
+        " ahead of hearth (Chrome on): 10 against 0 of 90." in text
+    )
+    assert "(Playwright MCP's total leaves out 2 time-outs that logged no cost)" in text
+
+
+def test_the_row_cost_sentence_follows_the_data_and_drops_empty_clauses() -> None:
+    both = b3_row_cost.cost_rows_finding(_row_costs({"R7": 4.0}, {"R2": 3.0}))
+    assert both == (
+        "**Where the cost differs:** Playwright cost more on long PDFs (3.0\u00d7), and hearth"
+        " cost more on package releases (4.0\u00d7); on the remaining kinds the gap was under"
+        " 2\u00d7. Figures compare the typical cost per question of each kind."
+    )
+    rival_only = b3_row_cost.cost_rows_finding(_row_costs({}, {"R8": 2.0}))
+    assert "Playwright cost more on long videos (2.0\u00d7); on the remaining kinds" in rival_only
+    assert "hearth cost more" not in rival_only
+    hearth_only = b3_row_cost.cost_rows_finding(_row_costs({"W3": 2.5}, {}))
+    assert "Playwright cost more" not in hearth_only
+    assert "hearth cost more on unreadable pages (2.5\u00d7)" in hearth_only
+    level = b3_row_cost.cost_rows_finding(_row_costs({"R1": 1.9}, {}))
+    assert "The gap was under 2\u00d7 on every kind." in level
+    table = b3_row_cost.row_cost_table(_row_costs({}, {"R2": 3.0}))
+    assert "| long PDFs | $1.000 | $3.000 | 3.0\u00d7 | 1.0 s | 1.0 s |" in table

@@ -13,9 +13,10 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from math import sqrt
 from pathlib import Path
-from statistics import median
+from statistics import fmean, median
 from typing import Any
 
+from evals.capability.b3_context import context_tokens, transcript_path
 from evals.capability.design_b3 import B3
 from evals.neutral.analyze import sign_test
 
@@ -65,6 +66,8 @@ class Grade:
     hearth_called: bool
     # The agent turned on Crawl4AI's per-call stealth option in this run (PROTOCOL-3 rule 9).
     stealth: bool = False
+    # Input tokens of the last main-model request: the context held when it answered.
+    context_tokens: float | None = None
 
     @property
     def correct(self) -> bool:
@@ -147,7 +150,8 @@ def load_grades(root: Path) -> list[Grade]:
             run = _run_key(record)
             if kept is None or run not in runs:
                 continue
-            kept = replace(kept, stealth=runs[run])
+            context = context_tokens(transcript_path(root, record))
+            kept = replace(kept, stealth=runs[run], context_tokens=context)
             key = (kept.id, kept.arm, kept.run_pass)
             if key in seen:
                 raise ValueError(f"two final grades for {key}")
@@ -268,6 +272,43 @@ def comparison(left_arm: str, right_arm: str, arms: dict[str, dict[str, Grade]])
     return result
 
 
+def row_medians(tasks: dict[str, Grade]) -> dict[str, dict[str, Any]]:
+    """Median cost and seconds per question in each row, over the runs that logged each value."""
+    result: dict[str, dict[str, Any]] = {}
+    for row in ROW_TASKS:
+        in_row = [g for g in tasks.values() if g.row == row]
+        costs = [g.cost_usd for g in in_row if g.cost_usd is not None]
+        times = [g.seconds for g in in_row if g.seconds is not None]
+        result[row] = {
+            "cost_usd": median(costs) if costs else None,
+            "seconds": median(times) if times else None,
+            "runs_with_cost": len(costs),
+        }
+    return result
+
+
+PER_QUESTION = ("seconds", "context_tokens", "cost_usd", "total_tokens")
+
+
+def per_question(tasks: dict[str, Grade]) -> dict[str, Any]:
+    """Time, context, cost and tokens per question over every pass-1 run of one setup.
+
+    Unlike the paired medians, these cover all questions, right or wrong. Cost is also given as
+    a mean and a total, so expensive questions count. A run with no record of a value (a run
+    that hit the time limit carries no tokens or cost) is left out of that value only, and
+    counted.
+    """
+    result: dict[str, Any] = {"runs": len(tasks)}
+    for metric in PER_QUESTION:
+        values = [v for g in tasks.values() if (v := getattr(g, metric)) is not None]
+        result[metric] = median(values) if values else None
+        result[f"{metric}_missing"] = len(tasks) - len(values)
+    costs = [g.cost_usd for g in tasks.values() if g.cost_usd is not None]
+    result["cost_usd_mean"] = fmean(costs) if costs else None
+    result["cost_usd_total"] = sum(costs)
+    return result
+
+
 def _stealth(tasks: dict[str, Grade]) -> dict[str, Any]:
     """Rule 9: Crawl4AI's result with and without the runs where the agent turned on stealth."""
     plain = [g for g in tasks.values() if not g.stealth]
@@ -293,6 +334,8 @@ def summarise(
         }
         listing[arm] = {"status": "measured", **tally(tasks.values()), "groups": groups}
         listing[arm]["rows"] = rows
+        listing[arm]["per_question"] = per_question(tasks)
+        listing[arm]["row_medians"] = row_medians(tasks)
         if arm == STEALTH_ARM:
             listing[arm]["stealth"] = _stealth(tasks)
     summary: dict[str, Any] = {"tasks": TASKS, "rows": ROW_TASKS, "groups": GROUPS}

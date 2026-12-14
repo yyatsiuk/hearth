@@ -6,17 +6,19 @@ The README block (b3_report.readme_block) keeps only the headline lines and link
 from typing import Any
 
 from evals.capability import b3_words
+from evals.capability.b3_chart import headline_groups
 from evals.capability.b3_names import (
     ARMS,
     ONE_READER,
     OWN_TOOLS,
     setup_name,
 )
+from evals.capability.b3_row_cost import cost_rows_finding
 from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, p_text
 
 WRITEUP = "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14"
 NOT_RUN = "Firecrawl: not measured; its free credits (559) do not cover 360 questions."
-SHORT = {BASELINE: "Claude Code alone", HEARTH_ONLY: "hearth with Chrome"}
+SHORT = {BASELINE: "Claude Code alone", HEARTH_ONLY: "hearth only, Chrome on"}
 OTHER_AGENTS = "Grok and Codex: not yet run on all 360 questions; results to come."
 TOKENS_NOTE = (
     "Tokens count every input, cached input and output token of a run, including the page"
@@ -46,8 +48,11 @@ def picture(stem: str, alt: str, prefix: str = "") -> str:
 
 def headline_alt(summary: dict[str, Any]) -> str:
     total = summary["tasks"]
-    parts = [f"{setup_name(a)} {summary['arms'][a]['correct']}" for a in measured(summary)]
-    return f"Correct answers out of {total}: " + ", ".join(parts) + "."
+    groups = []
+    for (head, _), arms in headline_groups(summary):
+        parts = [f"{setup_name(a)} {summary['arms'][a]['correct']}" for a in arms]
+        groups.append(f"{head}: " + ", ".join(parts))
+    return f"Correct answers out of {total}. " + ". ".join(groups) + "."
 
 
 def _table(summary: dict[str, Any], setups: tuple[str, ...], against: str) -> list[str]:
@@ -118,6 +123,7 @@ def findings(summary: dict[str, Any]) -> list[str]:
         b3_words.denial_finding(summary),
         b3_words.repeat_finding(summary),
         b3_words.cost_finding(summary),
+        cost_rows_finding(summary),
     ]
     return [f"- {item}" for item in items if item]
 

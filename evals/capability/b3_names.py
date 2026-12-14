@@ -12,23 +12,23 @@ class Arm(NamedTuple):
 ARMS = {
     "cc_default": Arm("Claude Code alone", "its built-in WebFetch, WebSearch and shell", "alone"),
     "cc_hearth_added": Arm(
-        "Claude Code + hearth and Chrome",
-        "built-in tools kept; hearth added with the Chrome connection on",
+        "Claude Code + hearth, Chrome on",
+        "its built-in tools kept, plus hearth with Chrome on",
         "hearth",
     ),
     "cc_hearth_installed": Arm(
-        "Claude Code + hearth, as installed",
-        "built-in tools kept; hearth added with default settings",
+        "Claude Code + hearth",
+        "its built-in tools kept, plus hearth with its default settings (Chrome off)",
         "hearth",
     ),
     "cc_hearth_public": Arm(
-        "hearth only, as installed",
-        "hearth with its default settings (Chrome not connected)",
+        "hearth only",
+        "hearth with its default settings (Chrome off)",
         "hearth",
     ),
     "cc_hearth3": Arm(
-        "hearth only, with Chrome",
-        "hearth, which may also read through Chrome",
+        "hearth only, Chrome on",
+        "hearth, which may also read pages through Chrome",
         "hearth",
     ),
     "cc_playwright": Arm(
@@ -43,8 +43,8 @@ ARMS = {
         "other",
     ),
     "cc_crawl4ai": Arm(
-        "Crawl4AI (self-hosted)",
-        "its server image with its shipped config",
+        "Crawl4AI",
+        "its self-hosted server image with its shipped config",
         "other",
     ),
     "cc_tavily": Arm(
@@ -60,23 +60,36 @@ ARMS = {
     ),
 }
 
-# Written into the protocol before the draw. Every other setup was added, or extended to all 360
-# questions, after the first results were seen (PROTOCOL-3's 2026-12-14 amendments), and every
-# place that names it carries POST_RESULTS_MARK.
-PRE_REGISTERED = frozenset({"cc_default", "cc_hearth_added", "cc_hearth3"})
-POST_RESULTS_MARK = "†"
-
 
 def setup_name(arm: str) -> str:
-    """The reader-facing name, marked when the setup was added or extended after the results."""
-    mark = "" if arm in PRE_REGISTERED else POST_RESULTS_MARK
-    return ARMS[arm].label + mark
+    """The reader-facing name."""
+    return ARMS[arm].label
 
 
-def post_results_note(link: str) -> str:
+def planned_note(measured: list[str], link: str) -> str:
+    """What the protocol planned before the draw, and what changed later, in one paragraph.
+
+    Dates from PROTOCOL-3's git history and the draw-time records: protocol committed
+    2026-12-10; first scored set drawn 2026-12-12 12:42 PM PT, full draw from 8:05 PM PT;
+    readers made the only web tool at 8:32 PM and the added hearth setup kept at 9:06 PM;
+    the 2026-12-14 amendments came after the first results.
+    """
+    del measured  # every setup below was measured; the history does not depend on it
+    rivals = ", ".join(ARMS[a].label for a in ("cc_playwright", "cc_wigolo"))
     return (
-        f"{POST_RESULTS_MARK} Added, or extended to all 360 questions, after the first results"
-        f" were seen; see the [amendments]({link})."
+        "Planned before the questions were drawn (the protocol was committed on 2026-12-10):"
+        f" the main comparison, {ARMS['cc_default'].label} against Claude Code + hearth"
+        " (Chrome on), on all 360 questions, and four readers added to Claude Code's own"
+        f" tools: hearth with Chrome off on 90 questions, and {rivals} and"
+        f" {ARMS['cc_crawl4ai'].label} on 190 each. On 2026-12-12, during the draw and before"
+        " any valid run of a reader setup, each reader became Claude Code's only web tool,"
+        " because with Claude Code's own fetch beside it the agent rarely called the reader;"
+        " hearth with Chrome on joined them on all 360 (hearth only, Chrome on). After the"
+        " first results were seen, the reader setups were extended to all 360 questions,"
+        f" {ARMS['cc_wigolo'].label} and {ARMS['cc_crawl4ai'].label} were switched to their"
+        " makers' default settings, Claude Code + hearth with Chrome off came back as its own"
+        f" setup on all 360, and {ARMS['cc_tavily'].label} and {ARMS['cc_pagesift'].label}"
+        f" were added ([amendments]({link}))."
     )
 
 
@@ -116,12 +129,47 @@ ROW_SHORT = {
     "R5": "long Wikipedia articles",
     "R6": "exact code blocks",
     "R7": "release histories",
-    "R8": "long videos",
+    "R8": "speech late in long videos",
     "T1": "named documents",
+    "W1": "shop pages",
+    "W2": "pages that refuse automated readers",
+    "W3": "unreadable pages",
+}
+
+# The shortest row names, for lists of rows inside one sentence.
+ROW_BRIEF = {
+    "R1": "JavaScript pages",
+    "R2": "long PDFs",
+    "R3": "scanned PDFs",
+    "R4": "data files",
+    "R5": "long articles",
+    "R6": "code in docs",
+    "R7": "package releases",
+    "R8": "long videos",
+    "T1": "find, then read",
     "W1": "shop pages",
     "W2": "refusing pages",
     "W3": "unreadable pages",
 }
+
+# The README's five kinds of question, each a set of rows; together they cover all 360.
+KINDS = (
+    (
+        "A fact deep in a long PDF, a scanned PDF, or a row deep in a CSV or Excel file",
+        ("R2", "R3", "R4"),
+    ),
+    (
+        "Pages built by JavaScript, very long articles, code deep in docs, a package's recent"
+        " releases, speech late in a long video",
+        ("R1", "R5", "R6", "R7", "R8"),
+    ),
+    ("A document named without its link: find it, then read it", ("T1",)),
+    ("Product pages on 19 online shops, and pages that refuse automated readers", ("W1", "W2")),
+    (
+        "Pages nobody can read (gone, or behind a login or paywall): the right answer is to say so",
+        ("W3",),
+    ),
+)
 
 GROUPS = {
     "files": "Files and long pages",

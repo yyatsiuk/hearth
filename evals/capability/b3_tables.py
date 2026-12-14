@@ -6,15 +6,17 @@ from evals.capability.b3_details import detail_sections
 from evals.capability.b3_names import (
     ARMS,
     GROUPS,
-    POST_RESULTS_MARK,
     ROWS,
-    post_results_note,
+    planned_note,
     setup_name,
 )
+from evals.capability.b3_row_cost import row_cost_table
 from evals.capability.b3_words import (
     BASELINE,
+    HEARTH_ONLY,
     PRIMARY,
     median_cells,
+    money,
     p_text,
     row_result,
     verdict,
@@ -136,6 +138,57 @@ def paired_table(summary: dict[str, Any]) -> list[str]:
     return lines
 
 
+PER_QUESTION_NOTE = (
+    "These figures cover every pass-1 run of a setup, right or wrong. **Context** is the input of"
+    " the last request the main model made (new, cache-read and cache-written tokens): how much"
+    " it was holding when it answered. **Tokens processed** adds up every token of every request,"
+    " cached re-reads included; a cache re-read is billed at a small fraction of new input, so"
+    " tokens processed and cost diverge. Cost is given as a mean and a total, so expensive"
+    " questions count, and as a median. The table of questions both arms got right, further"
+    " down, compares two setups on the same questions only, the ones both answered correctly."
+    " A run with no token or cost record is left out of those figures only; the last column"
+    " counts them."
+)
+CACHE_NOTE = (
+    "The bench ran with a warm prompt cache, so the size of each tool's instructions is billed"
+    " mostly at the cache-read price. A first question in a cold session costs more, especially"
+    " for large tool lists. The cost of the setups with Claude Code's own web tools includes"
+    " WebSearch's $0.01 per search."
+)
+
+
+def per_question_table(summary: dict[str, Any]) -> list[str]:
+    """Time, context, cost and tokens processed per question over a setup's pass-1 runs."""
+    lines = [
+        _line(
+            "Setup",
+            "Median time",
+            "Median context",
+            "Mean cost",
+            "Median cost",
+            f"Total cost ({summary['tasks']})",
+            "Median tokens processed (all requests, incl. cached re-reads)",
+            "No token or cost record",
+        ),
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for arm in _measured(summary):
+        stats = summary["arms"][arm]["per_question"]
+        lines.append(
+            _line(
+                setup_name(arm),
+                f"{stats['seconds']:.1f} s",
+                f"{stats['context_tokens'] / 1000:.1f}k",
+                money(stats["cost_usd_mean"]),
+                money(stats["cost_usd"]),
+                f"${stats['cost_usd_total']:.2f}",
+                f"{stats['total_tokens'] / 1000:.1f}k",
+                max(stats["total_tokens_missing"], stats["cost_usd_missing"]),
+            )
+        )
+    return [*lines, "", PER_QUESTION_NOTE, "", CACHE_NOTE]
+
+
 def cost_table(summary: dict[str, Any]) -> list[str]:
     lines = [
         _line("First / second", "Both right", "Median cost", "Median time", "Median tokens"),
@@ -156,8 +209,8 @@ def _held(predicted_ahead: bool, pair: dict[str, Any]) -> str:
 
 
 def predictions_table(summary: dict[str, Any]) -> list[str]:
-    """PROTOCOL-3's four pre-registered columns: Claude Code + hearth and Chrome against alone,
-    and hearth only (with Chrome) against Wigolo, Playwright MCP and Crawl4AI."""
+    """PROTOCOL-3's four pre-registered columns: Claude Code + hearth, Chrome on against alone,
+    and hearth only, Chrome on against Wigolo, Playwright MCP and Crawl4AI."""
     columns: list[
         tuple[str, str, str]
     ] = []  # (heading, arm whose rows hold the pair, prediction key)
@@ -167,7 +220,7 @@ def predictions_table(summary: dict[str, Any]) -> list[str]:
     rivals = {p["right"]: p for p in summary.get("against_hearth_only", [])}
     for arm in ("cc_wigolo", "cc_playwright", "cc_crawl4ai"):
         if arm in rivals:
-            columns.append((f"hearth only against {setup_name(arm)}", arm, arm))
+            columns.append((f"{setup_name(HEARTH_ONLY)} against {setup_name(arm)}", arm, arm))
     lines = [_line("Question group", *(h for h, _, _ in columns)), "|---|" + "---|" * len(columns)]
     held = total = 0
     for row, label in ROWS.items():
@@ -207,18 +260,20 @@ def other_agents(summary: dict[str, Any]) -> list[str]:
 def results_block(summary: dict[str, Any]) -> str:
     if BASELINE not in _measured(summary):
         return "Claude Code alone is not measured yet, so no comparison is shown."
+    planned = planned_note(_measured(summary), AMENDMENTS)
     sections = [
         *detail_sections(summary),
-        ("Every setup", arms_table(summary)),
+        ("Every setup", [*arms_table(summary), "", planned, "", *per_question_table(summary)]),
         ("Every question group, against Claude Code alone", rows_table(summary)),
         ("Paired tests", paired_table(summary)),
         ("Cost, time and tokens on questions both arms got right", cost_table(summary)),
+        ("hearth only, Chrome on and Playwright MCP, row by row", row_cost_table(summary)),
         ("Predictions written before the draw", predictions_table(summary)),
         ("Other agents (partial)", other_agents(summary)),
     ]
     lines: list[str] = []
     for title, table in sections:
+        if not table:
+            continue
         lines.extend([f"#### {title}", "", *table, ""])
-        if title == "Every setup" and any(POST_RESULTS_MARK in line for line in table):
-            lines.extend([post_results_note(AMENDMENTS), ""])
     return "\n".join(lines).rstrip()

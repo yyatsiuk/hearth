@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from evals.capability.b3_names import POST_RESULTS_MARK, ROWS, setup_name
+from evals.capability.b3_names import ROWS, setup_name
 
 PRIMARY = "cc_hearth_added"
 HEARTH_ONLY = "cc_hearth3"
@@ -36,6 +36,19 @@ def median_cells(medians: dict[str, Any]) -> list[str]:
         f"{show(medians[key]['left'])} / {show(medians[key]['right'])}"
         for key, show in (("cost_usd", money), ("seconds", seconds), ("total_tokens", tokens))
     ]
+
+
+DOT = "\u00b7"  # a middle dot between the three medians
+
+
+def per_question_text(stats: dict[str, Any]) -> str:
+    """Median time, context and cost per question, as under each chart bar."""
+    parts = (
+        seconds(stats["seconds"]),
+        f"{tokens(stats['context_tokens'])} tokens in context",
+        money(stats["cost_usd"]),
+    )
+    return f" {DOT} ".join(parts) + " per question"
 
 
 def comparison(summary: dict[str, Any], left: str, right: str = BASELINE) -> dict[str, Any] | None:
@@ -72,7 +85,7 @@ def headline(summary: dict[str, Any]) -> str:
     result = verdict(pair)
     if result == "ahead":
         lead = (
-            f"**Adding hearth, with Chrome, to Claude Code raised correct answers from {alone} to"
+            f"**Adding hearth (Chrome on) to Claude Code raised correct answers from {alone} to"
             f" {added} of {total}.**"
         )
     elif result == "behind":
@@ -89,8 +102,8 @@ def headline(summary: dict[str, Any]) -> str:
     only = summary["arms"].get(HEARTH_ONLY, {})
     if only.get("status") == "measured":
         text += (
-            f" With hearth, and Chrome, as its only web tools, Claude Code answered"
-            f" {only['correct']}."
+            f" As {setup_name(HEARTH_ONLY)}, with hearth as its only web tool, Claude Code"
+            f" answered {only['correct']}."
         )
     return text
 
@@ -112,11 +125,12 @@ def installed_finding(summary: dict[str, Any]) -> str:
     if pair is None or verdict(pair) != "ahead":
         return ""
     return (
-        f"**hearth as installed, without Chrome, also helped: {pair['right_correct']} to"
+        f"**{setup_name('cc_hearth_installed')}, with hearth's default settings (Chrome off),"
+        f" also helped: {pair['right_correct']} to"
         f" {pair['left_correct']} of {pair['n']}** with Claude Code's own tools kept (only the"
         f" setup with hearth right on {pair['left_only']}, only Claude Code alone on"
-        f" {pair['right_only']}, {p_text(pair['p'])}). This setup is marked"
-        f" {POST_RESULTS_MARK}: it was added after the first results were seen."
+        f" {pair['right_only']}, {p_text(pair['p'])}). This setup was added after"
+        " the first results were seen."
     )
 
 
@@ -134,9 +148,8 @@ def gains_finding(summary: dict[str, Any]) -> str:
         for r in ahead
     ]
     return (
-        f"**Where hearth made the difference ({len(ahead)} of {len(rows)} question groups):** "
-        + "; ".join(parts)
-        + "."
+        f"**Where hearth made the difference, with Chrome on ({len(ahead)} of {len(rows)} question"
+        f" groups):** " + "; ".join(parts) + "."
     )
 
 
@@ -163,7 +176,9 @@ def level_finding(summary: dict[str, Any]) -> str:
     nominal = [r for r in level if rows[r]["right_correct"] > rows[r]["left_correct"]]
     if nominal:
         parts = [
-            f"{lower_first(ROWS[r])}, {rows[r]['left_correct']} against {rows[r]['right_correct']}"
+            # Claude Code alone is the subject of the sentence, so its count comes first.
+            f"{lower_first(ROWS[r])}, {rows[r]['right_correct']} against"
+            f" {rows[r]['left_correct']} with hearth"
             for r in nominal
         ]
         text += f"; Claude Code alone was nominally ahead in {len(nominal)}: " + "; ".join(parts)
@@ -206,7 +221,8 @@ def repeat_finding(summary: dict[str, Any]) -> str:
     # The protocol planned the second pass for a later day; it ran the same night (caveat 7).
     lead = "**A second pass, run the same night, " + ("reversed.**" if reversed_ else "held.**")
     return (
-        f"{lead} On {second['n']} questions (the first 10 of each group), hearth only answered"
+        f"{lead} On {second['n']} questions (the first 10 of each group), {setup_name(HEARTH_ONLY)}"
+        " answered"
         f" {second['left_correct']} and Claude Code alone {second['right_correct']}; the same"
         f" questions in the first pass gave {first['left_correct']} and {first['right_correct']}."
     )
@@ -228,7 +244,7 @@ def cost_finding(summary: dict[str, Any]) -> str:
     if only:
         m = only["medians"]
         text += (
-            f". hearth only, with Chrome, cost {money(m['cost_usd']['left'])} against"
+            f". {setup_name(HEARTH_ONLY)} cost {money(m['cost_usd']['left'])} against"
             f" {money(m['cost_usd']['right'])} and took {seconds(m['seconds']['left'])} against"
             f" {seconds(m['seconds']['right'])}, but part of that saving comes from its shorter"
             " tool list (Read plus hearth), so the like-for-like figures are the first ones"
@@ -237,18 +253,18 @@ def cost_finding(summary: dict[str, Any]) -> str:
 
 
 def reader_finding(summary: dict[str, Any], arm: str) -> str:
-    """One line for a measured reader that is not hearth, against hearth only with Chrome."""
+    """One line for a measured reader that is not hearth, against hearth only, Chrome on."""
     pair = comparison(summary, HEARTH_ONLY, arm)
     if pair is None:
         return ""
     name = setup_name(arm)
     result = verdict(pair)
-    lead = {"ahead": "hearth only was ahead", "behind": f"{name} was ahead"}.get(
+    lead = {"ahead": f"{setup_name(HEARTH_ONLY)} was ahead", "behind": f"{name} was ahead"}.get(
         result, "no difference measured"
     )
     refused = pair["groups"]["refused"]
     text = (
-        f"**{name}: {pair['right_correct']} of {pair['n']}, hearth only with Chrome"
+        f"**{name}: {pair['right_correct']} of {pair['n']}, {setup_name(HEARTH_ONLY)}"
         f" {pair['left_correct']}** ({lead}: only hearth right on {pair['left_only']}, only"
         f" {name} on {pair['right_only']}, {p_text(pair['p'])}). On shop pages and pages that"
         f" refuse automated readers: {refused['right_correct']} against {refused['left_correct']}"
