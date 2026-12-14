@@ -1,0 +1,335 @@
+"""Count benchmark 3's final grades into a JSON summary that holds no question, answer or page text.
+
+    uv run python -m evals.capability.b3_summary   # writes evals/capability/b3-summary.json
+
+An arm is measured only when it has a valid final grade for every one of the 360 first-pass tasks
+and no `notes/<arm>-invalid` flag. Every other arm is listed as not measured yet, with no numbers.
+"""
+
+import argparse
+import json
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from math import sqrt
+from pathlib import Path
+from statistics import median
+from typing import Any
+
+from evals.capability.design_b3 import B3
+from evals.neutral.analyze import sign_test
+
+ROOT = Path.home() / ".hearth-bench" / "capability" / "b3"
+OUT = Path(__file__).resolve().parent / "b3-summary.json"
+OUTCOMES = ("CORRECT", "WRONG", "NO ANSWER")
+ROW_TASKS = {row: len(slots) for row, slots in B3.items()}
+TASKS = sum(ROW_TASKS.values())
+BASELINE = "cc_default"
+HEARTH_ONLY = "cc_hearth3"
+# Playwright ran its own browser on R and T rows and the extension on W rows: one arm.
+MERGED = {"cc_playwright_ext": "cc_playwright"}
+CLAUDE_ARMS = (
+    "cc_default",
+    "cc_hearth_added",
+    "cc_hearth_installed",
+    "cc_hearth_public",
+    "cc_hearth3",
+    "cc_playwright",
+    "cc_wigolo",
+    "cc_crawl4ai",
+    "cc_tavily",
+    "cc_pagesift",
+)
+DENIAL_PAIRS = ("cc_hearth3", "cc_hearth_added")
+OTHER_HARNESSES = {"grok": ("gk_default", "gk_hearth"), "codex": ("cx_default", "cx_hearth3")}
+GROUPS = {
+    "files": ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "T1"),
+    "refused": ("W1", "W2"),
+    "control": ("W3",),
+}
+METRICS = ("cost_usd", "seconds", "total_tokens")
+Z95 = 1.959963984540054
+
+
+@dataclass(frozen=True)
+class Grade:
+    id: str
+    row: str
+    arm: str
+    run_pass: int
+    outcome: str
+    cost_usd: float | None
+    seconds: float | None
+    total_tokens: float | None
+    hearth_called: bool
+
+    @property
+    def correct(self) -> bool:
+        return self.outcome == "CORRECT"
+
+
+def _number(value: object) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def _jsonl(path: Path) -> Iterator[dict[str, Any]]:
+    with path.open(encoding="utf-8") as lines:
+        for line in lines:
+            if line.strip():
+                yield json.loads(line)
+
+
+def grade(record: dict[str, Any]) -> Grade | None:
+    """Keep only the counted fields of a valid final grade; drop every text field at once."""
+    if record.get("valid") is not True or record.get("outcome") not in OUTCOMES:
+        return None
+    calls = record.get("calls") or []
+    arm = str(record["arm"])
+    return Grade(
+        id=str(record["id"]),
+        row=str(record["row"]),
+        arm=MERGED.get(arm, arm),
+        run_pass=int(record["pass"]),
+        outcome=str(record["outcome"]),
+        cost_usd=_number(record.get("cost_usd")),
+        seconds=_number(record.get("seconds")),
+        total_tokens=_number(record.get("total_tokens")),
+        hearth_called=any(str(c.get("tool", "")).startswith("mcp__hearth__") for c in calls),
+    )
+
+
+def load_grades(root: Path) -> list[Grade]:
+    grades: list[Grade] = []
+    seen: set[tuple[str, str, int]] = set()
+    for row in ROW_TASKS:
+        path = root / "grades" / row / "final.jsonl"
+        if not path.exists():
+            continue
+        for record in _jsonl(path):
+            kept = grade(record)
+            if kept is None:
+                continue
+            key = (kept.id, kept.arm, kept.run_pass)
+            if key in seen:
+                raise ValueError(f"two final grades for {key}")
+            seen.add(key)
+            grades.append(kept)
+    return grades
+
+
+def load_denials(root: Path, arm: str = BASELINE, run_pass: int = 1) -> dict[str, Counter[str]]:
+    """Permission-check refusals per task for one arm's valid runs, by tool name."""
+    denials: dict[str, Counter[str]] = {}
+    for row in ROW_TASKS:
+        path = root / "lanes" / f"batch-{row}" / "runs.jsonl"
+        if not path.exists():
+            continue
+        for run in _jsonl(path):
+            if run.get("arm") != arm or run.get("pass") != run_pass or run.get("valid") is not True:
+                continue
+            refused = Counter(
+                str(d.get("tool_name") or d.get("tool") or "unknown")
+                for d in run.get("permission_denials") or []
+                if isinstance(d, dict)
+            )
+            if refused:
+                denials[str(run["id"])] = refused
+    return denials
+
+
+def wilson(correct: int, total: int, z: float = Z95) -> tuple[float, float]:
+    if total <= 0:
+        raise ValueError("an interval needs at least one graded task")
+    share = correct / total
+    centre = share + z * z / (2 * total)
+    spread = z * sqrt(share * (1 - share) / total + z * z / (4 * total * total))
+    scale = 1 + z * z / total
+    return round((centre - spread) / scale, 4), round((centre + spread) / scale, 4)
+
+
+def by_task(grades: Iterable[Grade], arm: str, run_pass: int = 1) -> dict[str, Grade]:
+    return {g.id: g for g in grades if g.arm == arm and g.run_pass == run_pass}
+
+
+def qualifies(tasks: dict[str, Grade], flagged: bool) -> bool:
+    if flagged:
+        return False
+    rows = Counter(g.row for g in tasks.values())
+    return rows == Counter(ROW_TASKS)
+
+
+def tally(tasks: Iterable[Grade]) -> dict[str, Any]:
+    graded = list(tasks)
+    outcomes = Counter(g.outcome for g in graded)
+    correct = outcomes["CORRECT"]
+    return {
+        "graded": len(graded),
+        "correct": correct,
+        "wrong": outcomes["WRONG"],
+        "no_answer": outcomes["NO ANSWER"],
+        "wilson95": wilson(correct, len(graded)) if graded else None,
+    }
+
+
+def paired(
+    left: dict[str, Grade], right: dict[str, Grade], keep: Callable[[str], bool] = lambda _: True
+) -> dict[str, Any]:
+    """Counts on the tasks both arms have, `left_only` meaning only the left arm was correct."""
+    cells: Counter[tuple[bool, bool]] = Counter(
+        (left[t].correct, right[t].correct) for t in left.keys() & right.keys() if keep(t)
+    )
+    left_only, right_only = cells[True, False], cells[False, True]
+    return {
+        "n": sum(cells.values()),
+        "left_correct": cells[True, True] + left_only,
+        "right_correct": cells[True, True] + right_only,
+        "both": cells[True, True],
+        "left_only": left_only,
+        "right_only": right_only,
+        "neither": cells[False, False],
+        "p": sign_test(left_only, right_only),
+    }
+
+
+def matched_medians(left: dict[str, Grade], right: dict[str, Grade]) -> dict[str, Any]:
+    """Median cost, seconds and tokens on the tasks both arms got right."""
+    both = sorted(t for t in left.keys() & right.keys() if left[t].correct and right[t].correct)
+    result: dict[str, Any] = {"both_correct": len(both)}
+    for metric in METRICS:
+        pairs = [
+            (getattr(left[t], metric), getattr(right[t], metric))
+            for t in both
+            if getattr(left[t], metric) is not None and getattr(right[t], metric) is not None
+        ]
+        result[metric] = {
+            "matched": len(pairs),
+            "left": round(median(a for a, _ in pairs), 4) if pairs else None,
+            "right": round(median(b for _, b in pairs), 4) if pairs else None,
+        }
+    return result
+
+
+def comparison(left_arm: str, right_arm: str, arms: dict[str, dict[str, Grade]]) -> dict[str, Any]:
+    left, right = arms[left_arm], arms[right_arm]
+    result = {"left": left_arm, "right": right_arm, **paired(left, right)}
+    result["groups"] = {
+        name: paired(left, right, lambda t, rows=rows: left[t].row in rows)  # type: ignore[misc]
+        for name, rows in GROUPS.items()
+    }
+    result["rows"] = {
+        row: paired(left, right, lambda t, row=row: left[t].row == row)  # type: ignore[misc]
+        for row in ROW_TASKS
+    }
+    result["medians"] = matched_medians(left, right)
+    return result
+
+
+def summarise(
+    grades: list[Grade], denials: dict[str, Counter[str]], flags: set[str]
+) -> dict[str, Any]:
+    arms: dict[str, dict[str, Grade]] = {}
+    listing: dict[str, Any] = {}
+    for arm in CLAUDE_ARMS:
+        tasks = by_task(grades, arm)
+        flagged = arm in flags or any(MERGED.get(f) == arm for f in flags)
+        if not qualifies(tasks, flagged):
+            listing[arm] = {"status": "not measured yet"}
+            continue
+        arms[arm] = tasks
+        rows = {row: tally(g for g in tasks.values() if g.row == row) for row in ROW_TASKS}
+        groups = {
+            name: tally(g for g in tasks.values() if g.row in members)
+            for name, members in GROUPS.items()
+        }
+        listing[arm] = {"status": "measured", **tally(tasks.values()), "groups": groups}
+        listing[arm]["rows"] = rows
+    summary: dict[str, Any] = {"tasks": TASKS, "rows": ROW_TASKS, "groups": GROUPS}
+    summary["arms"] = listing
+    if BASELINE not in arms:
+        return summary
+    measured = [a for a in arms if a != BASELINE]
+    summary["against_claude_code_alone"] = [comparison(a, BASELINE, arms) for a in measured]
+    if HEARTH_ONLY in arms:
+        summary["against_hearth_only"] = [
+            comparison(HEARTH_ONLY, a, arms) for a in measured if a != HEARTH_ONLY
+        ]
+    summary["permission_denials"] = _denials(denials, arms)
+    summary["repeat"] = _repeat(grades, arms)
+    if "cc_hearth_added" in arms:
+        runs = arms["cc_hearth_added"].values()
+        summary["hearth_called"] = {
+            "cc_hearth_added": {"runs": len(runs), "called": sum(g.hearth_called for g in runs)}
+        }
+    summary["other_harnesses"] = _other(grades, flags)
+    return summary
+
+
+def _denials(denials: dict[str, Counter[str]], arms: dict[str, dict[str, Grade]]) -> dict[str, Any]:
+    total: Counter[str] = Counter()
+    for refused in denials.values():
+        total.update(refused)
+    result: dict[str, Any] = {"runs": len(denials), "by_tool": dict(sorted(total.items()))}
+    result["without_those_runs"] = [
+        {
+            "left": arm,
+            "right": BASELINE,
+            **paired(arms[arm], arms[BASELINE], lambda t: t not in denials),
+        }
+        for arm in DENIAL_PAIRS
+        if arm in arms
+    ]
+    return result
+
+
+def _repeat(grades: list[Grade], arms: dict[str, dict[str, Grade]]) -> dict[str, Any] | None:
+    if HEARTH_ONLY not in arms:
+        return None
+    later_left, later_right = by_task(grades, HEARTH_ONLY, 2), by_task(grades, BASELINE, 2)
+    same = later_left.keys() & later_right.keys()
+    if not same:
+        return None
+    first_left = {t: arms[HEARTH_ONLY][t] for t in same}
+    first_right = {t: arms[BASELINE][t] for t in same}
+    return {
+        "left": HEARTH_ONLY,
+        "right": BASELINE,
+        "second_pass": paired(later_left, later_right),
+        "first_pass_same_tasks": paired(first_left, first_right),
+    }
+
+
+def _other(grades: list[Grade], flags: set[str]) -> dict[str, Any]:
+    """Other harnesses keep their own smaller denominators; only n, p and the verdict leave here."""
+    result: dict[str, Any] = {}
+    for name, (default, hearth) in OTHER_HARNESSES.items():
+        left, right = by_task(grades, hearth), by_task(grades, default)
+        if flags & {default, hearth} or not left.keys() & right.keys():
+            result[name] = {"status": "not measured yet"}
+            continue
+        pair = paired(left, right)
+        verdict = "no difference measured" if pair["p"] >= 0.05 else "difference measured"
+        result[name] = {"status": "measured", "n": pair["n"], "p": pair["p"], "verdict": verdict}
+    return result
+
+
+def flags(root: Path) -> set[str]:
+    notes = root / "notes"
+    if not notes.is_dir():
+        return set()
+    return {p.name.removesuffix("-invalid") for p in notes.glob("*-invalid")}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    grades = load_grades(args.root)
+    summary = summarise(grades, load_denials(args.root), flags(args.root))
+    args.out.write_text(json.dumps(summary, indent=1, sort_keys=False) + "\n", encoding="utf-8")
+    measured = [a for a, v in summary["arms"].items() if v["status"] == "measured"]
+    print(f"{len(grades)} valid final grades; measured: {', '.join(measured) or 'none'}")
+
+
+if __name__ == "__main__":
+    main()

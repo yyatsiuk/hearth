@@ -1,0 +1,118 @@
+"""Benchmark 3 summary statistics on small synthetic grades."""
+
+import json
+from collections import Counter
+from pathlib import Path
+
+import pytest
+from evals.capability import b3_chart, b3_report, b3_summary, b3_tables
+from evals.capability.b3_summary import Grade
+
+
+def _grade(
+    task: str, arm: str, correct: bool, *, row: str = "R1", run_pass: int = 1, cost: float = 1.0
+) -> Grade:
+    return Grade(
+        task, row, arm, run_pass, "CORRECT" if correct else "NO ANSWER", cost, cost, cost, False
+    )
+
+
+def _full(arm: str, correct: set[str], *, run_pass: int = 1) -> list[Grade]:
+    """Every task of the frozen layout, correct where named."""
+    return [
+        _grade(f"{row}-{i:02d}", arm, f"{row}-{i:02d}" in correct, row=row, run_pass=run_pass)
+        for row, size in b3_summary.ROW_TASKS.items()
+        for i in range(1, size + 1)
+    ]
+
+
+def test_wilson_matches_published_values() -> None:
+    assert b3_summary.wilson(5, 10) == (0.2366, 0.7634)
+    assert b3_summary.wilson(0, 10) == (0.0, 0.2775)
+    with pytest.raises(ValueError):
+        b3_summary.wilson(0, 0)
+
+
+def test_paired_counts_and_exact_sign_test() -> None:
+    left = {f"t{i}": _grade(f"t{i}", "a", i < 9) for i in range(10)}
+    right = {f"t{i}": _grade(f"t{i}", "b", i in {0, 9}) for i in range(10)}
+    pair = b3_summary.paired(left, right)
+    assert (pair["both"], pair["left_only"], pair["right_only"], pair["neither"]) == (1, 8, 1, 0)
+    assert pair["p"] == pytest.approx(20 / 512)
+    assert b3_summary.paired(left, left)["p"] == 1.0
+
+
+def test_matched_medians_use_only_questions_both_got_right() -> None:
+    left = {
+        "x": _grade("x", "a", True, cost=1),
+        "y": _grade("y", "a", True, cost=9),
+        "z": _grade("z", "a", False, cost=50),
+    }
+    right = {
+        "x": _grade("x", "b", True, cost=3),
+        "y": _grade("y", "b", False, cost=7),
+        "z": _grade("z", "b", True, cost=5),
+    }
+    medians = b3_summary.matched_medians(left, right)
+    assert medians["both_correct"] == 1
+    assert medians["cost_usd"] == {"matched": 1, "left": 1.0, "right": 3.0}
+
+
+def test_an_arm_needs_every_task_and_no_invalid_flag() -> None:
+    grades = _full("cc_default", {"R1-01"}) + _full("cc_hearth3", {"R1-01", "R1-02"})
+    grades += _full("cc_wigolo", set())[:-1]
+    summary = b3_summary.summarise(grades, {}, flags={"cc_hearth3"})
+    status = {arm: v["status"] for arm, v in summary["arms"].items()}
+    assert status["cc_default"] == "measured"
+    assert status["cc_hearth3"] == "not measured yet"  # flagged
+    assert status["cc_wigolo"] == "not measured yet"  # 359 of 360
+    assert "correct" not in summary["arms"]["cc_wigolo"]
+
+
+def test_playwright_halves_count_as_one_arm() -> None:
+    record = {
+        "id": "W1-01",
+        "row": "W1",
+        "arm": "cc_playwright_ext",
+        "pass": 1,
+        "valid": True,
+        "outcome": "WRONG",
+        "answer": "text that must not survive",
+        "calls": [],
+    }
+    kept = b3_summary.grade(record)
+    assert kept is not None and kept.arm == "cc_playwright"
+    assert "text that must not survive" not in repr(kept)
+    assert b3_summary.grade({**record, "valid": False}) is None
+
+
+def test_denied_runs_leave_the_pair_and_the_repeat_is_counted() -> None:
+    grades = _full("cc_default", {"R1-01"}) + _full("cc_hearth3", {"R1-01", "R1-02", "R1-03"})
+    grades += [
+        _grade("R1-01", "cc_default", False, run_pass=2),
+        _grade("R1-01", "cc_hearth3", True, run_pass=2),
+    ]
+    summary = b3_summary.summarise(grades, {"R1-02": Counter({"Bash": 2})}, flags=set())
+    denials = summary["permission_denials"]
+    assert denials["runs"] == 1 and denials["by_tool"] == {"Bash": 2}
+    without = denials["without_those_runs"][0]
+    assert (without["n"], without["left_only"], without["right_only"]) == (359, 1, 0)
+    assert summary["repeat"]["second_pass"]["left_only"] == 1
+    assert summary["repeat"]["first_pass_same_tasks"]["n"] == 1
+
+
+def test_committed_summary_matches_readme_and_charts() -> None:
+    summary = json.loads(b3_report.SUMMARY.read_text(encoding="utf-8"))
+    for path, content in b3_report.outputs(summary).items():
+        assert Path(path).read_text(encoding="utf-8") == content, f"rerun b3_report for {path}"
+
+
+def test_a_measured_rival_gets_its_line_table_columns_and_bar() -> None:
+    grades = _full("cc_default", {"R1-01"}) + _full("cc_hearth3", {"R1-01", "W1-01", "W1-02"})
+    grades += _full("cc_hearth_added", {"R1-01", "R1-02"}) + _full("cc_playwright", {"W1-01"})
+    summary = b3_summary.summarise(grades, {}, flags=set())
+    readme = b3_report.readme_block(summary)
+    assert "**Playwright MCP: 1 of 360, hearth only with Chrome 3**" in readme
+    assert "Playwright MCP;" not in readme  # not listed as unmeasured
+    assert "hearth only against Playwright MCP" in b3_tables.results_block(summary)
+    assert "Playwright MCP: 1 of 360 correct" in b3_chart.headline(summary, b3_chart.THEMES["dark"])

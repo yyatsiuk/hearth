@@ -1,0 +1,188 @@
+"""The generated result tables of benchmark 3's section in docs/BENCHMARKS.md."""
+
+from typing import Any
+
+from evals.capability.b3_names import ARMS, GROUPS, ROWS
+from evals.capability.b3_words import (
+    BASELINE,
+    HEARTH_ONLY,
+    PRIMARY,
+    median_cells,
+    p_text,
+    row_result,
+    verdict,
+)
+
+# Written before the draw (PROTOCOL-3, "Predictions written before the draw"): the rows where
+# hearth was predicted ahead. Every other row was predicted to tie.
+PREDICTED_AHEAD = {
+    "cc_default": {"R1", "R3", "R4", "R5", "R7", "R8", "W1", "W2"},
+    "cc_wigolo": {"R3", "R4", "R8", "W1", "W2"},
+    "cc_playwright": {"R1", "R2", "R3", "R4", "R5", "R7", "R8", "T1"},
+    "cc_crawl4ai": {"R3", "R4", "R7", "R8", "W1", "W2"},
+}
+
+
+def _line(*cells: object) -> str:
+    return "| " + " | ".join(str(c) for c in cells) + " |"
+
+
+def _measured(summary: dict[str, Any]) -> list[str]:
+    return [arm for arm, v in summary["arms"].items() if v["status"] == "measured"]
+
+
+def _pairs(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    return [*summary.get("against_claude_code_alone", []), *summary.get("against_hearth_only", [])]
+
+
+def arms_table(summary: dict[str, Any]) -> list[str]:
+    lines = [
+        _line("Arm", "Web tools", "Graded", "Correct", "Wrong", "No answer", "95% interval"),
+        "|---|---|---:|---:|---:|---:|---|",
+    ]
+    for arm, counts in summary["arms"].items():
+        if counts["status"] != "measured":
+            lines.append(
+                _line(ARMS[arm].label, ARMS[arm].tools, "not measured yet", "", "", "", "")
+            )
+            continue
+        low, high = counts["wilson95"]
+        lines.append(
+            _line(
+                ARMS[arm].label,
+                ARMS[arm].tools,
+                counts["graded"],
+                counts["correct"],
+                counts["wrong"],
+                counts["no_answer"],
+                f"{low:.1%} to {high:.1%}",
+            )
+        )
+    return lines
+
+
+def rows_table(summary: dict[str, Any]) -> list[str]:
+    others = list(summary.get("against_claude_code_alone", []))
+    head = ["Question group", "Questions", ARMS[BASELINE].label]
+    head += [f"{ARMS[p['left']].label}, against alone" for p in others]
+    lines = [_line(*head), "|---|---:|---:|" + "---|" * len(others)]
+    base = summary["arms"][BASELINE]["rows"]
+    for row, label in ROWS.items():
+        cells = [label, base[row]["graded"], base[row]["correct"]]
+        cells += [row_result(p["rows"][row]) for p in others]
+        lines.append(_line(*cells))
+    for group, label in GROUPS.items():
+        cells = [f"**{label}**", sum(base[r]["graded"] for r in summary["groups"][group])]
+        cells.append(sum(base[r]["correct"] for r in summary["groups"][group]))
+        cells += [row_result(p["groups"][group]) for p in others]
+        lines.append(_line(*cells))
+    return lines
+
+
+def _pair_line(name: str, pair: dict[str, Any]) -> str:
+    return _line(
+        name,
+        pair["n"],
+        pair["left_correct"],
+        pair["right_correct"],
+        pair["both"],
+        pair["left_only"],
+        pair["right_only"],
+        pair["neither"],
+        p_text(pair["p"]),
+    )
+
+
+def paired_table(summary: dict[str, Any]) -> list[str]:
+    lines = [
+        _line(
+            "First against second",
+            "Questions",
+            "First right",
+            "Second right",
+            "Both",
+            "Only first",
+            "Only second",
+            "Neither",
+            "Exact sign test",
+        ),
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for pair in _pairs(summary):
+        lines.append(_pair_line(f"{ARMS[pair['left']].label} / {ARMS[pair['right']].label}", pair))
+    denials = summary.get("permission_denials", {})
+    for pair in denials.get("without_those_runs", []):
+        name = f"{ARMS[pair['left']].label} / {ARMS[pair['right']].label}, without refused runs"
+        lines.append(_pair_line(name, pair))
+    repeat = summary.get("repeat")
+    if repeat:
+        names = f"{ARMS[repeat['left']].label} / {ARMS[repeat['right']].label}"
+        lines.append(_pair_line(f"{names}, second pass", repeat["second_pass"]))
+        lines.append(
+            _pair_line(f"{names}, same questions, first pass", repeat["first_pass_same_tasks"])
+        )
+    return lines
+
+
+def cost_table(summary: dict[str, Any]) -> list[str]:
+    lines = [
+        _line("First / second", "Both right", "Median cost", "Median time", "Median tokens"),
+        "|---|---:|---|---|---|",
+    ]
+    for pair in _pairs(summary):
+        name = f"{ARMS[pair['left']].label} / {ARMS[pair['right']].label}"
+        medians = pair["medians"]
+        lines.append(_line(name, medians["both_correct"], *median_cells(medians)))
+    return lines
+
+
+def _held(predicted_ahead: bool, pair: dict[str, Any]) -> str:
+    result = verdict(pair)
+    if predicted_ahead:
+        return "held" if result == "ahead" else "did not hold"
+    return "held" if result == "none" else "did not hold"
+
+
+def predictions_table(summary: dict[str, Any]) -> list[str]:
+    """Each row's prediction against Claude Code alone and against each measured rival."""
+    columns: list[
+        tuple[str, str, str]
+    ] = []  # (heading, arm whose rows hold the pair, prediction key)
+    by_arm = {p["left"]: p for p in summary.get("against_claude_code_alone", [])}
+    for arm in (PRIMARY, HEARTH_ONLY):
+        if arm in by_arm:
+            columns.append((f"{ARMS[arm].label} against alone", arm, BASELINE))
+    rivals = {p["right"]: p for p in summary.get("against_hearth_only", [])}
+    for arm in ("cc_wigolo", "cc_playwright", "cc_crawl4ai"):
+        if arm in rivals:
+            columns.append((f"hearth only against {ARMS[arm].label}", arm, arm))
+    lines = [_line("Question group", *(h for h, _, _ in columns)), "|---|" + "---|" * len(columns)]
+    held = total = 0
+    for row, label in ROWS.items():
+        cells = [label]
+        for _, arm, key in columns:
+            pair = (by_arm.get(arm) or rivals[arm])["rows"][row]
+            ahead = row in PREDICTED_AHEAD[key]
+            outcome = _held(ahead, pair)
+            held += outcome == "held"
+            total += 1
+            predicted = "hearth ahead" if ahead else "tie"
+            cells.append(f"{predicted}: {outcome}. {row_result(pair)}")
+        lines.append(_line(*cells))
+    return [*lines, "", f"{held} of {total} row predictions held."]
+
+
+def results_block(summary: dict[str, Any]) -> str:
+    if BASELINE not in _measured(summary):
+        return "Claude Code alone is not measured yet, so no comparison is shown."
+    sections = [
+        ("Every arm", arms_table(summary)),
+        ("Every question group, against Claude Code alone", rows_table(summary)),
+        ("Paired tests", paired_table(summary)),
+        ("Cost, time and tokens on questions both arms got right", cost_table(summary)),
+        ("Predictions written before the draw", predictions_table(summary)),
+    ]
+    lines: list[str] = []
+    for title, table in sections:
+        lines.extend([f"#### {title}", "", *table, ""])
+    return "\n".join(lines).rstrip()
