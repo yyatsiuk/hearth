@@ -106,7 +106,7 @@ We asked Claude Code 360 questions whose answers sit where web tools often miss 
 - **No difference measured in the other 8 groups**; Claude Code alone was nominally ahead in 2: a package's recent releases, 28 against 29; pages nobody can read (gone, or behind a login or paywall), 15 against 17.
 - **Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of Claude Code alone.** Leaving out those 52 questions, the questions only one setup got right still split 45 to 11 for Claude Code + hearth and Chrome (p < 0.001) and 57 to 14 for hearth only, with Chrome (p < 0.001).
 - **A second pass, run the same night, held.** On 120 questions (the first 10 of each group), hearth only answered 105 and Claude Code alone 82; the same questions in the first pass gave 103 and 80.
-- **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, with Chrome, cost $0.017 against $0.050 and took 14 s against 22 s, but part of that saving comes from its shorter tool list (Read plus hearth), so the like-for-like figures are the first ones.
+- **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, with Chrome, cost $0.017 against $0.049 and took 14 s against 22 s, but part of that saving comes from its shorter tool list (Read plus hearth), so the like-for-like figures are the first ones.
 
 <p align="center">
   <picture>
@@ -121,7 +121,7 @@ We asked Claude Code 360 questions whose answers sit where web tools often miss 
 | Setup | Web tools | Correct of 360 | 95% interval | Only this right / only Claude Code alone right | Where both right: median cost, time, tokens (this / Claude Code alone) |
 |---|---|---:|---|---|---|
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 224 | 57% to 67% | — | — |
-| Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 281 | 74% to 82% | 69 / 12 (p < 0.001) | $0.047 / $0.049, 21 s / 22 s, 158k / 182k |
+| Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 281 | 73% to 82% | 69 / 12 (p < 0.001) | $0.047 / $0.049, 21 s / 22 s, 158k / 182k |
 
 Not measured yet (a setup is shown once all 360 of its answers are graded): Claude Code + hearth, as installed.
 

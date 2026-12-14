@@ -98,7 +98,37 @@ def grade(record: dict[str, Any]) -> Grade | None:
     )
 
 
+type RunKey = tuple[str, str, int, object, object]
+
+
+def _run_key(record: dict[str, Any]) -> RunKey:
+    """(id, runner arm, pass, seconds, cost_usd): what ties a final grade to its run."""
+    return (
+        str(record.get("id")),
+        str(record.get("arm")),
+        int(record.get("pass") or 0),
+        record.get("seconds"),
+        record.get("cost_usd"),
+    )
+
+
+def live_runs(root: Path) -> set[RunKey]:
+    """Runs still in runs.jsonl; a quarantined run has moved to runs.quarantined.jsonl."""
+    keys: set[RunKey] = set()
+    for row in ROW_TASKS:
+        path = root / "lanes" / f"batch-{row}" / "runs.jsonl"
+        if path.exists():
+            keys.update(_run_key(run) for run in _jsonl(path))
+    return keys
+
+
 def load_grades(root: Path) -> list[Grade]:
+    """Valid final grades whose run is still in runs.jsonl with the same seconds and cost.
+
+    A grade left behind by a quarantined run (re-run since, or not yet) is not counted, the
+    same rule the recheck and the splice step use.
+    """
+    runs = live_runs(root)
     grades: list[Grade] = []
     seen: set[tuple[str, str, int]] = set()
     for row in ROW_TASKS:
@@ -107,7 +137,7 @@ def load_grades(root: Path) -> list[Grade]:
             continue
         for record in _jsonl(path):
             kept = grade(record)
-            if kept is None:
+            if kept is None or _run_key(record) not in runs:
                 continue
             key = (kept.id, kept.arm, kept.run_pass)
             if key in seen:
@@ -144,7 +174,8 @@ def wilson(correct: int, total: int, z: float = Z95) -> tuple[float, float]:
     centre = share + z * z / (2 * total)
     spread = z * sqrt(share * (1 - share) / total + z * z / (4 * total * total))
     scale = 1 + z * z / total
-    return round((centre - spread) / scale, 4), round((centre + spread) / scale, 4)
+    # Full precision: the docs round once, when they render (see b3_words).
+    return (centre - spread) / scale, (centre + spread) / scale
 
 
 def by_task(grades: Iterable[Grade], arm: str, run_pass: int = 1) -> dict[str, Grade]:
@@ -207,8 +238,8 @@ def matched_medians(left: dict[str, Grade], right: dict[str, Grade]) -> dict[str
         ]
         result[metric] = {
             "matched": len(pairs),
-            "left": round(median(a for a, _ in pairs), 4) if pairs else None,
-            "right": round(median(b for _, b in pairs), 4) if pairs else None,
+            "left": median(a for a, _ in pairs) if pairs else None,
+            "right": median(b for _, b in pairs) if pairs else None,
         }
     return result
 
