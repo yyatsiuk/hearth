@@ -107,6 +107,22 @@ ROWS = {
     "W3": "Pages nobody can read (gone, or behind a login or paywall)",
 }
 
+# Two or three words per group, for the README's one-line list of gains.
+ROW_SHORT = {
+    "R1": "JavaScript pages",
+    "R2": "long PDFs",
+    "R3": "scanned PDFs",
+    "R4": "data files",
+    "R5": "long Wikipedia articles",
+    "R6": "exact code blocks",
+    "R7": "release histories",
+    "R8": "long videos",
+    "T1": "named documents",
+    "W1": "shop pages",
+    "W2": "refusing pages",
+    "W3": "unreadable pages",
+}
+
 GROUPS = {
     "files": "Files and long pages",
     "refused": "Shop pages and pages that refuse automated readers",
