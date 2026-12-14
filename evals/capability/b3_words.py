@@ -82,9 +82,9 @@ def headline(summary: dict[str, Any]) -> str:
     else:
         lead = f"**With hearth added and alone, Claude Code was level ({added} and {alone}).**"
     text = (
-        f"{lead} Only the arm with hearth was right on {pair['left_only']} questions, only Claude"
-        f" Code alone on {pair['right_only']} ({p_text(pair['p'])}, exact sign test). This is the"
-        " comparison the protocol named before the draw."
+        f"{lead} Only the setup with hearth was right on {pair['left_only']} questions, only"
+        f" Claude Code alone on {pair['right_only']} ({p_text(pair['p'])}, exact sign test). This"
+        " is the comparison the protocol named before the draw."
     )
     only = summary["arms"].get(HEARTH_ONLY, {})
     if only.get("status") == "measured":
@@ -95,28 +95,69 @@ def headline(summary: dict[str, Any]) -> str:
     return text
 
 
-def rows_finding(summary: dict[str, Any]) -> str:
+def _split(pair: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
+    rows = pair["rows"]
+    ahead = sorted(
+        (r for r in rows if verdict(rows[r]) == "ahead"),
+        key=lambda r: rows[r]["right_correct"] - rows[r]["left_correct"],
+    )
+    behind = [r for r in rows if verdict(rows[r]) == "behind"]
+    level = [r for r in rows if verdict(rows[r]) == "none"]
+    return ahead, behind, level
+
+
+def gains_finding(summary: dict[str, Any]) -> str:
+    pair = comparison(summary, PRIMARY)
+    if pair is None:
+        return ""
+    ahead, _, _ = _split(pair)
+    if not ahead:
+        return ""
+    rows = pair["rows"]
+    parts = [
+        f"{lower_first(ROWS[r])}, from {rows[r]['right_correct']} to {rows[r]['left_correct']}"
+        f" of {rows[r]['n']}"
+        for r in ahead
+    ]
+    return (
+        f"**Where hearth made the difference ({len(ahead)} of {len(rows)} question groups):** "
+        + "; ".join(parts)
+        + "."
+    )
+
+
+def failure_finding(summary: dict[str, Any]) -> str:
+    """How Claude Code alone failed on the questions only the hearth setup got right."""
+    pair = comparison(summary, PRIMARY)
+    if pair is None or not pair["left_only"]:
+        return ""
+    missed = pair["right_when_left_only"]
+    return (
+        f"**Claude Code alone mostly came back empty-handed.** On the {pair['left_only']}"
+        f" questions only the hearth setup got right, Claude Code alone gave no answer on"
+        f" {missed['NO ANSWER']} and a wrong answer on {missed['WRONG']}."
+    )
+
+
+def level_finding(summary: dict[str, Any]) -> str:
     pair = comparison(summary, PRIMARY)
     if pair is None:
         return ""
     rows = pair["rows"]
-    ahead = [r for r in rows if verdict(rows[r]) == "ahead"]
-    behind = [r for r in rows if verdict(rows[r]) == "behind"]
-    level = [r for r in rows if verdict(rows[r]) == "none"]
+    _, behind, level = _split(pair)
+    text = f"**No difference measured in the other {len(level)} groups**"
     nominal = [r for r in level if rows[r]["right_correct"] > rows[r]["left_correct"]]
-    names = "; ".join(lower_first(ROWS[r]) for r in ahead)
-    text = f"**{ARMS[PRIMARY].label} was ahead in {len(ahead)} of {len(rows)} question groups**"
-    text += f" ({names})." if ahead else "."
-    if behind:
-        text += " It was behind in " + "; ".join(lower_first(ROWS[r]) for r in behind) + "."
-    text += f" No difference measured in the other {len(level)}"
     if nominal:
         parts = [
             f"{lower_first(ROWS[r])}, {rows[r]['left_correct']} against {rows[r]['right_correct']}"
             for r in nominal
         ]
         text += f"; Claude Code alone was nominally ahead in {len(nominal)}: " + "; ".join(parts)
-    return text + "."
+    text += "."
+    if behind:
+        text += " Claude Code alone was ahead in " + "; ".join(lower_first(ROWS[r]) for r in behind)
+        text += "."
+    return text
 
 
 def denial_finding(summary: dict[str, Any]) -> str:
@@ -136,7 +177,7 @@ def denial_finding(summary: dict[str, Any]) -> str:
     return (
         f"**Claude Code's own permission check refused {refused} in {denials['runs']} runs of"
         f" Claude Code alone.** Leaving out those {denials['runs']} questions, the questions only"
-        " one arm got right still split " + " and ".join(parts) + "."
+        " one setup got right still split " + " and ".join(parts) + "."
     )
 
 
@@ -157,7 +198,7 @@ def repeat_finding(summary: dict[str, Any]) -> str:
     )
 
 
-def tool_choice_finding(summary: dict[str, Any]) -> str:
+def cost_finding(summary: dict[str, Any]) -> str:
     called = summary.get("hearth_called", {}).get(PRIMARY)
     pair, only = comparison(summary, PRIMARY), comparison(summary, HEARTH_ONLY)
     if not called or not pair:
@@ -166,16 +207,17 @@ def tool_choice_finding(summary: dict[str, Any]) -> str:
     text = (
         f"**With its own tools kept, Claude Code called hearth in only {called['called']} of"
         f" {called['runs']} runs.** On questions both it and Claude Code alone got right, its"
-        " median run cost"
-        f" {money(med['cost_usd']['left'])} against {money(med['cost_usd']['right'])} and took"
-        f" {seconds(med['seconds']['left'])} against {seconds(med['seconds']['right'])}"
+        f" median run cost {money(med['cost_usd']['left'])} against"
+        f" {money(med['cost_usd']['right'])} and took {seconds(med['seconds']['left'])} against"
+        f" {seconds(med['seconds']['right'])}"
     )
     if only:
         m = only["medians"]
         text += (
             f". hearth only, with Chrome, cost {money(m['cost_usd']['left'])} against"
-            f" {money(m['cost_usd']['right'])} and {seconds(m['seconds']['left'])} against"
-            f" {seconds(m['seconds']['right'])}"
+            f" {money(m['cost_usd']['right'])} and took {seconds(m['seconds']['left'])} against"
+            f" {seconds(m['seconds']['right'])}, but part of that saving comes from its shorter"
+            " tool list (Read plus hearth), so the like-for-like figures are the first ones"
         )
     return text + "."
 
@@ -191,15 +233,10 @@ def reader_finding(summary: dict[str, Any], arm: str) -> str:
         result, "no difference measured"
     )
     refused = pair["groups"]["refused"]
-    m = pair["medians"]
     return (
         f"**{name}: {pair['right_correct']} of {pair['n']}, hearth only with Chrome"
         f" {pair['left_correct']}** ({lead}: only hearth right on {pair['left_only']}, only"
         f" {name} on {pair['right_only']}, {p_text(pair['p'])}). On pages that refused the"
         f" agent: {refused['right_correct']} against {refused['left_correct']}"
-        f" of {refused['n']}. Where both were right,"
-        f" {name}'s median run cost {money(m['cost_usd']['right'])} against"
-        f" {money(m['cost_usd']['left'])}, took {seconds(m['seconds']['right'])} against"
-        f" {seconds(m['seconds']['left'])} and used {tokens(m['total_tokens']['right'])} tokens"
-        f" against {tokens(m['total_tokens']['left'])}."
+        f" of {refused['n']}."
     )

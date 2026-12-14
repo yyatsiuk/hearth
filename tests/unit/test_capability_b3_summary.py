@@ -40,6 +40,16 @@ def test_paired_counts_and_exact_sign_test() -> None:
     assert (pair["both"], pair["left_only"], pair["right_only"], pair["neither"]) == (1, 8, 1, 0)
     assert pair["p"] == pytest.approx(20 / 512)
     assert b3_summary.paired(left, left)["p"] == 1.0
+    assert pair["right_when_left_only"] == {"WRONG": 0, "NO ANSWER": 8}
+
+
+def test_a_smaller_harness_pair_is_partial() -> None:
+    grades = [_grade(f"R1-{i:02d}", "gk_hearth", True) for i in range(1, 11)]
+    grades += [_grade(f"R1-{i:02d}", "gk_default", i < 4) for i in range(1, 11)]
+    other = b3_summary.summarise(grades, {}, flags=set())["other_harnesses"]
+    assert other["grok"]["status"] == "partial"
+    assert (other["grok"]["n"], other["grok"]["left_only"]) == (10, 7)
+    assert other["codex"] == {"status": "not measured yet"}
 
 
 def test_matched_medians_use_only_questions_both_got_right() -> None:

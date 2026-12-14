@@ -174,11 +174,14 @@ def tally(tasks: Iterable[Grade]) -> dict[str, Any]:
 def paired(
     left: dict[str, Grade], right: dict[str, Grade], keep: Callable[[str], bool] = lambda _: True
 ) -> dict[str, Any]:
-    """Counts on the tasks both arms have, `left_only` meaning only the left arm was correct."""
-    cells: Counter[tuple[bool, bool]] = Counter(
-        (left[t].correct, right[t].correct) for t in left.keys() & right.keys() if keep(t)
-    )
+    """Counts on the tasks both arms have, `left_only` meaning only the left arm was correct.
+
+    `right_when_left_only` holds the right arm's outcomes on the tasks only the left got right.
+    """
+    tasks = [t for t in sorted(left.keys() & right.keys()) if keep(t)]
+    cells: Counter[tuple[bool, bool]] = Counter((left[t].correct, right[t].correct) for t in tasks)
     left_only, right_only = cells[True, False], cells[False, True]
+    missed = Counter(right[t].outcome for t in tasks if left[t].correct and not right[t].correct)
     return {
         "n": sum(cells.values()),
         "left_correct": cells[True, True] + left_only,
@@ -188,6 +191,7 @@ def paired(
         "right_only": right_only,
         "neither": cells[False, False],
         "p": sign_test(left_only, right_only),
+        "right_when_left_only": {o: missed[o] for o in OUTCOMES[1:]},
     }
 
 
@@ -245,6 +249,7 @@ def summarise(
         listing[arm]["rows"] = rows
     summary: dict[str, Any] = {"tasks": TASKS, "rows": ROW_TASKS, "groups": GROUPS}
     summary["arms"] = listing
+    summary["other_harnesses"] = _other(grades, flags)
     if BASELINE not in arms:
         return summary
     measured = [a for a in arms if a != BASELINE]
@@ -260,7 +265,6 @@ def summarise(
         summary["hearth_called"] = {
             "cc_hearth_added": {"runs": len(runs), "called": sum(g.hearth_called for g in runs)}
         }
-    summary["other_harnesses"] = _other(grades, flags)
     return summary
 
 
@@ -299,7 +303,7 @@ def _repeat(grades: list[Grade], arms: dict[str, dict[str, Grade]]) -> dict[str,
 
 
 def _other(grades: list[Grade], flags: set[str]) -> dict[str, Any]:
-    """Other harnesses keep their own smaller denominators; only n, p and the verdict leave here."""
+    """Other harnesses keep their own denominators; under 360 questions they are partial."""
     result: dict[str, Any] = {}
     for name, (default, hearth) in OTHER_HARNESSES.items():
         left, right = by_task(grades, hearth), by_task(grades, default)
@@ -307,8 +311,8 @@ def _other(grades: list[Grade], flags: set[str]) -> dict[str, Any]:
             result[name] = {"status": "not measured yet"}
             continue
         pair = paired(left, right)
-        verdict = "no difference measured" if pair["p"] >= 0.05 else "difference measured"
-        result[name] = {"status": "measured", "n": pair["n"], "p": pair["p"], "verdict": verdict}
+        status = "measured" if pair["n"] == TASKS else "partial"
+        result[name] = {"status": status, "left": hearth, "right": default, **pair}
     return result
 
 

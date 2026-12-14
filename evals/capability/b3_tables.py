@@ -37,7 +37,7 @@ def _pairs(summary: dict[str, Any]) -> list[dict[str, Any]]:
 
 def arms_table(summary: dict[str, Any]) -> list[str]:
     lines = [
-        _line("Arm", "Web tools", "Graded", "Correct", "Wrong", "No answer", "95% interval"),
+        _line("Setup", "Web tools", "Graded", "Correct", "Wrong", "No answer", "95% interval"),
         "|---|---|---:|---:|---:|---:|---|",
     ]
     for arm, counts in summary["arms"].items():
@@ -58,7 +58,11 @@ def arms_table(summary: dict[str, Any]) -> list[str]:
                 f"{low:.1%} to {high:.1%}",
             )
         )
-    return lines
+    note = (
+        "The first three setups keep Claude Code's own tools; the others keep only its Read tool"
+        " and one reader."
+    )
+    return [*lines, "", note]
 
 
 def rows_table(summary: dict[str, Any]) -> list[str]:
@@ -172,15 +176,35 @@ def predictions_table(summary: dict[str, Any]) -> list[str]:
     return [*lines, "", f"{held} of {total} row predictions held."]
 
 
+def other_agents(summary: dict[str, Any]) -> list[str]:
+    """Grok and Codex keep their own smaller question sets; below 360 they are labelled partial."""
+    names = {"grok": "Grok in Cursor", "codex": "Codex"}
+    lines = []
+    for key, name in names.items():
+        pair = summary.get("other_harnesses", {}).get(key, {})
+        if pair.get("status") not in ("measured", "partial"):
+            lines.append(f"- {name}: not yet run on all 360 questions; results to come.")
+            continue
+        label = "partial, " if pair["status"] == "partial" else ""
+        lines.append(
+            f"- {name} ({label}{pair['n']} of 360 questions): with hearth"
+            f" {pair['left_correct']}, without {pair['right_correct']}; only with hearth right"
+            f" {pair['left_only']}, only without {pair['right_only']}, {p_text(pair['p'])}."
+            f" {row_result(pair).split(' (')[0]}."
+        )
+    return lines
+
+
 def results_block(summary: dict[str, Any]) -> str:
     if BASELINE not in _measured(summary):
         return "Claude Code alone is not measured yet, so no comparison is shown."
     sections = [
-        ("Every arm", arms_table(summary)),
+        ("Every setup", arms_table(summary)),
         ("Every question group, against Claude Code alone", rows_table(summary)),
         ("Paired tests", paired_table(summary)),
         ("Cost, time and tokens on questions both arms got right", cost_table(summary)),
         ("Predictions written before the draw", predictions_table(summary)),
+        ("Other agents (partial)", other_agents(summary)),
     ]
     lines: list[str] = []
     for title, table in sections:

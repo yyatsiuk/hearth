@@ -18,39 +18,50 @@ ARMS = {
     ),
     "cc_hearth_installed": Arm(
         "Claude Code + hearth, as installed",
-        "built-in tools kept; hearth added with default settings (Chrome not connected)",
+        "built-in tools kept; hearth added with default settings",
         "hearth",
     ),
     "cc_hearth_public": Arm(
         "hearth only, as installed",
-        "built-in web tools and shell off; hearth's default settings",
+        "hearth with its default settings (Chrome not connected)",
         "hearth",
     ),
     "cc_hearth3": Arm(
         "hearth only, with Chrome",
-        "built-in web tools and shell off; hearth may also read through Chrome",
+        "hearth, which may also read through Chrome",
         "hearth",
     ),
     "cc_playwright": Arm(
         "Playwright MCP",
-        "built-in web tools and shell off; its own browser on file and page questions, the same"
-        " signed-out Chrome profile on shop, refusing and unreadable pages",
+        "its own browser on file and page questions; the same signed-out Chrome profile on shop,"
+        " refusing and unreadable pages",
         "other",
     ),
     "cc_wigolo": Arm(
         "Wigolo (stealth off)",
-        "built-in web tools and shell off; its quick-start setup with its default stealth"
-        " switched off",
+        "its quick-start setup with its default stealth switched off",
         "other",
     ),
     "cc_crawl4ai": Arm(
         "Crawl4AI (self-hosted)",
-        "built-in web tools and shell off; its server image, simulate_user off",
+        "its server image, simulate_user off",
         "other",
     ),
     "cc_tavily": Arm("Tavily", "quick-start, free plan", "other"),
     "cc_pagesift": Arm("PageSift", "self-hosted", "other"),
 }
+
+# Setups that keep Claude Code's own tools, and setups that swap them for one reader.
+OWN_TOOLS = ("cc_default", "cc_hearth_added", "cc_hearth_installed")
+ONE_READER = (
+    "cc_hearth_public",
+    "cc_hearth3",
+    "cc_playwright",
+    "cc_wigolo",
+    "cc_crawl4ai",
+    "cc_tavily",
+    "cc_pagesift",
+)
 
 ROWS = {
     "R1": "Pages that need JavaScript to show the fact",

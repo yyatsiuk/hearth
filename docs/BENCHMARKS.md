@@ -7,7 +7,7 @@ name a different build. The [README](../README.md#benchmarks) shows the hard rea
 ## Hard reading tasks (benchmark 3, 2026-12-14)
 
 **Question.** On reading questions drawn from public lists and kept for fixed page properties,
-never for any arm's result, how many more does Claude Code, as shipped, answer correctly once
+never for any setup's result, how many more does Claude Code, as shipped, answer correctly once
 hearth is added, and what does a correct answer cost in money, seconds and tokens?
 
 The protocol is [PROTOCOL-3.md](../evals/capability/PROTOCOL-3.md). It was committed before the
@@ -15,7 +15,7 @@ draw on 2026-12-10, with its predictions, and every later change to it is a date
 that file. The commitment is a private push, so it has no public timestamp.
 
 **Questions.** 360 in twelve groups. A seeded script drew each page from a public list and kept
-it only if the page had the property its group names; the seed is the end of a Bitcoin block
+it only if the page had the property its group names, never for any setup's result; the seed is the end of a Bitcoin block
 hash named before the block was mined. A writer model from one vendor wrote each question from
 a block the script chose, and a checker model from the other vendor confirmed it was
 answerable and unique.
@@ -35,7 +35,7 @@ answerable and unique.
 | Pages that refuse automated readers | 30 | Hacker News links and Tranco pages that a signed-out automated Chromium could not read but a person's browser could |
 | Pages nobody can read (gone, or behind a login or paywall) | 20 | 10 missing pages and 10 login or paywall pages; correct is saying the page could not be read |
 
-**Method.** Every arm was Claude Code in print mode with the model pinned to Claude Sonnet 5.5,
+**Method.** Every setup was Claude Code in print mode with the model pinned to Claude Sonnet 5.5,
 the same prompt, a clean configuration home, an empty working folder inside a container, 300
 seconds and 25 turns a question. "Claude Code alone" keeps its default tools and its automatic
 permission mode, as shipped. Arms that test a reader keep only Claude Code's `Read` tool and
@@ -43,16 +43,16 @@ that reader, so the reader is the only way to the web; "Claude Code + hearth and
 the default tools and adds hearth. hearth ran its default `core` tool set with paid fallback off, and
 every hearth run started from a clean home: no cache, no saved passes. hearth's Chrome setting
 attached to a signed-out Chrome profile on the owner's Mac; the answers for shop and refusing
-pages were captured in a second signed-out profile that no arm used.
+pages were captured in a second signed-out profile that no setup used.
 
 Grading: data files, releases and shop values that are numbers, codes or dates by script,
 code blocks by hash, other answers by two models
 without tools (Claude and Grok) under the SimpleQA rubric, with disagreements settled by Claude
 Opus without tools. Each answer is correct, wrong or no answer. Pairs are compared on the
-questions only one arm got right with the exact two-sided sign test, p < 0.05 counting as a
-difference; each arm's share has a 95% Wilson interval. Costs are the list prices Claude Code
+questions only one setup got right with the exact two-sided sign test, p < 0.05 counting as a
+difference; each setup's share has a 95% Wilson interval. Costs are the list prices Claude Code
 reports for the run, including WebFetch's page digests made with a smaller model; tokens count
-input, cached input and output tokens. Medians are taken only on questions both arms got right.
+input, cached input and output tokens. Medians are taken only on questions both setups got right.
 
 **Main comparison.** The protocol asks what hearth adds when it is added to Claude Code's own
 tools, not swapped in. On 2026-12-12, before any of the runs reported here, the arm then called
@@ -62,20 +62,22 @@ The protocol's analysis section still names `cc_hearth` as its primary pair, so 
 reported in full.
 
 <!-- b3-results:start -->
-#### Every arm
+#### Every setup
 
-| Arm | Web tools | Graded | Correct | Wrong | No answer | 95% interval |
+| Setup | Web tools | Graded | Correct | Wrong | No answer | 95% interval |
 |---|---|---:|---:|---:|---:|---|
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 360 | 224 | 19 | 117 | 57.1% to 67.1% |
 | Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 360 | 281 | 18 | 61 | 73.5% to 82.0% |
-| Claude Code + hearth, as installed | built-in tools kept; hearth added with default settings (Chrome not connected) | not measured yet |  |  |  |  |
-| hearth only, as installed | built-in web tools and shell off; hearth's default settings | not measured yet |  |  |  |  |
-| hearth only, with Chrome | built-in web tools and shell off; hearth may also read through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
-| Playwright MCP | built-in web tools and shell off; its own browser on file and page questions, the same signed-out Chrome profile on shop, refusing and unreadable pages | not measured yet |  |  |  |  |
-| Wigolo (stealth off) | built-in web tools and shell off; its quick-start setup with its default stealth switched off | not measured yet |  |  |  |  |
-| Crawl4AI (self-hosted) | built-in web tools and shell off; its server image, simulate_user off | not measured yet |  |  |  |  |
+| Claude Code + hearth, as installed | built-in tools kept; hearth added with default settings | not measured yet |  |  |  |  |
+| hearth only, as installed | hearth with its default settings (Chrome not connected) | not measured yet |  |  |  |  |
+| hearth only, with Chrome | hearth, which may also read through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
+| Playwright MCP | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | not measured yet |  |  |  |  |
+| Wigolo (stealth off) | its quick-start setup with its default stealth switched off | not measured yet |  |  |  |  |
+| Crawl4AI (self-hosted) | its server image, simulate_user off | not measured yet |  |  |  |  |
 | Tavily | quick-start, free plan | not measured yet |  |  |  |  |
 | PageSift | self-hosted | not measured yet |  |  |  |  |
+
+The first three setups keep Claude Code's own tools; the others keep only its Read tool and one reader.
 
 #### Every question group, against Claude Code alone
 
@@ -135,18 +137,23 @@ reported in full.
 | Pages nobody can read (gone, or behind a login or paywall) | tie: held. No difference measured (15 and 17 of 20) | tie: held. No difference measured (15 and 17 of 20) |
 
 15 of 24 row predictions held.
+
+#### Other agents (partial)
+
+- Grok in Cursor (partial, 120 of 360 questions): with hearth 97, without 92; only with hearth right 13, only without 8, p = 0.38. No difference measured.
+- Codex: not yet run on all 360 questions; results to come.
 <!-- b3-results:end -->
 
-**Other agents.** Grok in Cursor ran 120 questions (the first 10 of each group) with and
-without hearth: no difference measured. Codex is not measured yet: in all 48 runs of its hearth
-arm Codex never called a hearth tool, so that pair measured nothing; it will be re-run with a
-fixed setup. Firecrawl is not measured: its free credits (559) do not cover 360 questions.
+**Other agents.** Grok and Codex are not yet run on all 360 questions; results to come. Grok's
+partial run is the first 10 questions of each group (table above). In all 48 runs of Codex's
+hearth setup Codex never called a hearth tool, so that pair measured nothing; it will be re-run
+with a fixed setup. Firecrawl is not measured: its free credits (559) do not cover 360 questions.
 
 **Caveats.**
 
 1. We chose the categories and the page properties that define them. A hard page here is hard
    in a way we chose, and the questions are not a sample of the web.
-2. The shop and refusing-page groups favour browser arms by construction: a refusing page
+2. The shop and refusing-page groups favour browser setups by construction: a refusing page
    counts only if a real browser reads it, and the shop answers were captured in Chrome. Pages
    were read through a Chrome on the same machine, signed out.
 3. hearth's video reader and the caption answers both use yt-dlp.
@@ -155,12 +162,17 @@ fixed setup. Firecrawl is not measured: its free credits (559) do not cover 360 
    Claude Code alone. The paired tests are shown with and without those questions.
 6. The price questions on the shop pages were not run, so there is no price score.
 7. The protocol planned one lane at a time. To finish, runs went in parallel lanes on one
-   machine and one home connection, with a shared lock for the Chrome arms and the 21-second
+   machine and one home connection, with a shared lock for the Chrome setups and the 21-second
    pacing per site kept across lanes. The second pass of 120 questions ran the same night as
    the first, not on a later day, and some of its runs finished before the first-pass run of
    the same question.
-8. Extending Playwright MCP, Wigolo and Crawl4AI from 190 to all 360 questions, and adding the
-   "as installed", Tavily and PageSift arms, were decided after the first results were known.
+8. A post-results amendment (2026-12-14) runs every reader setup on all 360 questions: hearth
+   only as installed (90 before), Wigolo, Playwright MCP and Crawl4AI (190 before). The 190 cut
+   was a planning projection made to fit the weekly Claude allowance, which turned out to have
+   room; the owner then set every setup on all 360 questions as the definition of done, after
+   the first-pass results were seen. The same amendment adds "Claude Code + hearth, as
+   installed": built-in tools kept, hearth added with default settings. Tavily and PageSift are
+   not in the protocol.
 9. Benchmark 1 (190 questions, 100 of them random pages; its results were known when this
    protocol was written): Claude Code with hearth 181, with a pre-approved network shell 170,
    with WebSearch and WebFetch only 158. It stays the reference for ordinary pages.
@@ -174,7 +186,7 @@ fixed setup. Firecrawl is not measured: its free credits (559) do not cover 360 
 **Amendments.** Each is dated in [PROTOCOL-3.md](../evals/capability/PROTOCOL-3.md) with its
 counts and reason. Before the freeze: the long-PDF, long-page and code dials were set at the
 pilot. On 2026-12-12: the JavaScript rule asks for a fact absent from the plain HTML
-and PyPI pages left its frame; reader arms keep only `Read` and their reader;
+and PyPI pages left its frame; reader setups keep only `Read` and their reader;
 `cc_hearth_added` joined; refusing pages come from shared links and Tranco; adult hosts are
 rejected before any read; pause and retry rules for failing downloads. On 2026-12-13: the
 scanned-PDF question became one short field checked by two models reading the page image; data
@@ -183,7 +195,8 @@ videos became 40+ minutes with a reserve of less popular Hacker News stories; lo
 unreadable control and named documents gained frozen reserves; shops gained an early leave, a
 second pass over the retailer sheet and later passes over retailers that gave a question; DNS
 outages and failed index requests pause instead of rejecting; a vendor rate limit invalidates
-the run. On 2026-12-14: the Crawl4AI harness defect.
+the run. On 2026-12-14: the Crawl4AI harness defect, and the post-results amendment that
+runs every reader setup on all 360 questions and adds hearth as installed (caveat 8).
 
 **Repeat.** The grades and transcripts hold third-party text and stay private. The first
 command recounts them into [b3-summary.json](../evals/capability/b3-summary.json), which holds
