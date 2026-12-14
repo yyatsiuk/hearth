@@ -2,6 +2,7 @@
 
 import importlib
 import io
+import math
 import zipfile
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
@@ -79,10 +80,23 @@ def sheet_tables(data: bytes, names: list[str]) -> dict[str, tuple[list[str], li
     except (*UNREADABLE, UnicodeError, etree.XMLSyntaxError):
         raise Reject("unreadable data file") from None
     return {
-        name: (list(map(str, frame.iloc[0])), frame.iloc[1:].values.tolist())
+        name: (list(map(str, frame.iloc[0])), [_cells(r) for r in frame.iloc[1:].values.tolist()])
         for name, frame in frames.items()
         if not frame.empty
     }
+
+
+def _cells(row: list[object]) -> list[str]:
+    # pandas still gave float NaN for two empty cells of an open.canada.ca sheet with dtype=str,
+    # and a float cell stopped the draw in unique_columns (2026-12-13).
+    return [
+        c
+        if isinstance(c, str)
+        else ""
+        if c is None or (isinstance(c, float) and math.isnan(c))
+        else str(c)
+        for c in row
+    ]
 
 
 def sheet_table(data: bytes, name: str) -> tuple[list[str], list[list[str]]]:
