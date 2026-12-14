@@ -39,7 +39,7 @@ answerable and unique.
 the same prompt, a clean configuration home, an empty working folder inside a container, 300
 seconds and 25 turns a question. "Claude Code alone" keeps its default tools and its automatic
 permission mode, as shipped. Arms that test a reader keep only Claude Code's `Read` tool and
-that reader, so the reader is the only way to the web; "Claude Code + hearth and Chrome" keeps
+that reader, so the reader is the only way to the web; "Claude Code + hearth" keeps
 the default tools and adds hearth. hearth ran its default `core` tool set with paid fallback off, and
 every hearth run started from a clean home: no cache, no saved passes. hearth's Chrome setting
 attached to a signed-out Chrome profile on the owner's Mac; the answers for shop and refusing
@@ -52,31 +52,32 @@ Opus without tools. Each answer is correct, wrong or no answer. Pairs are compar
 questions only one setup got right with the exact two-sided sign test, p < 0.05 counting as a
 difference; each setup's share has a 95% Wilson interval. Costs are the list prices Claude Code
 reports for the run, including WebFetch's page digests made with a smaller model; tokens count
-input, cached input and output tokens. Medians are taken only on questions both setups got right.
+input, cached input and output tokens. Paired medians are taken only on questions both setups got
+right; each setup's own medians cover all its first-pass runs.
 
 **Main comparison.** The protocol asks what hearth adds when it is added to Claude Code's own
 tools, not swapped in. On 2026-12-12, before any of the runs reported here, the arm then called
-`cc_hearth` was changed to keep only `Read` and hearth ("hearth only, with Chrome" here), and
-`cc_hearth_added` was added to keep the protocol's question ("Claude Code + hearth and Chrome").
+`cc_hearth` was changed to keep only `Read` and hearth ("hearth only, Chrome on" here), and
+`cc_hearth_added` was added to keep the protocol's question ("Claude Code + hearth, Chrome on").
 The protocol's analysis section still names `cc_hearth` as its primary pair, so both are
 reported in full.
 
 <!-- b3-results:start -->
 #### Findings
 
-- **Adding hearth, with Chrome, to Claude Code raised correct answers from 224 to 281 of 360.** Only the setup with hearth was right on 69 questions, only Claude Code alone on 12 (p < 0.001, exact sign test). This is the comparison the protocol named before the draw. With hearth, and Chrome, as its only web tools, Claude Code answered 297.
-- **hearth as installed, without Chrome, also helped: 224 to 271 of 360** with Claude Code's own tools kept (only the setup with hearth right on 60, only Claude Code alone on 13, p < 0.001). This setup is marked †: it was added after the first results were seen.
+- **Adding hearth (Chrome on) to Claude Code raised correct answers from 224 to 281 of 360.** Only the setup with hearth was right on 69 questions, only Claude Code alone on 12 (p < 0.001, exact sign test). This is the comparison the protocol named before the draw. As hearth only, Chrome on, with hearth as its only web tool, Claude Code answered 297.
+- **Claude Code + hearth†, with hearth's default settings (Chrome off), also helped: 224 to 271 of 360** with Claude Code's own tools kept (only the setup with hearth right on 60, only Claude Code alone on 13, p < 0.001). This setup is marked †: it was added after the first results were seen.
 - **Where hearth made the difference (4 of 12 question groups):** what was said after minute 30 of a long video, from 10 to 29 of 30; product pages on 19 online shops, from 14 to 26 of 60; pages that need JavaScript to show the fact, from 15 to 22 of 30; pages that refuse automated readers, from 11 to 18 of 30.
 - **Claude Code alone mostly came back empty-handed.** On the 69 questions only the hearth setup got right, Claude Code alone gave no answer on 62 and a wrong answer on 7.
 - **No difference measured in the other 8 groups**; Claude Code alone was nominally ahead in 2: a package's recent releases, 28 against 29; pages nobody can read (gone, or behind a login or paywall), 15 against 17.
-- **Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of Claude Code alone.** Leaving out those 52 questions, the questions only one setup got right still split 45 to 11 for Claude Code + hearth and Chrome (p < 0.001) and 57 to 14 for hearth only, with Chrome (p < 0.001).
-- **A second pass, run the same night, held.** On 120 questions (the first 10 of each group), hearth only answered 105 and Claude Code alone 82; the same questions in the first pass gave 103 and 80.
-- **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, with Chrome, cost $0.017 against $0.049 and took 14 s against 22 s, but part of that saving comes from its shorter tool list (Read plus hearth), so the like-for-like figures are the first ones.
+- **Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of Claude Code alone.** Leaving out those 52 questions, the questions only one setup got right still split 45 to 11 for Claude Code + hearth, Chrome on (p < 0.001) and 57 to 14 for hearth only, Chrome on (p < 0.001).
+- **A second pass, run the same night, held.** On 120 questions (the first 10 of each group), hearth only, Chrome on answered 105 and Claude Code alone 82; the same questions in the first pass gave 103 and 80.
+- **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, Chrome on cost $0.017 against $0.049 and took 14 s against 22 s, but part of that saving comes from its shorter tool list (Read plus hearth), so the like-for-like figures are the first ones.
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/benchmark3-groups-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="../assets/benchmark3-groups-light.svg">
-  <img src="../assets/benchmark3-groups-light.svg" width="560" alt="Correct share per question group, Claude Code alone and Claude Code + hearth and Chrome.">
+  <img src="../assets/benchmark3-groups-light.svg" width="560" alt="Correct share per question group, Claude Code alone and Claude Code + hearth, Chrome on.">
 </picture></p>
 
 #### With Claude Code's own tools
@@ -84,29 +85,29 @@ reported in full.
 | Setup | Web tools | Correct of 360 | 95% interval | Only this right / only Claude Code alone right | Where both right: median cost, time, tokens (this / Claude Code alone) |
 |---|---|---:|---|---|---|
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 224 | 57% to 67% | — | — |
-| Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 281 | 73% to 82% | 69 / 12 (p < 0.001) | $0.047 / $0.049, 21 s / 22 s, 158k / 182k |
-| Claude Code + hearth, as installed† | built-in tools kept; hearth added with default settings | 271 | 71% to 79% | 60 / 13 (p < 0.001) | $0.048 / $0.049, 23 s / 22 s, 173k / 181k |
+| Claude Code + hearth, Chrome on | its built-in tools kept, plus hearth with Chrome on | 281 | 73% to 82% | 69 / 12 (p < 0.001) | $0.047 / $0.049, 21 s / 22 s, 158k / 182k |
+| Claude Code + hearth† | its built-in tools kept, plus hearth with its default settings (Chrome off) | 271 | 71% to 79% | 60 / 13 (p < 0.001) | $0.048 / $0.049, 23 s / 22 s, 173k / 181k |
 
 #### One reader each
 
 The same Claude Code with its built-in web tools and shell off, and one reader as its only way to the web.
 
-| Setup | Web tools | Correct of 360 | 95% interval | Only this right / only hearth with Chrome right | Where both right: median cost, time, tokens (this / hearth with Chrome) |
+| Setup | Web tools | Correct of 360 | 95% interval | Only this right / only hearth only, Chrome on right | Where both right: median cost, time, tokens (this / hearth only, Chrome on) |
 |---|---|---:|---|---|---|
-| hearth only, as installed† | hearth with its default settings (Chrome not connected) | 293 | 77% to 85% | 13 / 17 (p = 0.58) | $0.017 / $0.017, 16 s / 13 s, 15k / 15k |
-| hearth only, with Chrome | hearth, which may also read through Chrome | 297 | 78% to 86% | — | — |
+| hearth only† | hearth with its default settings (Chrome off) | 293 | 77% to 85% | 13 / 17 (p = 0.58) | $0.017 / $0.017, 16 s / 13 s, 15k / 15k |
+| hearth only, Chrome on | hearth, which may also read pages through Chrome | 297 | 78% to 86% | — | — |
 | Playwright MCP† | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | 303 | 80% to 88% | 30 / 24 (p = 0.5) | $0.032 / $0.017, 16 s / 14 s, 49k / 15k |
 | Wigolo† | its quick-start setup at its shipped defaults (stealth set to auto) | 187 | 47% to 57% | 7 / 117 (p < 0.001) | $0.119 / $0.016, 34 s / 12 s, 138k / 15k |
-| Crawl4AI (self-hosted)† | its server image with its shipped config | 186 | 47% to 57% | 17 / 128 (p < 0.001) | $0.076 / $0.016, 13 s / 13 s, 47k / 15k |
+| Crawl4AI† | its self-hosted server image with its shipped config | 186 | 47% to 57% | 17 / 128 (p < 0.001) | $0.076 / $0.016, 13 s / 13 s, 47k / 15k |
 | Tavily† | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | 252 | 65% to 75% | 26 / 71 (p < 0.001) | $0.025 / $0.017, 12 s / 13 s, 22k / 15k |
 | PageSift† | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | 189 | 47% to 58% | 9 / 117 (p < 0.001) | $0.039 / $0.016, 9 s / 13 s, 78k / 14k |
 
-- **hearth only, as installed†: 293 of 360, hearth only with Chrome 297** (no difference measured: only hearth right on 17, only hearth only, as installed† on 13, p = 0.58). On shop pages and pages that refuse automated readers: 51 against 58 of 90.
-- **Playwright MCP†: 303 of 360, hearth only with Chrome 297** (no difference measured: only hearth right on 24, only Playwright MCP† on 30, p = 0.5). On shop pages and pages that refuse automated readers: 69 against 58 of 90.
-- **Wigolo†: 187 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 117, only Wigolo† on 7, p < 0.001). On shop pages and pages that refuse automated readers: 25 against 58 of 90.
-- **Crawl4AI (self-hosted)†: 186 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 128, only Crawl4AI (self-hosted)† on 17, p < 0.001). On shop pages and pages that refuse automated readers: 52 against 58 of 90. In 2 of its 360 runs the agent switched on Crawl4AI's per-call stealth option; without those runs it answered 186 of 358.
-- **Tavily†: 252 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 71, only Tavily† on 26, p < 0.001). On shop pages and pages that refuse automated readers: 48 against 58 of 90.
-- **PageSift†: 189 of 360, hearth only with Chrome 297** (hearth only was ahead: only hearth right on 117, only PageSift† on 9, p < 0.001). On shop pages and pages that refuse automated readers: 23 against 58 of 90.
+- **hearth only†: 293 of 360, hearth only, Chrome on 297** (no difference measured: only hearth right on 17, only hearth only† on 13, p = 0.58). On shop pages and pages that refuse automated readers: 51 against 58 of 90.
+- **Playwright MCP†: 303 of 360, hearth only, Chrome on 297** (no difference measured: only hearth right on 24, only Playwright MCP† on 30, p = 0.5). On shop pages and pages that refuse automated readers: 69 against 58 of 90.
+- **Wigolo†: 187 of 360, hearth only, Chrome on 297** (hearth only, Chrome on was ahead: only hearth right on 117, only Wigolo† on 7, p < 0.001). On shop pages and pages that refuse automated readers: 25 against 58 of 90.
+- **Crawl4AI†: 186 of 360, hearth only, Chrome on 297** (hearth only, Chrome on was ahead: only hearth right on 128, only Crawl4AI† on 17, p < 0.001). On shop pages and pages that refuse automated readers: 52 against 58 of 90. In 2 of its 360 runs the agent switched on Crawl4AI's per-call stealth option; without those runs it answered 186 of 358.
+- **Tavily†: 252 of 360, hearth only, Chrome on 297** (hearth only, Chrome on was ahead: only hearth right on 71, only Tavily† on 26, p < 0.001). On shop pages and pages that refuse automated readers: 48 against 58 of 90.
+- **PageSift†: 189 of 360, hearth only, Chrome on 297** (hearth only, Chrome on was ahead: only hearth right on 117, only PageSift† on 9, p < 0.001). On shop pages and pages that refuse automated readers: 23 against 58 of 90.
 
 hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
 
@@ -119,23 +120,38 @@ Grok and Codex: not yet run on all 360 questions; results to come.
 | Setup | Web tools | Graded | Correct | Wrong | No answer | 95% interval |
 |---|---|---:|---:|---:|---:|---|
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 360 | 224 | 19 | 117 | 57.1% to 67.1% |
-| Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 360 | 281 | 18 | 61 | 73.5% to 82.0% |
-| Claude Code + hearth, as installed† | built-in tools kept; hearth added with default settings | 360 | 271 | 19 | 70 | 70.6% to 79.5% |
-| hearth only, as installed† | hearth with its default settings (Chrome not connected) | 360 | 293 | 20 | 47 | 77.0% to 85.1% |
-| hearth only, with Chrome | hearth, which may also read through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
+| Claude Code + hearth, Chrome on | its built-in tools kept, plus hearth with Chrome on | 360 | 281 | 18 | 61 | 73.5% to 82.0% |
+| Claude Code + hearth† | its built-in tools kept, plus hearth with its default settings (Chrome off) | 360 | 271 | 19 | 70 | 70.6% to 79.5% |
+| hearth only† | hearth with its default settings (Chrome off) | 360 | 293 | 20 | 47 | 77.0% to 85.1% |
+| hearth only, Chrome on | hearth, which may also read pages through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
 | Playwright MCP† | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | 360 | 303 | 21 | 36 | 80.0% to 87.6% |
 | Wigolo† | its quick-start setup at its shipped defaults (stealth set to auto) | 360 | 187 | 32 | 141 | 46.8% to 57.1% |
-| Crawl4AI (self-hosted)† | its server image with its shipped config | 360 | 186 | 28 | 146 | 46.5% to 56.8% |
+| Crawl4AI† | its self-hosted server image with its shipped config | 360 | 186 | 28 | 146 | 46.5% to 56.8% |
 | Tavily† | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | 360 | 252 | 32 | 76 | 65.1% to 74.5% |
 | PageSift† | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | 360 | 189 | 24 | 147 | 47.3% to 57.6% |
 
 The first three setups keep Claude Code's own tools; the others keep only its Read tool and one reader.
 
+| Setup | Runs | Median time | Median tokens | Median cost | No token or cost |
+|---|---:|---:|---:|---:|---:|
+| Claude Code alone | 360 | 20.8 s | 151.2k | $0.049 | 4 |
+| Claude Code + hearth, Chrome on | 360 | 18.6 s | 125.8k | $0.043 | 4 |
+| Claude Code + hearth† | 360 | 20.4 s | 122.3k | $0.043 | 3 |
+| hearth only† | 360 | 16.4 s | 18.6k | $0.016 | 1 |
+| hearth only, Chrome on | 360 | 14.5 s | 17.4k | $0.017 | 0 |
+| Playwright MCP† | 360 | 14.1 s | 46.6k | $0.027 | 4 |
+| Wigolo† | 360 | 34.9 s | 109.1k | $0.077 | 6 |
+| Crawl4AI† | 360 | 17.2 s | 57.8k | $0.067 | 1 |
+| Tavily† | 360 | 13.6 s | 23.1k | $0.031 | 0 |
+| PageSift† | 360 | 9.6 s | 107.9k | $0.036 | 0 |
+
+These medians cover every pass-1 run of a setup, right or wrong, so they show what one question typically costs with that setup. The table of questions both arms got right, further down, compares two setups on the same questions only, the ones both answered correctly, so it shows which is cheaper for the same result. A run with no token or cost record is left out of those two medians only; the last column counts them.
+
 † Added, or extended to all 360 questions, after the first results were seen; see the [amendments](../evals/capability/PROTOCOL-3.md).
 
 #### Every question group, against Claude Code alone
 
-| Question group | Questions | Claude Code alone | Claude Code + hearth and Chrome, against alone | Claude Code + hearth, as installed†, against alone | hearth only, as installed†, against alone | hearth only, with Chrome, against alone | Playwright MCP†, against alone | Wigolo†, against alone | Crawl4AI (self-hosted)†, against alone | Tavily†, against alone | PageSift†, against alone |
+| Question group | Questions | Claude Code alone | Claude Code + hearth, Chrome on, against alone | Claude Code + hearth†, against alone | hearth only†, against alone | hearth only, Chrome on, against alone | Playwright MCP†, against alone | Wigolo†, against alone | Crawl4AI†, against alone | Tavily†, against alone | PageSift†, against alone |
 |---|---:|---:|---|---|---|---|---|---|---|---|---|
 | Pages that need JavaScript to show the fact | 30 | 15 | Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | No difference measured (20 and 15 of 30) | Ahead (26 and 15 of 30; 12 to 1, p = 0.0034) | Ahead (26 and 15 of 30; 11 to 0, p < 0.001) | Ahead (23 and 15 of 30; 9 to 1, p = 0.021) | No difference measured (14 and 15 of 30) | No difference measured (19 and 15 of 30) | No difference measured (19 and 15 of 30) | No difference measured (12 and 15 of 30) |
 | A fact past page 50 of a 100+ page PDF | 30 | 21 | No difference measured (27 and 21 of 30) | Ahead (28 and 21 of 30; 7 to 0, p = 0.016) | Ahead (28 and 21 of 30; 7 to 0, p = 0.016) | No difference measured (25 and 21 of 30) | No difference measured (26 and 21 of 30) | Behind (7 and 21 of 30; 3 to 17, p = 0.0026) | Behind (2 and 21 of 30; 0 to 19, p < 0.001) | Ahead (29 and 21 of 30; 9 to 1, p = 0.021) | No difference measured (26 and 21 of 30) |
@@ -157,53 +173,53 @@ The first three setups keep Claude Code's own tools; the others keep only its Re
 
 | First against second | Questions | First right | Second right | Both | Only first | Only second | Neither | Exact sign test |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| Claude Code + hearth and Chrome / Claude Code alone | 360 | 281 | 224 | 212 | 69 | 12 | 67 | p < 0.001 |
-| Claude Code + hearth, as installed† / Claude Code alone | 360 | 271 | 224 | 211 | 60 | 13 | 76 | p < 0.001 |
-| hearth only, as installed† / Claude Code alone | 360 | 293 | 224 | 211 | 82 | 13 | 54 | p < 0.001 |
-| hearth only, with Chrome / Claude Code alone | 360 | 297 | 224 | 209 | 88 | 15 | 48 | p < 0.001 |
+| Claude Code + hearth, Chrome on / Claude Code alone | 360 | 281 | 224 | 212 | 69 | 12 | 67 | p < 0.001 |
+| Claude Code + hearth† / Claude Code alone | 360 | 271 | 224 | 211 | 60 | 13 | 76 | p < 0.001 |
+| hearth only† / Claude Code alone | 360 | 293 | 224 | 211 | 82 | 13 | 54 | p < 0.001 |
+| hearth only, Chrome on / Claude Code alone | 360 | 297 | 224 | 209 | 88 | 15 | 48 | p < 0.001 |
 | Playwright MCP† / Claude Code alone | 360 | 303 | 224 | 211 | 92 | 13 | 44 | p < 0.001 |
 | Wigolo† / Claude Code alone | 360 | 187 | 224 | 145 | 42 | 79 | 94 | p < 0.001 |
-| Crawl4AI (self-hosted)† / Claude Code alone | 360 | 186 | 224 | 139 | 47 | 85 | 89 | p = 0.0012 |
+| Crawl4AI† / Claude Code alone | 360 | 186 | 224 | 139 | 47 | 85 | 89 | p = 0.0012 |
 | Tavily† / Claude Code alone | 360 | 252 | 224 | 177 | 75 | 47 | 61 | p = 0.014 |
 | PageSift† / Claude Code alone | 360 | 189 | 224 | 162 | 27 | 62 | 109 | p < 0.001 |
-| hearth only, with Chrome / Claude Code + hearth and Chrome | 360 | 297 | 281 | 261 | 36 | 20 | 43 | p = 0.044 |
-| hearth only, with Chrome / Claude Code + hearth, as installed† | 360 | 297 | 271 | 253 | 44 | 18 | 45 | p = 0.0013 |
-| hearth only, with Chrome / hearth only, as installed† | 360 | 297 | 293 | 280 | 17 | 13 | 50 | p = 0.58 |
-| hearth only, with Chrome / Playwright MCP† | 360 | 297 | 303 | 273 | 24 | 30 | 33 | p = 0.5 |
-| hearth only, with Chrome / Wigolo† | 360 | 297 | 187 | 180 | 117 | 7 | 56 | p < 0.001 |
-| hearth only, with Chrome / Crawl4AI (self-hosted)† | 360 | 297 | 186 | 169 | 128 | 17 | 46 | p < 0.001 |
-| hearth only, with Chrome / Tavily† | 360 | 297 | 252 | 226 | 71 | 26 | 37 | p < 0.001 |
-| hearth only, with Chrome / PageSift† | 360 | 297 | 189 | 180 | 117 | 9 | 54 | p < 0.001 |
-| hearth only, with Chrome / Claude Code alone, without refused runs | 308 | 257 | 214 | 200 | 57 | 14 | 37 | p < 0.001 |
-| Claude Code + hearth and Chrome / Claude Code alone, without refused runs | 308 | 248 | 214 | 203 | 45 | 11 | 49 | p < 0.001 |
-| hearth only, with Chrome / Claude Code alone, second pass | 120 | 105 | 82 | 77 | 28 | 5 | 10 | p < 0.001 |
-| hearth only, with Chrome / Claude Code alone, same questions, first pass | 120 | 103 | 80 | 75 | 28 | 5 | 12 | p < 0.001 |
+| hearth only, Chrome on / Claude Code + hearth, Chrome on | 360 | 297 | 281 | 261 | 36 | 20 | 43 | p = 0.044 |
+| hearth only, Chrome on / Claude Code + hearth† | 360 | 297 | 271 | 253 | 44 | 18 | 45 | p = 0.0013 |
+| hearth only, Chrome on / hearth only† | 360 | 297 | 293 | 280 | 17 | 13 | 50 | p = 0.58 |
+| hearth only, Chrome on / Playwright MCP† | 360 | 297 | 303 | 273 | 24 | 30 | 33 | p = 0.5 |
+| hearth only, Chrome on / Wigolo† | 360 | 297 | 187 | 180 | 117 | 7 | 56 | p < 0.001 |
+| hearth only, Chrome on / Crawl4AI† | 360 | 297 | 186 | 169 | 128 | 17 | 46 | p < 0.001 |
+| hearth only, Chrome on / Tavily† | 360 | 297 | 252 | 226 | 71 | 26 | 37 | p < 0.001 |
+| hearth only, Chrome on / PageSift† | 360 | 297 | 189 | 180 | 117 | 9 | 54 | p < 0.001 |
+| hearth only, Chrome on / Claude Code alone, without refused runs | 308 | 257 | 214 | 200 | 57 | 14 | 37 | p < 0.001 |
+| Claude Code + hearth, Chrome on / Claude Code alone, without refused runs | 308 | 248 | 214 | 203 | 45 | 11 | 49 | p < 0.001 |
+| hearth only, Chrome on / Claude Code alone, second pass | 120 | 105 | 82 | 77 | 28 | 5 | 10 | p < 0.001 |
+| hearth only, Chrome on / Claude Code alone, same questions, first pass | 120 | 103 | 80 | 75 | 28 | 5 | 12 | p < 0.001 |
 
 #### Cost, time and tokens on questions both arms got right
 
 | First / second | Both right | Median cost | Median time | Median tokens |
 |---|---:|---|---|---|
-| Claude Code + hearth and Chrome / Claude Code alone | 212 | $0.047 / $0.049 | 21 s / 22 s | 158k / 182k |
-| Claude Code + hearth, as installed† / Claude Code alone | 211 | $0.048 / $0.049 | 23 s / 22 s | 173k / 181k |
-| hearth only, as installed† / Claude Code alone | 211 | $0.017 / $0.049 | 18 s / 22 s | 15k / 183k |
-| hearth only, with Chrome / Claude Code alone | 209 | $0.017 / $0.049 | 14 s / 22 s | 15k / 181k |
+| Claude Code + hearth, Chrome on / Claude Code alone | 212 | $0.047 / $0.049 | 21 s / 22 s | 158k / 182k |
+| Claude Code + hearth† / Claude Code alone | 211 | $0.048 / $0.049 | 23 s / 22 s | 173k / 181k |
+| hearth only† / Claude Code alone | 211 | $0.017 / $0.049 | 18 s / 22 s | 15k / 183k |
+| hearth only, Chrome on / Claude Code alone | 209 | $0.017 / $0.049 | 14 s / 22 s | 15k / 181k |
 | Playwright MCP† / Claude Code alone | 211 | $0.029 / $0.049 | 15 s / 22 s | 46k / 183k |
 | Wigolo† / Claude Code alone | 145 | $0.120 / $0.050 | 33 s / 22 s | 146k / 195k |
-| Crawl4AI (self-hosted)† / Claude Code alone | 139 | $0.088 / $0.049 | 15 s / 22 s | 61k / 184k |
+| Crawl4AI† / Claude Code alone | 139 | $0.088 / $0.049 | 15 s / 22 s | 61k / 184k |
 | Tavily† / Claude Code alone | 177 | $0.030 / $0.051 | 13 s / 22 s | 23k / 187k |
 | PageSift† / Claude Code alone | 162 | $0.041 / $0.049 | 9 s / 22 s | 82k / 186k |
-| hearth only, with Chrome / Claude Code + hearth and Chrome | 261 | $0.017 / $0.045 | 14 s / 20 s | 15k / 138k |
-| hearth only, with Chrome / Claude Code + hearth, as installed† | 253 | $0.016 / $0.046 | 13 s / 21 s | 15k / 144k |
-| hearth only, with Chrome / hearth only, as installed† | 280 | $0.017 / $0.017 | 13 s / 16 s | 15k / 15k |
-| hearth only, with Chrome / Playwright MCP† | 273 | $0.017 / $0.032 | 14 s / 16 s | 15k / 49k |
-| hearth only, with Chrome / Wigolo† | 180 | $0.016 / $0.119 | 12 s / 34 s | 15k / 138k |
-| hearth only, with Chrome / Crawl4AI (self-hosted)† | 169 | $0.016 / $0.076 | 13 s / 13 s | 15k / 47k |
-| hearth only, with Chrome / Tavily† | 226 | $0.017 / $0.025 | 13 s / 12 s | 15k / 22k |
-| hearth only, with Chrome / PageSift† | 180 | $0.016 / $0.039 | 13 s / 9 s | 14k / 78k |
+| hearth only, Chrome on / Claude Code + hearth, Chrome on | 261 | $0.017 / $0.045 | 14 s / 20 s | 15k / 138k |
+| hearth only, Chrome on / Claude Code + hearth† | 253 | $0.016 / $0.046 | 13 s / 21 s | 15k / 144k |
+| hearth only, Chrome on / hearth only† | 280 | $0.017 / $0.017 | 13 s / 16 s | 15k / 15k |
+| hearth only, Chrome on / Playwright MCP† | 273 | $0.017 / $0.032 | 14 s / 16 s | 15k / 49k |
+| hearth only, Chrome on / Wigolo† | 180 | $0.016 / $0.119 | 12 s / 34 s | 15k / 138k |
+| hearth only, Chrome on / Crawl4AI† | 169 | $0.016 / $0.076 | 13 s / 13 s | 15k / 47k |
+| hearth only, Chrome on / Tavily† | 226 | $0.017 / $0.025 | 13 s / 12 s | 15k / 22k |
+| hearth only, Chrome on / PageSift† | 180 | $0.016 / $0.039 | 13 s / 9 s | 14k / 78k |
 
 #### Predictions written before the draw
 
-| Question group | Claude Code + hearth and Chrome against alone | hearth only against Wigolo† | hearth only against Playwright MCP† | hearth only against Crawl4AI (self-hosted)† |
+| Question group | Claude Code + hearth, Chrome on against alone | hearth only, Chrome on against Wigolo† | hearth only, Chrome on against Playwright MCP† | hearth only, Chrome on against Crawl4AI† |
 |---|---|---|---|---|
 | Pages that need JavaScript to show the fact | hearth ahead: held. Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | tie: did not hold. Ahead (26 and 14 of 30; 12 to 0, p < 0.001) | hearth ahead: did not hold. No difference measured (26 and 23 of 30) | tie: did not hold. Ahead (26 and 19 of 30; 8 to 1, p = 0.039) |
 | A fact past page 50 of a 100+ page PDF | tie: held. No difference measured (27 and 21 of 30) | tie: did not hold. Ahead (25 and 7 of 30; 19 to 1, p < 0.001) | hearth ahead: did not hold. No difference measured (25 and 26 of 30) | tie: did not hold. Ahead (25 and 2 of 30; 23 to 0, p < 0.001) |
@@ -249,7 +265,7 @@ with a fixed setup. Firecrawl is not measured: its free credits (559) do not cov
    the first, not on a later day, and some of its runs finished before the first-pass run of
    the same question.
 8. A post-results amendment (2026-12-14) runs every reader setup on all 360 questions: hearth
-   only as installed (90 before), Wigolo, Playwright MCP and Crawl4AI (190 before). The 190 cut
+   only (90 before), Wigolo, Playwright MCP and Crawl4AI (190 before). The 190 cut
    was a planning projection made to fit the weekly Claude allowance, which turned out to have
    room; the owner then set every setup on all 360 questions as the definition of done, after
    the first-pass results were seen. The same amendment adds "Claude Code + hearth, as
@@ -285,7 +301,7 @@ unreadable control and named documents gained frozen reserves; shops gained an e
 second pass over the retailer sheet and later passes over retailers that gave a question; DNS
 outages and failed index requests pause instead of rejecting; a vendor rate limit invalidates
 the run. On 2026-12-14: the Crawl4AI harness defect, and the post-results amendment that
-runs every reader setup on all 360 questions and adds hearth as installed, and the one that
+runs every reader setup on all 360 questions and adds Claude Code + hearth with default settings, and the one that
 runs Wigolo and Crawl4AI at their shipped defaults, and the one that adds Tavily and
 PageSift (caveat 8).
 

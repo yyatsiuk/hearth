@@ -268,6 +268,20 @@ def comparison(left_arm: str, right_arm: str, arms: dict[str, dict[str, Grade]])
     return result
 
 
+def per_question(tasks: dict[str, Grade]) -> dict[str, Any]:
+    """Median seconds, tokens and cost per question over every pass-1 run of one setup.
+
+    Unlike the paired medians, these cover all questions, right or wrong. A run that hit the
+    time limit can carry no tokens or cost; it is left out of that median only, and counted.
+    """
+    result: dict[str, Any] = {"runs": len(tasks)}
+    for metric in METRICS:
+        values = [v for g in tasks.values() if (v := getattr(g, metric)) is not None]
+        result[metric] = median(values) if values else None
+        result[f"{metric}_missing"] = len(tasks) - len(values)
+    return result
+
+
 def _stealth(tasks: dict[str, Grade]) -> dict[str, Any]:
     """Rule 9: Crawl4AI's result with and without the runs where the agent turned on stealth."""
     plain = [g for g in tasks.values() if not g.stealth]
@@ -293,6 +307,7 @@ def summarise(
         }
         listing[arm] = {"status": "measured", **tally(tasks.values()), "groups": groups}
         listing[arm]["rows"] = rows
+        listing[arm]["per_question"] = per_question(tasks)
         if arm == STEALTH_ARM:
             listing[arm]["stealth"] = _stealth(tasks)
     summary: dict[str, Any] = {"tasks": TASKS, "rows": ROW_TASKS, "groups": GROUPS}

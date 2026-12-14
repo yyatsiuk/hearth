@@ -8,7 +8,8 @@ which pass its all-pairs colour-blind check in both modes; orange is hearth.
 from html import escape
 from typing import Any, NamedTuple
 
-from evals.capability.b3_names import ARMS, GROUPS, ROWS, setup_name
+from evals.capability.b3_names import ARMS, GROUPS, ONE_READER, ROWS, setup_name
+from evals.capability.b3_words import per_question_text
 
 WIDTH = 560
 INSET = 4
@@ -79,32 +80,67 @@ def colour(theme: Theme, arm: str) -> str:
     return {"alone": theme.alone, "hearth": theme.hearth}.get(ARMS[arm].kind, theme.other)
 
 
+OWN_ORDER = ("cc_default", "cc_hearth_installed", "cc_hearth_added")
+HEADLINE_GROUPS = (
+    ("Claude Code with its own web tools", ""),
+    ("One web tool only", "Claude Code's own web tools and shell off"),
+)
+
+
+def headline_groups(summary: dict[str, Any]) -> list[tuple[tuple[str, str], list[str]]]:
+    arms = summary["arms"]
+    done = [a for a, v in arms.items() if v["status"] == "measured"]
+    own = [a for a in OWN_ORDER if a in done]
+    readers = sorted((a for a in ONE_READER if a in done), key=lambda a: -arms[a]["correct"])
+    return [
+        (head, group) for head, group in zip(HEADLINE_GROUPS, (own, readers), strict=True) if group
+    ]
+
+
 def headline(summary: dict[str, Any], theme: Theme) -> str:
-    """Correct answers out of 360, one bar per measured arm."""
+    """Correct answers out of 360 per measured setup, in two groups, with each setup's medians.
+
+    Sizes are set for the README's 560 px image shown 390 px wide on a phone (about 0.7x).
+    """
     total = int(summary["tasks"])
-    measured = [(a, v) for a, v in summary["arms"].items() if v["status"] == "measured"]
-    span = WIDTH - 2 * INSET - 12
+    span = WIDTH - 2 * INSET - 104
     items: list[str] = []
-    pitch = 46
-    for index, (arm, counts) in enumerate(measured):
-        y = 20 + pitch * index
-        items.append(text(INSET, y, setup_name(arm)))
-        items.append(
-            text(
-                WIDTH - INSET,
-                y,
-                f"{counts['correct']} of {total}",
-                font_weight="650",
-                text_anchor="end",
+    desc = []
+    y = 0
+    for (head, sub), group in headline_groups(summary):
+        y += 24
+        items.append(text(INSET, y, head, size=19, font_weight="650"))
+        if sub:
+            y += 22
+            items.append(text(INSET, y, sub, size=16, fill=theme.muted))
+        y += 12
+        for arm in group:
+            counts = summary["arms"][arm]
+            stats = per_question_text(counts["per_question"])
+            y += 26
+            items.append(text(INSET, y, setup_name(arm), size=18))
+            items.append(
+                bar(INSET, y + 9, span * counts["correct"] / total, 12, colour(theme, arm))
             )
-        )
-        items.append(bar(INSET, y + 8, span * counts["correct"] / total, 12, colour(theme, arm)))
-    base = 20 + pitch * len(measured) - 6
+            items.append(
+                text(
+                    WIDTH - INSET,
+                    y + 21,
+                    f"{counts['correct']} of {total}",
+                    size=17,
+                    font_weight="650",
+                    text_anchor="end",
+                )
+            )
+            items.append(text(INSET, y + 44, stats, size=16, fill=theme.muted))
+            desc.append(f"{setup_name(arm)}: {counts['correct']} of {total} correct, {stats}")
+            y += 50
+        y += 8
     quarter = total // 4
     ticks = [(i / 4, f"{i * quarter}") for i in range(5)]
-    items.extend(axis(theme, base, INSET, span, ticks))
-    desc = ". ".join(f"{setup_name(a)}: {v['correct']} of {total} correct" for a, v in measured)
-    return document(f"Correct answers out of {total}", desc, int(base + 26), theme.ink, items)
+    items.extend(axis(theme, y + 4, INSET, span, ticks))
+    title = f"Correct answers out of {total}, and median time, tokens and cost per question"
+    return document(title, ". ".join(desc) + ".", int(y + 32), theme.ink, items)
 
 
 def by_row(summary: dict[str, Any], theme: Theme, left: str, right: str) -> str:

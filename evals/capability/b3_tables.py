@@ -13,8 +13,10 @@ from evals.capability.b3_names import (
 )
 from evals.capability.b3_words import (
     BASELINE,
+    HEARTH_ONLY,
     PRIMARY,
     median_cells,
+    money,
     p_text,
     row_result,
     verdict,
@@ -136,6 +138,36 @@ def paired_table(summary: dict[str, Any]) -> list[str]:
     return lines
 
 
+PER_QUESTION_NOTE = (
+    "These medians cover every pass-1 run of a setup, right or wrong, so they show what one"
+    " question typically costs with that setup. The table of questions both arms got right,"
+    " further down, compares two setups on the same questions only, the ones both answered"
+    " correctly, so it shows which is cheaper for the same result. A run with no token or cost"
+    " record is left out of those two medians only; the last column counts them."
+)
+
+
+def per_question_table(summary: dict[str, Any]) -> list[str]:
+    """Median time, tokens and cost per question over all of a setup's pass-1 runs."""
+    lines = [
+        _line("Setup", "Runs", "Median time", "Median tokens", "Median cost", "No token or cost"),
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for arm in _measured(summary):
+        stats = summary["arms"][arm]["per_question"]
+        lines.append(
+            _line(
+                setup_name(arm),
+                stats["runs"],
+                f"{stats['seconds']:.1f} s",
+                f"{stats['total_tokens'] / 1000:.1f}k",
+                money(stats["cost_usd"]),
+                max(stats["total_tokens_missing"], stats["cost_usd_missing"]),
+            )
+        )
+    return [*lines, "", PER_QUESTION_NOTE]
+
+
 def cost_table(summary: dict[str, Any]) -> list[str]:
     lines = [
         _line("First / second", "Both right", "Median cost", "Median time", "Median tokens"),
@@ -156,8 +188,8 @@ def _held(predicted_ahead: bool, pair: dict[str, Any]) -> str:
 
 
 def predictions_table(summary: dict[str, Any]) -> list[str]:
-    """PROTOCOL-3's four pre-registered columns: Claude Code + hearth and Chrome against alone,
-    and hearth only (with Chrome) against Wigolo, Playwright MCP and Crawl4AI."""
+    """PROTOCOL-3's four pre-registered columns: Claude Code + hearth, Chrome on against alone,
+    and hearth only, Chrome on against Wigolo, Playwright MCP and Crawl4AI."""
     columns: list[
         tuple[str, str, str]
     ] = []  # (heading, arm whose rows hold the pair, prediction key)
@@ -167,7 +199,7 @@ def predictions_table(summary: dict[str, Any]) -> list[str]:
     rivals = {p["right"]: p for p in summary.get("against_hearth_only", [])}
     for arm in ("cc_wigolo", "cc_playwright", "cc_crawl4ai"):
         if arm in rivals:
-            columns.append((f"hearth only against {setup_name(arm)}", arm, arm))
+            columns.append((f"{setup_name(HEARTH_ONLY)} against {setup_name(arm)}", arm, arm))
     lines = [_line("Question group", *(h for h, _, _ in columns)), "|---|" + "---|" * len(columns)]
     held = total = 0
     for row, label in ROWS.items():
@@ -209,7 +241,7 @@ def results_block(summary: dict[str, Any]) -> str:
         return "Claude Code alone is not measured yet, so no comparison is shown."
     sections = [
         *detail_sections(summary),
-        ("Every setup", arms_table(summary)),
+        ("Every setup", [*arms_table(summary), "", *per_question_table(summary)]),
         ("Every question group, against Claude Code alone", rows_table(summary)),
         ("Paired tests", paired_table(summary)),
         ("Cost, time and tokens on questions both arms got right", cost_table(summary)),

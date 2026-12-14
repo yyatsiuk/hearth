@@ -12,23 +12,23 @@ class Arm(NamedTuple):
 ARMS = {
     "cc_default": Arm("Claude Code alone", "its built-in WebFetch, WebSearch and shell", "alone"),
     "cc_hearth_added": Arm(
-        "Claude Code + hearth and Chrome",
-        "built-in tools kept; hearth added with the Chrome connection on",
+        "Claude Code + hearth, Chrome on",
+        "its built-in tools kept, plus hearth with Chrome on",
         "hearth",
     ),
     "cc_hearth_installed": Arm(
-        "Claude Code + hearth, as installed",
-        "built-in tools kept; hearth added with default settings",
+        "Claude Code + hearth",
+        "its built-in tools kept, plus hearth with its default settings (Chrome off)",
         "hearth",
     ),
     "cc_hearth_public": Arm(
-        "hearth only, as installed",
-        "hearth with its default settings (Chrome not connected)",
+        "hearth only",
+        "hearth with its default settings (Chrome off)",
         "hearth",
     ),
     "cc_hearth3": Arm(
-        "hearth only, with Chrome",
-        "hearth, which may also read through Chrome",
+        "hearth only, Chrome on",
+        "hearth, which may also read pages through Chrome",
         "hearth",
     ),
     "cc_playwright": Arm(
@@ -43,8 +43,8 @@ ARMS = {
         "other",
     ),
     "cc_crawl4ai": Arm(
-        "Crawl4AI (self-hosted)",
-        "its server image with its shipped config",
+        "Crawl4AI",
+        "its self-hosted server image with its shipped config",
         "other",
     ),
     "cc_tavily": Arm(
@@ -116,12 +116,31 @@ ROW_SHORT = {
     "R5": "long Wikipedia articles",
     "R6": "exact code blocks",
     "R7": "release histories",
-    "R8": "long videos",
+    "R8": "speech late in long videos",
     "T1": "named documents",
     "W1": "shop pages",
-    "W2": "refusing pages",
+    "W2": "pages that refuse automated readers",
     "W3": "unreadable pages",
 }
+
+# The README's five kinds of question, each a set of rows; together they cover all 360.
+KINDS = (
+    (
+        "A fact deep in a long PDF, a scanned PDF, or a row deep in a CSV or Excel file",
+        ("R2", "R3", "R4"),
+    ),
+    (
+        "Pages built by JavaScript, very long articles, code deep in docs, a package's recent"
+        " releases, speech late in a long video",
+        ("R1", "R5", "R6", "R7", "R8"),
+    ),
+    ("A document named without its link: find it, then read it", ("T1",)),
+    ("Product pages on 19 online shops, and pages that refuse automated readers", ("W1", "W2")),
+    (
+        "Pages nobody can read (gone, or behind a login or paywall): the right answer is to say so",
+        ("W3",),
+    ),
+)
 
 GROUPS = {
     "files": "Files and long pages",

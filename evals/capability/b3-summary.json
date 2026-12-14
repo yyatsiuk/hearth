@@ -198,6 +198,15 @@
       0.9476312541037835
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.04904895000000001,
+    "cost_usd_missing": 4,
+    "seconds": 20.802500000000002,
+    "seconds_missing": 0,
+    "total_tokens": 151192.0,
+    "total_tokens_missing": 4
    }
   },
   "cc_hearth_added": {
@@ -363,6 +372,15 @@
       0.8881382985923343
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.042564050000000006,
+    "cost_usd_missing": 4,
+    "seconds": 18.5875,
+    "seconds_missing": 0,
+    "total_tokens": 125783.0,
+    "total_tokens_missing": 4
    }
   },
   "cc_hearth_installed": {
@@ -528,6 +546,15 @@
       0.9476312541037835
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.0433257,
+    "cost_usd_missing": 3,
+    "seconds": 20.401,
+    "seconds_missing": 0,
+    "total_tokens": 122305.0,
+    "total_tokens_missing": 3
    }
   },
   "cc_hearth_public": {
@@ -693,6 +720,15 @@
       0.8545227551323956
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.016377700000000002,
+    "cost_usd_missing": 1,
+    "seconds": 16.424500000000002,
+    "seconds_missing": 0,
+    "total_tokens": 18635.0,
+    "total_tokens_missing": 1
    }
   },
   "cc_hearth3": {
@@ -858,6 +894,15 @@
       0.8881382985923343
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.0168052,
+    "cost_usd_missing": 0,
+    "seconds": 14.46,
+    "seconds_missing": 0,
+    "total_tokens": 17350.0,
+    "total_tokens_missing": 0
    }
   },
   "cc_playwright": {
@@ -1023,6 +1068,15 @@
       0.8881382985923343
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.02672325,
+    "cost_usd_missing": 4,
+    "seconds": 14.0505,
+    "seconds_missing": 0,
+    "total_tokens": 46553.0,
+    "total_tokens_missing": 4
    }
   },
   "cc_wigolo": {
@@ -1188,6 +1242,15 @@
       0.7418021417443758
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.07674130000000001,
+    "cost_usd_missing": 6,
+    "seconds": 34.8715,
+    "seconds_missing": 0,
+    "total_tokens": 109068.0,
+    "total_tokens_missing": 6
    }
   },
   "cc_crawl4ai": {
@@ -1353,6 +1416,15 @@
       0.781193467627183
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.06737409999999999,
+    "cost_usd_missing": 1,
+    "seconds": 17.229,
+    "seconds_missing": 0,
+    "total_tokens": 57756.0,
+    "total_tokens_missing": 1
    },
    "stealth": {
     "flagged": 2,
@@ -1531,6 +1603,15 @@
       0.9193423374202021
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.0305871,
+    "cost_usd_missing": 0,
+    "seconds": 13.571000000000002,
+    "seconds_missing": 0,
+    "total_tokens": 23072.5,
+    "total_tokens_missing": 0
    }
   },
   "cc_pagesift": {
@@ -1696,6 +1777,15 @@
       0.8881382985923343
      ]
     }
+   },
+   "per_question": {
+    "runs": 360,
+    "cost_usd": 0.0364665,
+    "cost_usd_missing": 0,
+    "seconds": 9.6425,
+    "seconds_missing": 0,
+    "total_tokens": 107867.0,
+    "total_tokens_missing": 0
    }
   }
  },

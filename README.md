@@ -33,17 +33,30 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 ## Benchmark
 
 <!-- b3-readme:start -->
+We gave Claude Code 360 questions whose answers web tools often miss, and graded every answer. Every setup is the same Claude Code (Claude Sonnet 5.5, at most 5 minutes and 25 turns a question); only its web tools change.
+
+| Kind of question | Questions |
+|---|---:|
+| A fact deep in a long PDF, a scanned PDF, or a row deep in a CSV or Excel file | 80 |
+| Pages built by JavaScript, very long articles, code deep in docs, a package's recent releases, speech late in a long video | 140 |
+| A document named without its link: find it, then read it | 30 |
+| Product pages on 19 online shops, and pages that refuse automated readers | 90 |
+| Pages nobody can read (gone, or behind a login or paywall): the right answer is to say so | 20 |
+
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
-  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360: Claude Code alone 224, Claude Code + hearth and Chrome 281, Claude Code + hearth, as installed† 271, hearth only, as installed† 293, hearth only, with Chrome 297, Playwright MCP† 303, Wigolo† 187, Crawl4AI (self-hosted)† 186, Tavily† 252, PageSift† 189.">
+  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360. Claude Code with its own web tools: Claude Code alone 224, Claude Code + hearth† 271, Claude Code + hearth, Chrome on 281. One web tool only: Playwright MCP† 303, hearth only, Chrome on 297, hearth only† 293, Tavily† 252, PageSift† 189, Wigolo† 187, Crawl4AI† 186.">
 </picture></p>
 
-- **Adding hearth to Claude Code raised correct answers from 224 to 281 of 360** (only the setup with hearth right on 69, only Claude Code alone on 12, p < 0.001). As installed, without Chrome†: 271.
-- **Largest gains:** long videos 10 → 29 of 30, shop pages 14 → 26 of 60, JavaScript pages 15 → 22 of 30, refusing pages 11 → 18 of 30.
-- **Against other readers**, each as Claude Code's only web tool: hearth with Chrome 297 (as installed, without Chrome†: 293); Playwright MCP† 303 (no difference measured) at 1.9× the cost and 3.3× the tokens; Tavily† 252 (hearth ahead, p < 0.001); PageSift† 189 (hearth ahead, p < 0.001); Wigolo† 187 (hearth ahead, p < 0.001); Crawl4AI (self-hosted)† 186 (hearth ahead, p < 0.001).
+**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed out in this test). Time, tokens and cost are medians per question.
 
-360 questions with answers in files, deep in long pages, on JavaScript pages and on pages that refuse automated readers. **Chrome**: hearth may read a page through a signed-out Chrome profile on the same machine (opt-in). † Added, or extended to all 360 questions, after the first results were seen. [Method, every setup, paired tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
+**What it shows**
+- **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings† and 281 with Chrome on, at 122k–126k tokens and $0.043 per question instead of 151k and $0.049.
+- **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 26 of 60, JavaScript pages 15 → 22 of 30, pages that refuse automated readers 11 → 18 of 30.
+- **As the only web tool, hearth (Chrome on) matched Playwright MCP†:** 297 against 303 correct, no measurable difference, with 17k against 47k tokens and $0.017 against $0.027 per question. It was clearly ahead of Tavily† (252), PageSift† (189), Wigolo† (187) and Crawl4AI† (186).
+
+† Added, or run on all 360 questions, after we saw the first results. [Full method, results for each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
 <!-- b3-readme:end -->
 
 ## Quick start

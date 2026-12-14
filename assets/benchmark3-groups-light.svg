@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="560" height="786"
      viewBox="0 0 560 786" role="img" aria-labelledby="title desc">
-  <title id="title">Correct share per question group: Claude Code alone and Claude Code + hearth and Chrome</title>
+  <title id="title">Correct share per question group: Claude Code alone and Claude Code + hearth, Chrome on</title>
   <desc id="desc">Pages that need JavaScript to show the fact: 15 and 22 of 30. A fact past page 50 of a 100+ page PDF: 21 and 27 of 30. Scanned PDFs with no usable text layer: 15 and 19 of 20. A row past 5,000 in a CSV, or a later Excel sheet: 26 and 26 of 30. The last third of a very long Wikipedia article: 30 and 30 of 30. A code block copied exactly from deep in a docs page: 13 and 17 of 20. A package&#x27;s recent releases: 29 and 28 of 30. What was said after minute 30 of a long video: 10 and 29 of 30. A document named without its link: 23 and 24 of 30. Product pages on 19 online shops: 14 and 26 of 60. Pages that refuse automated readers: 11 and 18 of 30. Pages nobody can read (gone, or behind a login or paywall): 17 and 15 of 20</desc>
   <g font-family="system-ui, sans-serif" fill="#24292f">
     <rect x="4.00" y="9" width="12.00" height="12" rx="2" fill="#257de0"/>
     <text x="22" y="20" font-size="14">Claude Code alone</text>
     <rect x="204.00" y="9" width="12.00" height="12" rx="2" fill="#EA580C"/>
-    <text x="222" y="20" font-size="14">Claude Code + hearth and Chrome</text>
+    <text x="222" y="20" font-size="14">Claude Code + hearth, Chrome on</text>
     <text x="4" y="52" font-size="15" font-weight="650">Files and long pages</text>
     <text x="4" y="78" font-size="14">Pages that need JavaScript to show the fact</text>
     <rect x="4.00" y="85" width="239.00" height="9" rx="2" fill="#257de0"/>
