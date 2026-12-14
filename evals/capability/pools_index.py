@@ -102,6 +102,37 @@ DISPLAYED = re.compile(r"Displaying\s+([\d,]+)\s*-\s*([\d,]+)\s+of\s+([\d,]+)")
 NIST_SPECIAL_PUBLICATIONS = "8681"
 
 
+def _nist_records(page: Page, series: str | None) -> list[Candidate]:
+    """One record per URL, as before T1 used the Special Publication listing's names."""
+    records: dict[str, Candidate] = {}
+    for anchor in html.fromstring(page.body).xpath("//a[@href]"):
+        url = urljoin(page.url, anchor.get("href"))
+        parts = urlsplit(url)
+        if (
+            parts.hostname != "www.nist.gov"
+            or not re.fullmatch(r"/publications/[\w-]+/?", parts.path)
+            or parts.path.rstrip("/") == "/publications/search"
+        ):
+            continue
+        records.setdefault(url, Candidate(url, "nist-detail"))
+        if series != NIST_SPECIAL_PUBLICATIONS or records[url].title:
+            continue
+        # A year in the title can be the subject year. Use the listing's publication date.
+        dates = anchor.xpath(
+            'ancestor::article[1]//*[contains(@class, "nist-teaser__date")]//text()'
+        )
+        title = " ".join("".join(anchor.itertext()).split())
+        if title and (year := _year_in(" ".join(dates))):
+            records[url] = Candidate(
+                url,
+                "nist-detail",
+                title=title,
+                publisher="National Institute of Standards and Technology",
+                year=year,
+            )
+    return list(records.values())
+
+
 def displayed_last_page(page: Page) -> int | None:
     """The last zero-based page number implied by a "Displaying 1 - 25 of N" results line."""
     found = DISPLAYED.search(" ".join(html.fromstring(page.body).itertext()))
@@ -567,17 +598,7 @@ class Index:
                 if number == 0
                 else self.source(base + "?" + urlencode(scope | {"page": number}))
             )
-            rows = []
-            for u, _ in links(page):
-                parts = urlsplit(u)
-                if parts.hostname != urlsplit(base).hostname:
-                    continue
-                if (
-                    re.fullmatch(r"/publications/[\w-]+/?", parts.path)
-                    and parts.path.rstrip("/") != "/publications/search"
-                ):
-                    rows.append(Candidate(u, kind + "-detail"))
-            yield from shuffle(rows, rng)
+            yield from shuffle(_nist_records(page, series), rng)
 
     def osti(self, rng: random.Random) -> Iterator[Candidate]:
         # GAO's CDN answers 403 to every automated client, robots.txt included (checked

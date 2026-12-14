@@ -146,6 +146,10 @@ def prior_pages(paths: list[Path]) -> frozenset[bytes]:
     return frozenset(key(url) for url in urls)
 
 
+# Full rows whose failed index lookup pauses the draw, like full R4's catalogue (2026-12-13).
+INDEX_PAUSE_ROWS = frozenset({"R2", "R6", "T1"})
+
+
 def _attempt_cap(row: str) -> int:
     """Benchmark 3 stops a row that cannot fill. Earlier draws keep the long cap."""
     if row == "W2":
@@ -265,11 +269,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         event["pool"] = family
                         candidate = next(stream(name, family), None)
                 except Reject as cause:
-                    if full_r4:
-                        # A failed CKAN lookup closes the generator before yielding a file.
-                        # Logging a rejection here also duplicates the attempt on replay.
+                    if full_r4 or (row in INDEX_PAUSE_ROWS and families == B3[row]):
+                        # A failed index lookup closes the generator before it yields a
+                        # candidate. Logging a rejection here would consume a real candidate
+                        # and duplicate the attempt on replay (PROTOCOL-3, 2026-12-13).
                         raise PoolError(
-                            f"R4 {family} catalogue failed: {cause}; retry with the same seed"
+                            f"{row} {family} catalogue failed: {cause}; retry with the same seed"
                         ) from cause
                     # A refusal while the stream is still producing candidates is that
                     # candidate's rejection. It must not abort the draw.
@@ -348,7 +353,9 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             evidence = bind_name(evidence, candidate)
                             named = document_name(evidence, candidate)
                             names = getattr(source, "frame_names", None)
-                            frame = list(names(url)) if names is not None else []
+                            # Leave out the candidate's own index record. A NIST record's
+                            # captured URL is its linked PDF, not the record (PROTOCOL-3).
+                            frame = list(names(candidate.url)) if names is not None else []
                             if not name_is_unique(named, frame):
                                 raise Reject("document name is not unique")
                         event["qualified"] = True
