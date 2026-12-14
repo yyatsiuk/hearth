@@ -17,6 +17,7 @@ from evals.capability.b3_words import (
     median_cells,
     p_text,
     row_result,
+    stealth_sentence,
     verdict,
 )
 
@@ -219,4 +220,6 @@ def results_block(summary: dict[str, Any]) -> str:
         lines.extend([f"#### {title}", "", *table, ""])
         if title == "Every setup" and any(POST_RESULTS_MARK in line for line in table):
             lines.extend([post_results_note(AMENDMENTS), ""])
+        if title == "Every setup" and stealth_sentence(summary):
+            lines.extend([stealth_sentence(summary), ""])
     return "\n".join(lines).rstrip()

@@ -233,10 +233,26 @@ def reader_finding(summary: dict[str, Any], arm: str) -> str:
         result, "no difference measured"
     )
     refused = pair["groups"]["refused"]
-    return (
+    text = (
         f"**{name}: {pair['right_correct']} of {pair['n']}, hearth only with Chrome"
         f" {pair['left_correct']}** ({lead}: only hearth right on {pair['left_only']}, only"
         f" {name} on {pair['right_only']}, {p_text(pair['p'])}). On pages that refused the"
         f" agent: {refused['right_correct']} against {refused['left_correct']}"
         f" of {refused['n']}."
+    )
+    stealth = stealth_sentence(summary, arm)
+    return f"{text} {stealth}" if stealth else text
+
+
+def stealth_sentence(summary: dict[str, Any], arm: str = "cc_crawl4ai") -> str:
+    """PROTOCOL-3 rule 9: Crawl4AI's result without the runs where the agent turned on stealth."""
+    counts = summary["arms"].get(arm, {})
+    stealth = counts.get("stealth") if counts.get("status") == "measured" else None
+    if not stealth or not stealth["flagged"]:
+        return ""
+    plain = stealth["without_flagged"]
+    return (
+        f"In {stealth['flagged']} of its {counts['graded']} runs the agent switched on"
+        f" Crawl4AI's per-call stealth option; without those runs it answered"
+        f" {plain['correct']} of {plain['graded']}."
     )

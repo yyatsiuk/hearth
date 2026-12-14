@@ -10,7 +10,7 @@ import argparse
 import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import sqrt
 from pathlib import Path
 from statistics import median
@@ -40,6 +40,7 @@ CLAUDE_ARMS = (
     "cc_tavily",
     "cc_pagesift",
 )
+STEALTH_ARM = "cc_crawl4ai"
 DENIAL_PAIRS = ("cc_hearth3", "cc_hearth_added")
 OTHER_HARNESSES = {"grok": ("gk_default", "gk_hearth"), "codex": ("cx_default", "cx_hearth3")}
 GROUPS = {
@@ -62,6 +63,8 @@ class Grade:
     seconds: float | None
     total_tokens: float | None
     hearth_called: bool
+    # The agent turned on Crawl4AI's per-call stealth option in this run (PROTOCOL-3 rule 9).
+    stealth: bool = False
 
     @property
     def correct(self) -> bool:
@@ -112,13 +115,17 @@ def _run_key(record: dict[str, Any]) -> RunKey:
     )
 
 
-def live_runs(root: Path) -> set[RunKey]:
-    """Runs still in runs.jsonl; a quarantined run has moved to runs.quarantined.jsonl."""
-    keys: set[RunKey] = set()
+def live_runs(root: Path) -> dict[RunKey, bool]:
+    """Runs still in runs.jsonl, each with its `crawl4ai_stealth` flag.
+
+    A quarantined run has moved to runs.quarantined.jsonl and is absent here.
+    """
+    keys: dict[RunKey, bool] = {}
     for row in ROW_TASKS:
         path = root / "lanes" / f"batch-{row}" / "runs.jsonl"
         if path.exists():
-            keys.update(_run_key(run) for run in _jsonl(path))
+            for run in _jsonl(path):
+                keys[_run_key(run)] = run.get("crawl4ai_stealth") is True
     return keys
 
 
@@ -137,8 +144,10 @@ def load_grades(root: Path) -> list[Grade]:
             continue
         for record in _jsonl(path):
             kept = grade(record)
-            if kept is None or _run_key(record) not in runs:
+            run = _run_key(record)
+            if kept is None or run not in runs:
                 continue
+            kept = replace(kept, stealth=runs[run])
             key = (kept.id, kept.arm, kept.run_pass)
             if key in seen:
                 raise ValueError(f"two final grades for {key}")
@@ -259,6 +268,12 @@ def comparison(left_arm: str, right_arm: str, arms: dict[str, dict[str, Grade]])
     return result
 
 
+def _stealth(tasks: dict[str, Grade]) -> dict[str, Any]:
+    """Rule 9: Crawl4AI's result with and without the runs where the agent turned on stealth."""
+    plain = [g for g in tasks.values() if not g.stealth]
+    return {"flagged": len(tasks) - len(plain), "without_flagged": tally(plain)}
+
+
 def summarise(
     grades: list[Grade], denials: dict[str, Counter[str]], flags: set[str]
 ) -> dict[str, Any]:
@@ -278,6 +293,8 @@ def summarise(
         }
         listing[arm] = {"status": "measured", **tally(tasks.values()), "groups": groups}
         listing[arm]["rows"] = rows
+        if arm == STEALTH_ARM:
+            listing[arm]["stealth"] = _stealth(tasks)
     summary: dict[str, Any] = {"tasks": TASKS, "rows": ROW_TASKS, "groups": GROUPS}
     summary["arms"] = listing
     summary["other_harnesses"] = _other(grades, flags)
