@@ -200,3 +200,20 @@ def test_hn_video_frames(
     assert [c.kind for c in index.stream(family, random.Random(1))] == ["video"]
     end = int(instant.timestamp())
     assert filters == [f"points>={points},created_at_i>={end - days * 86_400},created_at_i<{end}"]
+
+
+def test_an_empty_cell_on_a_later_sheet_is_judged_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An open.canada.ca workbook's later sheet came back from pandas with two float NaN cells
+    # despite dtype=str; unique_columns then called .strip() on one and stopped the draw
+    # instead of judging the file (2026-12-13).
+    pd = pytest.importorskip("pandas")
+    cells = [["key", "value"]] + [[f"k{i}", float("nan") if i == 3 else f"v{i}"] for i in range(60)]
+    frame = pd.DataFrame(cells, dtype=object)
+    monkeypatch.setattr(pd, "read_excel", lambda *_a, **_k: {"data": frame})
+    blob = workbook([("cover", "visible", [["a", "b"], ["1", "2"]]), ("data", "visible", [])])
+    headers, rows = capture_hard.sheet_tables(blob, ["data"])["data"]
+    assert all(isinstance(cell, str) for row in rows for cell in row)
+    assert rows[3] == ["k3", ""]
+    assert qualify_extreme.qualify.unique_columns(headers, rows) == [0]

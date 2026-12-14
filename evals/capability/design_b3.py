@@ -39,6 +39,9 @@ SCOTUS_RESERVE = "scotus-reserve"
 # was adopted: 86 drawn, none kept, 64 below 100 pages and 12 scanned (2026-12-13).
 OSTI_ORIGINAL = 86
 R2_NEXT = {"osti": OSTI_LONG, "scotus": SCOTUS_RESERVE, SCOTUS_RESERVE: OSTI_LONG}
+# Full R4's and T1's data slots continue from a second national catalogue once data.gov.au's
+# frame is unusable (data_b3.py, PROTOCOL-3 2026-12-13). The journal names the reserve as the pool.
+DATA_RESERVES = {"csv": "csv-reserve", "xlsx": "xlsx-reserve"}
 
 # T1 is drawn from the R2, R4, R5 and original R8 frames. Thirty tasks do not divide by
 # four: the first two frames take eight and the last two take seven.

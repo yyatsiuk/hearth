@@ -18,6 +18,7 @@ from evals.capability import (
     capture,
     capture_hard,
     capture_manual,
+    data_b3,
     long_pdf_b3,
     overlap,
     qualify,
@@ -28,6 +29,7 @@ from evals.capability import (
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.controls_b3 import wall_cause
 from evals.capability.design_b3 import (
+    DATA_RESERVES,
     OSTI_LONG,
     R8_RESERVE,
     SCOTUS_RESERVE,
@@ -96,6 +98,7 @@ _RESERVES: dict[str, Callable[[Index, random.Random, InputFreeze], Iterator[Cand
     W3_RESERVE: walled_b3.reserve,
     OSTI_LONG: long_pdf_b3.osti_long,
     SCOTUS_RESERVE: long_pdf_b3.scotus_reserve,
+    **{name: data_b3.reserve(fmt) for fmt, name in DATA_RESERVES.items()},
 }
 # Families whose index records carry the document name T1 compares.
 _NAMED_FAMILIES = frozenset(
@@ -106,6 +109,7 @@ _NAMED_FAMILIES = frozenset(
         "scotus",
         "csv",
         "xlsx",
+        *DATA_RESERVES.values(),
         "wikipedia",
         "video-long",
         "video",
