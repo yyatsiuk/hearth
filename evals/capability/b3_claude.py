@@ -4,6 +4,13 @@ import json
 import re
 from pathlib import Path
 
+from evals.capability.b3_rivals import (
+    TAVILY_CONFIG,
+    TAVILY_DENIED,
+    TAVILY_KEY,
+    TAVILY_TOOLS,
+    pagesift_server,
+)
 from evals.capability.commands import B3_CC_HEARTH, CC, Pins
 from evals.capability.container_lease import LABEL
 from evals.capability.containers import PROXY, shell_flags
@@ -14,9 +21,12 @@ _PROXY_BYPASS = "capbench-mcp,capbench-crawl4ai"
 
 
 def _image(arm: str, pins: Pins) -> str:
-    image = {"cc_wigolo": pins.wigolo_image, "cc_playwright": pins.playwright_image}.get(
-        arm, pins.image
-    )
+    image = {
+        "cc_wigolo": pins.wigolo_image,
+        "cc_playwright": pins.playwright_image,
+        "cc_tavily": pins.tavily_image,
+        "cc_pagesift": pins.pagesift_image,
+    }.get(arm, pins.image)
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
         raise ValueError("pin the built Docker image by its immutable image ID")
     return image
@@ -32,6 +42,17 @@ def _mcp_flags(arm: str, servers: dict[str, object], pins: Pins) -> list[str]:
             "--mcp-config",
             "/run/secrets/crawl4ai-mcp.json",
         ]
+    if arm == "cc_tavily":
+        if not pins.mcp_config:
+            raise ValueError("Tavily MCP config must be a file")
+        return [
+            "--allowedTools",
+            ",".join(TAVILY_TOOLS),
+            "--disallowedTools",
+            ",".join(TAVILY_DENIED),
+            "--mcp-config",
+            TAVILY_CONFIG,
+        ]
     if not servers:
         return []
     allowed = ",".join(f"mcp__{name}__*" for name in servers)
@@ -45,7 +66,8 @@ def _bridge_url(pins: Pins) -> str:
 
 
 def _servers(arm: str, pins: Pins) -> dict[str, object]:
-    if arm == "cc_default":
+    # Crawl4AI and Tavily take their MCP config from a mounted file instead.
+    if arm in {"cc_default", "cc_crawl4ai", "cc_tavily"}:
         return {}
     if arm in B3_CC_HEARTH:
         return {"hearth": {"type": "http", "url": _bridge_url(pins)}}
@@ -68,12 +90,14 @@ def _servers(arm: str, pins: Pins) -> dict[str, object]:
         }
     if arm == "cc_playwright":
         return {"playwright": {"command": "playwright-mcp", "args": playwright_launch_args()}}
-    if arm == "cc_crawl4ai":
-        return {}
+    if arm == "cc_pagesift":
+        return {"pagesift": pagesift_server()}
     raise ValueError(f"unknown arm {arm}")
 
 
 def _secret_mounts(arm: str, pins: Pins) -> tuple[str, ...]:
+    if arm == "cc_tavily":
+        return _tavily_mounts(pins)
     if arm != "cc_crawl4ai":
         return ()
     if not pins.mcp_env or not pins.mcp_config:
@@ -85,6 +109,20 @@ def _secret_mounts(arm: str, pins: Pins) -> tuple[str, ...]:
         env,
         "--mount",
         f"type=bind,src={config},dst=/run/secrets/crawl4ai-mcp.json,readonly",
+    )
+
+
+def _tavily_mounts(pins: Pins) -> tuple[str, ...]:
+    """The key reaches the server through a read-only 0600 file, never an argument."""
+    if not pins.mcp_env or not pins.mcp_config:
+        raise ValueError("Tavily key must be passed through a 0600 file")
+    key = str(Path(pins.mcp_env).resolve())
+    config = str(Path(pins.mcp_config).resolve())
+    return (
+        "--mount",
+        f"type=bind,src={key},dst={TAVILY_KEY},readonly",
+        "--mount",
+        f"type=bind,src={config},dst={TAVILY_CONFIG},readonly",
     )
 
 

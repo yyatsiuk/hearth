@@ -48,8 +48,10 @@ def arms_for(task: BenchTask, number: int) -> list[str]:
         arms.extend(["cx_default", "cx_hearth3"])
     if task.row.startswith("W"):
         arms = _alternate(arms, task.draw)
-    # Last on every task (PROTOCOL-3, 2026-12-14), so cutting it never moves another arm.
-    return [*arms, "cc_hearth_installed"]
+    # The Tavily and PageSift readers (PROTOCOL-3, 2026-12-14) run on all 360 after every
+    # older arm. cc_hearth_installed stays last on every task (PROTOCOL-3, 2026-12-14), so
+    # cutting it never moves another arm.
+    return [*arms, "cc_tavily", "cc_pagesift", "cc_hearth_installed"]
 
 
 def number_tasks(rows: list[tuple[str, str, str]]) -> list[BenchTask]:

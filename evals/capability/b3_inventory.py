@@ -15,6 +15,8 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "cc_playwright": ("playwright",),
     "cc_playwright_ext": ("playwright",),
     "cc_crawl4ai": ("crawl4ai",),
+    "cc_tavily": ("tavily",),
+    "cc_pagesift": ("pagesift",),
     "gk_default": (),
     "gk_hearth": ("hearth",),
     "cx_default": (),

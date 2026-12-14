@@ -12,6 +12,7 @@ from pathlib import Path
 
 from evals.capability import container_lease
 from evals.capability.b3_home import SEARCH_CONFIG
+from evals.capability.b3_rivals import PAGESIFT_TAG, TAVILY_TAG
 from evals.capability.isolation import OWNER, REPO, machine_policy
 from evals.capability.pin import install
 
@@ -53,13 +54,15 @@ def current_commit(repo: Path) -> str:
 
 
 def pin_images(runtime: Path) -> None:
-    """Resolve the two local builds once, including for runtimes installed before B3 pins."""
+    """Resolve the local builds once, including for runtimes installed before B3 pins."""
     path = runtime / "pin.json"
     pin = json.loads(path.read_bytes())
     container_lease.local_docker()
     for key, tag in (
         ("wigolo_image", "capbench-claude-wigolo:0.3.6"),
         ("playwright_image", "capbench-claude-playwright:0.0.86"),
+        ("tavily_image", TAVILY_TAG),
+        ("pagesift_image", PAGESIFT_TAG),
     ):
         image = container_lease.docker("image", "inspect", tag, "--format", "{{.Id}}")
         if pin.get(key) and pin[key] != image:

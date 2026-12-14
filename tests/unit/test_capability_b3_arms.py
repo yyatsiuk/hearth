@@ -28,6 +28,8 @@ PINS = Pins(
     mcp_token="ef" * 16,
     wigolo_image="sha256:" + "ef" * 32,
     playwright_image="sha256:" + "12" * 32,
+    tavily_image="sha256:" + "34" * 32,
+    pagesift_image="sha256:" + "56" * 32,
     mcp_config="/secrets/crawl4ai-mcp.json",
     mcp_env="/secrets/crawl4ai.env",
 )
@@ -42,7 +44,7 @@ def _argv(arm: str, pins: Pins = PINS, shared: Path | None = None) -> list[str]:
 
 def test_new_names_do_not_replace_benchmark_1():
     assert "cc_hearth" not in B3_ARMS and "cc_shell" not in B3_ARMS
-    assert "cx_hearth" not in B3_ARMS and len(B3_ARMS) == 13
+    assert "cx_hearth" not in B3_ARMS and len(B3_ARMS) == 15
 
 
 @pytest.mark.parametrize("arm", [name for name in B3_ARMS if name.startswith("cc_")])
@@ -91,7 +93,14 @@ def _comparable(argv: list[str]) -> list[str]:
     index = 0
     while index < len(argv):
         arg = argv[index]
-        if arg in {"--allowedTools", "--mcp-config", "--env-file", "--mount", "--tools"}:
+        if arg in {
+            "--allowedTools",
+            "--disallowedTools",
+            "--mcp-config",
+            "--env-file",
+            "--mount",
+            "--tools",
+        }:
             index += 2
             continue
         if arg.startswith(("--env=NO_PROXY=", "--env=no_proxy=")):

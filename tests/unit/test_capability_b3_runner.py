@@ -40,6 +40,8 @@ PINS = Pins(
     mcp_token="secret-token-value",
     wigolo_image="sha256:" + "ef" * 32,
     playwright_image="sha256:" + "12" * 32,
+    tavily_image="sha256:" + "34" * 32,
+    pagesift_image="sha256:" + "56" * 32,
 )
 
 
@@ -49,6 +51,9 @@ def isolated_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CAPBENCH_PACING_DIR", str(tmp_path / "hosts"))
     monkeypatch.delenv("CAPBENCH_CHROME_HOME", raising=False)
     monkeypatch.setattr(b3_locks, "PAUSE", 0)
+    key = tmp_path / "tavily.key"
+    key.write_text("tvly-fixture-not-a-key\n")
+    monkeypatch.setenv("CAPBENCH_TAVILY_KEY_FILE", str(key))
 
 
 def test_restore_removes_a_cache_written_between_hearth_runs(tmp_path: Path) -> None:
@@ -79,6 +84,8 @@ def test_w_draw_alternates_which_browser_arm_goes_first() -> None:
         "cc_wigolo",
         "cc_playwright",
         "cc_crawl4ai",
+        "cc_tavily",
+        "cc_pagesift",
         "cc_hearth_installed",
     ]
 
@@ -276,6 +283,8 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "image": PINS.image,
         "wigolo_image": PINS.wigolo_image,
         "playwright_image": PINS.playwright_image,
+        "tavily_image": PINS.tavily_image,
+        "pagesift_image": PINS.pagesift_image,
     }
     (tmp_path / "pin.json").write_text(json.dumps(pin))
     argv = ["runner", "--runtime", str(tmp_path)]
@@ -300,7 +309,7 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             assert config["search"]["searxng_url"] == "http://127.0.0.1:49123"
             assert config["search"]["min_interval_s"] == 21
             assert (tmp_path / "snapshot/config.toml").read_text() == SEARCH_CONFIG
-        if arm in {"cc_wigolo", "cc_playwright"}:
+        if arm in {"cc_wigolo", "cc_playwright", "cc_tavily", "cc_pagesift"}:
             assert getattr(PINS, arm[3:] + "_image") in argv
         return {"valid": True}
 
@@ -343,6 +352,8 @@ def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
         "cc_crawl4ai",
         "cx_default",
         "cx_hearth3",
+        "cc_tavily",
+        "cc_pagesift",
         "cc_hearth_installed",
     ]
 
@@ -449,7 +460,8 @@ def test_setup_error_is_private_and_does_not_stop_later_arms(
     assert [r["attempt"] for r in journal if r["arm"] == "cc_hearth3"] == [1, 2]
     assert "sensitive" not in str(journal)
     assert all(r["cause"] == "harness" for r in journal)
-    assert read_jsonl(tmp_path / "runs.jsonl")[-1]["arm"] == "cx_hearth3"
+    saved = [row["arm"] for row in read_jsonl(tmp_path / "runs.jsonl")]
+    assert {"cx_hearth3", "cc_pagesift"} <= set(saved)
 
 
 def test_clean_pass_uses_lease_and_checks_grok_before_and_after(

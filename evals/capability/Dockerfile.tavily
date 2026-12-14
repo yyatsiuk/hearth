@@ -1,0 +1,10 @@
+# BASE_IMAGE is the inspected id of capbench-claude, not the mutable tag.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+# The official Tavily MCP server, installed once so no run reaches the npm registry.
+# Its key arrives per run through a mode 0600 env file, never through the image.
+USER root
+RUN npm install -g tavily-mcp@0.2.22 \
+    && tavily-mcp --list-tools >/dev/null \
+    && npm ls -g --all axios
+USER node

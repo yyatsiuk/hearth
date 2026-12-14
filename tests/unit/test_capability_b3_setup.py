@@ -56,6 +56,8 @@ def test_browser_images_are_pinned_by_id_and_reach_the_runner(
     tags = {
         "capbench-claude-wigolo:0.3.6": "sha256:" + "a" * 64,
         "capbench-claude-playwright:0.0.86": "sha256:" + "b" * 64,
+        "capbench-claude-tavily:0.2.22": "sha256:" + "d" * 64,
+        "capbench-claude-pagesift:1.8.1": "sha256:" + "e" * 64,
     }
 
     def inspect(*args: str) -> str:
@@ -69,4 +71,5 @@ def test_browser_images_are_pinned_by_id_and_reach_the_runner(
     b3_setup.pin_images(tmp_path)
     pins = load_pins(tmp_path)
     assert pins.image == pin["image"]
-    assert (pins.wigolo_image, pins.playwright_image) == tuple(tags.values())
+    images = (pins.wigolo_image, pins.playwright_image, pins.tavily_image, pins.pagesift_image)
+    assert images == tuple(tags.values())

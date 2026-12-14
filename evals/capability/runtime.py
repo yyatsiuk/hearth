@@ -274,6 +274,8 @@ def load_pins(runtime: Path) -> Pins:
         pin.get("mode", "live"),
         wigolo_image=pin.get("wigolo_image", ""),
         playwright_image=pin.get("playwright_image", ""),
+        tavily_image=pin.get("tavily_image", ""),
+        pagesift_image=pin.get("pagesift_image", ""),
     )
 
 
