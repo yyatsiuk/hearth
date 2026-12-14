@@ -339,3 +339,14 @@ def test_rows_cut_the_b3_plan_and_nothing_else() -> None:
         sample.rows_of(B3, "R9", "b3")
     with pytest.raises(ValueError, match="benchmark 3 plan only"):
         sample.rows_of(B3_FIRST, "R1", "b3-first")
+
+
+def test_a_task_keeps_its_slot_number_when_slices_finish_out_of_order() -> None:
+    tasks = number_tasks([("T1-17", "T1", "q"), ("T1-01", "T1", "q"), ("T1-24", "T1", "q")])
+    assert [t.index for t in tasks] == [17, 1, 24]
+    assert "cx_default" in arms_for(tasks[1], 1) and "cx_default" not in arms_for(tasks[0], 1)
+
+
+def test_ids_without_an_ordinal_are_numbered_by_position() -> None:
+    tasks = number_tasks([("a", "R1", "q"), ("b", "R1", "q"), ("R2-x", "R2", "q")])
+    assert [t.index for t in tasks] == [1, 2, 1]
