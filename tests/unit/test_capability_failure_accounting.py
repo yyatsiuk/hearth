@@ -7,6 +7,7 @@ import pytest
 from evals.capability.analyze import analyze
 from evals.capability.grade import bind_tasks, grade_runs
 from evals.capability.tasks import Record, read_jsonl, read_tasks, write_jsonl
+from evals.capability.tasks_progress import file_digest
 
 from tests.unit.test_capability_analysis import invented_files
 from tests.unit.test_capability_tasks import never_called
@@ -28,7 +29,7 @@ def test_tagged_no_answers_recount_from_public_grades(tmp_path: Path) -> None:
             cause, tag = failures[key]
             run.update(call_failed=True, failure_cause=cause, failure_tag=tag)
             results, pending = grade_runs(index, [run], never_called, tmp_path)
-            [public[i]] = bind_tasks(results, tasks)
+            [public[i]] = results
             assert not pending
             assert (public[i]["outcome"], public[i]["failure_cause"], public[i]["failure_tag"]) == (
                 "NO ANSWER",
@@ -36,6 +37,7 @@ def test_tagged_no_answers_recount_from_public_grades(tmp_path: Path) -> None:
                 tag,
             )
     write_jsonl(runs, observations)
+    public = bind_tasks(public, tasks, file_digest(runs))
     write_jsonl(grades, public)
     for name, records in (("private", runs), ("public", grades)):
         analyze(
@@ -88,6 +90,7 @@ def test_attempts_are_counted_by_origin_including_legacy_journals(tmp_path: Path
     base = {"task": "A1-01", "arm": "cc_hearth"}
     events: list[Record] = [
         {"step": "vendor", "reason": "claude rate limit", "origin": "runner", "cause": "vendor"},
+        {"step": "client", "reason": "needs review", "origin": "runner", "cause": "unclassified"},
         {"step": "interrupted", "reason": "interrupted before result commit"},
         {"step": "grader", "check": "vendor", "reason": "gpt rate limit"},
         {"step": "adjudicator", "reason": "invalid JSON", "origin": "role", "cause": "harness"},
@@ -98,9 +101,10 @@ def test_attempts_are_counted_by_origin_including_legacy_journals(tmp_path: Path
     analyze(tasks, runs, grades, out, tmp_path / "pin.json", [journal], fixture=True)
     tables = json.loads((out / "summary.json").read_text())["tables"]
     usage = {r["arm"]: r for r in tables["Recorded usage across all passes"]}
-    assert usage["cc_hearth"]["invalid_attempts"] == 2
+    assert usage["cc_hearth"]["invalid_attempts"] == 3
     runner = tables["Runner INVALID attempts by arm and cause (all passes)"]
     assert {r["arm"]: (r["vendor"], r["harness"]) for r in runner}["cc_hearth"] == (1, 1)
+    assert {r["arm"]: r["unclassified"] for r in runner}["cc_hearth"] == 1
     assert tables["Role INVALID attempts by role and cause"] == [
         {"role": "adjudicator", "cause": "harness", "invalid_attempts": 1},
         {"role": "grader", "cause": "vendor", "invalid_attempts": 1},

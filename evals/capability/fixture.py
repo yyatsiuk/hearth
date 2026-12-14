@@ -22,6 +22,7 @@ from evals.capability.refresh import RECHECK, check, reconcile
 from evals.capability.runner import plan
 from evals.capability.sample import PILOT, draw
 from evals.capability.tasks import Record, Task, Tier, read_tasks, write_jsonl
+from evals.capability.tasks_progress import file_digest
 from evals.capability.vendors import SECOND
 
 DAY = date(2001, 4, 5)
@@ -280,7 +281,7 @@ def exercise(out: Path) -> Record:
     # The invented run file plays the part of private transcripts and B5 answers.
     write_jsonl(out / "invented-runs.jsonl", runs)
     grades, queue = grade_runs(read_tasks(out / "verified.jsonl"), runs, models, out)
-    grades = bind_tasks(grades, out / "verified.jsonl")
+    grades = bind_tasks(grades, out / "verified.jsonl", file_digest(out / "invented-runs.jsonl"))
     votes = []
     for case in queue:
         if final_text(case["answer"]) != "The marker is cobalt.":

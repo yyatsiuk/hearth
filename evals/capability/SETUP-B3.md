@@ -7,13 +7,47 @@ image (see `b3_images.py`). Tag the local builds `capbench-claude-wigolo:0.3.6` 
 `uv run python -m evals.capability.b3_setup --images-only` before scoring.
 To run a subset, pass e.g. `--arms cc_default cc_hearth3` to `b3_runner`.
 
-Run `uv run python -m evals.capability.b3_analyze --grades final.jsonl` on the
-adjudicated main grades. Keep the separate W1 price prompts out of this file.
-Each arm's total includes all its first-pass grades. Paired counts use only tasks
-also graded for its default. Add `--exclude-flagged-crawl4ai` for the recount
-without Crawl4AI runs flagged in the transcript. For the full R8 report, add
-`--draw draw.jsonl` with the matching public R8 draw log. The report keeps the
+Keep the separate W1 price prompts out of the main results. With runs and final grades
+from both passes, check completeness and compare the matched first-pass results.
+
+```bash
+uv run python -m evals.capability.b3_manifest --tasks tasks.jsonl --runs runs.jsonl --grades final.jsonl
+uv run python -m evals.capability.b3_analyze --tasks tasks.jsonl --runs runs.jsonl --grades final.jsonl
+```
+
+Before grading, use `b3_manifest --tasks tasks.jsonl --runs runs.jsonl --require` to
+check both passes for exactly one valid run per scheduled task and arm. By default
+the manifest also requires final grades. If any outcome is pending, `grade` saves the
+grades and blind queue and exits 1. Adjudicate that queue before the final check.
+Add `--partial` to the analyzer for a preview or
+`--exclude-flagged-crawl4ai` for the recount without flagged Crawl4AI runs. For the full R8
+report, add `--draw draw.jsonl` with the matching public R8 draw log; the report keeps the
 combined R8 row and gives separate scores for the original and reserve lists.
+
+The manifest rejects runs that share a transcript and checks each grade against the
+SHA-256 of the entire runs file. Regenerate grades after changing that file or when
+using grades that predate the stamp. Use a fresh grade output path if the inputs changed.
+
+## Resuming a pass
+
+Exit 75 means a vendor is unavailable. Repeat the command once service resumes.
+Exit 1 means the pass needs attention, even if another vendor is unavailable.
+For an unclassified failure, `invalid-runs.jsonl` gives the private transcript path
+under `transcripts/invalid/`. A failed Grok check skips Grok while other arms run.
+
+If an older batch has unclassified or invalid rows in `runs.jsonl`, stop the runner
+and set `BATCH` to the directory containing that file. Run
+
+```bash
+uv run python -m evals.capability.b3_runner --batch "$BATCH" --requeue-unclassified
+```
+
+This moves rejected rows from both passes to `runs.quarantined.jsonl` with a
+`quarantine_reason`, atomically replaces `runs.jsonl` with the remaining rows,
+prints the count and exits without calling a vendor. Resume each affected pass with
+its original command. The runner skips completed rows.
+
+## Runtime setup
 
 Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the
 current commit under `~/.hearth-bench/capability/b3/runtime` and writes

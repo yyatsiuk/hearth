@@ -14,7 +14,7 @@ from evals.capability.grade_adjudicator import digest, model_vote, validate_queu
 from evals.capability.grade_model import VERDICTS, Decision, Headings, Sleep, decide
 from evals.capability.grade_rules import fenced_hashes
 from evals.capability.grader_votes import FULL_PANEL, GRADERS, Panel, VoteBook
-from evals.capability.invalid import Checked
+from evals.capability.invalid import Checked, require_classified
 from evals.capability.isolation import OPUS
 from evals.capability.tasks import (
     Invoke,
@@ -66,10 +66,10 @@ def blind_order(queue: list[Record]) -> list[Record]:
     return sorted(queue, key=lambda case: case["review_id"])
 
 
-def bind_tasks(grades: list[Record], tasks: Path) -> list[Record]:
-    """Name the task file each row was graded against; analysis refuses any other file."""
-    stamp = file_digest(tasks)
-    return [row | {"tasks_sha256": stamp} for row in grades]
+def bind_tasks(grades: list[Record], tasks: Path, runs_sha256: str) -> list[Record]:
+    """Bind each verdict to the task file and the runs used for this measurement."""
+    stamps = {"tasks_sha256": file_digest(tasks), "runs_sha256": runs_sha256}
+    return [row | stamps for row in grades]
 
 
 def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
@@ -85,6 +85,7 @@ def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
             raise ValueError(f"task row mismatch {key}")
         if any(type(run[field]) is not bool for field in ("call_failed", "budget_hit")):
             raise ValueError(f"missing call or budget status {key}")
+        require_classified(run)
         validate_client_failure(
             run["call_failed"], run["budget_hit"], run.get("failure_cause"), run.get("failure_tag")
         )
@@ -96,6 +97,12 @@ def _tool_results(run: Record) -> str:
     if not run.get("transcript_path"):
         return ""
     return "\n".join(result_text(event) for event in read_jsonl(Path(run["transcript_path"])))
+
+
+def _grounding(run: Record) -> Record:
+    # Before tool attribution, grounded used a different rule. An explicit null tool is current.
+    grounded = run.get("grounded") if "grounded_tool" in run else None
+    return {"grounded": grounded, "grounded_tool": run.get("grounded_tool")}
 
 
 def grade_runs(
@@ -127,6 +134,7 @@ def grade_runs(
             )
         grade: Record = {
             **{k: run[k] for k in PUBLIC_RUN if k in run},
+            **_grounding(run),
             "outcome": verdict.outcome,
             "script": verdict.script,
             "votes": [vote.model_dump() for vote in verdict.votes],
@@ -298,6 +306,7 @@ def main() -> None:
         if not args.as_of:
             parser.error("--private requires --as-of")
         headings = LiveSource.open(args.private, args.as_of).headings
+    runs_sha256 = file_digest(args.runs)
     tasks, runs = read_tasks(args.tasks), read_jsonl(args.runs)
     _validate_runs(tasks, runs)
 
@@ -312,7 +321,7 @@ def main() -> None:
         "grade_revision": 5,
         "prompt_sha256": grade_model.prompt_digest(NO_TOOLS_PREFIX, grade_model.INSTRUCTION),
         "tasks": file_digest(args.tasks),
-        "runs": file_digest(args.runs),
+        "runs": runs_sha256,
         "pin": file_digest(args.runtime / "pin.json"),
         "headings": file_digest(args.headings) if args.headings else None,
         "private": str(args.private.resolve()) if args.private else None,
@@ -320,11 +329,24 @@ def main() -> None:
         **({"preview_graders": list(vendors)} if panel.preview else {}),
     }
     rows = completed(args.runtime, args.out, identity, runs, measure)
-    results = bind_tasks([row["grade"] for row in rows], args.tasks)
+    # Resumed checkpoints may predate the grounding fields. Reuse the saved verdict.
+    results = bind_tasks(
+        [row["grade"] | _grounding(run) for row, run in zip(rows, runs, strict=True)],
+        args.tasks,
+        runs_sha256,
+    )
     queue = blind_order([review for row in rows for review in row["blind"]])
     write_jsonl(args.queue, queue)
     write_jsonl(args.out, results)
-    print(json.dumps(agreement(results)))
+    summary = agreement(results)
+    print(json.dumps(summary))
+    if summary["pending"]:
+        print(
+            f"{summary['pending']} of {len(runs)} runs still need adjudication. "
+            "Pending grades and the blind queue were saved.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
 
 
 def _agree(first: Record, second: Record) -> bool:

@@ -9,7 +9,7 @@ from evals.capability.b3_inventory import require_connected
 from evals.capability.b3_telemetry import claude_extra, grok_extra, grok_run, require_auto
 from evals.capability.commands import ARMS, B3_ARMS, Pins, grok_approval_label
 from evals.capability.grok import MODEL_LABEL
-from evals.capability.invalid import InvalidRun, client_failure
+from evals.capability.invalid import InvalidRun, client_failure, require_classified
 from evals.capability.inventory import MANIFEST, Data, HearthStartupError, assert_catalog
 from evals.capability.isolation import SONNET
 from evals.capability.playwright_arm import LAUNCH_LABEL
@@ -88,8 +88,14 @@ def _claude(arm: str, events: list[Data], prompt: str) -> Data:
         raise
     if arm in _DOCKER:
         require_auto(events)
-        data.update(claude_extra(events, prompt))
+        data.update(claude_extra(events, prompt, arm=arm))
     return data
+
+
+@dataclass(frozen=True)
+class TranscriptPaths:
+    scored: Path
+    invalid: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +118,7 @@ class Transcript:
     tool_cap: bool = False
     # The MCP servers the agent CLI listed as ready; Grok's stream names none.
     servers: tuple[str, ...] | None = None
+    invalid_path: Path | None = None
 
 
 def _record(item: Transcript) -> Data:
@@ -143,8 +150,9 @@ def _store(path: Path, events: list[Data], raw: str, malformed: bool, nested: li
     dumped = "".join(json.dumps(event) + "\n" for event in events)
     body = dumped if malformed else raw.rstrip() + "\n"
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.write_text(body + "".join(json.dumps(event) + "\n" for event in nested), encoding="utf-8")
+    path.touch(mode=0o600)
     path.chmod(0o600)
+    path.write_text(body + "".join(json.dumps(event) + "\n" for event in nested), encoding="utf-8")
 
 
 def _status(data: Data, budget: bool, startup: str | None, tag: str | None) -> Data:
@@ -168,7 +176,7 @@ def _body(item: Transcript) -> tuple[Data, bool, str | None]:
         item.events,
         item.code,
         budget,
-        stderr=item.stderr if item.vendor not in {"docker", "grok"} or init else "",
+        stderr=item.stderr if item.vendor != "docker" or init else "",
         hearth_server=item.arm == "cx_hearth",
     )
     if not init and tag == "hearth_mcp_start":
@@ -199,6 +207,12 @@ def finish(item: Transcript) -> Data:
     nested = raw_nested if isinstance(raw_nested, list) else []
     if item.vendor == "gpt" and nested:
         _credentials(item.home, "".join(json.dumps(event) for event in nested))
-    _store(item.path, item.events, item.raw, item.malformed, nested)
     scored = _status(data, budget, startup, tag)
+    try:
+        require_classified(scored)
+    except InvalidRun:
+        if item.invalid_path is not None:
+            _store(item.invalid_path, item.events, item.raw, item.malformed, nested)
+        raise
+    _store(item.path, item.events, item.raw, item.malformed, nested)
     return {**scored, "seconds": round(item.seconds, 3), "transcript_path": str(item.path)}

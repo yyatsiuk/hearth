@@ -3,14 +3,16 @@
 import json
 import sys
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import partial
 from pathlib import Path
 
 import pytest
-from evals.capability import b3_canary, b3_runner, containers
+from evals.capability import b3_canary, b3_runner, containers, runtime
 from evals.capability.b3_analyze import split_crawl4ai
+from evals.capability.b3_canary import check as check_canary
 from evals.capability.b3_codex import require_effort
+from evals.capability.b3_finish import TranscriptPaths
 from evals.capability.b3_home import restore_clean, snapshot_clean
 from evals.capability.b3_inventory import require_connected
 from evals.capability.b3_invoke import invoke_capped
@@ -20,11 +22,11 @@ from evals.capability.b3_runner import Job, dry_run, run_task
 from evals.capability.b3_services import Service, arm_services
 from evals.capability.commands import B3_ARMS, Pins, command
 from evals.capability.containers import PROXY
-from evals.capability.invalid import InvalidRun
-from evals.capability.isolation import Session
+from evals.capability.invalid import InvalidRun, client_failure
+from evals.capability.isolation import SONNET, Session
 from evals.capability.mcp_bridge import Endpoint, StdioSpec
 from evals.capability.playwright_arm import profile_directory
-from evals.capability.tasks import read_jsonl
+from evals.capability.tasks import read_jsonl, write_jsonl
 
 PINS = Pins(
     "example-model",
@@ -261,10 +263,16 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
     bench: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     bench.mkdir()
     monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": False, "counts": [1, 0, 0]})
-    b3_runner.main()
+    with pytest.raises(SystemExit) as exc:
+        b3_runner.main()
+    assert exc.value.code == 1
+    errors = capsys.readouterr().err
+    assert "Grok canary" in errors and "Waiting on a vendor" not in errors
+    assert "R1-01 gk_default" in errors and "R1-01 gk_hearth" in errors
     assert [r["stage"] for r in read_jsonl(bench / b3_canary.LOG)] == ["before"]
     assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == [
         "cc_default",
@@ -276,6 +284,74 @@ def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
         "cx_default",
         "cx_hearth3",
     ]
+
+
+def test_failed_preflight_names_only_missing_grok_runs(
+    bench: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.mkdir()
+    (bench / "runs.jsonl").write_text('{"id":"R1-01","arm":"gk_default","pass":1,"valid":true}\n')
+    monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": False, "counts": [None] * 3})
+    sys.argv.extend(["--arms", "gk_default", "gk_hearth"])
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code == 1
+    errors = capsys.readouterr().err
+    assert "R1-01 gk_hearth" in errors and "gk_default" not in errors
+
+
+@pytest.mark.parametrize(
+    ("other", "expected"),
+    [
+        ('{"has_user_rules":false,"rules":[]}', 75),
+        (InvalidRun("vendor", "client failed", cause="harness"), 1),
+        ("{}", 1),
+        ('{"has_user_rules":true,"rules":["x"]}', 1),
+    ],
+)
+def test_only_vendor_canary_failures_allow_waiting(
+    bench: Path, monkeypatch: pytest.MonkeyPatch, other: str | InvalidRun, expected: int
+) -> None:
+    sys.argv.extend(["--arms", "cc_default", "gk_default"])
+    replies = iter([InvalidRun("vendor", "rate limit"), other, InvalidRun("login", "expired")])
+
+    def ask(*_args: object) -> str:
+        reply = next(replies)
+        if isinstance(reply, InvalidRun):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(b3_canary, "check", lambda folder, _: check_canary(folder, ask))
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code == expected
+    assert [row["arm"] for row in read_jsonl(bench / "runs.jsonl")] == ["cc_default"]
+    (check,) = read_jsonl(bench / b3_canary.LOG)
+    assert check["failure_causes"][0] == "vendor"
+
+
+def test_review_takes_precedence_over_vendor_wait_for_this_invocation(
+    bench: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sys.argv.extend(["--arms", "cc_default", "cx_default"])
+    resumed = False
+
+    def measure(arm: str, *_args: object) -> dict[str, object]:
+        if arm == "cc_default":
+            raise InvalidRun("vendor", "rate limit")
+        if not resumed:
+            raise InvalidRun("client", "needs review", cause="unclassified")
+        return {"valid": True}
+
+    monkeypatch.setattr(b3_runner, "run_task", partial(b3_runner.run_task, measure_fn=measure))
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code == 1
+    assert "needs review" in capsys.readouterr().err
+    resumed = True
+    with pytest.raises(SystemExit) as retry:
+        b3_runner.main()
+    assert retry.value.code == 75
 
 
 def test_selected_arms_skip_unneeded_checks_and_keep_schedule_order(
@@ -347,13 +423,13 @@ def test_vendor_limit_blocks_the_vendor_and_never_exhausts(tmp_path: Path) -> No
         calls.append(arm)
         if arm.startswith("cc_"):
             raise InvalidRun("vendor", "claude rate limit", cause="vendor")
-        return {"outcome": "answered"}
+        return {"valid": True}
 
     for _ in range(3):
-        blocked = run_task(
+        state = run_task(
             job, run=lambda *_a: "", measure_fn=measure, stop=lambda _p: None, bridge=_bridge
         )
-        assert blocked == {"cc"}
+        assert state.blocked == {"cc"}
     saved = read_jsonl(job.batch / "runs.jsonl")
     assert {row["arm"] for row in saved} == {"gk_default", "gk_hearth", "cx_default", "cx_hearth3"}
     # One Claude call per invocation, then the vendor waits; nothing Claude is ever published.
@@ -368,11 +444,224 @@ def test_a_finished_run_is_not_run_again(tmp_path: Path) -> None:
 
     def measure(arm: str, *_args: object, **_kwargs: object) -> dict[str, object]:
         calls.append(arm)
-        return {"outcome": "answered"}
+        return {"valid": True}
 
     for _ in range(2):
-        assert not run_task(
+        state = run_task(
             job, run=lambda *_a: "", measure_fn=measure, stop=lambda _p: None, bridge=_bridge
         )
+        assert not state.blocked
     assert calls == ["cc_default", "cc_hearth3", "cc_hearth_added"]
     assert len(read_jsonl(job.batch / "runs.jsonl")) == 3
+
+
+def test_runner_exits_incomplete_after_two_invalid_attempts_and_resumes(
+    bench: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sys.argv.extend(["--arms", "cc_default", "cc_hearth3"])
+    original = b3_runner.run_task
+
+    def measure(arm: str, *_args: object) -> dict[str, object]:
+        if arm == "cc_default":
+            raise InvalidRun("inventory", "missing tool")
+        return {"valid": True}
+
+    monkeypatch.setattr(b3_runner, "run_task", partial(original, measure_fn=measure))
+    with pytest.raises(SystemExit) as exc:
+        b3_runner.main()
+    assert exc.value.code != 0
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == ["cc_hearth3"]
+    assert len(read_jsonl(bench / "invalid-runs.jsonl")) == 2
+    b3_runner.main()
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == ["cc_hearth3", "cc_default"]
+    assert len(read_jsonl(bench / "invalid-runs.jsonl")) == 3
+
+
+def test_weekly_limit_pauses_only_claude_and_reports_all_skipped_tasks(
+    bench: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks = bench.parent / "tasks"
+    tasks.write_text(
+        "".join(
+            json.dumps({"id": task, "row": "R8", "question": ""}) + "\n"
+            for task in ("R8-01", "R8-02")
+        )
+    )
+    sys.argv.extend(["--arms", "cc_default", "cc_hearth3", "cx_default"])
+
+    def measure(arm: str, *_args: object) -> dict[str, object]:
+        if arm.startswith("cc_"):
+            event = {
+                "type": "result",
+                "is_error": True,
+                "api_error_status": 429,
+                "result": "You've hit your weekly limit",
+            }
+            client_failure("docker", [event], 1, False)
+        return {"valid": True}
+
+    monkeypatch.setattr(b3_runner, "run_task", partial(b3_runner.run_task, measure_fn=measure))
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code == 75
+    errors = capsys.readouterr().err
+    for task in ("R8-01", "R8-02"):
+        assert f"{task} cc_default" in errors and f"{task} cc_hearth3" in errors
+    assert "cx_default" not in errors
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == ["cx_default"] * 2
+    (attempt,) = read_jsonl(bench / "invalid-runs.jsonl")
+    assert attempt["cause"] == "vendor"
+
+
+def test_unclassified_attempts_never_become_exhausted_scores(
+    bench: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sys.argv.extend(["--arms", "cc_default"])
+
+    def measure(*_args: object) -> dict[str, object]:
+        return {
+            "valid": True,
+            "call_failed": True,
+            "failure_tag": "unclassified",
+            "failure_cause": "arm",
+        }
+
+    monkeypatch.setattr(b3_runner, "run_task", partial(b3_runner.run_task, measure_fn=measure))
+    for _ in range(4):
+        with pytest.raises(SystemExit) as caught:
+            b3_runner.main()
+        assert caught.value.code != 0
+    assert not (bench / "runs.jsonl").exists()
+    assert {row["cause"] for row in read_jsonl(bench / "invalid-runs.jsonl")} == {"unclassified"}
+
+
+def test_resume_refuses_to_count_an_old_unclassified_score_as_done(
+    bench: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sys.argv.extend(["--arms", "cc_default"])
+    bench.mkdir()
+    bad = {
+        "id": "R1-01",
+        "arm": "cc_default",
+        "pass": 1,
+        "valid": True,
+        "call_failed": True,
+        "failure_tag": "unclassified",
+        "failure_cause": "arm",
+    }
+    saved = bench / "runs.jsonl"
+    saved.write_text(json.dumps(bad))
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code != 0
+    assert "R1-01 cc_default" in capsys.readouterr().err
+    assert read_jsonl(saved) == [bad]
+
+
+def test_requeue_only_quarantines_rejected_runs_and_keeps_prior_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saved = tmp_path / "runs.jsonl"
+    quarantine = tmp_path / "runs.quarantined.jsonl"
+    prior = {"id": "R1-00", "quarantine_reason": "invalid run"}
+    good = {"id": "R1-01", "arm": "cc_default", "pass": 1, "valid": True}
+    unknown = good | {"pass": 2, "call_failed": True, "failure_tag": "unclassified"}
+    bad = good | {"arm": "cc_hearth3", "valid": False}
+    write_jsonl(saved, [good, unknown, bad])
+    write_jsonl(quarantine, [prior])
+    monkeypatch.setattr(sys, "argv", ["runner", "--batch", str(tmp_path), "--requeue-unclassified"])
+    for count in (2, 0):
+        b3_runner.main()
+        assert str(count) in capsys.readouterr().out
+        assert read_jsonl(saved) == [good]
+        assert read_jsonl(quarantine) == [
+            prior,
+            unknown | {"quarantine_reason": "unclassified client failure"},
+            bad | {"quarantine_reason": "invalid run"},
+        ]
+
+
+def test_review_transcripts_survive_retries_separately_from_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = BenchTask("R1-01", "R1", "", 1, 1)
+    job = _job(tmp_path, task)
+    session = Session(tmp_path, tmp_path, job.home, {})
+    monkeypatch.setattr(runtime, "session", lambda _: nullcontext(session))
+    init = {
+        "type": "system",
+        "subtype": "init",
+        "permissionMode": "auto",
+        "model": SONNET,
+        "cwd": "/work",
+        "tools": [],
+        "skills": [],
+        "mcp_servers": [],
+        "plugins": [],
+        "agents": [],
+    }
+    for attempt in (1, 2):
+        events = [init, {"type": "error", "message": f"diagnostic-{attempt}"}]
+        raw = "".join(json.dumps(event) + "\n" for event in events)
+        monkeypatch.setattr(runtime, "invoke", lambda *_, text=raw, **kw: (text, "", 1.0, False, 1))
+        run_task(job, arms=frozenset({"cc_default"}), run=lambda *_: "")
+    rows = read_jsonl(job.batch / "invalid-runs.jsonl")
+    assert [row["cause"] for row in rows] == ["unclassified", "unclassified"]
+    assert "diagnostic" not in json.dumps(rows)
+    transcripts = job.batch / "transcripts"
+    assert not (transcripts / "R1-01-cc_default.jsonl").exists()
+    for attempt, row in enumerate(rows, 1):
+        path = transcripts / "invalid" / f"R1-01-cc_default-pass1-a{attempt}.jsonl"
+        assert row["transcript_path"] == str(path)
+        assert row["attempt"] == attempt
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert read_jsonl(path)[-1]["message"] == f"diagnostic-{attempt}"
+
+
+def test_first_pass_invalid_attempts_do_not_exhaust_the_repeat(tmp_path: Path) -> None:
+    task = BenchTask("R1-01", "R1", "", 1, 1)
+    job = _job(tmp_path, task)
+
+    def fail(*_args: object) -> dict[str, object]:
+        raise InvalidRun("inventory", "missing tool")
+
+    arms = frozenset({"cc_default"})
+    for number in (1, 2):
+        run_task(
+            Job(task, job.runtime, job.home, job.pins, job.batch, job.snapshot, number),
+            arms=arms,
+            measure_fn=fail,
+            run=lambda *_: "",
+        )
+    assert [r["attempt"] for r in read_jsonl(job.batch / "invalid-runs.jsonl")] == [1, 2, 1, 2]
+    assert not (job.batch / "runs.jsonl").exists()
+
+
+def test_repeat_cannot_overwrite_first_pass_evidence(tmp_path: Path) -> None:
+    task = BenchTask("R1-01", "R1", "", 1, 1)
+    job = _job(tmp_path, task)
+
+    def store(
+        _arm: str,
+        _runtime: Path,
+        _home: Path,
+        _pins: Pins,
+        _prompt: str,
+        paths: TranscriptPaths,
+        _shared: object,
+    ) -> dict[str, object]:
+        path = paths.scored
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(str(number))
+        return {"valid": True, "transcript_path": str(path)}
+
+    for number in (1, 2):
+        run_task(
+            Job(task, job.runtime, job.home, job.pins, job.batch, job.snapshot, number),
+            arms=frozenset({"cc_default"}),
+            measure_fn=store,
+            run=lambda *_: "",
+        )
+    runs = read_jsonl(job.batch / "runs.jsonl")
+    assert [Path(row["transcript_path"]).read_text() for row in runs] == ["1", "2"]
