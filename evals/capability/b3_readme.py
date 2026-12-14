@@ -131,6 +131,21 @@ def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
     )
 
 
+def _browser_note(summary: dict[str, Any], pair: dict[str, Any], top: str) -> str:
+    """Playwright drove the shared Chrome profile on the W rows (b3_plan: --extension on W)."""
+    if top != "cc_playwright":
+        return ""
+    files = pair["groups"]["files"]
+    pages = summary["tasks"] - files["n"]
+    name = setup_name(top)
+    return (
+        f" On the {pages} shop, refusing and unreadable pages, {name} drove the same signed-out"
+        " Chrome profile for every page, while hearth used it only as a fallback; on the"
+        f" other {files['n']} questions, where {name} used its own browser, hearth (Chrome on)"
+        f" answered {files['left_correct']} and {name} {files['right_correct']}."
+    )
+
+
 def _group_exceptions(pair: dict[str, Any], hearth_name: str, rival: str) -> str:
     """A question group whose clear result differs from the overall one."""
     overall = verdict(pair)
@@ -187,7 +202,7 @@ def readers_bullet(summary: dict[str, Any]) -> str:
         if names:
             text += f" {words[result]} {_listing(names)}."
     # After the rivals, so "It" above still means hearth.
-    return text + _group_exceptions(pair, hearth_name, name)
+    return text + _group_exceptions(pair, hearth_name, name) + _browser_note(summary, pair, top)
 
 
 def _listing(names: list[str]) -> str:

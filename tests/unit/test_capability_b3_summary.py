@@ -422,6 +422,11 @@ def test_the_readers_bullet_names_a_group_that_goes_the_other_way_and_missing_co
         " ahead of hearth (Chrome on): 10 against 0 of 90." in text
     )
     assert "(Playwright MCP's total leaves out 2 time-outs that logged no cost)" in text
+    assert (
+        "On the 110 shop, refusing and unreadable pages, Playwright MCP drove the same"
+        " signed-out Chrome profile for every page" in text
+    )
+    assert "where Playwright MCP used its own browser, hearth (Chrome on) answered 10 and" in text
 
 
 def test_the_row_cost_sentence_follows_the_data_and_drops_empty_clauses() -> None:
