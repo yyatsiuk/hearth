@@ -435,19 +435,22 @@ def distinct_products(urls: Iterable[str]) -> list[str]:
     """One URL per product, in sorted order. Tracking parameters do not make a new product;
     a product key in the query (sku, pid) does. Home Depot's home page linked one product
     three times with different tracking parameters (pilot 2026-12-12)."""
-    chosen: dict[tuple[str, str, tuple[tuple[str, str], ...]], str] = {}
+    chosen: dict[ProductKey, str] = {}
     for url in sorted(set(urls)):
-        parts = urlsplit(url)
-        keys = tuple(
-            sorted(
-                (k.casefold(), v)
-                for k, v in parse_qsl(parts.query)
-                if k.casefold() in _PRODUCT_KEYS
-            )
-        )
-        host = (parts.hostname or "").removeprefix("www.")
-        chosen.setdefault((host, parts.path.rstrip("/"), keys), url)
+        chosen.setdefault(product_key(url), url)
     return sorted(chosen.values())
+
+
+ProductKey = tuple[str, str, tuple[tuple[str, str], ...]]
+
+
+def product_key(url: str) -> ProductKey:
+    """One product's identity: host without "www.", path, and the product keys in its query."""
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query)
+    keys = tuple(sorted((k.casefold(), v) for k, v in query if k.casefold() in _PRODUCT_KEYS))
+    host = (parts.hostname or "").removeprefix("www.")
+    return host, parts.path.rstrip("/"), keys
 
 
 def _linked_products(category: Callable[[str], list[str]], host: str) -> list[str]:
@@ -533,3 +536,136 @@ def _collected(fetch: Fetch, host: str) -> list[str]:
             depth.setdefault(child, 1)
             pending.append(child)
     return sorted(set(pages))
+
+
+# W1's second cycle (PROTOCOL-3, 2026-12-13). It opens only after the first pass over the sheet
+# ends. In that pass 41 of 51 retailers yielded no product URL: their home and category reads
+# kept the first 80 links, mostly menus, and 13 home reads redirected ("wrong tab"). Most
+# retailers that yielded URLs showed no specification row the first extractor could read.
+SECOND_KIND = "page-wide"
+SECOND_PER_RETAILER = 3
+SECOND_EARLY_LEAVE = 3
+SECOND_TRIES = 12
+# Product paths the first cycle's list missed: Wayfair /pdp/, Nike /t/, O'Reilly /detail/,
+# QVC's .product. pages, Harbor Freight's -12345.html, Crate and Barrel's /s123456.
+_WIDE_PRODUCT_PARTS = ("/pdp/", "/t/", "/detail/", "/details/", ".product.")
+_WIDE_PRODUCT_PATH = re.compile(r"(?:-\d{5,}\.html|/s\d{6,}|/\d{6,})/?$")
+_WIDE_HUB_PARTS = (*_HUB_PARTS, "/cp/", "/cat/", "/catalog", "/dept/", "/sb0/", "/sb1/", "/pl/")
+
+
+@dataclass(frozen=True)
+class SecondRun:
+    """The second cycle's wide category reader, the shared kept count and the used pages."""
+
+    category: Callable[[str], list[str]] | None
+    kept: dict[str, int]
+    # Product URLs the first cycle already drew; read when the cycle opens.
+    used: Callable[[], Iterable[str]] = tuple
+
+
+def wide_product(url: str) -> bool:
+    if looks_like_product(url):
+        return True
+    if not _product_page(url):
+        return False
+    path = urlsplit(url).path.casefold()
+    if any(part in path for part in _NOT_PRODUCT_PARTS) or any(
+        part in path for part in _WIDE_HUB_PARTS
+    ):
+        return False
+    return any(part in path for part in _WIDE_PRODUCT_PARTS) or bool(
+        _WIDE_PRODUCT_PATH.search(path)
+    )
+
+
+def second_candidates(
+    fetch: Fetch,
+    sheet: str,
+    catalog: str,
+    blocked: Callable[[str], bool],
+    rng: random.Random,
+    run: SecondRun,
+) -> Iterator[Candidate]:
+    """Every eligible retailer again in a new seeded order, with pages the first cycle missed.
+
+    A retailer gives at most SECOND_PER_RETAILER more questions, is left after
+    SECOND_EARLY_LEAVE tries with no keep, and takes at most SECOND_TRIES tries.
+    """
+    known = shop_hosts(catalog)
+    retailers = [item for item in parse_retailers(sheet) if not blocked(item.host)]
+    rng.shuffle(retailers)
+    used: set[ProductKey] | None = None
+    state = run.kept
+    for retailer in retailers:
+        if used is None:
+            used = {product_key(url) for url in run.used()}
+        try:
+            urls = second_pages(fetch, retailer.host, run.category, used)
+        except Reject:
+            continue
+        rng.shuffle(urls)
+        start = state["n"]
+        target = start + SECOND_PER_RETAILER
+        for tried, url in enumerate(urls[:SECOND_TRIES]):
+            if tried >= SECOND_EARLY_LEAVE and state["n"] == start:
+                break
+            used.add(product_key(url))
+            yield Candidate(url, SECOND_KIND, retailer.name, catalog=retailer.host in known)
+            if state["n"] >= target:
+                break
+
+
+def second_pages(
+    fetch: Fetch,
+    host: str,
+    category: Callable[[str], list[str]] | None,
+    used: set[ProductKey],
+) -> list[str]:
+    """retailer_pages' order with wider product paths, wide link reads, and no used page."""
+
+    def fresh(urls: Iterable[str]) -> list[str]:
+        return [url for url in distinct_products(urls) if product_key(url) not in used]
+
+    listed = _collected(fetch, host)
+    shaped = fresh(url for url in listed if wide_product(url))
+    if len(shaped) >= 3:
+        return shaped
+    linked = fresh(_wide_linked(category, host)) if category is not None else []
+    if len(linked) >= 3:
+        return linked
+    items = fresh(product_pages(listed))
+    if len(items) >= 3:
+        return items
+    # A retailer the first cycle nearly used up still offers its last fresh pages.
+    for found in (shaped, linked, items):
+        if found:
+            return found
+    raise Reject("no product sitemap")
+
+
+def _wide_linked(category: Callable[[str], list[str]], host: str) -> list[str]:
+    try:
+        home = category(host)
+    except Reject:
+        return []
+    found = {url for url in home if _same_site(url, host) and wide_product(url)}
+    if len(found) < 3:
+        for hub in _wide_hubs(home, host):
+            with contextlib.suppress(Reject):
+                found |= {
+                    url for url in category(hub) if _same_site(url, host) and wide_product(url)
+                }
+    return sorted(found)
+
+
+def _wide_hubs(links: list[str], host: str) -> list[str]:
+    same = sorted(
+        {url for url in links if _same_site(url, host) and _product_page(url)}
+        - {url for url in links if wide_product(url)}
+    )
+    marked = [
+        url
+        for url in same
+        if any(part in urlsplit(url).path.casefold() for part in _WIDE_HUB_PARTS)
+    ]
+    return marked[:_HUBS]
