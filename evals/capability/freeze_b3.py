@@ -10,13 +10,16 @@ from evals.neutral.sample import write_private
 
 
 class InputFreeze:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, *, read_only: bool = False) -> None:
         self.folder = folder
+        self.read_only = read_only
 
     def add(self, name: str, body: bytes) -> str:
         if not name or "/" in name or name.startswith("."):
             raise ValueError("unsafe freeze name")
         digest = hashlib.sha256(body).hexdigest()
+        if self.read_only:
+            return digest
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         write_private(self.folder / name, body)
         record = self.record()

@@ -204,7 +204,7 @@ class LiveSource:
         # 2026-12-12 and the video is replaced from the same seeded stream.
         self.translated_429_rejects = False
         self.r8_duration_first = False
-        self.freeze = InputFreeze(net.root / "freeze")
+        self.freeze = InputFreeze(net.root / "freeze", read_only=net.cache_only)
         self.index.on_archive = self._archive_order
         # W1's refused sitemaps and its home and category page links, kept for the whole draw.
         # A resume re-read them before (2026-12-12): every stalled sitemap waited 150 s again and
@@ -225,9 +225,10 @@ class LiveSource:
         *,
         private_evals: Path | None = None,
         no_manual: bool = False,
+        cache_only: bool = False,
     ) -> "LiveSource":
         rules = Rules.read(overlap.load(private_evals or Path.home() / ".hearth/evals"))
-        return cls(Network(root, rules), as_of, no_manual=no_manual)
+        return cls(Network(root, rules, cache_only=cache_only), as_of, no_manual=no_manual)
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         if family == "shop":
@@ -290,6 +291,8 @@ class LiveSource:
             if isinstance(known, str):
                 raise Reject(known)
             return list(known)
+        if self.net.cache_only:
+            raise PoolError("missing cached shop links for draw replay")
         try:
             view = self.page_view(where if where.startswith("https://") else f"https://{where}/")
             if view.visitor_check:

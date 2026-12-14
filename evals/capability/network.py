@@ -304,11 +304,15 @@ def json_reply(page: Page) -> bool:
 class Network:
     """Save public indexes byte-for-byte privately. Only explicit refresh bypasses replay."""
 
-    def __init__(self, root: Path, rules: Rules, *, clock: Clock = utc_now) -> None:
+    def __init__(
+        self, root: Path, rules: Rules, *, clock: Clock = utc_now, cache_only: bool = False
+    ) -> None:
         self.root = external(root)
         if self.root.is_relative_to((Path.home() / ".hearth").resolve()):
             raise ValueError("choose a separate bench home")
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.cache_only = cache_only
+        if not cache_only:
+            self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.rules = rules
         self.clock = clock
         self.last: dict[str, float] = {}
@@ -411,6 +415,8 @@ class Network:
             meta = path.with_suffix(".json")
             if cache and meta.is_file():
                 page = self._cached(url, path, meta, limit)
+            elif self.cache_only:
+                raise PoolError("missing cached index reply for draw replay")
             else:
                 fetched = self.clock()
                 named = asked | ({"User-Agent": agent} if agent else {})
