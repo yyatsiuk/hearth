@@ -5,13 +5,13 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from evals.capability.b3_home import restore_clean
-from evals.capability.commands import B3_CC_HEARTH, Pins, hearth_stdio
+from evals.capability.b3_home import native_socket, restore_clean
+from evals.capability.commands import B3_CC_HEARTH, CONNECTED_HEARTH, Pins, hearth_stdio
 from evals.capability.crawl4ai import running
 from evals.capability.mcp_bridge import MCP_ALIAS, StdioSpec, relay_plan, serve
 from evals.capability.playwright_arm import extension_argv, extension_env, profile_directory
 
-HEARTH = frozenset({*B3_CC_HEARTH, "cx_hearth3", "gk_hearth"})
+HEARTH = CONNECTED_HEARTH | {"cc_hearth_public"}
 BRIDGE = frozenset({*B3_CC_HEARTH, "cc_playwright_ext"})
 Docker = Callable[..., str]
 
@@ -42,7 +42,7 @@ def lease_of(network: str) -> str:
 
 def _spec(arm: str, runtime: Path, home: Path, local_state: Path | None) -> StdioSpec:
     if arm != "cc_playwright_ext":
-        return hearth_stdio(runtime, home, connected=arm in {"cc_hearth3", "cc_hearth_added"})
+        return hearth_stdio(runtime, home, connected=arm in CONNECTED_HEARTH)
     if local_state is None:
         raise ValueError("Playwright extension needs Chrome Local State")
     argv = extension_argv(profile_directory(local_state))
@@ -72,7 +72,10 @@ def arm_services(
     shared.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ExitStack() as stack:
         if service.arm in HEARTH:
-            restore_clean(service.home, service.snapshot, stop)
+            restore_clean(service.home, service.snapshot, stop, service.pins.searxng_url)
+            if service.arm in CONNECTED_HEARTH:
+                stack.enter_context(native_socket(service.home))
+            stack.callback(stop, service.home)
         current = service.pins
         if service.arm in BRIDGE:
             spec = _spec(service.arm, service.runtime, service.home, service.local_state)

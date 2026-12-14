@@ -2,16 +2,17 @@
 
 import json
 import sys
+import tomllib
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from functools import partial
 from pathlib import Path
 
 import pytest
-from evals.capability import b3_canary, b3_runner, containers
+from evals.capability import b3_canary, b3_locks, b3_runner, containers
 from evals.capability.b3_analyze import split_crawl4ai
 from evals.capability.b3_codex import require_effort
-from evals.capability.b3_home import restore_clean, snapshot_clean
+from evals.capability.b3_home import SEARCH_CONFIG, restore_clean, snapshot_clean
 from evals.capability.b3_inventory import require_connected
 from evals.capability.b3_invoke import invoke_capped
 from evals.capability.b3_plan import BenchTask, arms_for
@@ -35,6 +36,14 @@ PINS = Pins(
     wigolo_image="sha256:" + "ef" * 32,
     playwright_image="sha256:" + "12" * 32,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolated_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CAPBENCH_CHROME_LOCK", str(tmp_path / "chrome.lock"))
+    monkeypatch.setenv("CAPBENCH_PACING_DIR", str(tmp_path / "hosts"))
+    monkeypatch.delenv("CAPBENCH_CHROME_HOME", raising=False)
+    monkeypatch.setattr(b3_locks, "PAUSE", 0)
 
 
 def test_restore_removes_a_cache_written_between_hearth_runs(tmp_path: Path) -> None:
@@ -114,7 +123,7 @@ def test_hearth_service_restores_the_home_and_starts_the_relay(tmp_path: Path, a
     ) as ready:
         assert ready.pins.mcp_url == "http://capbench-mcp:9/mcp"
         assert not (home / "cache.db").exists()
-    assert stopped == [home]
+    assert stopped == [home, home]
     assert any(args[0] == "rm" for args in calls)
 
 
@@ -212,6 +221,7 @@ def test_profile_directory_is_the_cache_key_not_the_display_name(tmp_path: Path)
 def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     batch = tmp_path / "batch"
     (tmp_path / "snapshot").mkdir()
+    (tmp_path / "snapshot/config.toml").write_text(SEARCH_CONFIG)
     (tmp_path / "tasks").write_text('{"id":"R1-01","row":"R1","question":"q"}\n')
     pin = {
         "codex_model": PINS.model,
@@ -225,25 +235,29 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for key in ("home", "tasks", "batch", "snapshot"):
         argv.extend([f"--{key}", str(tmp_path / key)])
     monkeypatch.setattr(sys, "argv", argv)
-    monkeypatch.setattr(b3_runner, "pause_between_runs", lambda: None)
     monkeypatch.setattr(b3_runner, "require_effort", lambda *_: None)
     monkeypatch.setattr(b3_canary, "check", lambda *_: pytest.fail("unexpected Grok check"))
 
     @contextmanager
-    def lease(runtime: Path, pins: dict[str, object], folder: Path) -> Iterator[str]:
+    def lease(runtime: Path, pins: dict[str, object], folder: Path) -> Iterator[tuple[str, str]]:
         assert runtime == tmp_path and pins == pin and folder == batch and batch.is_dir()
-        yield PINS.network
+        yield PINS.network, "http://127.0.0.1:49123"
 
     def measure(
         arm: str, runtime: Path, home: Path, pins: Pins, *args: object
     ) -> dict[str, object]:
         argv = command(arm, runtime, home, pins, "q", tmp_path)
         assert pins.network == PINS.network
+        if "hearth" in arm:
+            config = tomllib.loads((home / "config.toml").read_text())
+            assert config["search"]["searxng_url"] == "http://127.0.0.1:49123"
+            assert config["search"]["min_interval_s"] == 21
+            assert (tmp_path / "snapshot/config.toml").read_text() == SEARCH_CONFIG
         if arm in {"cc_wigolo", "cc_playwright"}:
             assert getattr(PINS, arm[3:] + "_image") in argv
         return {"valid": True}
 
-    monkeypatch.setattr(containers, "pass_services", lease)
+    monkeypatch.setattr(containers, "pass_endpoints", lease)
     monkeypatch.setattr(
         b3_runner,
         "run_task",

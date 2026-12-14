@@ -12,6 +12,7 @@ from pathlib import Path
 
 from evals.capability import b3_canary, containers
 from evals.capability.b3_codex import require_effort
+from evals.capability.b3_locks import attempt_slot
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks, plan
 from evals.capability.b3_services import BRIDGE, Service, arm_services
 from evals.capability.commands import B3_ARMS, PROMPT, Pins, command
@@ -19,8 +20,9 @@ from evals.capability.container_lease import docker
 from evals.capability.invalid import InvalidRun, StopPass, record
 from evals.capability.isolation import CODEX
 from evals.capability.mcp_bridge import serve
-from evals.capability.runner import exhausted, pause_between_runs, stop_own
+from evals.capability.runner import exhausted, stop_own
 from evals.capability.runtime import load_pins, measure
+from evals.capability.tasks import read_jsonl
 
 Measure = Callable[..., dict[str, object]]
 
@@ -120,14 +122,17 @@ def run_arm(
         job.local_state,
     )
     try:
-        if arm.startswith("cx_"):
-            require_effort(job.pins, CODEX)
-        with arm_services(
-            service,
-            run=run,
-            stop=stop or (lambda path: stop_own(job.runtime, path)),
-            bridge=bridge,
-        ) as ready:
+        with (
+            attempt_slot(job.task, arm),
+            arm_services(
+                service,
+                run=run,
+                stop=stop or (lambda path: stop_own(job.runtime, path)),
+                bridge=bridge,
+            ) as ready,
+        ):
+            if arm.startswith("cx_"):
+                require_effort(job.pins, CODEX)
             return measure_fn(
                 arm, job.runtime, job.home, ready.pins, prompt, transcript, ready.shared
             )
@@ -258,13 +263,13 @@ def main() -> None:
     parser.add_argument("--pass", type=int, default=1, dest="pass_number", choices=(1, 2))
     args = parser.parse_args()
     pins = load_pins(args.runtime)
-    rows = [
-        (item["id"], item["row"], item["question"])
-        for item in (
-            json.loads(line) for line in args.tasks.read_text().splitlines() if line.strip()
-        )
+    items = read_jsonl(args.tasks)
+    rows = [(item["id"], item["row"], item["question"]) for item in items]
+    tasks = [
+        replace(task, url=item.get("url", ""))
+        for task, item in zip(number_tasks(rows), items, strict=True)
+        if not args.only or task.id == args.only
     ]
-    tasks = [task for task in number_tasks(rows) if not args.only or task.id == args.only]
     if not tasks:
         parser.error("no matching tasks")
     if args.dry_run:
@@ -290,13 +295,12 @@ def main() -> None:
     if not arms:
         return
     pin = json.loads((args.runtime / "pin.json").read_bytes())
-    with containers.pass_services(args.runtime, pin, args.batch) as network:
-        pins = replace(pins, network=network)
+    with containers.pass_endpoints(args.runtime, pin, args.batch) as (network, url):
+        pins = replace(pins, network=network, searxng_url=url)
         blocked: frozenset[str] = frozenset()
         for task in tasks:
             if arms.isdisjoint(arms_for(task, number)):
                 continue
-            pause_between_runs()
             blocked = run_task(
                 Job(
                     task,
