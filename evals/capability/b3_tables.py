@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from evals.capability.b3_details import detail_sections
 from evals.capability.b3_names import (
     ARMS,
     GROUPS,
@@ -16,7 +17,6 @@ from evals.capability.b3_words import (
     median_cells,
     p_text,
     row_result,
-    stealth_sentence,
     verdict,
 )
 
@@ -208,6 +208,7 @@ def results_block(summary: dict[str, Any]) -> str:
     if BASELINE not in _measured(summary):
         return "Claude Code alone is not measured yet, so no comparison is shown."
     sections = [
+        *detail_sections(summary),
         ("Every setup", arms_table(summary)),
         ("Every question group, against Claude Code alone", rows_table(summary)),
         ("Paired tests", paired_table(summary)),
@@ -220,6 +221,4 @@ def results_block(summary: dict[str, Any]) -> str:
         lines.extend([f"#### {title}", "", *table, ""])
         if title == "Every setup" and any(POST_RESULTS_MARK in line for line in table):
             lines.extend([post_results_note(AMENDMENTS), ""])
-        if title == "Every setup" and stealth_sentence(summary):
-            lines.extend([stealth_sentence(summary), ""])
     return "\n".join(lines).rstrip()
