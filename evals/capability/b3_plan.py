@@ -1,5 +1,6 @@
 """Which benchmark 3 arms run on a task, in draw order."""
 
+import re
 from dataclasses import dataclass
 
 
@@ -59,12 +60,19 @@ def arms_for(task: BenchTask, number: int) -> list[str]:
 
 
 def number_tasks(rows: list[tuple[str, str, str]]) -> list[BenchTask]:
-    """rows are (id, row, question) in draw order. index is 1-based within the row."""
+    """rows are (id, row, question) in draw order. index is 1-based within the row.
+
+    An id of the form ROW-NN keeps NN as its index, so a row drawn by several parts in slices
+    (T1, 2026-12-13) gives each task the arms of its slot whatever order the slices finish in.
+    Every task file drawn before that numbers the same either way: its ids run 1, 2, 3, ...
+    """
     seen: dict[str, int] = {}
     tasks: list[BenchTask] = []
     for draw, (task_id, row, question) in enumerate(rows, start=1):
         seen[row] = seen.get(row, 0) + 1
-        tasks.append(BenchTask(task_id, row, question, draw, seen[row]))
+        ordinal = re.fullmatch(re.escape(row) + r"-(\d+)", task_id)
+        index = int(ordinal.group(1)) if ordinal else seen[row]
+        tasks.append(BenchTask(task_id, row, question, draw, index))
     return tasks
 
 
