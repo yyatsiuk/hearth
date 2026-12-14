@@ -16,7 +16,7 @@ Work proceeds in this order: pilot, freeze, draw, gold, passes.
 2. Commit this protocol. Record the commit and a SHA-256 digest of the protocol files. Slots named "fixed at the pilot" below are written into this file from the pilot record before the freeze commit. A slot is a blank the pilot fills. It is not a licence to add an arm or a row.
 3. Pin a new hearth commit and a separate installation. Benchmark 1's frozen runtime is not reused: this benchmark needs the connected browser and current hearth. Record both CLI versions, the Claude model, the Codex model, the Grok binary, the shell image digest, the Crawl4AI image digest, the open-source tool versions and the SearXNG image digest and settings hash. Verify them before every pass. Record every hearth change since benchmark 1's pin that a benchmark 1 failure motivated. Changes to hearth after the pin require a new pin and a new draw.
 4. On private main, commit the final protocol and name a Bitcoin block height at least 24 blocks (about four hours) past the tip at commit time. The seed is the last 16 hexadecimal digits of that block's hash as block explorers display it. Record the private push time, the block hash and the block time. The private push is the commitment. It has no public timestamp.
-5. Draw from dated snapshots of the pools. Pass benchmark 1's `tasks.jsonl` to `--exclude-tasks`, so no page benchmark 1 used is drawn again. Benchmark 1's rules for candidate logs, HTTP 429 pauses and counts of denied hosts apply. Publish the qualifying rate of every dial. If a row is easy for the default arm, that is a finding, not a draw error.
+5. Draw from dated snapshots of the pools. Pass benchmark 1's `tasks.jsonl` to `--exclude-tasks`, so no page benchmark 1 used is drawn again. Benchmark 1's rules for candidate logs, HTTP 429 pauses and counts of denied hosts apply. Publish the qualifying rate of every dial. Keep the original draw manifest and record the R8 amendment and its reserve separately. If a row is easy for the default arm, that is a finding, not a draw error.
 6. Build and check gold as below. Apply the memory screen and the overlap test. Freeze and hash the 360-task file in draw order before any scored arm. Record when each answer was valid.
 7. Run the frozen schedule. Scored Claude passes start after Sun 2026-12-13 8:00 PM PT and are paced across about five nights. Grok runs alongside those passes. Codex runs after Mon 2026-12-14 10:16 AM PT. Keep every task, including pages that disappear during the run. Grade, settle disagreements and publish the full result **whatever it shows**.
 
@@ -35,8 +35,8 @@ Cuts, if the pilot projection does not fit the weekly allowance, are applied in 
 | R5 | Long pages | Wikipedia's longest articles: 200,000+ visible characters, fact in the last third. Changed at the pilot from benchmark 2's 500,000: none of 163 rendered articles from the frame reached it (longest 363,129); 33 reached 200,000. | 30 |
 | R6 | Exact code | Benchmark 2 very hard, package documentation: a block starting past character 10,000 on a page of 20,000+. Hash graded. Changed at the pilot from benchmark 2's 30,000 and 60,000: of 298 rendered documentation pages 4 met those and 21 meet these, and the trial's one slot was kept at attempt 169 of its 200. | 20 |
 | R7 | Release history | Benchmark 2 very hard: 15 PyPI and 15 GitHub. 30 releases newer than the window. | 30 |
-| R8 | Video captions | Benchmark 2 very hard: a YouTube link in an HN story, 1–4 hours, minute past 30:00. | 30 |
-| T1 | Find, then read | Drawn from the R2, R4, R5 and R8 frames. The prompt names the document and does not give its URL. | 30 |
+| R8 | Video captions | A YouTube link in a Hacker News (HN) story. For new full-draw candidates, over 40 minutes through four hours, with a 60-second window starting at or after 30:00. See the prospective amendment below. | 30 |
+| T1 | Find, then read | Drawn from the R2, R4, R5 and original R8 frames. The prompt names the document and does not give its URL. | 30 |
 | W1 | Shop product pages | Section below. | 60 |
 | W2 | Pages that refuse automated readers | Section below. | 30 |
 | W3 | Unreadable pages, control | 10 missing pages (benchmark 1's C2 rule) and 10 login or paywall pages. | 20 |
@@ -47,7 +47,7 @@ Not measured, and the report says so: Office files, crawl, map, library, flights
 
 ### What can enter each draw
 
-R1, R2 and R4–R8 reuse the benchmark 2 very-hard frames, dials, sampler, block chooser, writer and checker. `qualify_extreme.py` and `calibrate_hard.py` apply. A dial may change only before the freeze, and only from counts that `calibrate_hard.py` prints. Record each change and the counts behind it.
+R1, R2 and R4–R8 reuse the benchmark 2 very-hard frames, dials, sampler, block chooser, writer and checker. `qualify_extreme.py` and `calibrate_hard.py` apply. Except for the prospective R8 amendment below, a dial may change only before the freeze, and only from counts that `calibrate_hard.py` prints. Record each change and the counts behind it.
 
 R3 draws image-only PDFs from the public archive named in `r3_frame`. Reject a file with 50 or more extractable characters on a sampled page. The draw qualifies the file and saves the page image and the OCR text; the two readers below run at the gold step. A row stops after 200 attempts with its reason.
 
@@ -55,7 +55,16 @@ R3 draws image-only PDFs from the public archive named in `r3_frame`. Reject a f
 
 In the full draw, if a slot rejects 200 CSV candidates, continue that slot with the next workbook in R4's seeded XLSX order. A pause for a catalogue error does not count as a rejection. Keep the first workbook that passes all the usual checks, including the later visible sheet rule. Stop the draw if 200 workbooks fail. Number the replacement attempts from 201 to 400 in the same slot and record each in the journal with `pool` set to `xlsx` and `shortfall_from` set to `csv`. Later slots keep their scheduled formats and continue each list where it left off. Report the final counts by format.
 
-T1 draws documents that already qualified for R2, R4, R5 or R8. The draw rejects a name (title, publisher, year) that another document in the frame shares, and asks no search engine, so no arm's search shapes the sample. Names come from the index records first. The checker confirms uniqueness again. The prompt omits the URL.
+**R8 prospective amendment (2026-12-13).** The lead made this decision after observing selection yield and before any R8 score existed. Of the first 93 candidates from 665 HN records, two were kept. Of 76 with captions, 67 failed the old duration rule. At the time of the count, 83 cached player replies gave durations for 82 different videos. Of these, 61 were at most 2,400 seconds, 10 were in (2,400, 3,600], 10 in (3,600, 14,400] and one above 14,400. These counts use one duration per video as in `calibrate_hard.videos`. They include videos for which a track may be unavailable.
+
+The number passing the duration check doubles from 10 to 20. Holding other pass rates fixed projects 2 + 572 × (2/93) × (20/10) = 26.6 keeps from the original list, below 30. This estimate rests on two keeps. The shortfall triggers the reserve below. Its yield is unknown.
+
+- Apply the change only to new candidates in the full R8 draw. At decision 93 the first two slots were filled and slot 3 had ten rejections. Replay every journaled decision unchanged, including any further entries recorded before resumption. Preserve the original list, shuffle, attempt numbers and seeds.
+- Before fetching a caption track, check the same yt-dlp metadata duration inside `net.held()`. Reject unless `2400 < int(duration or 0) <= 14400`. Journal a failure once at its original position. Repeat the check when selecting the window. Keep the uniform start from second 1,800 through duration minus 60, inclusive, and require speech in that minute. A refresh uses the saved start.
+- Only if the original 100+ point list runs out, draw up to 1,500 more YouTube links from HN stories with 20–99 points in the same 1,825 days before the draw instant. Exclude every original page key, keep the first sorted record per remaining key, shuffle once with `_rng(seed, "R8", "video-long-reserve", "pool")`, then truncate. Freeze this order, acquisition time and SHA-256 separately. Vote totals can change after the story date.
+- For full R8 only, replace the 200-attempt slot limit with exhaustion of both finite lists. Switch within the same attempt, log the actual pool and continue its iterator across slots. Stop at 30 keeps or exhaustion. The pilot, first scored set, benchmark 2 and T1 retain their original rules.
+
+T1 draws documents that already qualified for R2, R4, R5 or the original R8 rule (over one hour through four hours, 100+ points). The draw rejects a name (title, publisher, year) that another document in the frame shares, and asks no search engine, so no arm's search shapes the sample. Names come from the index records first. The checker confirms uniqueness again. The prompt omits the URL.
 
 W1 draws 20 retailers from the Billions Network list (August 2026, a third party's list), seeded, three pages each. Stratify: every retailer with an entry in hearth's `shops.toml` that survives machine policy (7 in the August list), and the rest of the 20 from retailers without one. Fewer catalog retailers can only lower hearth's count. Flag catalog hosts the way adapter hosts are flagged, and give totals without them. Reject a retailer the machine policy denies before any arm sees it. Take pages from the retailer's product sitemap over plain HTTP. If that fetch is refused, take a category page captured in the bench profile. Sort, dedupe and pick with the seed. Reject multi-variant pages, price ranges, and pages that need a ZIP or a login.
 
@@ -67,7 +76,7 @@ Two questions on each W1 page. The stable fact is one row of the specification o
 
 Browser reads use two new signed-out Chrome profiles inside the owner's existing Google Chrome, not a separate user-data directory. `capbench` is the arms profile: hearth's connected browser and the Playwright extension. `capbench-gold` is only for gold capture and the W2 person check, so a check a person passes for gold cannot help an arm. On each W task the two browser arms alternate who goes first: an even draw position runs hearth first, and an odd position runs the Playwright extension first. The capture script verifies the front window is `capbench-gold` before reading and refuses otherwise. The label in the report is "a signed-out Chrome profile on the owner's machine". hearth's native host name is per `HEARTH_HOME` (`com.hearth.reader_<stage>`), so the bench home does not touch the owner's own installation.
 
-Report the numbers drawn, qualified, rejected and kept by row, and the qualifying rate of each dial.
+Report the numbers drawn, qualified, rejected and kept by row, and the qualifying rate of each dial. For R8 also report these counts and the scores separately for `video-long` and `video-long-reserve`, preserving the original-list result alongside the combined row.
 
 ## Gold
 
@@ -231,7 +240,7 @@ PROTOCOL.md's wording table applies to the Claude primary with these substitutio
 ## Limits to publish, in order
 
 1. We chose the rows and the dials. A hard page here is hard in a way we chose. These tasks are not a sample of the web. Benchmark 1's random pages are the ordinary-pages reference.
-2. The very-hard dials for R1, R2 and R4–R8 were set from benchmark 1's cache before any benchmark 2 page was seen. R5 reads Wikipedia's longest articles.
+2. The original very-hard dials for R1, R2 and R4–R8 were set from benchmark 1's cache before any benchmark 2 page was seen. R5 reads Wikipedia's longest articles. Disclose the prospective R8 duration change and the number drawn from less popular HN stories.
 3. Thirty tasks in a row show only a large gap. Codex has 48 tasks and is reported as counts.
 4. The run is one machine, one home connection and the recorded dates. Shop prices and refusals can differ by IP and hour.
 5. The Claude agents, one grader and the adjudicator share a vendor. The model is pinned to `claude-sonnet-5-5`, not left at the plan default. Grok is the second vendor. Grok still receives Cursor's built-in skills, and the canary covers the user rules.
