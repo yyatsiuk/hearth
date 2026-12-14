@@ -43,7 +43,16 @@ def request_headers(posting: bool, headers: dict[str, str]) -> list[str]:
 # resolver succeeds. No HTTP request is sent to the resolver.
 _NO_ANSWER = frozenset({7, 28})
 ONLINE_PROBE = ("1.1.1.1", 443)
+# A name that always resolves when DNS works. If it fails too, DNS is down, not the candidate.
+DNS_PROBE = "one.one.one.one"
 CONNECT_TIMEOUT_S = 10.0
+
+
+def resolves(name: str) -> bool:
+    try:
+        return bool(socket.getaddrinfo(name, 443))
+    except OSError:
+        return False
 
 
 def reachable(ip: str, port: int) -> bool:
@@ -511,6 +520,9 @@ class Network:
         try:
             addresses = sorted({str(a[4][0]) for a in socket.getaddrinfo(host, port)})
         except OSError:
+            if not resolves(DNS_PROBE):
+                # 2026-12-13: a DNS outage journaled hundreds of instant rejections (PROTOCOL-3).
+                raise PoolError("DNS unavailable; retry with the same seed") from None
             raise Reject("unresolved address") from None
         if not addresses or any(not ipaddress.ip_address(a).is_global for a in addresses):
             raise Reject("nonpublic address")

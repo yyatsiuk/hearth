@@ -492,3 +492,29 @@ def test_the_b3_rule_rejects_after_two_pauses_three_minutes_apart(tmp_path: Path
     assert pauses.exhausted(event, "page answered HTTP 429")
     assert pauses.reason == "download kept failing for 3 minutes"
     assert DownloadPauses(tmp_path / "other.jsonl").reason == KEPT_FAILING
+
+
+def test_a_dns_outage_pauses_the_draw_instead_of_rejecting_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_dns(*_args: Any, **_kwargs: Any) -> list[Any]:
+        raise OSError("nodename nor servname provided")
+
+    monkeypatch.setattr(network.socket, "getaddrinfo", no_dns)
+    net = Network(tmp_path, Rules((), frozenset()))
+    with pytest.raises(PoolError, match="DNS unavailable"):
+        net.get("https://gone.example/page", cache=False)
+
+
+def test_a_name_that_alone_fails_to_resolve_is_still_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def only_probe(host: str, *_args: Any, **_kwargs: Any) -> list[Any]:
+        if host == network.DNS_PROBE:
+            return [(0, 0, 0, "", ("1.1.1.1", 443))]
+        raise OSError("nodename nor servname provided")
+
+    monkeypatch.setattr(network.socket, "getaddrinfo", only_probe)
+    net = Network(tmp_path, Rules((), frozenset()))
+    with pytest.raises(Reject, match="unresolved address"):
+        net.get("https://gone.example/page", cache=False)
