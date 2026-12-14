@@ -9,12 +9,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cached_property
+from time import sleep
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 from defusedxml.ElementTree import fromstring
 from evals.capability.controls_b3 import frame_family, wall_article
-from evals.capability.network import Network, Page, PoolError
+from evals.capability.network import DownloadFailed, Network, Page, PoolError, Reject
 from evals.capability.qualify_extreme import VIDEO_FRAMES
 from evals.capability.scanned_b3 import scanned_candidates
 from lxml import html
@@ -206,6 +207,18 @@ def _decided_year(cell: str) -> str:
         return ""
 
 
+# Seconds before the second and third tries of an index request. data.gov.au timed out at 60 s
+# and answered in under a second on the next two requests (2026-12-13); every such timeout
+# paused the R4 draw for five minutes.
+INDEX_RETRY_WAITS = (10.0, 30.0)
+
+
+def _transient(error: Exception) -> bool:
+    if isinstance(error, DownloadFailed):
+        return True
+    return isinstance(error, Reject) and str(error).startswith("transfer failed while online")
+
+
 class Index:
     def __init__(self, net: Network, as_of: date | datetime) -> None:
         self.net = net
@@ -219,11 +232,21 @@ class Index:
 
     def source(self, url: str, *, expect_json: bool = False) -> Page:
         # A refused index reply stops the draw, so it is never cached: the resume asks again.
-        with self.net.held():
-            page = self.net.get(url, expect_json=expect_json)
-            if page.status != 200:
-                raise PoolError(f"index returned HTTP {page.status}; retry with the same seed")
-        return page
+        # A timed-out or failed transfer is asked twice more first (PROTOCOL-3, 2026-12-13).
+        for wait in (*INDEX_RETRY_WAITS, None):
+            try:
+                with self.net.held():
+                    page = self.net.get(url, expect_json=expect_json)
+                    if page.status != 200:
+                        raise PoolError(
+                            f"index returned HTTP {page.status}; retry with the same seed"
+                        )
+                return page
+            except (DownloadFailed, Reject) as error:
+                if wait is None or not _transient(error):
+                    raise
+                sleep(wait)
+        raise AssertionError("unreachable")
 
     def api(self, url: str, **query: Any) -> Any:
         return self.source(url + ("?" + urlencode(query) if query else "")).json()
