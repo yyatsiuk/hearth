@@ -73,7 +73,7 @@ reported in full.
 - **Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of Claude Code alone.** Leaving out those 52 questions, the questions only one setup got right still split 45 to 11 for Claude Code + hearth, Chrome on (p < 0.001) and 57 to 14 for hearth only, Chrome on (p < 0.001).
 - **A second pass, run the same night, held.** On 120 questions (the first 10 of each group), hearth only, Chrome on answered 105 and Claude Code alone 82; the same questions in the first pass gave 103 and 80.
 - **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, Chrome on cost $0.017 against $0.049 and took 14 s against 22 s, but part of that saving comes from its shorter tool list (Read plus hearth), so the like-for-like figures are the first ones.
-- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (3.6×), long videos (6.5×), find, then read (2.7×) and unreadable pages (2.1×); on the other kinds the two cost about the same, and hearth cost more on package releases (4.3×). Figures compare the typical cost per question of each kind.
+- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (3.6×), long videos (6.5×), find, then read (2.7×) and unreadable pages (2.1×), and hearth cost more on package releases (4.3×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/benchmark3-groups-dark.svg">

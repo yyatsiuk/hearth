@@ -57,17 +57,15 @@ def cost_rows_finding(summary: dict[str, Any]) -> str:
     clauses = []
     if rival_more:
         clauses.append(f"{rival} cost more on {_rows(rival_more, ratios)}")
-    if same:
-        clauses.append("on the other kinds the two cost about the same")
     if hearth_more:
         inverse = {r: 1 / x for r, x in ratios.items()}
         clauses.append(f"hearth cost more on {_rows(hearth_more, inverse)}")
-    if not rival_more and not hearth_more:
-        body = "the two cost about the same on every kind"
-    elif len(clauses) == 3:
-        body = f"{clauses[0]}; {clauses[1]}, and {clauses[2]}"
+    under = f"the gap was under {FACTOR:.0f}{TIMES}"
+    if not clauses:
+        body = f"{under} on every kind"
     else:
-        body = "; ".join(clauses)
+        # "About the same" overstated a 1.6x gap; say what the threshold says.
+        body = ", and ".join(clauses) + (f"; on the remaining kinds {under}" if same else "")
     if body.startswith(("the ", "on ")):  # keep "hearth" lower case, as the product writes it
         body = body[0].upper() + body[1:]
     return (

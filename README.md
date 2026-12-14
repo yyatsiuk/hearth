@@ -55,7 +55,7 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 - **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings and 281 with Chrome on, costing $0.043 per question instead of $0.049, and $17.94 / $17.58 instead of $19.99 for all 360 questions.
 - **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 26 of 60, JavaScript pages 15 → 22 of 30, pages that refuse automated readers 11 → 18 of 30.
 - **As the only web tool, hearth (Chrome on) matched Playwright MCP:** 297 against 303 correct, no measurable difference, while a typical question cost $0.017 against $0.027 and held 8k against 14k tokens of context; all 360 questions cost $12.70 against $15.51. It was clearly ahead of Tavily (252), PageSift (189), Wigolo (187) and Crawl4AI (186).
-- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (3.6×), long videos (6.5×), find, then read (2.7×) and unreadable pages (2.1×); on the other kinds the two cost about the same, and hearth cost more on package releases (4.3×). Figures compare the typical cost per question of each kind.
+- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (3.6×), long videos (6.5×), find, then read (2.7×) and unreadable pages (2.1×), and hearth cost more on package releases (4.3×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
 
 [Full method, results for each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
 <!-- b3-readme:end -->
@@ -97,12 +97,13 @@ hearth scrape https://example.org   # try a read
 
 ```text
 $ hearth changes pypi:fastapi --since 2026-10-01
-Changes: fastapi (PyPI) · current 0.165.0, released 2026-11-18
-Releases since 2026-10-01: 51 · with GitHub release notes: 51 · notes shown here: 14
---- release notes (untrusted; token=873cd91c…) ---
-## 0.165.0 · 2026-11-18
-### Features
-* ✨ Add configurable form parsing limits. …
+Changes: fastapi (PyPI) · current 0.168.1, released 2026-12-14
+Releases since 2026-10-01: 57 · with GitHub release notes: 57 · notes shown here: 16
+--- release notes (untrusted; token=a6d31639…) ---
+## 0.168.1 · 2026-12-14
+> FastAPI includes an official skill that helps coding agents use new features and recommended patterns …
+### Docs
+* 📝 Add an upgrade guide to the FastAPI skill. …
 ```
 
 ## How it works

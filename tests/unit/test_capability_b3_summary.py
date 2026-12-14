@@ -411,17 +411,17 @@ def _row_costs(hearth: dict[str, float], playwright: dict[str, float]) -> dict[s
 def test_the_row_cost_sentence_follows_the_data_and_drops_empty_clauses() -> None:
     both = b3_row_cost.cost_rows_finding(_row_costs({"R7": 4.0}, {"R2": 3.0}))
     assert both == (
-        "**Where the cost differs:** Playwright cost more on long PDFs (3.0\u00d7); on the other"
-        " kinds the two cost about the same, and hearth cost more on package releases"
-        " (4.0\u00d7). Figures compare the typical cost per question of each kind."
+        "**Where the cost differs:** Playwright cost more on long PDFs (3.0\u00d7), and hearth"
+        " cost more on package releases (4.0\u00d7); on the remaining kinds the gap was under"
+        " 2\u00d7. Figures compare the typical cost per question of each kind."
     )
     rival_only = b3_row_cost.cost_rows_finding(_row_costs({}, {"R8": 2.0}))
-    assert "Playwright cost more on long videos (2.0\u00d7); on the other kinds" in rival_only
+    assert "Playwright cost more on long videos (2.0\u00d7); on the remaining kinds" in rival_only
     assert "hearth cost more" not in rival_only
     hearth_only = b3_row_cost.cost_rows_finding(_row_costs({"W3": 2.5}, {}))
     assert "Playwright cost more" not in hearth_only
     assert "hearth cost more on unreadable pages (2.5\u00d7)" in hearth_only
     level = b3_row_cost.cost_rows_finding(_row_costs({"R1": 1.9}, {}))
-    assert "The two cost about the same on every kind." in level
+    assert "The gap was under 2\u00d7 on every kind." in level
     table = b3_row_cost.row_cost_table(_row_costs({}, {"R2": 3.0}))
     assert "| long PDFs | $1.000 | $3.000 | 3.0\u00d7 | 1.0 s | 1.0 s |" in table
