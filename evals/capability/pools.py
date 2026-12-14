@@ -266,7 +266,9 @@ class LiveSource:
                 SecondRun(self._wide_links, self._shop_kept, self.shop_used),
             )
         if family in _RESERVES:
-            return _RESERVES[family](self.index, rng, self.freeze)
+            # T1's PDF and video slots continue into these too, so reserve names join its
+            # uniqueness frame. Other rows never read the frame.
+            return self._note_names(_RESERVES[family](self.index, rng, self.freeze))
         found = self.index.stream(family, rng)
         if family not in _NAMED_FAMILIES:
             return found
