@@ -228,3 +228,25 @@ def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: 
     assert sentence in b3_report.readme_block(summary)
     assert sentence in b3_tables.results_block(summary)
     assert summary["arms"]["cc_crawl4ai"]["stealth"]["without_flagged"]["wilson95"]
+
+
+def test_hearth_as_installed_gets_its_own_marked_finding_when_ahead() -> None:
+    ahead = {f"R1-{i:02d}" for i in range(1, 11)}
+    grades = _full("cc_default", set()) + _full("cc_hearth_added", ahead)
+    grades += _full("cc_hearth3", ahead)
+    summary = b3_summary.summarise(grades, {}, flags=set())
+    assert b3_words.installed_finding(summary) == ""  # not measured: no line
+    grades += _full("cc_hearth_installed", ahead)
+    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    assert "**hearth as installed, without Chrome, also helped: 0 to 10 of 360**" in readme
+    assert "only Claude Code alone on 0, p = 0.002" in readme
+    assert "This setup is marked †" in readme
+
+
+def test_the_shop_and_refusing_group_is_not_called_pages_that_refused() -> None:
+    assert "refused the agent" not in b3_names.GROUPS["refused"]
+    grades = _full("cc_default", set()) + _full("cc_hearth3", {"W1-01"})
+    grades += _full("cc_wigolo", set())
+    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    assert "On shop pages and pages that refuse automated readers: 0 against 1 of 90." in readme
+    assert "refused the agent" not in readme

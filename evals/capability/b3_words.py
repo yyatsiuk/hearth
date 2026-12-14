@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from evals.capability.b3_names import ROWS, setup_name
+from evals.capability.b3_names import POST_RESULTS_MARK, ROWS, setup_name
 
 PRIMARY = "cc_hearth_added"
 HEARTH_ONLY = "cc_hearth3"
@@ -104,6 +104,20 @@ def _split(pair: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
     behind = [r for r in rows if verdict(rows[r]) == "behind"]
     level = [r for r in rows if verdict(rows[r]) == "none"]
     return ahead, behind, level
+
+
+def installed_finding(summary: dict[str, Any]) -> str:
+    """hearth as a user gets it by default (Chrome not connected), added to Claude Code."""
+    pair = comparison(summary, "cc_hearth_installed")
+    if pair is None or verdict(pair) != "ahead":
+        return ""
+    return (
+        f"**hearth as installed, without Chrome, also helped: {pair['right_correct']} to"
+        f" {pair['left_correct']} of {pair['n']}** with Claude Code's own tools kept (only the"
+        f" setup with hearth right on {pair['left_only']}, only Claude Code alone on"
+        f" {pair['right_only']}, {p_text(pair['p'])}). This setup is marked"
+        f" {POST_RESULTS_MARK}: it was added after the first results were seen."
+    )
 
 
 def gains_finding(summary: dict[str, Any]) -> str:
@@ -236,8 +250,8 @@ def reader_finding(summary: dict[str, Any], arm: str) -> str:
     text = (
         f"**{name}: {pair['right_correct']} of {pair['n']}, hearth only with Chrome"
         f" {pair['left_correct']}** ({lead}: only hearth right on {pair['left_only']}, only"
-        f" {name} on {pair['right_only']}, {p_text(pair['p'])}). On pages that refused the"
-        f" agent: {refused['right_correct']} against {refused['left_correct']}"
+        f" {name} on {pair['right_only']}, {p_text(pair['p'])}). On shop pages and pages that"
+        f" refuse automated readers: {refused['right_correct']} against {refused['left_correct']}"
         f" of {refused['n']}."
     )
     stealth = stealth_sentence(summary, arm)

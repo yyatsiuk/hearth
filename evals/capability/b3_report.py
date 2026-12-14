@@ -119,6 +119,7 @@ def waiting_line(summary: dict[str, Any], setups: tuple[str, ...]) -> str:
 def findings(summary: dict[str, Any]) -> list[str]:
     items = [
         b3_words.headline(summary),
+        b3_words.installed_finding(summary),
         b3_words.gains_finding(summary),
         b3_words.failure_finding(summary),
         b3_words.level_finding(summary),
@@ -142,7 +143,8 @@ def readers_section(summary: dict[str, Any]) -> list[str]:
     if any(rivals):
         lines.append("")
     waiting = waiting_line(summary, ONE_READER)
-    lines.append(f"{waiting} hearth itself reads pages with the Playwright library. {NOT_RUN}")
+    tail = f"hearth itself reads pages with the Playwright library. {NOT_RUN}"
+    lines.append(f"{waiting} {tail}" if waiting else tail)
     return lines
 
 
