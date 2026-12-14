@@ -12,6 +12,7 @@ from pathlib import Path
 
 from evals.capability import container_lease
 from evals.capability.b3_home import SEARCH_CONFIG
+from evals.capability.b3_rivals import RIVAL_IMAGES, write_rival_images
 from evals.capability.isolation import OWNER, REPO, machine_policy
 from evals.capability.pin import install
 
@@ -52,20 +53,37 @@ def current_commit(repo: Path) -> str:
     return commit
 
 
+def _image_id(tag: str) -> str:
+    return container_lease.docker("image", "inspect", tag, "--format", "{{.Id}}")
+
+
 def pin_images(runtime: Path) -> None:
-    """Resolve the two local builds once, including for runtimes installed before B3 pins."""
+    """Resolve the local builds once, including for runtimes installed before B3 pins.
+
+    pin.json is rewritten only when an image is new to it: its digest keys the saved grades.
+    """
     path = runtime / "pin.json"
     pin = json.loads(path.read_bytes())
     container_lease.local_docker()
+    changed = False
     for key, tag in (
         ("wigolo_image", "capbench-claude-wigolo:0.3.6"),
         ("playwright_image", "capbench-claude-playwright:0.0.86"),
     ):
-        image = container_lease.docker("image", "inspect", tag, "--format", "{{.Id}}")
+        image = _image_id(tag)
         if pin.get(key) and pin[key] != image:
             raise ValueError(f"pin changed: {key}")
+        changed |= pin.get(key) != image
         pin[key] = image
-    path.write_text(json.dumps(pin, indent=2) + "\n")
+    if changed:
+        path.write_text(json.dumps(pin, indent=2) + "\n")
+    pin_rival_images(runtime)
+
+
+def pin_rival_images(runtime: Path) -> Path:
+    """Write runtime/pin-rivals.json for cc_tavily and cc_pagesift. pin.json is untouched."""
+    container_lease.local_docker()
+    return write_rival_images(runtime, {key: _image_id(tag) for key, tag in RIVAL_IMAGES.items()})
 
 
 def main() -> None:
@@ -73,7 +91,16 @@ def main() -> None:
     parser.add_argument(
         "--images-only", action="store_true", help="pin builds in an existing runtime"
     )
-    if parser.parse_args().images_only:
+    parser.add_argument(
+        "--rival-images",
+        action="store_true",
+        help="write runtime/pin-rivals.json for the Tavily and PageSift arms only",
+    )
+    args = parser.parse_args()
+    if args.rival_images:
+        print(pin_rival_images(RUNTIME))
+        return
+    if args.images_only:
         pin_images(RUNTIME)
         return
     if machine_policy() is None:

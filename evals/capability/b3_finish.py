@@ -6,6 +6,7 @@ from pathlib import Path
 
 from evals.capability import telemetry
 from evals.capability.b3_inventory import require_connected
+from evals.capability.b3_rivals import RIVALS, require_rival_reads, rival_summary
 from evals.capability.b3_telemetry import (
     claude_extra,
     grok_extra,
@@ -96,7 +97,11 @@ def _claude(arm: str, events: list[Data], prompt: str) -> Data:
         require_auto(events)
         if arm == "cc_crawl4ai":
             require_crawl4ai_reads(events)
+        if arm in RIVALS:
+            require_rival_reads(events, arm)
         data.update(claude_extra(events, prompt, arm=arm))
+        if arm in RIVALS:
+            data.update(rival_summary(events, arm))
     return data
 
 
@@ -203,7 +208,13 @@ def _body(item: Transcript) -> tuple[Data, bool, str | None]:
 
 def finish(item: Transcript) -> Data:
     """Score events. A disconnected required server is a harness invalid run."""
-    data, budget, tag = _body(item)
+    try:
+        data, budget, tag = _body(item)
+    except InvalidRun as exc:
+        # Keep the transcript of a voided rival run for review; it is never scored.
+        if item.arm in RIVALS and exc.step != "init" and item.invalid_path is not None:
+            _store(item.invalid_path, item.events, item.raw, item.malformed, [])
+        raise
     if "failure_tag" in data and data.get("calls") == [] and "transcript_path" not in data:
         return data
     if item.arm in _BROWSERS:

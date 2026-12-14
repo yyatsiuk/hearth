@@ -23,6 +23,8 @@ FIRST = (
     "gk_default",
     "gk_hearth",
     "cc_hearth_installed",
+    "cc_tavily",
+    "cc_pagesift",
 )
 
 
@@ -110,9 +112,9 @@ def test_manifest_excludes_both_runs_sharing_a_transcript(tmp_path: Path) -> Non
 
 def test_manifest_counts_missing_grok_and_repeat_even_without_grades(tmp_path: Path) -> None:
     runs = _runs()
-    missing = _manifest(_files(tmp_path, runs[:9] + runs[11:13], None))
+    missing = _manifest(_files(tmp_path, runs[:9] + runs[11:15], None))
     assert missing.returncode != 0
-    assert "row\tR1\t14\t11\t0" in missing.stdout
+    assert "row\tR1\t16\t13\t0" in missing.stdout
     assert "arm\tgk_hearth\t1\t0\t0" in missing.stdout
     assert "missing run\tR1-01\tgk_hearth\t1" in missing.stdout
     assert "missing run\tR1-01\tcc_hearth3\t2" in missing.stdout
@@ -122,7 +124,7 @@ def test_manifest_counts_missing_grok_and_repeat_even_without_grades(tmp_path: P
     grades = [r | {"outcome": "NO ANSWER"} for r in runs]
     complete = _manifest(_files(tmp_path, runs, grades))
     assert complete.returncode == 0, complete.stderr
-    assert "row\tR1\t14\t14\t14" in complete.stdout
+    assert "row\tR1\t16\t16\t16" in complete.stdout
     assert "arm\tcc_hearth3\t2\t2\t2" in complete.stdout
 
 
@@ -215,6 +217,8 @@ def test_require_expects_every_reader_arm_past_the_old_cuts(tmp_path: Path) -> N
         "cc_wigolo",
         "cc_playwright",
         "cc_crawl4ai",
+        "cc_tavily",
+        "cc_pagesift",
         "cc_hearth_installed",
     )
     late = [

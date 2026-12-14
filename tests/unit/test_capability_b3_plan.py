@@ -90,12 +90,14 @@ def test_reader_arms_and_installed_hearth_run_on_every_task_others_keep_scope() 
     for task in tasks:
         arms = arms_for(task, 1)
         browser = "cc_playwright_ext" if task.row.startswith("W") else "cc_playwright"
-        for arm in ("cc_hearth_public", "cc_wigolo", browser, "cc_crawl4ai"):
+        readers = ("cc_hearth_public", "cc_wigolo", browser, "cc_crawl4ai")
+        for arm in (*readers, "cc_tavily", "cc_pagesift"):
             assert arms.count(arm) == 1, (task.id, arm)
         assert len(arms) == len(set(arms))
-        # Last in every task, so cutting it never reorders or drops another arm.
-        assert arms[-1] == "cc_hearth_installed" and arms.count("cc_hearth_installed") == 1
-        assert arms[:-1] == [a for a in arms if a != "cc_hearth_installed"]
+        # After every older arm, so cutting it never reorders or drops another arm; the two
+        # rival readers follow it in every task.
+        assert arms[-3:] == ["cc_hearth_installed", "cc_tavily", "cc_pagesift"]
+        assert arms.count("cc_hearth_installed") == 1
     first = Counter(arm for task in tasks for arm in arms_for(task, 1))
     # The Playwright arm keeps its launch per row: its own browser on R and T (250 tasks),
     # the --extension attach on W (60 + 30 + 20). Together they cover all 360.
@@ -109,6 +111,8 @@ def test_reader_arms_and_installed_hearth_run_on_every_task_others_keep_scope() 
         "cc_playwright": 250,
         "cc_playwright_ext": 110,
         "cc_crawl4ai": 360,
+        "cc_tavily": 360,
+        "cc_pagesift": 360,
         "gk_default": 120,
         "gk_hearth": 120,
         "cx_default": 48,

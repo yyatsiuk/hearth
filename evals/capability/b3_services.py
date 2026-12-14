@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from evals.capability.b3_home import native_socket, restore_clean
+from evals.capability.b3_rivals import tavily_files
 from evals.capability.commands import B3_CC_HEARTH, CONNECTED_HEARTH, Pins, hearth_stdio
 from evals.capability.crawl4ai import running
 from evals.capability.mcp_bridge import MCP_ALIAS, StdioSpec, relay_plan, serve
@@ -91,4 +92,7 @@ def arm_services(
                 mcp_env=str((service.work / "crawl4ai.env").resolve()),
                 mcp_config=str((service.work / "crawl4ai-mcp.json").resolve()),
             )
+        if service.arm == "cc_tavily":
+            env, config = stack.enter_context(tavily_files(service.work))
+            current = replace(current, mcp_env=str(env), mcp_config=str(config))
         yield Armed(current, shared)

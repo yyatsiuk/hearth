@@ -28,6 +28,8 @@ B3_ARMS = (
     "cc_playwright",
     "cc_playwright_ext",
     "cc_crawl4ai",
+    "cc_tavily",
+    "cc_pagesift",
     "gk_default",
     "gk_hearth",
     "cx_default",
@@ -87,6 +89,8 @@ class Pins:
     mcp_token: str = field(default="", repr=False)
     wigolo_image: str = ""
     playwright_image: str = ""
+    tavily_image: str = ""
+    pagesift_image: str = ""
     mcp_config: str = ""
     mcp_env: str = ""
     searxng_url: str = ""

@@ -3,6 +3,7 @@
 import argparse
 import subprocess
 
+from evals.capability.b3_rivals import PAGESIFT_TAG
 from evals.capability.containers import PROXY
 from evals.capability.crawl4ai import IMAGE as CRAWL_IMAGE
 
@@ -84,6 +85,22 @@ def _crawl(network: str, env_file: str) -> tuple[str, ...]:
     )
 
 
+def _pagesift(network: str) -> tuple[str, ...]:
+    return (
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        network,
+        *_PROXY,
+        "--entrypoint",
+        "pagesift",
+        PAGESIFT_TAG,
+        "scrape",
+        PAGE,
+    )
+
+
 def probe_commands(image: str, network: str, env_file: str) -> dict[str, tuple[str, ...]]:
     """Argv for one read of PAGE. Pass or fail is the process exit code."""
     hearth = ("hearth", "scrape", PAGE)
@@ -97,6 +114,8 @@ def probe_commands(image: str, network: str, env_file: str) -> dict[str, tuple[s
         "cc_playwright": _browser(image, network),
         "cc_playwright_ext": ("skip", "extension attaches to the capbench profile"),
         "cc_crawl4ai": _crawl(network, env_file),
+        "cc_tavily": ("skip", "every Tavily call spends a credit; the gate measures it"),
+        "cc_pagesift": _pagesift(network),
         "gk_default": ("skip", "agent arm has no separate browser"),
         "gk_hearth": hearth,
         "cx_default": ("skip", "codex default has no network"),

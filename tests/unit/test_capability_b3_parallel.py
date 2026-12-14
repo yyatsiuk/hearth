@@ -40,6 +40,9 @@ def job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Job:
     token = tmp_path / "token"
     token.write_text("fixture")
     monkeypatch.setenv("CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE", str(token))
+    key = tmp_path / "tavily.key"
+    key.write_text("tvly-fixture-not-a-key\n")
+    monkeypatch.setenv("CAPBENCH_TAVILY_KEY_FILE", str(key))
     pins = Pins("model", "low", "sha256:" + "ab" * 32, network="capbench-shell-" + "cd" * 16)
     task = BenchTask("R1-01", "R1", "Read https://One.example/this", 1, 1)
     return Job(task, tmp_path, tmp_path / "home", pins, tmp_path / "batch", snap, 1, state)

@@ -1,0 +1,23 @@
+# BASE_IMAGE is the inspected id of capbench-claude, not the mutable tag.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+# PageSift's prebuilt Linux CLI from its GitHub release, checked against the release's
+# own SHA-256. The CLI quick start installs no browser, so none is added here.
+ARG TARGETARCH
+ARG PAGESIFT_VERSION=1.8.1
+USER root
+RUN set -eu; \
+    case "${TARGETARCH:-arm64}" in \
+      arm64) triple=aarch64-unknown-linux-gnu; sum=7c67934ffa7011bb8a794bf5e68b3b9855749bf50efb04da108aa2d23761e073 ;; \
+      amd64) triple=x86_64-unknown-linux-gnu; sum=2a9a038d4897b49c5253f05f968a49caaf6d3762e9be0072ccf5041367412e46 ;; \
+      *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    name="pagesift-v${PAGESIFT_VERSION}-${triple}"; \
+    curl -fsSL -o /tmp/pagesift.tar.gz \
+      "https://github.com/YOLOW92/pagesift/releases/download/v${PAGESIFT_VERSION}/${name}.tar.gz"; \
+    echo "${sum}  /tmp/pagesift.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/pagesift.tar.gz -C /tmp; \
+    install -m 0755 "/tmp/${name}/pagesift" /usr/local/bin/pagesift; \
+    rm -rf /tmp/pagesift.tar.gz "/tmp/${name}"; \
+    pagesift --version
+USER node

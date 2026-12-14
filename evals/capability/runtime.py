@@ -13,6 +13,7 @@ from pathlib import Path
 from evals.capability import grok, telemetry
 from evals.capability.b3_finish import Transcript, TranscriptPaths, finish
 from evals.capability.b3_invoke import invoke_capped
+from evals.capability.b3_rivals import rival_images
 from evals.capability.client_lifetime import guarded
 from evals.capability.commands import (
     B3_ARMS,
@@ -267,6 +268,7 @@ def validate_no_tools(data: Data, vendor: str, spec: Pins) -> None:
 
 def load_pins(runtime: Path) -> Pins:
     pin = json.loads((runtime / "pin.json").read_bytes())
+    rivals = rival_images(runtime)
     return Pins(
         pin["codex_model"],
         pin["codex_effort"],
@@ -274,6 +276,9 @@ def load_pins(runtime: Path) -> Pins:
         pin.get("mode", "live"),
         wigolo_image=pin.get("wigolo_image", ""),
         playwright_image=pin.get("playwright_image", ""),
+        # From runtime/pin-rivals.json only; pin.json's digest keys the grades.
+        tavily_image=rivals.get("tavily_image", ""),
+        pagesift_image=rivals.get("pagesift_image", ""),
     )
 
 

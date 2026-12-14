@@ -16,6 +16,7 @@ from evals.capability.b3_finish import TranscriptPaths
 from evals.capability.b3_locks import attempt_slot
 from evals.capability.b3_manifest import PASSES, expected, run_error
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks
+from evals.capability.b3_rivals import unconfigured
 from evals.capability.b3_services import BRIDGE, Service, arm_services
 from evals.capability.commands import B3_ARMS, PROMPT, Pins, command
 from evals.capability.container_lease import docker
@@ -49,6 +50,10 @@ def _pins_for(arm: str, pins: Pins) -> Pins:
             current,
             mcp_config="/run/secrets/crawl4ai-mcp.json",
             mcp_env=current.mcp_env or "/capbench-crawl4ai.env",
+        )
+    if arm == "cc_tavily" and not current.mcp_config:
+        current = replace(
+            current, mcp_config="/capbench-tavily-mcp.json", mcp_env="/capbench-tavily.key"
         )
     return current
 
@@ -206,7 +211,21 @@ def _prior(batch: Path, task_id: str, arm: str, number: int) -> list[dict[str, o
     ]
 
 
-def _vendor(arm: str) -> str:
+def _vendors(arm: str) -> set[str]:
+    # The Tavily arm waits on Claude and on the Tavily account.
+    agent = arm.split("_", 1)[0]
+    return {agent, "tavily"} if arm == "cc_tavily" else {agent}
+
+
+def _unconfigured(arm: str, pins: Pins) -> str | None:
+    image = {"cc_tavily": pins.tavily_image, "cc_pagesift": pins.pagesift_image}.get(arm, "")
+    return unconfigured(arm, image)
+
+
+def _blocked_by(arm: str, failure: InvalidRun) -> str:
+    # A Tavily account limit pauses only the Tavily arm, not every Claude arm.
+    if arm == "cc_tavily" and failure.reason.startswith("tavily "):
+        return "tavily"
     return arm.split("_", 1)[0]
 
 
@@ -257,7 +276,10 @@ def run_task(
     selected = [arm for arm in arms_for(task, number) if arm in arms]
     done = _done(batch, number, {(task.id, arm) for arm in selected})
     for arm in selected:
-        if (task.id, arm) in done or _vendor(arm) in state.blocked:
+        if (task.id, arm) in done or _vendors(arm) & state.blocked:
+            continue
+        if reason := _unconfigured(arm, job.pins):
+            print(f"Skipping {task.id} {reason}", file=sys.stderr)
             continue
         history = _prior(batch, task.id, arm, number)
         # Number every attempt for evidence, but only harness failures exhaust retries.
@@ -279,7 +301,7 @@ def run_task(
                 _save(batch, task, arm, number, result)
                 break
             if result.cause == "vendor":
-                state = replace(state, blocked=state.blocked | {_vendor(arm)})
+                state = replace(state, blocked=state.blocked | {_blocked_by(arm, result)})
                 break
             if result.cause == "unclassified":
                 print(f"Unclassified client failure needs review: {task.id} {arm}", file=sys.stderr)

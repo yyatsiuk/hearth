@@ -30,6 +30,9 @@ def _read_name(name: str) -> bool:
     tokens = ("fetch", "scrape", "evidence", "navigate", "browse", "crawl", "markdown")
     if any(token in low for token in tokens):
         return True
+    # Tavily names its page reader extract; wigolo's own extract tool keeps its old reading.
+    if low.endswith("tavily_extract"):
+        return True
     return low in {"md", "html", "pdf"} or low.endswith(("__md", "__html", "__pdf"))
 
 
