@@ -116,7 +116,7 @@ The first three setups keep Claude Code's own tools; the others keep only its Re
 | First / second | Both right | Median cost | Median time | Median tokens |
 |---|---:|---|---|---|
 | Claude Code + hearth and Chrome / Claude Code alone | 212 | $0.047 / $0.049 | 21 s / 22 s | 158k / 182k |
-| hearth only, with Chrome / Claude Code alone | 209 | $0.017 / $0.050 | 14 s / 22 s | 15k / 181k |
+| hearth only, with Chrome / Claude Code alone | 209 | $0.017 / $0.049 | 14 s / 22 s | 15k / 181k |
 | hearth only, with Chrome / Claude Code + hearth and Chrome | 261 | $0.017 / $0.045 | 14 s / 20 s | 15k / 138k |
 
 #### Predictions written before the draw

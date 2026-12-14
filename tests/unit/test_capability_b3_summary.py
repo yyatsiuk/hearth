@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from evals.capability import b3_chart, b3_report, b3_summary, b3_tables
+from evals.capability import b3_chart, b3_report, b3_summary, b3_tables, b3_words
 from evals.capability.b3_summary import Grade
 
 
@@ -27,10 +27,44 @@ def _full(arm: str, correct: set[str], *, run_pass: int = 1) -> list[Grade]:
 
 
 def test_wilson_matches_published_values() -> None:
-    assert b3_summary.wilson(5, 10) == (0.2366, 0.7634)
-    assert b3_summary.wilson(0, 10) == (0.0, 0.2775)
+    assert b3_summary.wilson(5, 10) == pytest.approx((0.2366, 0.7634), abs=5e-5)
+    assert b3_summary.wilson(0, 10) == pytest.approx((0.0, 0.2775), abs=5e-5)
     with pytest.raises(ValueError):
         b3_summary.wilson(0, 0)
+
+
+def test_values_are_rounded_once_when_rendered() -> None:
+    low, _ = b3_summary.wilson(281, 360)  # 0.734964...: stored at 4 places it printed as 74%
+    assert f"{low:.0%}" == "73%"
+    left = {"t0": _grade("t0", "a", True, cost=0.049462)}  # stored as 0.0495, printed $0.050
+    right = {"t0": _grade("t0", "b", True)}
+    medians = b3_summary.matched_medians(left, right)
+    assert b3_words.money(medians["cost_usd"]["left"]) == "$0.049"
+
+
+def _jsonl(path: Path, records: list[dict[str, object]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+
+
+def test_a_grade_counts_only_while_its_run_is_live(tmp_path: Path) -> None:
+    run = {
+        "id": "R1-01",
+        "row": "R1",
+        "arm": "cc_wigolo",
+        "pass": 1,
+        "valid": True,
+        "outcome": "CORRECT",
+        "seconds": 12.5,
+        "cost_usd": 0.02,
+        "calls": [],
+    }
+    rerun = {**run, "id": "R1-02", "seconds": 30.0}
+    quarantined = {**run, "id": "R1-03"}
+    _jsonl(tmp_path / "grades" / "R1" / "final.jsonl", [run, rerun, quarantined])
+    # R1-02 was re-run (its live run has other seconds); R1-03's run was moved out.
+    _jsonl(tmp_path / "lanes" / "batch-R1" / "runs.jsonl", [run, {**rerun, "seconds": 31.0}])
+    assert [g.id for g in b3_summary.load_grades(tmp_path)] == ["R1-01"]
 
 
 def test_paired_counts_and_exact_sign_test() -> None:
