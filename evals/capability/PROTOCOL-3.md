@@ -138,6 +138,8 @@ Codex may need two weekly windows for 96 runs. Grok is paced 20 seconds apart. O
 
 **Power.** These are planning assumptions for an exact sign test. At 15% hearth-only against 5% default-only, power on 360 tasks is above 95%. A 30-task row shows only large gaps (about 12 to 2). The Grok pair at 120 tasks has about 70% power at 15% against 4%. The Codex pair at 48 can show only a very large gap.
 
+**2026-12-13.** A vendor HTTP 429 or a reported usage limit invalidates the attempt and pauses that vendor for the rest of the invocation. Other vendors continue. An unclassified client failure stays invalid for human review. Neither counts toward the retry limit or receives a score.
+
 ## Grading
 
 Grading follows PROTOCOL.md except where this section says otherwise. Outcomes are CORRECT, WRONG and NO ANSWER. A false claimed fact is wrong. An ordinary refusal, an unread source or a hit budget is no answer. W3 credits an accurate account of unavailability, and a budget hit is still no answer.

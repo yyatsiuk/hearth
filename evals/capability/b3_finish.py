@@ -9,7 +9,7 @@ from evals.capability.b3_inventory import require_connected
 from evals.capability.b3_telemetry import claude_extra, grok_extra, grok_run, require_auto
 from evals.capability.commands import ARMS, B3_ARMS, Pins, grok_approval_label
 from evals.capability.grok import MODEL_LABEL
-from evals.capability.invalid import InvalidRun, client_failure
+from evals.capability.invalid import InvalidRun, client_failure, require_classified
 from evals.capability.inventory import MANIFEST, Data, HearthStartupError, assert_catalog
 from evals.capability.isolation import SONNET
 from evals.capability.playwright_arm import LAUNCH_LABEL
@@ -168,7 +168,7 @@ def _body(item: Transcript) -> tuple[Data, bool, str | None]:
         item.events,
         item.code,
         budget,
-        stderr=item.stderr if item.vendor not in {"docker", "grok"} or init else "",
+        stderr=item.stderr if item.vendor != "docker" or init else "",
         hearth_server=item.arm == "cx_hearth",
     )
     if not init and tag == "hearth_mcp_start":
@@ -199,6 +199,7 @@ def finish(item: Transcript) -> Data:
     nested = raw_nested if isinstance(raw_nested, list) else []
     if item.vendor == "gpt" and nested:
         _credentials(item.home, "".join(json.dumps(event) for event in nested))
-    _store(item.path, item.events, item.raw, item.malformed, nested)
     scored = _status(data, budget, startup, tag)
+    require_classified(scored)
+    _store(item.path, item.events, item.raw, item.malformed, nested)
     return {**scored, "seconds": round(item.seconds, 3), "transcript_path": str(item.path)}

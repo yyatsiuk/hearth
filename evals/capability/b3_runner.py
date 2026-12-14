@@ -12,16 +12,17 @@ from pathlib import Path
 
 from evals.capability import b3_canary, containers
 from evals.capability.b3_codex import require_effort
-from evals.capability.b3_manifest import PASSES, expected
+from evals.capability.b3_manifest import PASSES, expected, run_error
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks
 from evals.capability.b3_services import BRIDGE, Service, arm_services
 from evals.capability.commands import B3_ARMS, PROMPT, Pins, command
 from evals.capability.container_lease import docker
-from evals.capability.invalid import InvalidRun, StopPass, record
+from evals.capability.invalid import InvalidRun, StopPass, record, require_classified
 from evals.capability.isolation import CODEX
 from evals.capability.mcp_bridge import serve
 from evals.capability.runner import exhausted, pause_between_runs, stop_own
 from evals.capability.runtime import load_pins, measure
+from evals.capability.tasks import read_jsonl
 
 Measure = Callable[..., dict[str, object]]
 
@@ -130,9 +131,11 @@ def run_arm(
             stop=stop or (lambda path: stop_own(job.runtime, path)),
             bridge=bridge,
         ) as ready:
-            return measure_fn(
+            result = measure_fn(
                 arm, job.runtime, job.home, ready.pins, prompt, transcript, ready.shared
             )
+            require_classified(result)
+            return result
     except StopPass:
         raise
     except (
@@ -174,8 +177,12 @@ def _prior(batch: Path, task_id: str, arm: str, number: int) -> list[dict[str, o
             continue
         row = json.loads(line)
         same = (row.get("task"), row.get("arm"), row.get("pass", 1)) == (task_id, arm, number)
-        # A vendor limit or login says nothing about the arm; it never counts toward exhaustion.
-        if same and row.get("origin", "runner") == "runner" and row.get("cause") != "vendor":
+        # Only harness failures can exhaust retries. Unknown failures need review.
+        if (
+            same
+            and row.get("origin", "runner") == "runner"
+            and row.get("cause", "harness") == "harness"
+        ):
             rows.append(row)
     return rows
 
@@ -184,12 +191,21 @@ def _vendor(arm: str) -> str:
     return arm.split("_", 1)[0]
 
 
-def _done(batch: Path, number: int) -> frozenset[tuple[str, str]]:
+def _done(batch: Path, number: int, scheduled: set[tuple[str, str]]) -> set[tuple[str, str]]:
     path = batch / "runs.jsonl"
+    done: set[tuple[str, str]] = set()
     if not path.is_file():
-        return frozenset()
-    rows = (json.loads(line) for line in path.read_text().splitlines() if line.strip())
-    return frozenset((str(r["id"]), str(r["arm"])) for r in rows if r.get("pass") == number)
+        return done
+    for row in read_jsonl(path):
+        pair = row["id"], row["arm"]
+        if row.get("pass") != number or pair not in scheduled:
+            continue
+        # Appending a retry beside a bad historical score would create a duplicate.
+        if reason := run_error(row):
+            print(f"Review {pair[0]} {pair[1]} pass {number}: {reason}", file=sys.stderr)
+            raise SystemExit(1)
+        done.add(pair)
+    return done
 
 
 def run_task(
@@ -202,16 +218,17 @@ def run_task(
     bridge: object = serve,
     blocked: frozenset[str] = frozenset(),
 ) -> frozenset[str]:
-    """Two attempts per invocation. The third invalid attempt publishes an exhausted row.
+    """Two attempts per invocation. The third harness failure publishes an exhausted row.
 
     A finished run is skipped, so the command can be run again to resume. A vendor failure
     (a usage limit or login) blocks that vendor's arms for the rest of the invocation and is
     returned, with the other vendors' arms still run. Returns the blocked vendors.
     """
     task, batch, number = job.task, job.batch, job.number
-    done = _done(batch, number)
-    for arm in arms_for(task, number):
-        if arm not in arms or (task.id, arm) in done or _vendor(arm) in blocked:
+    selected = [arm for arm in arms_for(task, number) if arm in arms]
+    done = _done(batch, number, {(task.id, arm) for arm in selected})
+    for arm in selected:
+        if (task.id, arm) in done or _vendor(arm) in blocked:
             continue
         history = _prior(batch, task.id, arm, number)
         if len(history) >= 3:
@@ -235,6 +252,9 @@ def run_task(
             if result.cause == "vendor":
                 blocked = blocked | {_vendor(arm)}
                 break
+            if result.cause == "unclassified":
+                print(f"Unclassified client failure needs review: {task.id} {arm}", file=sys.stderr)
+                break
             history.append({"reason": result.reason})
             if len(history) >= 3:
                 _save(batch, task, arm, number, exhausted(result.reason))
@@ -244,6 +264,23 @@ def run_task(
 
 # EX_TEMPFAIL: some arms wait on a vendor; run the same command again later to resume.
 VENDOR_WAIT = 75
+
+
+def _require_complete(
+    batch: Path, number: int, scheduled: set[tuple[str, str]], blocked: frozenset[str]
+) -> None:
+    missing = scheduled - _done(batch, number, scheduled)
+    if missing:
+        print(
+            f"Incomplete pass {number}. {len(missing)} skipped or unfinished runs:", file=sys.stderr
+        )
+        for task_id, arm in sorted(missing):
+            print(f"  {task_id} {arm}", file=sys.stderr)
+    if blocked:
+        print(f"Waiting on a vendor: {', '.join(sorted(blocked))}", file=sys.stderr)
+        raise SystemExit(VENDOR_WAIT)
+    if missing:
+        raise SystemExit(1)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -284,23 +321,24 @@ def main() -> None:
         raise SystemExit("a live run needs --snapshot and --batch")
     number = args.pass_number
     scheduled = {(t, a) for t, a, _ in expected(number, tasks) if a in args.arms}
-    arms = frozenset(arm for _, arm in scheduled)
+    pending = scheduled - _done(args.batch, number, scheduled)
+    arms = frozenset(arm for _, arm in pending)
     grok = frozenset(arm for arm in arms if arm.startswith("gk_"))
     args.batch.mkdir(mode=0o700, parents=True, exist_ok=True)
+    blocked: frozenset[str] = frozenset()
     if grok:
         try:
             b3_canary.guard(args.batch, tasks, number, "before")
         except SystemExit as failure:
             arms -= grok
-            if not arms:
-                raise
+            blocked = frozenset({"gk"})
             print(f"Skipping Grok arms. {failure}", file=sys.stderr)
     if not arms:
+        _require_complete(args.batch, number, scheduled, blocked)
         return
     pin = json.loads((args.runtime / "pin.json").read_bytes())
     with containers.pass_services(args.runtime, pin, args.batch) as network:
         pins = replace(pins, network=network)
-        blocked: frozenset[str] = frozenset()
         for task in tasks:
             if arms.isdisjoint(arms_for(task, number)):
                 continue
@@ -319,18 +357,9 @@ def main() -> None:
                 arms=arms,
                 blocked=blocked,
             )
-    if grok & arms:
+    if grok and "gk" not in blocked:
         b3_canary.guard(args.batch, tasks, number, "after")
-    if blocked:
-        print(f"Waiting on a vendor: {', '.join(sorted(blocked))}", file=sys.stderr)
-        raise SystemExit(VENDOR_WAIT)
-    missing = scheduled - _done(args.batch, number)
-    if missing:
-        task_id, arm = min(missing)
-        parser.error(
-            f"incomplete pass {number}: {len(missing)} missing runs, "
-            f"including {task_id} {arm}. Resume with the same command."
-        )
+    _require_complete(args.batch, number, scheduled, blocked)
 
 
 if __name__ == "__main__":

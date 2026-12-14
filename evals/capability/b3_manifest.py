@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks
+from evals.capability.invalid import unclassified
 from evals.capability.tasks import Record, read_jsonl
 from evals.capability.tasks_progress import file_digest
 
@@ -48,7 +49,15 @@ def key(row: Record) -> Key:
     return _name(row, "id"), _name(row, "arm"), number
 
 
+def run_error(run: Record) -> str | None:
+    if unclassified(run):
+        return "unclassified client failure"
+    return None if run.get("valid") is True else "invalid run"
+
+
 def grade_error(grade: Record) -> str | None:
+    if unclassified(grade):
+        return "unclassified client failure"
     if grade.get("valid", True) is not True:
         return "invalid grade"
     if "preview_graders" in grade:
@@ -102,10 +111,8 @@ def _check(
             reason = f"mismatched {kind} row"
         elif record.get("tasks_sha256", digest) != digest:
             reason = f"{kind} from a different task file"
-        elif kind == "grade":
-            reason = grade_error(record)
-        elif record.get("valid") is not True:
-            reason = "invalid run"
+        else:
+            reason = grade_error(record) if kind == "grade" else run_error(record)
         seen.add(item)
         if reason:
             problems.append(_issue(reason, item))
@@ -116,12 +123,15 @@ def _check(
     return valid, problems
 
 
-def check(tasks_path: Path, runs_path: Path, grades: list[Record]) -> Manifest:
+def check(tasks_path: Path, runs_path: Path, grades: list[Record] | None) -> Manifest:
+    """None checks runs only. An empty grade file still means every grade is missing."""
     tasks = _tasks(tasks_path)
     rows = {task.id: task.row for task in tasks}
     planned = expected(PASSES, tasks)
     digest = file_digest(tasks_path)
     runs, run_errors = _check("run", read_jsonl(runs_path), planned, rows, digest)
+    if grades is None:
+        return Manifest(rows, planned, runs, set(), tuple(run_errors))
     final, grade_errors = _check("grade", grades, planned, rows, digest)
     return Manifest(rows, planned, runs, final, (*run_errors, *grade_errors))
 
@@ -131,9 +141,16 @@ def main() -> None:
     parser.add_argument("--tasks", type=Path, required=True)
     parser.add_argument("--runs", type=Path, required=True)
     parser.add_argument("--grades", type=Path)
+    parser.add_argument(
+        "--require",
+        action="store_true",
+        help="require exactly the scheduled runs, checking grades only if supplied",
+    )
     args = parser.parse_args()
     try:
-        grades = read_jsonl(args.grades) if args.grades else []
+        grades: list[Record] | None = None if args.require else []
+        if args.grades:
+            grades = read_jsonl(args.grades)
         manifest = check(args.tasks, args.runs, grades)
     except (OSError, ValueError) as error:
         parser.error(str(error))

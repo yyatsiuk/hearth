@@ -15,8 +15,11 @@ uv run python -m evals.capability.b3_manifest --tasks tasks.jsonl --runs runs.js
 uv run python -m evals.capability.b3_analyze --tasks tasks.jsonl --runs runs.jsonl --grades final.jsonl
 ```
 
-Omit `--grades` from the manifest to see run progress. It exits nonzero until all runs
-and grades are present and valid. Add `--partial` to the analyzer for a preview or
+Before grading, use `b3_manifest --tasks tasks.jsonl --runs runs.jsonl --require` to
+check both passes for exactly one valid run per scheduled task and arm. By default
+the manifest also requires final grades. If any outcome is pending, `grade` saves the
+grades and blind queue and exits 1. Adjudicate that queue before the final check.
+Add `--partial` to the analyzer for a preview or
 `--exclude-flagged-crawl4ai` for the recount without flagged Crawl4AI runs.
 
 Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the

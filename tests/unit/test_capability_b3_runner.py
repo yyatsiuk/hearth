@@ -20,7 +20,7 @@ from evals.capability.b3_runner import Job, dry_run, run_task
 from evals.capability.b3_services import Service, arm_services
 from evals.capability.commands import B3_ARMS, Pins, command
 from evals.capability.containers import PROXY
-from evals.capability.invalid import InvalidRun
+from evals.capability.invalid import InvalidRun, client_failure
 from evals.capability.isolation import Session
 from evals.capability.mcp_bridge import Endpoint, StdioSpec
 from evals.capability.playwright_arm import profile_directory
@@ -261,12 +261,15 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
     bench: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     bench.mkdir()
     monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": False, "counts": [1, 0, 0]})
     with pytest.raises(SystemExit) as exc:
         b3_runner.main()
-    assert exc.value.code != 0
+    assert exc.value.code == 75
+    errors = capsys.readouterr().err
+    assert "R1-01 gk_default" in errors and "R1-01 gk_hearth" in errors
     assert [r["stage"] for r in read_jsonl(bench / b3_canary.LOG)] == ["before"]
     assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == [
         "cc_default",
@@ -278,6 +281,20 @@ def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
         "cx_default",
         "cx_hearth3",
     ]
+
+
+def test_failed_preflight_names_only_missing_grok_runs(
+    bench: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.mkdir()
+    (bench / "runs.jsonl").write_text('{"id":"R1-01","arm":"gk_default","pass":1,"valid":true}\n')
+    monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": False, "counts": [None] * 3})
+    sys.argv.extend(["--arms", "gk_default", "gk_hearth"])
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code == 75
+    errors = capsys.readouterr().err
+    assert "R1-01 gk_hearth" in errors and "gk_default" not in errors
 
 
 def test_selected_arms_skip_unneeded_checks_and_keep_schedule_order(
@@ -349,7 +366,7 @@ def test_vendor_limit_blocks_the_vendor_and_never_exhausts(tmp_path: Path) -> No
         calls.append(arm)
         if arm.startswith("cc_"):
             raise InvalidRun("vendor", "claude rate limit", cause="vendor")
-        return {"outcome": "answered"}
+        return {"valid": True}
 
     for _ in range(3):
         blocked = run_task(
@@ -370,7 +387,7 @@ def test_a_finished_run_is_not_run_again(tmp_path: Path) -> None:
 
     def measure(arm: str, *_args: object, **_kwargs: object) -> dict[str, object]:
         calls.append(arm)
-        return {"outcome": "answered"}
+        return {"valid": True}
 
     for _ in range(2):
         assert not run_task(
@@ -401,6 +418,87 @@ def test_runner_exits_incomplete_after_two_invalid_attempts_and_resumes(
     b3_runner.main()
     assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == ["cc_hearth3", "cc_default"]
     assert len(read_jsonl(bench / "invalid-runs.jsonl")) == 3
+
+
+def test_weekly_limit_pauses_only_claude_and_reports_all_skipped_tasks(
+    bench: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks = bench.parent / "tasks"
+    tasks.write_text(
+        "".join(
+            json.dumps({"id": task, "row": "R8", "question": ""}) + "\n"
+            for task in ("R8-01", "R8-02")
+        )
+    )
+    sys.argv.extend(["--arms", "cc_default", "cc_hearth3", "cx_default"])
+
+    def measure(arm: str, *_args: object) -> dict[str, object]:
+        if arm.startswith("cc_"):
+            event = {
+                "type": "result",
+                "is_error": True,
+                "api_error_status": 429,
+                "result": "You've hit your weekly limit",
+            }
+            client_failure("docker", [event], 1, False)
+        return {"valid": True}
+
+    monkeypatch.setattr(b3_runner, "run_task", partial(b3_runner.run_task, measure_fn=measure))
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code == 75
+    errors = capsys.readouterr().err
+    for task in ("R8-01", "R8-02"):
+        assert f"{task} cc_default" in errors and f"{task} cc_hearth3" in errors
+    assert "cx_default" not in errors
+    assert [r["arm"] for r in read_jsonl(bench / "runs.jsonl")] == ["cx_default"] * 2
+    (attempt,) = read_jsonl(bench / "invalid-runs.jsonl")
+    assert attempt["cause"] == "vendor"
+
+
+def test_unclassified_attempts_never_become_exhausted_scores(
+    bench: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sys.argv.extend(["--arms", "cc_default"])
+
+    def measure(*_args: object) -> dict[str, object]:
+        return {
+            "valid": True,
+            "call_failed": True,
+            "failure_tag": "unclassified",
+            "failure_cause": "arm",
+        }
+
+    monkeypatch.setattr(b3_runner, "run_task", partial(b3_runner.run_task, measure_fn=measure))
+    for _ in range(4):
+        with pytest.raises(SystemExit) as caught:
+            b3_runner.main()
+        assert caught.value.code != 0
+    assert not (bench / "runs.jsonl").exists()
+    assert {row["cause"] for row in read_jsonl(bench / "invalid-runs.jsonl")} == {"unclassified"}
+
+
+def test_resume_refuses_to_count_an_old_unclassified_score_as_done(
+    bench: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sys.argv.extend(["--arms", "cc_default"])
+    bench.mkdir()
+    bad = {
+        "id": "R1-01",
+        "arm": "cc_default",
+        "pass": 1,
+        "valid": True,
+        "call_failed": True,
+        "failure_tag": "unclassified",
+        "failure_cause": "arm",
+    }
+    saved = bench / "runs.jsonl"
+    saved.write_text(json.dumps(bad))
+    with pytest.raises(SystemExit) as caught:
+        b3_runner.main()
+    assert caught.value.code != 0
+    assert "R1-01 cc_default" in capsys.readouterr().err
+    assert read_jsonl(saved) == [bad]
 
 
 def test_first_pass_invalid_attempts_do_not_exhaust_the_repeat(tmp_path: Path) -> None:

@@ -15,7 +15,7 @@ from evals.capability.tasks import Invoke, Record
 PAUSE = 21
 
 
-type Cause = Literal["vendor", "harness"]
+type Cause = Literal["vendor", "harness", "unclassified"]
 
 
 class InvalidRun(ValueError):
@@ -140,21 +140,50 @@ class Checked:
         raise AssertionError("two attempts exhausted")
 
 
-def client_failure(
-    vendor: str,
-    events: list[Record],
-    code: int,
-    capped: bool,
-    *,
-    stderr: str = "",
-    hearth_server: bool = False,
-) -> str | None:
-    """Raise for known vendor failures. Return a publishable tag for other client errors."""
+# A token count such as "504 tokens" is not an HTTP status.
+_STATUS = (
+    r"(?:^|\b(?:http(?:/\d(?:\.\d)?)?|status(?:[ _]code)?|api error)[:=\s]+"
+    r"|['\"](?:status|code|status_code|http_status|api_error_status)['\"]:\s*['\"]?)"
+)
+_LIMIT = re.compile(
+    _STATUS + r"429\b|rate.limit|usage.limit|(?:exceeded|insufficient)[ _]quota"
+    r"|too many requests|out of extra usage|\bhit your (?:\w+ )?limit\b"
+    r"|\b(?:weekly|session) limit\b|\blimit reached\b|\bresets (?:at|in)\b",
+    re.M,
+)
+
+
+def _has_429(reply: object) -> bool:
+    if not isinstance(reply, dict):
+        return False
+    fields = (
+        "api_error_status",
+        "http_status",
+        "http_status_code",
+        "status",
+        "status_code",
+        "code",
+    )
+    return any(reply.get(field) in (429, "429") for field in fields)
+
+
+def vendor_errors(vendor: str, events: list[Record], *, stderr: str = "") -> str:
+    """Reject vendor limits and return diagnostics from error envelopes only, never tool output."""
     errors = []
     for event in events:
         kind = event.get("type")
-        if kind in {"error", "turn.failed"} or (
-            kind == "result" and event.get("is_error") and event.get("subtype") != "error_max_turns"
+        if kind not in {"error", "turn.failed", "response.failed", "result"}:
+            continue
+        # Claude reports the status on the result, Codex can nest it in turn.failed.error.
+        if any(
+            _has_429(part)
+            for part in (event, event.get("error"), event.get("response"), event.get("result"))
+        ):
+            raise InvalidRun("vendor", f"{vendor} rate limit", cause="vendor")
+        subtype = event.get("subtype", "")
+        if kind != "result" or (
+            subtype != "error_max_turns"
+            and (event.get("is_error") or str(subtype).startswith("error"))
         ):
             detail = (
                 event.get("error")
@@ -166,33 +195,39 @@ def client_failure(
             if isinstance(detail, dict):
                 errors.append(str(detail.get("message", "")))
             errors.append(str(detail))
-    if not errors and code and not capped and stderr:
+    if stderr:
         errors.append(stderr)
-    if errors:
-        message = "\n".join(errors).casefold()
-        if re.search(
-            r"\b(enospc|edquot|emfile|enfile)\b|no space left on device|disk quota exceeded",
-            message,
-        ):
-            raise InvalidRun("disk", "local storage or file descriptor limit reached")
-        # A token count such as "504 tokens" is not an HTTP status.
-        status = (
-            r"(?:^|\b(?:http(?:/\d(?:\.\d)?)?|status(?:[ _]code)?|api error)[:=\s]+"
-            r"|['\"](?:status|code|status_code)['\"]:\s*['\"]?)"
-        )
+    message = "\n".join(errors).casefold()
+    if re.search(
+        r"\b(enospc|edquot|emfile|enfile)\b|no space left on device|disk quota exceeded",
+        message,
+    ):
+        raise InvalidRun("disk", "local storage or file descriptor limit reached")
+    if _LIMIT.search(message) or (vendor == "grok" and "quota" in stderr.casefold()):
+        raise InvalidRun("vendor", f"{vendor} rate limit", cause="vendor")
+    return message
+
+
+def client_failure(
+    vendor: str,
+    events: list[Record],
+    code: int,
+    capped: bool,
+    *,
+    stderr: str = "",
+    hearth_server: bool = False,
+) -> str | None:
+    """Raise for known vendor failures. Return a tag for other client errors."""
+    message = vendor_errors(vendor, events, stderr=stderr if code and not capped else "")
+    if message:
         for reason, pattern in (
             (
                 "login error",
-                status + r"(?:401|403)\b|authentication (?:error|fail|required)|unauthorized"
+                _STATUS + r"(?:401|403)\b|authentication (?:error|fail|required)|unauthorized"
                 r"|not logged in|log[ -]?in required|oauth|refresh.token|invalid.token"
                 r"|token (?:has |is )?expired|expired (?:access )?token|invalid api key",
             ),
-            (
-                "rate limit",
-                status + r"429\b|rate.limit|usage.limit|(?:exceeded|insufficient)[ _]quota"
-                r"|too many requests|hit your limit|out of extra usage",
-            ),
-            ("server error", status + r"5\d\d\b|overload|service unavailable|internal.server"),
+            ("server error", _STATUS + r"5\d\d\b|overload|service unavailable|internal.server"),
         ):
             if re.search(pattern, message, re.M):
                 raise InvalidRun("vendor", f"{vendor} {reason}", cause="vendor")
@@ -217,6 +252,21 @@ def client_failure(
     if code and not capped:
         return "unclassified"
     return None
+
+
+def unclassified(run: Record) -> bool:
+    # A regular wrong answer can also have an unknown explanation. Only failed calls are invalid.
+    return bool(run.get("call_failed")) and run.get("failure_tag") == "unclassified"
+
+
+def require_classified(run: Record) -> None:
+    if unclassified(run):
+        raise InvalidRun(
+            "client",
+            "unclassified client failure needs review",
+            cause="unclassified",
+            tag="unclassified",
+        )
 
 
 def check_vendor(vendor: str, events: list[Record], code: int, capped: bool) -> None:

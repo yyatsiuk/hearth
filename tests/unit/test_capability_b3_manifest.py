@@ -50,6 +50,33 @@ def _manifest(args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_require_checks_exact_run_keys_before_grading(tmp_path: Path) -> None:
+    runs = _runs()
+    complete = _manifest([*_files(tmp_path, runs, None), "--require"])
+    assert complete.returncode == 0, complete.stderr
+    assert "missing grade" not in complete.stdout
+    for bad, reason in [
+        (runs[:-1], "missing run"),
+        ([*runs, runs[0]], "duplicate run"),
+        ([*runs, runs[0] | {"pass": 3}], "extra run"),
+        ([*runs[:-1], runs[0]], "missing run"),
+        ([*runs[:-1], runs[-1] | {"valid": False}], "invalid run"),
+    ]:
+        failed = _manifest([*_files(tmp_path, bad, None), "--require"])
+        assert failed.returncode != 0 and reason in failed.stdout
+    incomplete = _manifest([*_files(tmp_path, runs, []), "--require"])
+    assert incomplete.returncode != 0 and "missing grade" in incomplete.stdout
+
+
+def test_previously_scored_unknown_client_failures_are_invalid(tmp_path: Path) -> None:
+    runs = _runs()
+    grades = [run | {"outcome": "CORRECT"} for run in runs]
+    runs[0].update(call_failed=True, failure_tag="unclassified", failure_cause="arm")
+    failed = _manifest(_files(tmp_path, runs, grades))
+    assert failed.returncode != 0
+    assert "unclassified" in failed.stdout and "R1-01" in failed.stdout
+
+
 def test_manifest_counts_missing_grok_and_repeat_even_without_grades(tmp_path: Path) -> None:
     runs = _runs()
     missing = _manifest(_files(tmp_path, runs[:8] + runs[10:11], None))

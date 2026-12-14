@@ -12,7 +12,7 @@ from evals.capability.grade import adjudicate, agreement, grade_runs
 from evals.capability.grade import main as grade_cli
 from evals.capability.grade_adjudicator import model_vote, validate_queue
 from evals.capability.grader_votes import Panel, VoteBook
-from evals.capability.invalid import Checked
+from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import PoolError, Reject
 from evals.capability.pilot import main as pilot_main
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
@@ -57,6 +57,41 @@ def run_cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
     grade_cli()
 
 
+def run_pending(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
+    with pytest.raises(SystemExit) as caught:
+        run_cli(monkeypatch, *argv)
+    assert caught.value.code == 1
+
+
+def test_grade_rejects_previously_scored_unknown_failure(tmp_path: Path) -> None:
+    task = make_task("R8")
+    run = run_record(
+        task, arm="cc_default", call_failed=True, failure_cause="arm", failure_tag="unclassified"
+    )
+    with pytest.raises(ValueError, match="unclassified"):
+        grade_runs({task.id: task}, [run], split_vote, tmp_path)
+
+
+def test_grade_exits_nonzero_but_keeps_queue_if_one_grader_is_exhausted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasks = [make_task("R8", n) for n in (1, 2)]
+    write_jsonl(tmp_path / "tasks", [t.model_dump(mode="json") for t in tasks])
+    write_jsonl(tmp_path / "runs", [run_record(tasks[0], budget_hit=True), run_record(tasks[1])])
+    (tmp_path / "pin.json").write_text("{}")
+
+    def unavailable(*_args: object) -> str:
+        raise InvalidRun("vendor", "rate limit")
+
+    monkeypatch.setattr(model_runtime, "no_tools", unavailable)
+    monkeypatch.setattr("evals.capability.invalid.time.sleep", lambda _: None)
+    args = [f"--{name}={tmp_path / name}" for name in ("tasks", "runs", "out", "queue")]
+    run_pending(monkeypatch, *args, f"--runtime={tmp_path}")
+    graded, pending = read_jsonl(tmp_path / "out")
+    assert graded["outcome"] == "NO ANSWER" and pending["outcome"] is None
+    assert read_jsonl(tmp_path / "queue")[0]["review_id"] == pending["review_id"]
+
+
 def test_resumed_grade_keeps_queue_so_model_adjudication_resumes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,12 +123,12 @@ def test_resumed_grade_keeps_queue_so_model_adjudication_resumes(
         f"--runtime={runtime}",
         f"--out={tmp_path / 'final.jsonl'}",
     ]
-    run_cli(monkeypatch, *grade_args)
+    run_pending(monkeypatch, *grade_args)
     queue = files["blind"].read_bytes()
     with pytest.raises(RuntimeError, match="interrupted"):
         run_cli(monkeypatch, *adjudicate_args)
     # A driver restarted after the interruption repeats every stage from the top.
-    run_cli(monkeypatch, *grade_args)
+    run_pending(monkeypatch, *grade_args)
     assert files["blind"].read_bytes() == queue
     run_cli(monkeypatch, *adjudicate_args)
     final = read_jsonl(tmp_path / "final.jsonl")
@@ -118,7 +153,7 @@ def test_resume_refuses_changed_grading_prompt(
 
     monkeypatch.setattr("evals.capability.runtime.no_tools", models)
     args = [f"--tasks={tasks}", f"--runs={runs}", f"--queue={blind}", f"--out={grades}"]
-    run_cli(monkeypatch, *args, f"--runtime={tmp_path}")
+    run_pending(monkeypatch, *args, f"--runtime={tmp_path}")
     if command == "adjudicate-model":
         args = [command, f"--grades={grades}", f"--queue={blind}", f"--out={tmp_path / 'final'}"]
         run_cli(monkeypatch, *args, f"--runtime={tmp_path}")
@@ -388,7 +423,7 @@ def test_grades_record_the_task_file_they_were_graded_against(
     runtime.mkdir()
     (runtime / "pin.json").write_text("{}")
     monkeypatch.setattr("evals.capability.runtime.no_tools", split_vote)
-    run_cli(
+    run_pending(
         monkeypatch,
         *[f"--{k}={files[k]}" for k in ("tasks", "runs")],
         f"--runtime={runtime}",

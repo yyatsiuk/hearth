@@ -91,20 +91,74 @@ def test_codex_hearth_precheck_is_scored_without_invoking_client(measured, monke
         ("Prompt is too long: 504 tokens beyond the limit", "prompt_too_long"),
         ("content policy violation", "content_policy"),
         ("invalid prompt: invalid field", "invalid_prompt"),
-        ("unrecognized private diagnostic", "unclassified"),
-        ("", "unclassified"),
     ],
 )
-def test_initialized_client_failure_is_scored(measured, tmp_path, message, tag):
+def test_known_client_failure_is_scored(measured, tmp_path, message, tag):
     init = claude_init("cc_builtin", tmp_path / "work")
-    events = [init]
-    if message:
-        events.append({"type": "result", "is_error": True, "result": message})
-    run = measured("cc_builtin", events, code=0 if not message else 1)
+    run = measured("cc_builtin", [init, {"type": "result", "is_error": True, "result": message}])
     assert run["failure_tag"] == tag
     assert run["valid"] and run["call_failed"] and not run["budget_hit"]
     assert run["failure_cause"] == "arm" and run["answer"] == ""
     assert "private diagnostic" not in json.dumps(run)
+
+
+@pytest.mark.parametrize("missing_result", [False, True])
+def test_unknown_client_failure_needs_review(measured, tmp_path, missing_result):
+    events = [claude_init("cc_builtin", tmp_path / "work")]
+    if not missing_result:
+        events.append({"type": "result", "is_error": True, "result": "private diagnostic"})
+    with pytest.raises(invalid.InvalidRun) as error:
+        measured("cc_builtin", events, code=0 if missing_result else 1)
+    assert error.value.cause == "unclassified"
+    assert "private" not in error.value.reason
+
+
+@pytest.mark.parametrize(
+    ("vendor", "event"),
+    [
+        ("docker", {"type": "result", "api_error_status": 429, "result": "invalid prompt"}),
+        ("gpt", {"type": "turn.failed", "error": {"status_code": 429, "message": "ENOSPC"}}),
+        ("grok", {"type": "result", "http_status": "429", "result": "unauthorized"}),
+    ],
+)
+def test_vendor_429_precedes_error_text_even_without_an_error_flag(vendor, event):
+    with pytest.raises(invalid.InvalidRun, match="rate limit") as caught:
+        invalid.client_failure(vendor, [event], 0, False)
+    assert caught.value.cause == "vendor"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "You've hit your weekly limit",
+        "hit your plan limit",
+        "WEEKLY LIMIT",
+        "session limit",
+        "limit reached",
+        "resets at 10",
+        "resets in 2 hours",
+    ],
+)
+def test_limit_wording_in_failed_results_pauses_the_vendor(measured, tmp_path, message):
+    init = claude_init("cc_builtin", tmp_path / "work")
+    with pytest.raises(invalid.InvalidRun, match="rate limit") as caught:
+        measured("cc_builtin", [init, {"type": "result", "is_error": True, "result": message}])
+    assert caught.value.cause == "vendor"
+
+
+def test_only_vendor_errors_count_as_limits() -> None:
+    events = [
+        {"type": "tool_call", "http_status": 429, "result": {"status": 429}},
+        {"type": "item.completed", "item": {"status_code": 429}},
+        {"type": "result", "is_error": False, "result": "weekly limit"},
+    ]
+    assert invalid.client_failure("grok", events, 0, False) is None
+
+
+def test_grok_local_disk_quota_remains_a_harness_fault() -> None:
+    with pytest.raises(invalid.InvalidRun) as caught:
+        invalid.client_failure("grok", [], 1, False, stderr="EDQUOT: disk quota exceeded")
+    assert caught.value.cause == "harness"
 
 
 @pytest.mark.parametrize(

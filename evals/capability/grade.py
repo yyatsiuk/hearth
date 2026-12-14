@@ -14,7 +14,7 @@ from evals.capability.grade_adjudicator import digest, model_vote, validate_queu
 from evals.capability.grade_model import VERDICTS, Decision, Headings, Sleep, decide
 from evals.capability.grade_rules import fenced_hashes
 from evals.capability.grader_votes import FULL_PANEL, GRADERS, Panel, VoteBook
-from evals.capability.invalid import Checked
+from evals.capability.invalid import Checked, require_classified
 from evals.capability.isolation import OPUS
 from evals.capability.tasks import (
     Invoke,
@@ -85,6 +85,7 @@ def _validate_runs(tasks: dict[str, Task], runs: list[Record]) -> None:
             raise ValueError(f"task row mismatch {key}")
         if any(type(run[field]) is not bool for field in ("call_failed", "budget_hit")):
             raise ValueError(f"missing call or budget status {key}")
+        require_classified(run)
         validate_client_failure(
             run["call_failed"], run["budget_hit"], run.get("failure_cause"), run.get("failure_tag")
         )
@@ -333,7 +334,15 @@ def main() -> None:
     queue = blind_order([review for row in rows for review in row["blind"]])
     write_jsonl(args.queue, queue)
     write_jsonl(args.out, results)
-    print(json.dumps(agreement(results)))
+    summary = agreement(results)
+    print(json.dumps(summary))
+    if summary["pending"]:
+        print(
+            f"{summary['pending']} of {len(runs)} runs still need adjudication. "
+            "Pending grades and the blind queue were saved.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
 
 
 def _agree(first: Record, second: Record) -> bool:

@@ -88,6 +88,7 @@ def test_attempts_are_counted_by_origin_including_legacy_journals(tmp_path: Path
     base = {"task": "A1-01", "arm": "cc_hearth"}
     events: list[Record] = [
         {"step": "vendor", "reason": "claude rate limit", "origin": "runner", "cause": "vendor"},
+        {"step": "client", "reason": "needs review", "origin": "runner", "cause": "unclassified"},
         {"step": "interrupted", "reason": "interrupted before result commit"},
         {"step": "grader", "check": "vendor", "reason": "gpt rate limit"},
         {"step": "adjudicator", "reason": "invalid JSON", "origin": "role", "cause": "harness"},
@@ -98,9 +99,10 @@ def test_attempts_are_counted_by_origin_including_legacy_journals(tmp_path: Path
     analyze(tasks, runs, grades, out, tmp_path / "pin.json", [journal], fixture=True)
     tables = json.loads((out / "summary.json").read_text())["tables"]
     usage = {r["arm"]: r for r in tables["Recorded usage across all passes"]}
-    assert usage["cc_hearth"]["invalid_attempts"] == 2
+    assert usage["cc_hearth"]["invalid_attempts"] == 3
     runner = tables["Runner INVALID attempts by arm and cause (all passes)"]
     assert {r["arm"]: (r["vendor"], r["harness"]) for r in runner}["cc_hearth"] == (1, 1)
+    assert {r["arm"]: r["unclassified"] for r in runner}["cc_hearth"] == 1
     assert tables["Role INVALID attempts by role and cause"] == [
         {"role": "adjudicator", "cause": "harness", "invalid_attempts": 1},
         {"role": "grader", "cause": "vendor", "invalid_attempts": 1},
