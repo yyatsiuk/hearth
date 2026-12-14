@@ -46,17 +46,17 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
-  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360. Claude Code with its own web tools: Claude Code alone 224, Claude Code + hearth† 271, Claude Code + hearth, Chrome on 281. One web tool only: Playwright MCP† 303, hearth only, Chrome on 297, hearth only† 293, Tavily† 252, PageSift† 189, Wigolo† 187, Crawl4AI† 186.">
+  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360. Claude Code with its own web tools: Claude Code alone 224, Claude Code + hearth 271, Claude Code + hearth, Chrome on 281. One web tool only: Playwright MCP 303, hearth only, Chrome on 297, hearth only 293, Tavily 252, PageSift 189, Wigolo 187, Crawl4AI 186.">
 </picture></p>
 
-**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed out in this test). Time, tokens and cost are medians per question.
+**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed out in this test). Under each bar: time is the typical (median) seconds a question took; context is how many tokens the model was holding when it answered (median); cost is the average spend per question at API prices.
 
 **What it shows**
-- **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings† and 281 with Chrome on, at 122k–126k tokens and $0.043 per question instead of 151k and $0.049.
+- **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings and 281 with Chrome on, costing $0.050 and $0.049 per question on average instead of $0.056.
 - **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 26 of 60, JavaScript pages 15 → 22 of 30, pages that refuse automated readers 11 → 18 of 30.
-- **As the only web tool, hearth (Chrome on) matched Playwright MCP†:** 297 against 303 correct, no measurable difference, with 17k against 47k tokens and $0.017 against $0.027 per question. It was clearly ahead of Tavily† (252), PageSift† (189), Wigolo† (187) and Crawl4AI† (186).
+- **As the only web tool, hearth (Chrome on) matched Playwright MCP:** 297 against 303 correct, no measurable difference, while costing $0.035 against $0.044 per question on average and holding 8k against 14k tokens of context. It was clearly ahead of Tavily (252), PageSift (189), Wigolo (187) and Crawl4AI (186).
 
-† Added, or run on all 360 questions, after we saw the first results. [Full method, results for each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
+[Full method, results for each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
 <!-- b3-readme:end -->
 
 ## Quick start

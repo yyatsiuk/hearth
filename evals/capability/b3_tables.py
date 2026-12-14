@@ -6,9 +6,8 @@ from evals.capability.b3_details import detail_sections
 from evals.capability.b3_names import (
     ARMS,
     GROUPS,
-    POST_RESULTS_MARK,
     ROWS,
-    post_results_note,
+    planned_note,
     setup_name,
 )
 from evals.capability.b3_words import (
@@ -139,33 +138,54 @@ def paired_table(summary: dict[str, Any]) -> list[str]:
 
 
 PER_QUESTION_NOTE = (
-    "These medians cover every pass-1 run of a setup, right or wrong, so they show what one"
-    " question typically costs with that setup. The table of questions both arms got right,"
-    " further down, compares two setups on the same questions only, the ones both answered"
-    " correctly, so it shows which is cheaper for the same result. A run with no token or cost"
-    " record is left out of those two medians only; the last column counts them."
+    "These figures cover every pass-1 run of a setup, right or wrong. **Context** is the input of"
+    " the last request the main model made (new, cache-read and cache-written tokens): how much"
+    " it was holding when it answered. **Tokens processed** adds up every token of every request,"
+    " cached re-reads included; a cache re-read is billed at a small fraction of new input, so"
+    " tokens processed and cost diverge. Cost is given as a mean and a total, so expensive"
+    " questions count, and as a median. The table of questions both arms got right, further"
+    " down, compares two setups on the same questions only, the ones both answered correctly."
+    " A run with no token or cost record is left out of those figures only; the last column"
+    " counts them."
+)
+CACHE_NOTE = (
+    "The bench ran with a warm prompt cache, so the size of each tool's instructions is billed"
+    " mostly at the cache-read price. A first question in a cold session costs more, especially"
+    " for large tool lists. The cost of the setups with Claude Code's own web tools includes"
+    " WebSearch's $0.01 per search."
 )
 
 
 def per_question_table(summary: dict[str, Any]) -> list[str]:
-    """Median time, tokens and cost per question over all of a setup's pass-1 runs."""
+    """Time, context, cost and tokens processed per question over a setup's pass-1 runs."""
     lines = [
-        _line("Setup", "Runs", "Median time", "Median tokens", "Median cost", "No token or cost"),
-        "|---|---:|---:|---:|---:|---:|",
+        _line(
+            "Setup",
+            "Median time",
+            "Median context",
+            "Mean cost",
+            "Median cost",
+            f"Total cost ({summary['tasks']})",
+            "Median tokens processed (all requests, incl. cached re-reads)",
+            "No token or cost record",
+        ),
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for arm in _measured(summary):
         stats = summary["arms"][arm]["per_question"]
         lines.append(
             _line(
                 setup_name(arm),
-                stats["runs"],
                 f"{stats['seconds']:.1f} s",
-                f"{stats['total_tokens'] / 1000:.1f}k",
+                f"{stats['context_tokens'] / 1000:.1f}k",
+                money(stats["cost_usd_mean"]),
                 money(stats["cost_usd"]),
+                f"${stats['cost_usd_total']:.2f}",
+                f"{stats['total_tokens'] / 1000:.1f}k",
                 max(stats["total_tokens_missing"], stats["cost_usd_missing"]),
             )
         )
-    return [*lines, "", PER_QUESTION_NOTE]
+    return [*lines, "", PER_QUESTION_NOTE, "", CACHE_NOTE]
 
 
 def cost_table(summary: dict[str, Any]) -> list[str]:
@@ -239,9 +259,10 @@ def other_agents(summary: dict[str, Any]) -> list[str]:
 def results_block(summary: dict[str, Any]) -> str:
     if BASELINE not in _measured(summary):
         return "Claude Code alone is not measured yet, so no comparison is shown."
+    planned = planned_note(_measured(summary), AMENDMENTS)
     sections = [
         *detail_sections(summary),
-        ("Every setup", [*arms_table(summary), "", *per_question_table(summary)]),
+        ("Every setup", [*arms_table(summary), "", planned, "", *per_question_table(summary)]),
         ("Every question group, against Claude Code alone", rows_table(summary)),
         ("Paired tests", paired_table(summary)),
         ("Cost, time and tokens on questions both arms got right", cost_table(summary)),
@@ -251,6 +272,4 @@ def results_block(summary: dict[str, Any]) -> str:
     lines: list[str] = []
     for title, table in sections:
         lines.extend([f"#### {title}", "", *table, ""])
-        if title == "Every setup" and any(POST_RESULTS_MARK in line for line in table):
-            lines.extend([post_results_note(AMENDMENTS), ""])
     return "\n".join(lines).rstrip()

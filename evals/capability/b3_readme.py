@@ -1,7 +1,7 @@
 """The README's benchmark 3 block, in plain words, built only from b3-summary.json.
 
 Every sentence is chosen from the verdicts and the numbers, so it stays true if the data change:
-"cheaper" only when the medians are lower, "matched" only when no difference was measured.
+"cheaper" only when the mean costs are lower, "matched" only when no difference was measured.
 p-values stay in docs/BENCHMARKS.md.
 """
 
@@ -9,16 +9,9 @@ from typing import Any
 
 from evals.capability import b3_words
 from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
-from evals.capability.b3_names import (
-    KINDS,
-    POST_RESULTS_MARK,
-    PRE_REGISTERED,
-    ROW_SHORT,
-    setup_name,
-)
+from evals.capability.b3_names import KINDS, ROW_SHORT, setup_name
 from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, verdict
 
-DASH = "\u2013"  # an en dash between the two ends of a range
 INSTALLED = "cc_hearth_installed"
 # The readers other than hearth, each run as Claude Code's only web tool.
 RIVALS = ("cc_playwright", "cc_tavily", "cc_pagesift", "cc_wigolo", "cc_crawl4ai")
@@ -28,7 +21,9 @@ HOW_TO_READ = (
     " WebSearch and the shell), alone or with hearth added. The bottom group turns those tools"
     " off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an"
     " opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed"
-    " out in this test). Time, tokens and cost are medians per question."
+    " out in this test). Under each bar: time is the typical (median) seconds a question took;"
+    " context is how many tokens the model was holding when it answered (median); cost is the"
+    " average spend per question at API prices."
 )
 
 
@@ -37,12 +32,6 @@ def kinds_table(summary: dict[str, Any]) -> list[str]:
     lines = ["| Kind of question | Questions |", "|---|---:|"]
     lines += [f"| {kind} | {sum(sizes[r] for r in rows)} |" for kind, rows in KINDS]
     return lines
-
-
-def _span(values: list[str]) -> str:
-    """'122k' to '126k' as a dash range; one value when both print the same."""
-    unique = list(dict.fromkeys(values))
-    return unique[0] if len(unique) == 1 else f"{min(unique)}{DASH}{max(unique)}"
 
 
 def _stat(summary: dict[str, Any], arm: str, key: str) -> float | None:
@@ -62,8 +51,8 @@ def own_tools_bullet(summary: dict[str, Any]) -> str:
         frozenset({"none"}): "Adding hearth made no measurable difference to correct answers",
         frozenset({"behind"}): "Adding hearth made Claude Code right less often",
     }.get(frozenset(results), "Adding hearth changed how often Claude Code was right")
-    alone_cost = _stat(summary, BASELINE, "cost_usd")
-    costs = [_stat(summary, a, "cost_usd") for a, _ in pairs]
+    alone_cost = _stat(summary, BASELINE, "cost_usd_mean")
+    costs = [_stat(summary, a, "cost_usd_mean") for a, _ in pairs]
     if alone_cost is not None and all(c is not None and c < alone_cost for c in costs):
         lead += " and cheaper to run"
     elif alone_cost is not None and all(c is not None and c > alone_cost for c in costs):
@@ -72,24 +61,17 @@ def own_tools_bullet(summary: dict[str, Any]) -> str:
     parts = []
     for index, (arm, pair) in enumerate(pairs):
         count = f"{pair['left_correct']} correct" if index == 0 else str(pair["left_correct"])
-        part = f"{count} {words[arm]}{_mark(arm)}"
+        part = f"{count} {words[arm]}"
         if verdict(pair) != "ahead":
             part += " (no measurable difference)" if verdict(pair) == "none" else " (fewer)"
         parts.append(part)
     alone = pairs[0][1]["right_correct"]
-    own = [a for a, _ in pairs]
-    token_span = _span([b3_words.tokens(_stat(summary, a, "total_tokens")) for a in own])
-    cost_span = _span([b3_words.money(_stat(summary, a, "cost_usd")) for a in own])
-    alone_tokens = b3_words.tokens(_stat(summary, BASELINE, "total_tokens"))
+    # No token claim here: Claude Code's own instructions dominate the context of all three.
+    spent = " and ".join(b3_words.money(c) for c in costs)
     return (
-        f"**{lead}:** {alone} → " + " and ".join(parts) + ", at"
-        f" {token_span} tokens and {cost_span} per question instead of {alone_tokens} and"
-        f" {b3_words.money(alone_cost)}."
+        f"**{lead}:** {alone} → " + " and ".join(parts) + f", costing {spent} per question on"
+        f" average instead of {b3_words.money(alone_cost)}."
     )
-
-
-def _mark(arm: str) -> str:
-    return "" if arm in PRE_REGISTERED else POST_RESULTS_MARK
 
 
 def gains_bullet(summary: dict[str, Any]) -> str:
@@ -111,8 +93,9 @@ def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
     def both(key: str, show: Any) -> str:
         return f"{show(_stat(summary, left, key))} against {show(_stat(summary, right, key))}"
 
-    tokens = both("total_tokens", b3_words.tokens)
-    return f"with {tokens} tokens and {both('cost_usd', b3_words.money)} per question"
+    cost = both("cost_usd_mean", b3_words.money)
+    context = both("context_tokens", b3_words.tokens)
+    return f"while costing {cost} per question on average and holding {context} tokens of context"
 
 
 def readers_bullet(summary: dict[str, Any]) -> str:
@@ -173,8 +156,7 @@ def readme_block(summary: dict[str, Any]) -> str:
         "**What it shows**",
         *(f"- {b}" for b in bullets if b),
         "",
-        f"{POST_RESULTS_MARK} Added, or run on all {total} questions, after we saw the first"
-        f" results. [Full method, results for each kind of question, statistical tests and"
-        f" caveats]({WRITEUP})",
+        f"[Full method, results for each kind of question, statistical tests and caveats]"
+        f"({WRITEUP})",
     ]
     return "\n".join(lines)

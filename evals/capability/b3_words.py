@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from evals.capability.b3_names import POST_RESULTS_MARK, ROWS, setup_name
+from evals.capability.b3_names import ROWS, setup_name
 
 PRIMARY = "cc_hearth_added"
 HEARTH_ONLY = "cc_hearth3"
@@ -42,11 +42,11 @@ DOT = "\u00b7"  # a middle dot between the three medians
 
 
 def per_question_text(stats: dict[str, Any]) -> str:
-    """One setup's medians over all its questions: time, tokens and cost per question."""
+    """Median time, median context and mean cost per question, as under each chart bar."""
     parts = (
         seconds(stats["seconds"]),
-        f"{tokens(stats['total_tokens'])} tokens",
-        money(stats["cost_usd"]),
+        f"{tokens(stats['context_tokens'])} tokens in context",
+        money(stats["cost_usd_mean"]),
     )
     return f" {DOT} ".join(parts) + " per question"
 
@@ -129,8 +129,8 @@ def installed_finding(summary: dict[str, Any]) -> str:
         f" also helped: {pair['right_correct']} to"
         f" {pair['left_correct']} of {pair['n']}** with Claude Code's own tools kept (only the"
         f" setup with hearth right on {pair['left_only']}, only Claude Code alone on"
-        f" {pair['right_only']}, {p_text(pair['p'])}). This setup is marked"
-        f" {POST_RESULTS_MARK}: it was added after the first results were seen."
+        f" {pair['right_only']}, {p_text(pair['p'])}). This setup was added after"
+        " the first results were seen."
     )
 
 

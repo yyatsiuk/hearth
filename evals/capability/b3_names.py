@@ -61,22 +61,27 @@ ARMS = {
 }
 
 # Written into the protocol before the draw. Every other setup was added, or extended to all 360
-# questions, after the first results were seen (PROTOCOL-3's 2026-12-14 amendments), and every
-# place that names it carries POST_RESULTS_MARK.
+# questions, after the first results were seen (PROTOCOL-3's 2026-12-14 amendments). The method
+# page names them in one sentence (`planned_note`); the summary and charts carry no mark, at the
+# owner's request (PROTOCOL-3, 2026-12-14).
 PRE_REGISTERED = frozenset({"cc_default", "cc_hearth_added", "cc_hearth3"})
-POST_RESULTS_MARK = "†"
+NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 
 def setup_name(arm: str) -> str:
-    """The reader-facing name, marked when the setup was added or extended after the results."""
-    mark = "" if arm in PRE_REGISTERED else POST_RESULTS_MARK
-    return ARMS[arm].label + mark
+    """The reader-facing name."""
+    return ARMS[arm].label
 
 
-def post_results_note(link: str) -> str:
+def planned_note(measured: list[str], link: str) -> str:
+    """One plain sentence naming the setups planned before the draw and counting the others."""
+    planned = [a for a in ARMS if a in PRE_REGISTERED]
+    names = [ARMS[a].label.replace(", Chrome on", " (Chrome on)") for a in planned]
+    others = len([a for a in measured if a not in PRE_REGISTERED])
+    count = NUMBER_WORDS[others] if others < len(NUMBER_WORDS) else str(others)
     return (
-        f"{POST_RESULTS_MARK} Added, or extended to all 360 questions, after the first results"
-        f" were seen; see the [amendments]({link})."
+        f"Planned before any question was drawn: {', '.join(names)}. The other {count} setups"
+        f" were added after the first results were seen ([amendments]({link}))."
     )
 
 
