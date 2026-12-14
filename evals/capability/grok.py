@@ -19,6 +19,7 @@ from pathlib import Path
 
 from evals.capability.invalid import InvalidRun, vendor_errors
 from evals.capability.isolation import OWNER
+from evals.capability.tasks import ImagePrompt, Prompt
 
 VERSION = "2026.12.10-878bda3"
 GROK = OWNER / ".local/share/cursor-agent/versions" / VERSION / "cursor-agent"
@@ -75,7 +76,7 @@ def answer(raw: str, code: int, err: str) -> tuple[str, dict[str, int]]:
     return text, {key: int(usage.get(key) or 0) for key in ("inputTokens", "outputTokens")}
 
 
-def ask(prompt: str, runtime: Path) -> str:
+def ask(prompt: Prompt, runtime: Path) -> str:
     started = time.monotonic()
     disposition = "unverified"
     usage: dict[str, int] = {}
@@ -97,9 +98,17 @@ def ask(prompt: str, runtime: Path) -> str:
                 "TERM": "dumb",
                 "TMPDIR": str(scratch),
             }
+            args = argv(work)
+            if isinstance(prompt, ImagePrompt):
+                # The pinned headless client takes an attachment via --image. Keep the
+                # workspace empty and expose neither the capture path nor its OCR file.
+                image = root / "page.png"
+                image.write_bytes(prompt.png)
+                args.extend(["--image", str(image)])
+                prompt = prompt.text
             try:
                 done = subprocess.run(  # noqa: S603 -- fixed binary, prompt on stdin
-                    argv(work),
+                    args,
                     input=(PREFIX + prompt).encode(),
                     capture_output=True,
                     cwd=work,

@@ -1,6 +1,7 @@
 """Run a pinned CLI in a clean directory and retain only authenticated, isolated evidence."""
 
 import asyncio
+import base64
 import errno
 import json
 import os
@@ -44,6 +45,7 @@ from evals.capability.isolation import (
     subscription,
 )
 from evals.capability.steps import REQUEST_CAP, request_steps
+from evals.capability.tasks import ImagePrompt, Prompt
 
 NO_TOOLS_PREFIX = "Use no tools.\n"
 WALL_SECONDS = 300  # The protocol's wall budget for every arm's run.
@@ -147,7 +149,22 @@ def parse_lines(raw: str) -> list[Data]:
     return [json.loads(line) for line in raw.splitlines() if line.strip()]
 
 
-def _no_tools(vendor: str, prompt: str, runtime: Path) -> str:
+def _image_input(prompt: ImagePrompt) -> bytes:
+    source = {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": base64.b64encode(prompt.png).decode("ascii"),
+    }
+    content = [
+        {"type": "image", "source": source},
+        {"type": "text", "text": NO_TOOLS_PREFIX + prompt.text},
+    ]
+    message = {"role": "user", "content": content}
+    packet = {"type": "user", "message": message, "parent_tool_use_id": None, "session_id": ""}
+    return (json.dumps(packet) + "\n").encode()
+
+
+def _no_tools(vendor: str, prompt: Prompt, runtime: Path) -> str:
     spec = load_pins(runtime)
     if vendor not in {"gpt", "claude", "opus"}:
         raise ValueError("unknown no-tool vendor")
@@ -177,13 +194,18 @@ def _no_tools(vendor: str, prompt: str, runtime: Path) -> str:
                 "--",
                 "-",
             ]
+        if isinstance(prompt, ImagePrompt):
+            if vendor != "claude":
+                raise ValueError("unsupported image reader")
+            argv.extend(["--input-format", "stream-json"])
+            incoming = _image_input(prompt)
+        else:
+            incoming = (NO_TOOLS_PREFIX + prompt).encode()
         started = time.monotonic()
         data: Data = {}
         disposition = "unverified"
         try:
-            raw, _, _, capped, code = invoke(
-                argv, s, arm, prompt_input=(NO_TOOLS_PREFIX + prompt).encode()
-            )
+            raw, _, _, capped, code = invoke(argv, s, arm, prompt_input=incoming)
             events = parse_lines(raw)
             check_vendor(vendor, events, code, capped)
             data = telemetry.claude(events) if claude else telemetry.codex(events, s.root / "trace")
@@ -204,7 +226,7 @@ def _no_tools(vendor: str, prompt: str, runtime: Path) -> str:
                 log.write(json.dumps(usage) + "\n")
 
 
-def no_tools(vendor: str, prompt: str, runtime: Path) -> str:
+def no_tools(vendor: str, prompt: Prompt, runtime: Path) -> str:
     try:
         if vendor == "grok":
             return grok.ask(prompt, runtime)

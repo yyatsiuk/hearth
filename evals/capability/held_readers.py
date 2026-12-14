@@ -11,7 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from evals.capability.tasks import Invoke, read_jsonl
+from evals.capability.tasks import ImagePrompt, Invoke, Prompt, read_jsonl
 
 
 class HeldReader(Exception):
@@ -31,13 +31,19 @@ class ReplyBook:
         rows = read_jsonl(path) if path.exists() else []
         self._replies: dict[str, str] = {row["key"]: row["reply"] for row in rows}
 
-    def _key(self, vendor: str, prompt: str) -> str:
-        return hashlib.sha256(json.dumps([vendor, self._pin, prompt]).encode()).hexdigest()
+    def _key(self, vendor: str, prompt: Prompt) -> str:
+        # The same frozen question can have different pixels before and after the run.
+        content = (
+            [prompt.text, hashlib.sha256(prompt.png).hexdigest()]
+            if isinstance(prompt, ImagePrompt)
+            else prompt
+        )
+        return hashlib.sha256(json.dumps([vendor, self._pin, content]).encode()).hexdigest()
 
-    def get(self, vendor: str, prompt: str) -> str | None:
+    def get(self, vendor: str, prompt: Prompt) -> str | None:
         return self._replies.get(self._key(vendor, prompt))
 
-    def put(self, vendor: str, prompt: str, reply: str) -> None:
+    def put(self, vendor: str, prompt: Prompt, reply: str) -> None:
         key = self._key(vendor, prompt)
         if key in self._replies:
             raise ValueError("a saved reply is never replaced")
@@ -60,7 +66,7 @@ def _object(reply: str) -> bool:
 def reading(invoke: Invoke, book: ReplyBook, held: frozenset[str] = frozenset()) -> Invoke:
     """Answer from saved replies first; a held vendor raises HeldReader instead of running."""
 
-    def ask(vendor: str, prompt: str, runtime: Path) -> str:
+    def ask(vendor: str, prompt: Prompt, runtime: Path) -> str:
         saved = book.get(vendor, prompt)
         if saved is not None:
             return saved
