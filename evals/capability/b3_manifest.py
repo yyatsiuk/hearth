@@ -14,6 +14,9 @@ from evals.capability.tasks_progress import file_digest
 
 type Key = tuple[str, str, int]
 PASSES = (1, 2)
+# Pass 3 (PROTOCOL-3, 2026-12-14) runs Playwright in its own browser on the W rows, in batches
+# of its own; the main plan and its manifests stay passes 1 and 2.
+EXTRA_PASSES = (3,)
 
 
 def expected(plan: Iterable[int] | int, tasks: Sequence[BenchTask]) -> set[Key]:
@@ -137,11 +140,16 @@ def _check(
     return valid, problems
 
 
-def check(tasks_path: Path, runs_path: Path, grades: list[Record] | None) -> Manifest:
+def check(
+    tasks_path: Path,
+    runs_path: Path,
+    grades: list[Record] | None,
+    passes: tuple[int, ...] = PASSES,
+) -> Manifest:
     """None checks runs only. An empty grade file still means every grade is missing."""
     tasks = _tasks(tasks_path)
     rows = {task.id: task.row for task in tasks}
-    planned = expected(PASSES, tasks)
+    planned = expected(passes, tasks)
     digest = file_digest(tasks_path)
     runs, run_errors = _check("run", read_jsonl(runs_path), planned, rows, digest)
     if grades is None:
@@ -160,12 +168,20 @@ def main() -> None:
         action="store_true",
         help="require exactly the scheduled runs, checking grades only if supplied",
     )
+    parser.add_argument(
+        "--pass",
+        type=int,
+        action="append",
+        dest="passes",
+        choices=(*PASSES, *EXTRA_PASSES),
+        help="passes to expect (default: the main plan's passes 1 and 2)",
+    )
     args = parser.parse_args()
     try:
         grades: list[Record] | None = None if args.require else []
         if args.grades:
             grades = read_jsonl(args.grades)
-        manifest = check(args.tasks, args.runs, grades)
+        manifest = check(args.tasks, args.runs, grades, tuple(args.passes or PASSES))
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(manifest.report())

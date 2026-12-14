@@ -14,7 +14,7 @@ from evals.capability import b3_canary, containers
 from evals.capability.b3_codex import require_effort
 from evals.capability.b3_finish import TranscriptPaths
 from evals.capability.b3_locks import attempt_slot
-from evals.capability.b3_manifest import PASSES, expected, run_error
+from evals.capability.b3_manifest import EXTRA_PASSES, PASSES, expected, run_error
 from evals.capability.b3_plan import BenchTask, arms_for, number_tasks
 from evals.capability.b3_rivals import unconfigured
 from evals.capability.b3_services import BRIDGE, Service, arm_services
@@ -354,7 +354,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--only", default="")
     parser.add_argument("--arms", nargs="+", choices=B3_ARMS, default=B3_ARMS)
-    parser.add_argument("--pass", type=int, default=1, dest="pass_number", choices=PASSES)
+    parser.add_argument(
+        "--pass", type=int, default=1, dest="pass_number", choices=(*PASSES, *EXTRA_PASSES)
+    )
     return parser
 
 
