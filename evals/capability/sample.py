@@ -9,7 +9,6 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
 from functools import partial
-from itertools import count
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -216,6 +215,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     result = []
     for name, families in plan.items():
         row, tier = stratum(name)
+        full_r4 = row == "R4" and families == B3["R4"]
         full_r8 = row == "R8" and families == B3["R8"]
         first = taken[row] + 1
         taken[row] += len(families)
@@ -228,28 +228,39 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             queue = iter([primary, *fallback])
             family = next(queue)
             cap = _attempt_cap(row)
-            # Only the full R4 draw can replace a CSV after 200 rejections (PROTOCOL-3).
-            # Keep numbering within the slot so the old journal replays up to the switch.
-            csv_slot = row == "R4" and families == B3["R4"] and primary == "csv"
+            csv_slot = full_r4 and primary == "csv"
             limit = 2 * cap if csv_slot else cap
+            attempt = 0
             # Full R8 stops at the end of its two finite lists, even across slot boundaries.
-            for attempt in count(1) if full_r8 else range(1, limit + 1):
-                event: Data = {"row": row, "ordinal": n, "attempt": attempt}
-                if csv_slot and attempt > cap:
+            while full_r8 or attempt < limit:
+                attempt += 1
+                if csv_slot and attempt == cap + 1:
                     family = "xlsx"
-                    event["shortfall_from"] = primary
-                event["pool"] = family
+                event: Data = {"row": row, "ordinal": n, "attempt": attempt, "pool": family}
                 if tier:
                     event["tier"] = tier
                 pool = stream(name, family)
                 try:
                     candidate = next(pool, None)
-                    if candidate is None and full_r8 and family == primary:
+                    if candidate is None and full_r4:
+                        # No file, no attempt. Allow up to 200 from the surviving order
+                        # without going past the existing 400-attempt ceiling (PROTOCOL-3).
+                        family = "csv" if family == "xlsx" else "xlsx"
+                        event["pool"] = family
+                        limit = min(attempt - 1 + cap, 2 * cap)
+                        candidate = next(stream(name, family), None)
+                    elif candidate is None and full_r8 and family == primary:
                         # Switching lists consumes no attempt. Replay sees the actual family.
                         family = R8_RESERVE
                         event["pool"] = family
                         candidate = next(stream(name, family), None)
                 except Reject as cause:
+                    if full_r4:
+                        # A failed CKAN lookup closes the generator before yielding a file.
+                        # Logging a rejection here also duplicates the attempt on replay.
+                        raise PoolError(
+                            f"R4 {family} catalogue failed: {cause}; retry with the same seed"
+                        ) from cause
                     # A refusal while the stream is still producing candidates is that
                     # candidate's rejection. It must not abort the draw.
                     log(event | {"decision": "rejected", "reason": str(cause)})
@@ -261,6 +272,8 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         raise PoolError(f"{row} {primary} exhausted before task {n}")
                     family = replacement
                     continue
+                if full_r4 and family != primary:
+                    event["shortfall_from"] = primary
                 prior = next(history, None)
                 if prior is not None:
                     if prior.get("tier") != tier or any(

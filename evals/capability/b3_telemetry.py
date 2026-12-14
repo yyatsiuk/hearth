@@ -3,15 +3,15 @@
 import re
 from typing import Any
 
+from evals.capability.b3_grounding import read_host
 from evals.capability.grok_stream import tool_input, tool_name
 from evals.capability.invalid import InvalidRun
-from evals.capability.telemetry import claude, host, visible
+from evals.capability.telemetry import claude, host
 
 # A shell line that installs a package. The report counts these beside Bash and Write.
 _INSTALL = re.compile(
     r"(?:^|[;&|]\s*)(?:sudo\s+)?(?:npm|pip3?|uv|apt-get|apt|brew|cargo)\s+install\b"
 )
-_URL = re.compile(r"https?://[^\s\"'\\<>]+")
 _TOKEN_FIELDS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 _DENIAL_FIELDS = ("tool_name", "decision", "reason", "reason_type")
 _DECISION_FIELDS = ("decision", "source", "reason_type")
@@ -114,42 +114,6 @@ def _task_host(prompt: str) -> str | None:
     return found.lower() if found else None
 
 
-def _read_name(name: str) -> bool:
-    low = name.lower()
-    if "search" in low:
-        return False
-    tokens = ("fetch", "scrape", "evidence", "navigate", "browse", "crawl", "markdown")
-    if any(token in low for token in tokens):
-        return True
-    return low in {"md", "html", "pdf"} or low.endswith(("__md", "__html", "__pdf"))
-
-
-def _hosts_of(value: object) -> set[str]:
-    found: set[str] = set()
-    for match in _URL.findall(str(value)):
-        name = host(match)
-        if name:
-            found.add(name.lower())
-    return found
-
-
-def _input_hosts(tool_input: object) -> set[str]:
-    if not isinstance(tool_input, dict):
-        return set()
-    values: list[str] = []
-    for key in ("url", "uri", "href"):
-        item = tool_input.get(key)
-        if isinstance(item, str):
-            values.append(item)
-    urls = tool_input.get("urls")
-    if isinstance(urls, list):
-        values.extend(item for item in urls if isinstance(item, str))
-    found: set[str] = set()
-    for item in values:
-        found.update(_hosts_of(item))
-    return found
-
-
 def _uses(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     for event in events:
@@ -159,26 +123,21 @@ def _uses(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return found
 
 
-def _grounded_read(events: list[dict[str, Any]], page: str | None) -> bool:
-    """A successful read of the task host. Search hits and error text do not count."""
+def _claude_reader(events: list[dict[str, Any]], page: str | None, arm: str) -> str | None:
     if not page:
-        return False
+        return None
     uses = _uses(events)
     for event in events:
         for block in _blocks(event):
-            if block.get("type") != "tool_result" or block.get("is_error"):
+            if block.get("type") != "tool_result":
                 continue
             use = uses.get(str(block.get("tool_use_id") or ""))
             if use is None:
                 continue
             name = str(use.get("name") or "")
-            if not _read_name(name):
-                continue
-            if page in _input_hosts(use.get("input")):
-                return True
-            if page in _hosts_of(visible(block.get("content")) or ""):
-                return True
-    return False
+            if read_host(name, use.get("input"), block, page, shell=arm == "cc_default"):
+                return name
+    return None
 
 
 def _flagged_value(value: object) -> bool:
@@ -224,7 +183,9 @@ def _installs(events: list[dict[str, Any]]) -> int:
     return count
 
 
-def claude_extra(events: list[dict[str, Any]], prompt: str) -> dict[str, Any]:
+def claude_extra(
+    events: list[dict[str, Any]], prompt: str, *, arm: str = "cc_default"
+) -> dict[str, Any]:
     base = claude(events)
     choices = _decisions(events)
     calls: list[dict[str, Any]] = []
@@ -233,12 +194,14 @@ def claude_extra(events: list[dict[str, Any]], prompt: str) -> dict[str, Any]:
             calls.append({**call, "permission": choices.get(ident)})
     haiku, other = _model_tokens(_result(events).get("modelUsage"))
     page = _task_host(prompt)
+    reader = _claude_reader(events, page, arm)
     return {
         "permission_mode": permission_mode(events),
         "permission_denials": _denials(events),
         "haiku_tokens": haiku,
         "other_model_tokens": other,
-        "grounded": _grounded_read(events, page),
+        "grounded": reader is not None if page else None,
+        "grounded_tool": reader,
         "crawl4ai_stealth": crawl4ai_stealth(events),
         "bash_calls": sum(call["tool"] == "Bash" for call in calls),
         "write_calls": sum(call["tool"] in {"Write", "Edit"} for call in calls),
@@ -247,9 +210,9 @@ def claude_extra(events: list[dict[str, Any]], prompt: str) -> dict[str, Any]:
     }
 
 
-def _grok_grounded(events: list[dict[str, Any]], page: str | None) -> bool:
+def _grok_reader(events: list[dict[str, Any]], page: str | None) -> str | None:
     if not page:
-        return False
+        return None
     for event in events:
         body = event.get("tool_call")
         if (
@@ -261,14 +224,10 @@ def _grok_grounded(events: list[dict[str, Any]], page: str | None) -> bool:
         for key, value in body.items():
             if not str(key).endswith("ToolCall") or not isinstance(value, dict):
                 continue
-            if not _read_name(tool_name(str(key), value)):
-                continue
-            result = value.get("result")
-            if isinstance(result, dict) and (result.get("error") or result.get("isError")):
-                continue
-            if page in _input_hosts(tool_input(str(key), value)) or page in _hosts_of(result):
-                return True
-    return False
+            name = tool_name(str(key), value)
+            if read_host(name, tool_input(str(key), value), value.get("result"), page):
+                return name
+    return None
 
 
 def _grok_servers(events: list[dict[str, Any]]) -> list[str]:
@@ -355,13 +314,15 @@ def grok_extra(events: list[dict[str, Any]], *, approval: str, prompt: str) -> d
     usage: dict[str, Any] = raw_usage if isinstance(raw_usage, dict) else {}
     tokens = sum(int(usage.get(key) or 0) for key in ("inputTokens", "outputTokens"))
     page = _task_host(prompt)
+    reader = _grok_reader(events, page)
     return {
         "permission_mode": permission_mode(events),
         "grok_approval": approval,
         "permission_denials": denials,
         "haiku_tokens": 0,
         "other_model_tokens": tokens,
-        "grounded": _grok_grounded(events, page),
+        "grounded": reader is not None if page else None,
+        "grounded_tool": reader,
         "crawl4ai_stealth": crawl4ai_stealth(events),
         "bash_calls": sum(name.lower() in {"bash", "shell"} for name in names),
         "write_calls": sum(name.lower() in {"write", "edit"} for name in names),

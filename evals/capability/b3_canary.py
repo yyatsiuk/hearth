@@ -17,7 +17,7 @@ from pathlib import Path
 
 from evals.capability import grok
 from evals.capability.b3_plan import BenchTask, arms_for
-from evals.capability.invalid import InvalidRun
+from evals.capability.invalid import Cause, InvalidRun
 
 # The pilot's wording, so its baseline hash stays comparable.
 PROMPT = (
@@ -33,6 +33,12 @@ ACCEPTED_ENV = "CAPBENCH_GROK_ACCEPTED_RULES_FILE"
 LOG = "grok-canary.jsonl"
 
 type Ask = Callable[[str, Path], str]
+
+
+class CanaryFailure(SystemExit):
+    def __init__(self, message: str, *, vendor_only: bool) -> None:
+        super().__init__(message)
+        self.vendor_only = vendor_only
 
 
 def rules(reply: str) -> list[str] | None:
@@ -58,14 +64,17 @@ def check(folder: Path, ask: Ask = grok.ask, tries: int = TRIES) -> dict[str, ob
     counts: list[int | None] = []
     hashes: set[str] = set()
     failures: list[str] = []
+    causes: list[Cause] = []
     for _ in range(tries):
         try:
             listed = rules(ask(PROMPT, folder))
         except InvalidRun as failure:
             failures.append(failure.reason)
+            causes.append(failure.cause)
             listed = None
         except (OSError, ValueError) as error:
             failures.append(f"Grok check failed ({type(error).__name__})")
+            causes.append("harness")
             listed = None
         counts.append(None if listed is None else len(listed))
         if listed:
@@ -74,6 +83,7 @@ def check(folder: Path, ask: Ask = grok.ask, tries: int = TRIES) -> dict[str, ob
         "counts": counts,
         "hashes": sorted(hashes),
         "failures": failures,
+        "failure_causes": causes,
         "clean": all(count == 0 for count in counts),
     }
 
@@ -101,10 +111,16 @@ def guard(
         log.write(json.dumps(record) + "\n")
     counts = [count for count in record["counts"] if isinstance(count, int)]  # type: ignore[attr-defined]
     if stage == "before" and not record["clean"] and not record.get("accepted"):
-        raise SystemExit(
-            f"Grok canary: {max(counts, default=0)} Cursor user rules visible; "
-            f"{TRIES - len(counts)} of {TRIES} replies failed or were unreadable. "
-            "Empty the rules in Cursor and run again."
+        failed = TRIES - len(counts)
+        # A visible rule or an unreadable reply without a vendor error needs review.
+        vendor_only = (
+            not any(counts) and failed > 0 and record.get("failure_causes") == ["vendor"] * failed
+        )
+        raise CanaryFailure(
+            f"Grok canary: {max(counts, default=0)} Cursor user rules visible. "
+            f"{failed} of {TRIES} replies failed or were unreadable."
+            + (" Empty the rules in Cursor and run again." if any(counts) else ""),
+            vendor_only=vendor_only,
         )
     return record
 
