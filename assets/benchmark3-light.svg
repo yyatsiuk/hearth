@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="178"
+     viewBox="0 0 560 178" role="img" aria-labelledby="title desc">
+  <title id="title">Correct answers out of 360</title>
+  <desc id="desc">Claude Code alone: 224 of 360 correct. Claude Code + hearth and Chrome: 281 of 360 correct. hearth only, with Chrome: 297 of 360 correct</desc>
+  <g font-family="system-ui, sans-serif" fill="#24292f">
+    <text x="4" y="20" font-size="15">Claude Code alone</text>
+    <text x="556" y="20" font-size="15" font-weight="650" text-anchor="end">224 of 360</text>
+    <rect x="4.00" y="28" width="336.00" height="12" rx="2" fill="#257de0"/>
+    <text x="4" y="66" font-size="15">Claude Code + hearth and Chrome</text>
+    <text x="556" y="66" font-size="15" font-weight="650" text-anchor="end">281 of 360</text>
+    <rect x="4.00" y="74" width="421.50" height="12" rx="2" fill="#EA580C"/>
+    <text x="4" y="112" font-size="15">hearth only, with Chrome</text>
+    <text x="556" y="112" font-size="15" font-weight="650" text-anchor="end">297 of 360</text>
+    <rect x="4.00" y="120" width="445.50" height="12" rx="2" fill="#EA580C"/>
+    <line x1="4.00" y1="152" x2="544.00" y2="152" stroke="#57606a" stroke-width="1"/>
+    <line x1="4.00" y1="152" x2="4.00" y2="156" stroke="#57606a" stroke-width="1"/>
+    <text x="4" y="170" font-size="12" fill="#57606a" text-anchor="start">0</text>
+    <line x1="139.00" y1="152" x2="139.00" y2="156" stroke="#57606a" stroke-width="1"/>
+    <text x="139" y="170" font-size="12" fill="#57606a" text-anchor="middle">90</text>
+    <line x1="274.00" y1="152" x2="274.00" y2="156" stroke="#57606a" stroke-width="1"/>
+    <text x="274" y="170" font-size="12" fill="#57606a" text-anchor="middle">180</text>
+    <line x1="409.00" y1="152" x2="409.00" y2="156" stroke="#57606a" stroke-width="1"/>
+    <text x="409" y="170" font-size="12" fill="#57606a" text-anchor="middle">270</text>
+    <line x1="544.00" y1="152" x2="544.00" y2="156" stroke="#57606a" stroke-width="1"/>
+    <text x="544" y="170" font-size="12" fill="#57606a" text-anchor="end">360</text>
+  </g>
+</svg>

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="786"
+     viewBox="0 0 560 786" role="img" aria-labelledby="title desc">
+  <title id="title">Correct share per question group: Claude Code alone and Claude Code + hearth and Chrome</title>
+  <desc id="desc">Pages that need JavaScript to show the fact: 15 and 22 of 30. A fact past page 50 of a 100+ page PDF: 21 and 27 of 30. Scanned PDFs with no usable text layer: 15 and 19 of 20. A row past 5,000 in a CSV, or a later Excel sheet: 26 and 26 of 30. The last third of a very long Wikipedia article: 30 and 30 of 30. A code block copied exactly from deep in a docs page: 13 and 17 of 20. A package&#x27;s recent releases: 29 and 28 of 30. What was said after minute 30 of a long video: 10 and 29 of 30. A document named without its link: 23 and 24 of 30. Product pages on 19 online shops: 14 and 26 of 60. Pages that refuse automated readers: 11 and 18 of 30. Pages nobody can read (gone, or behind a login or paywall): 17 and 15 of 20</desc>
+  <g font-family="system-ui, sans-serif" fill="#f0f6fc">
+    <rect x="4.00" y="9" width="12.00" height="12" rx="2" fill="#338ced"/>
+    <text x="22" y="20" font-size="14">Claude Code alone</text>
+    <rect x="204.00" y="9" width="12.00" height="12" rx="2" fill="#EA580C"/>
+    <text x="222" y="20" font-size="14">Claude Code + hearth and Chrome</text>
+    <text x="4" y="52" font-size="15" font-weight="650">Files and long pages</text>
+    <text x="4" y="78" font-size="14">Pages that need JavaScript to show the fact</text>
+    <rect x="4.00" y="85" width="239.00" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="94" font-size="12" text-anchor="end">15 of 30</text>
+    <rect x="4.00" y="99" width="350.53" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="108" font-size="12" text-anchor="end">22 of 30</text>
+    <text x="4" y="130" font-size="14">A fact past page 50 of a 100+ page PDF</text>
+    <rect x="4.00" y="137" width="334.60" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="146" font-size="12" text-anchor="end">21 of 30</text>
+    <rect x="4.00" y="151" width="430.20" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="160" font-size="12" text-anchor="end">27 of 30</text>
+    <text x="4" y="182" font-size="14">Scanned PDFs with no usable text layer</text>
+    <rect x="4.00" y="189" width="358.50" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="198" font-size="12" text-anchor="end">15 of 20</text>
+    <rect x="4.00" y="203" width="454.10" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="212" font-size="12" text-anchor="end">19 of 20</text>
+    <text x="4" y="234" font-size="14">A row past 5,000 in a CSV, or a later Excel sheet</text>
+    <rect x="4.00" y="241" width="414.27" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="250" font-size="12" text-anchor="end">26 of 30</text>
+    <rect x="4.00" y="255" width="414.27" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="264" font-size="12" text-anchor="end">26 of 30</text>
+    <text x="4" y="286" font-size="14">The last third of a very long Wikipedia article</text>
+    <rect x="4.00" y="293" width="478.00" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="302" font-size="12" text-anchor="end">30 of 30</text>
+    <rect x="4.00" y="307" width="478.00" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="316" font-size="12" text-anchor="end">30 of 30</text>
+    <text x="4" y="338" font-size="14">A code block copied exactly from deep in a docs page</text>
+    <rect x="4.00" y="345" width="310.70" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="354" font-size="12" text-anchor="end">13 of 20</text>
+    <rect x="4.00" y="359" width="406.30" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="368" font-size="12" text-anchor="end">17 of 20</text>
+    <text x="4" y="390" font-size="14">A package&#x27;s recent releases</text>
+    <rect x="4.00" y="397" width="462.07" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="406" font-size="12" text-anchor="end">29 of 30</text>
+    <rect x="4.00" y="411" width="446.13" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="420" font-size="12" text-anchor="end">28 of 30</text>
+    <text x="4" y="442" font-size="14">What was said after minute 30 of a long video</text>
+    <rect x="4.00" y="449" width="159.33" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="458" font-size="12" text-anchor="end">10 of 30</text>
+    <rect x="4.00" y="463" width="462.07" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="472" font-size="12" text-anchor="end">29 of 30</text>
+    <text x="4" y="494" font-size="14">A document named without its link</text>
+    <rect x="4.00" y="501" width="366.47" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="510" font-size="12" text-anchor="end">23 of 30</text>
+    <rect x="4.00" y="515" width="382.40" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="524" font-size="12" text-anchor="end">24 of 30</text>
+    <text x="4" y="554" font-size="15" font-weight="650">Pages that refused the agent</text>
+    <text x="4" y="580" font-size="14">Product pages on 19 online shops</text>
+    <rect x="4.00" y="587" width="111.53" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="596" font-size="12" text-anchor="end">14 of 60</text>
+    <rect x="4.00" y="601" width="207.13" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="610" font-size="12" text-anchor="end">26 of 60</text>
+    <text x="4" y="632" font-size="14">Pages that refuse automated readers</text>
+    <rect x="4.00" y="639" width="175.27" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="648" font-size="12" text-anchor="end">11 of 30</text>
+    <rect x="4.00" y="653" width="286.80" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="662" font-size="12" text-anchor="end">18 of 30</text>
+    <text x="4" y="692" font-size="15" font-weight="650">Control: correct is saying the page could not be read</text>
+    <text x="4" y="718" font-size="14">Pages nobody can read (gone, or behind a login or paywall)</text>
+    <rect x="4.00" y="725" width="406.30" height="9" rx="2" fill="#338ced"/>
+    <text x="556" y="734" font-size="12" text-anchor="end">17 of 20</text>
+    <rect x="4.00" y="739" width="358.50" height="9" rx="2" fill="#EA580C"/>
+    <text x="556" y="748" font-size="12" text-anchor="end">15 of 20</text>
+    <line x1="4.00" y1="760" x2="482.00" y2="760" stroke="#8b949e" stroke-width="1"/>
+    <line x1="4.00" y1="760" x2="4.00" y2="764" stroke="#8b949e" stroke-width="1"/>
+    <text x="4" y="778" font-size="12" fill="#8b949e" text-anchor="start">0%</text>
+    <line x1="123.50" y1="760" x2="123.50" y2="764" stroke="#8b949e" stroke-width="1"/>
+    <text x="124" y="778" font-size="12" fill="#8b949e" text-anchor="middle">25%</text>
+    <line x1="243.00" y1="760" x2="243.00" y2="764" stroke="#8b949e" stroke-width="1"/>
+    <text x="243" y="778" font-size="12" fill="#8b949e" text-anchor="middle">50%</text>
+    <line x1="362.50" y1="760" x2="362.50" y2="764" stroke="#8b949e" stroke-width="1"/>
+    <text x="362" y="778" font-size="12" fill="#8b949e" text-anchor="middle">75%</text>
+    <line x1="482.00" y1="760" x2="482.00" y2="764" stroke="#8b949e" stroke-width="1"/>
+    <text x="482" y="778" font-size="12" fill="#8b949e" text-anchor="end">100%</text>
+  </g>
+</svg>
