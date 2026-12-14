@@ -62,9 +62,26 @@ def shell_flags(network: str) -> list[str]:
     ]
 
 
+# Docker's default address pools hold about 31 bridge networks, and each runner makes three.
+# Each benchmark network takes its own /24 in 10.213.0.0/16, from a slot set by its name.
+SUBNETS = "10.213"
+
+
 def network(token: str, name: str, *flags: str) -> str:
-    docker("network", "create", "--driver", "bridge", "--label", f"{LABEL}={token}", *flags, name)
-    return name
+    start = int(hashlib.sha256(name.encode()).hexdigest(), 16) % 256
+    for step in range(256):
+        subnet = f"{SUBNETS}.{(start + step) % 256}.0/24"
+        try:
+            docker(
+                "network", "create", "--driver", "bridge", "--label", f"{LABEL}={token}",
+                "--subnet", subnet, *flags, name,
+            )  # fmt: skip
+        except ValueError as error:
+            if "overlap" not in str(error).lower():
+                raise
+            continue
+        return name
+    raise ValueError("no free benchmark subnet in 10.213.0.0/16")
 
 
 def container(token: str, name: str, *args: str) -> str:

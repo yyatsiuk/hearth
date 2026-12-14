@@ -217,3 +217,32 @@ def test_foreign_search_name_conflict_never_triggers_deletion(tmp_path, monkeypa
     ):
         containers.container(token, "capbench-searxng", "image")
     assert not any("rm" in args for args in calls)
+
+
+def test_a_benchmark_network_takes_its_own_subnet_and_skips_taken_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def docker(*args: str, **_kwargs: object) -> str:
+        calls.append(args)
+        if len(calls) == 1:
+            raise ValueError(
+                "Docker network failed: Pool overlaps with other one on this address space"
+            )
+        return ""
+
+    monkeypatch.setattr(containers, "docker", docker)
+    assert containers.network("t", "capbench-egress-t") == "capbench-egress-t"
+    subnets = [a[a.index("--subnet") + 1] for a in calls]
+    assert len(subnets) == 2 and subnets[0] != subnets[1]
+    assert all(s.startswith("10.213.") and s.endswith(".0/24") for s in subnets)
+
+
+def test_other_network_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    def docker(*_args: str, **_kwargs: object) -> str:
+        raise ValueError("Docker network failed: permission denied")
+
+    monkeypatch.setattr(containers, "docker", docker)
+    with pytest.raises(ValueError, match="permission denied"):
+        containers.network("t", "capbench-egress-t")
