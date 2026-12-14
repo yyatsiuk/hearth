@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from evals.capability import video_b3
+from evals.capability import slots_b3, video_b3
 from evals.capability.authors import prepare as write_task
 from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
@@ -207,6 +207,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     kept_only: bool = False,
     pauses: DownloadPauses | None = None,
     excluded: frozenset[bytes] = frozenset(),
+    slots: slots_b3.Slice | None = None,
 ) -> list[Data]:
     """A journal can resume an interrupted draw with previously checked tasks and rejections.
 
@@ -220,19 +221,30 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     A plan key names a stratum (stratum). Its seeded streams are keyed by that name and its
     ordinals continue the row's, so a row's very hard tasks follow its hard ones. A key that is
     only a row draws exactly as before strata existed.
+
+    `slots` (1-based, inclusive) draws only those ordinals of each row; every other slot is
+    skipped before its stream is opened (slots_b3.py).
     """
     streams: dict[tuple[str, str], Iterator[Candidate]] = {}
+
+    history = restored or []
+    # Full T1 closes its original OSTI order after the OSTI candidates its journal already
+    # holds. Afterwards T1 journals no "osti" event, so every later resume counts the same.
+    t1_osti = sum(1 for e in history if e.get("row") == "T1" and e.get("pool") == "osti")
 
     def stream(name: str, family: str) -> Iterator[Candidate]:
         if (name, family) not in streams:
             found = source.stream(family, _rng(seed, name, family, "pool"))
-            if family == "osti" and stratum(name)[0] == "R2" and plan[name] == B3["R2"]:
-                # Full R2 closes the original OSTI order after its journaled candidates.
-                found = islice(found, OSTI_ORIGINAL)
+            row = stratum(name)[0]
+            if family == "osti" and plan[name] == B3.get(row):
+                # Full R2 and T1 close the original OSTI order after their journaled candidates.
+                if row == "R2":
+                    found = islice(found, OSTI_ORIGINAL)
+                elif row == "T1":
+                    found = islice(found, t1_osti)
             streams[name, family] = found
         return streams[name, family]
 
-    history = restored or []
     cursor = 0
     seen: set[bytes] = set()
     hosts: set[str | None] = set()
@@ -244,9 +256,18 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
         full_r8 = row == "R8" and families == B3["R8"]
         full_w3 = row == "W3" and families == B3["W3"]
         full_r2 = row == "R2" and families == B3["R2"]
+        full_t1 = row == "T1" and families == B3["T1"]
+        index_pause = full_r4 or (row in INDEX_PAUSE_ROWS and families == B3[row])
         first = taken[row] + 1
         taken[row] += len(families)
         for n, primary in enumerate(families, first):
+            if not slots_b3.within(slots, n):
+                continue
+            # Full T1's slots take the supply rules of the full row whose frame they draw:
+            # R2 for PDFs, R4 for data files, R8 for videos (PROTOCOL-3).
+            data_slot = full_r4 or (full_t1 and primary in {"csv", "xlsx"})
+            pdf_slot = full_r2 or (full_t1 and primary in {"nist-sp", "osti", "scotus"})
+            video_reserve = full_r8 or (full_t1 and primary == "video-long")
             fallback = (
                 [f for f in B4_FRAMES if f != primary]
                 if row == "B4" and primary in B4_FRAMES
@@ -274,14 +295,14 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                 pool = stream(name, family)
                 try:
                     candidate = next(pool, None)
-                    if candidate is None and full_r4:
+                    if candidate is None and data_slot:
                         # No file, no attempt. Allow up to 200 from the surviving order
                         # without going past the existing 400-attempt ceiling (PROTOCOL-3).
                         family = "csv" if family == "xlsx" else "xlsx"
                         event["pool"] = family
                         limit = min(attempt - 1 + cap, 2 * cap)
                         candidate = next(stream(name, family), None)
-                    elif candidate is None and full_r8 and family == primary:
+                    elif candidate is None and video_reserve and family == primary:
                         # Switching lists consumes no attempt. Replay sees the actual family.
                         family = R8_RESERVE
                         event["pool"] = family
@@ -292,7 +313,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         family = W3_RESERVE
                         event["pool"] = family
                         candidate = next(stream(name, family), None)
-                    elif candidate is None and full_r2 and family in R2_NEXT:
+                    elif candidate is None and pdf_slot and family in R2_NEXT:
                         # Full R2 continues an ended list from its reserve, and a Supreme Court
                         # reserve that ends from the OSTI one. The attempt keeps its number.
                         while candidate is None and family in R2_NEXT:
@@ -300,7 +321,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                             event["pool"] = family
                             candidate = next(stream(name, family), None)
                 except Reject as cause:
-                    if full_r4 or (row in INDEX_PAUSE_ROWS and families == B3[row]):
+                    if index_pause:
                         # A failed index lookup closes the generator before it yields a
                         # candidate. Logging a rejection here would consume a real candidate
                         # and duplicate the attempt on replay (PROTOCOL-3, 2026-12-13).
@@ -326,8 +347,8 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         raise PoolError(f"{row} {primary} exhausted before task {n}")
                     family = replacement
                     continue
-                if (full_r4 and family != primary) or (
-                    full_r2 and primary == "scotus" and family == OSTI_LONG
+                if (data_slot and family != primary) or (
+                    pdf_slot and primary == "scotus" and family == OSTI_LONG
                 ):
                     event["shortfall_from"] = primary
                 if cursor < len(history):
@@ -466,6 +487,12 @@ def _parser() -> argparse.ArgumentParser:
         "a single draw would, except that a page can then repeat across draws",
     )
     p.add_argument(
+        "--slots",
+        metavar="FIRST-LAST",
+        help="b3 with one --rows row: draw only these 1-based slots, e.g. 9-16. Other slots "
+        "open no stream. A slice must hold every slot of each family it draws",
+    )
+    p.add_argument(
         "--exclude-tasks",
         type=Path,
         action="append",
@@ -547,6 +574,7 @@ def main() -> None:
         plan = plan_for(args.seed, args.design, block_a_80=args.block_a_80)
         if args.rows:
             plan = rows_of(plan, args.rows, args.design)
+        slots = _slice(plan, args.slots)
     except ValueError as error:
         p.error(str(error))
     excluded = prior_pages(args.exclude_tasks)
@@ -561,15 +589,11 @@ def main() -> None:
             hashlib.sha256(path.read_bytes()).hexdigest() for path in args.exclude_tasks
         )
     manifest = private / "draw.json"
-    content = json.dumps(meta, sort_keys=True).encode()
-    if manifest.exists() and manifest.read_bytes() != content:
-        raise ValueError("use a separate private directory for each draw")
-    if not args.kept_only:
-        write_private(manifest, content)
     journal = private / "draw-journal.jsonl"
     prior = (
         [json.loads(line) for line in journal.read_bytes().splitlines()] if journal.exists() else []
     )
+    _write_manifest(manifest, meta, slots, prior, write=not args.kept_only)
 
     if args.design == "b3-first":
         source.shop_tries_by_host = journaled_retailers(prior, B3_FIRST_TRIES)
@@ -596,8 +620,43 @@ def main() -> None:
             else DownloadPauses(private / "draw-pauses.jsonl")
         ),
         excluded=excluded,
+        slots=slots,
     )
     _publish(args, tasks, prior, plan, source)
+
+
+def _slice(plan: Plan, text: str | None) -> slots_b3.Slice | None:
+    """The --slots slice, for a b3 draw of one row only."""
+    if text is None:
+        return None
+    if len(plan) != 1:
+        raise ValueError("--slots needs --rows naming exactly one row")
+    ((name, families),) = plan.items()
+    chosen = slots_b3.parse(text)
+    slots_b3.check(name, families, chosen)
+    return chosen
+
+
+def _write_manifest(
+    manifest: Path, meta: Data, slots: slots_b3.Slice | None, prior: list[Data], *, write: bool
+) -> None:
+    """A new part records its slice. A part begun without one may resume as a slice.
+
+    Its manifest stays as written, and every journaled event must lie inside the slice.
+    """
+    plain = json.dumps(meta, sort_keys=True).encode()
+    content = json.dumps(meta | {"slots": list(slots)}, sort_keys=True).encode() if slots else plain
+    if manifest.exists():
+        found = manifest.read_bytes()
+        if found == content:
+            return
+        if slots and found == plain:
+            if any(not slots_b3.within(slots, event["ordinal"]) for event in prior):
+                raise ValueError("the draw journal has slots outside --slots")
+            return
+        raise ValueError("use a separate private directory for each draw")
+    if write:
+        write_private(manifest, content)
 
 
 def _publish(
