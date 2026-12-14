@@ -131,7 +131,7 @@ Not measured yet (a setup is shown once all 360 of its answers are graded): Clau
 |---|---|---:|---|---|---|
 | hearth only, with Chrome | hearth, which may also read through Chrome | 297 | 78% to 86% | — | — |
 
-Not measured yet (a setup is shown once all 360 of its answers are graded): hearth only, as installed; Playwright MCP; Wigolo (stealth off); Crawl4AI (self-hosted); Tavily; PageSift. hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
+Not measured yet (a setup is shown once all 360 of its answers are graded): hearth only, as installed; Playwright MCP; Wigolo; Crawl4AI (self-hosted); Tavily; PageSift. hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
 
 Tokens count every input, cached input and output token of a run, including the page digests Claude Code's WebFetch makes with a smaller model. Every setup ran Claude Sonnet 5.5 with 300 seconds and 25 turns a question; Claude Code alone kept its default tools and automatic permission mode, as shipped.
 

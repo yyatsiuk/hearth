@@ -38,13 +38,13 @@ ARMS = {
         "other",
     ),
     "cc_wigolo": Arm(
-        "Wigolo (stealth off)",
-        "its quick-start setup with its default stealth switched off",
+        "Wigolo",
+        "its quick-start setup at its shipped defaults (stealth on)",
         "other",
     ),
     "cc_crawl4ai": Arm(
         "Crawl4AI (self-hosted)",
-        "its server image, simulate_user off",
+        "its server image with its shipped config",
         "other",
     ),
     "cc_tavily": Arm("Tavily", "quick-start, free plan", "other"),

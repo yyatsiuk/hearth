@@ -72,8 +72,8 @@ reported in full.
 | hearth only, as installed | hearth with its default settings (Chrome not connected) | not measured yet |  |  |  |  |
 | hearth only, with Chrome | hearth, which may also read through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
 | Playwright MCP | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | not measured yet |  |  |  |  |
-| Wigolo (stealth off) | its quick-start setup with its default stealth switched off | not measured yet |  |  |  |  |
-| Crawl4AI (self-hosted) | its server image, simulate_user off | not measured yet |  |  |  |  |
+| Wigolo | its quick-start setup at its shipped defaults (stealth on) | not measured yet |  |  |  |  |
+| Crawl4AI (self-hosted) | its server image with its shipped config | not measured yet |  |  |  |  |
 | Tavily | quick-start, free plan | not measured yet |  |  |  |  |
 | PageSift | self-hosted | not measured yet |  |  |  |  |
 
@@ -171,8 +171,12 @@ with a fixed setup. Firecrawl is not measured: its free credits (559) do not cov
    was a planning projection made to fit the weekly Claude allowance, which turned out to have
    room; the owner then set every setup on all 360 questions as the definition of done, after
    the first-pass results were seen. The same amendment adds "Claude Code + hearth, as
-   installed": built-in tools kept, hearth added with default settings. Tavily and PageSift are
-   not in the protocol.
+   installed": built-in tools kept, hearth added with default settings. A second post-results
+   amendment of the same day, "Rivals at their shipped defaults", runs Wigolo with its stealth
+   on (`WIGOLO_STEALTH=auto`) and Crawl4AI with its shipped config (`simulate_user` on); their
+   earlier runs are quarantined and re-run on all 360 questions. hearth keeps its own default
+   retry of a detected check in a second Chrome that does not announce automation. Tavily and
+   PageSift are not in the protocol.
 9. Benchmark 1 (190 questions, 100 of them random pages; its results were known when this
    protocol was written): Claude Code with hearth 181, with a pre-approved network shell 170,
    with WebSearch and WebFetch only 158. It stays the reference for ordinary pages.
@@ -196,7 +200,8 @@ unreadable control and named documents gained frozen reserves; shops gained an e
 second pass over the retailer sheet and later passes over retailers that gave a question; DNS
 outages and failed index requests pause instead of rejecting; a vendor rate limit invalidates
 the run. On 2026-12-14: the Crawl4AI harness defect, and the post-results amendment that
-runs every reader setup on all 360 questions and adds hearth as installed (caveat 8).
+runs every reader setup on all 360 questions and adds hearth as installed, and the one that
+runs Wigolo and Crawl4AI at their shipped defaults (caveat 8).
 
 **Repeat.** The grades and transcripts hold third-party text and stay private. The first
 command recounts them into [b3-summary.json](../evals/capability/b3-summary.json), which holds
