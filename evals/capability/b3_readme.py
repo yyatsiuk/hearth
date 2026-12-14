@@ -10,6 +10,7 @@ from typing import Any
 from evals.capability import b3_words
 from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
 from evals.capability.b3_names import KINDS, ROW_SHORT, setup_name
+from evals.capability.b3_row_cost import cost_rows_finding
 from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, verdict
 
 INSTALLED = "cc_hearth_installed"
@@ -141,7 +142,12 @@ def _listing(names: list[str]) -> str:
 
 def readme_block(summary: dict[str, Any]) -> str:
     total = summary["tasks"]
-    bullets = [own_tools_bullet(summary), gains_bullet(summary), readers_bullet(summary)]
+    bullets = [
+        own_tools_bullet(summary),
+        gains_bullet(summary),
+        readers_bullet(summary),
+        cost_rows_finding(summary),
+    ]
     lines = [
         f"We gave Claude Code {total} questions whose answers web tools often miss, and graded"
         f" every answer. Every setup is the same Claude Code ({MODEL}); only its web tools"

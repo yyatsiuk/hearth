@@ -272,6 +272,21 @@ def comparison(left_arm: str, right_arm: str, arms: dict[str, dict[str, Grade]])
     return result
 
 
+def row_medians(tasks: dict[str, Grade]) -> dict[str, dict[str, Any]]:
+    """Median cost and seconds per question in each row, over the runs that logged each value."""
+    result: dict[str, dict[str, Any]] = {}
+    for row in ROW_TASKS:
+        in_row = [g for g in tasks.values() if g.row == row]
+        costs = [g.cost_usd for g in in_row if g.cost_usd is not None]
+        times = [g.seconds for g in in_row if g.seconds is not None]
+        result[row] = {
+            "cost_usd": median(costs) if costs else None,
+            "seconds": median(times) if times else None,
+            "runs_with_cost": len(costs),
+        }
+    return result
+
+
 PER_QUESTION = ("seconds", "context_tokens", "cost_usd", "total_tokens")
 
 
@@ -320,6 +335,7 @@ def summarise(
         listing[arm] = {"status": "measured", **tally(tasks.values()), "groups": groups}
         listing[arm]["rows"] = rows
         listing[arm]["per_question"] = per_question(tasks)
+        listing[arm]["row_medians"] = row_medians(tasks)
         if arm == STEALTH_ARM:
             listing[arm]["stealth"] = _stealth(tasks)
     summary: dict[str, Any] = {"tasks": TASKS, "rows": ROW_TASKS, "groups": GROUPS}

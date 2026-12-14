@@ -128,6 +128,22 @@ ROW_SHORT = {
     "W3": "unreadable pages",
 }
 
+# The shortest row names, for lists of rows inside one sentence.
+ROW_BRIEF = {
+    "R1": "JavaScript pages",
+    "R2": "long PDFs",
+    "R3": "scanned PDFs",
+    "R4": "data files",
+    "R5": "long articles",
+    "R6": "code in docs",
+    "R7": "package releases",
+    "R8": "long videos",
+    "T1": "find, then read",
+    "W1": "shop pages",
+    "W2": "refusing pages",
+    "W3": "unreadable pages",
+}
+
 # The README's five kinds of question, each a set of rows; together they cover all 360.
 KINDS = (
     (

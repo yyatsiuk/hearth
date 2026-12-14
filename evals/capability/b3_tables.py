@@ -10,6 +10,7 @@ from evals.capability.b3_names import (
     planned_note,
     setup_name,
 )
+from evals.capability.b3_row_cost import row_cost_table
 from evals.capability.b3_words import (
     BASELINE,
     HEARTH_ONLY,
@@ -266,10 +267,13 @@ def results_block(summary: dict[str, Any]) -> str:
         ("Every question group, against Claude Code alone", rows_table(summary)),
         ("Paired tests", paired_table(summary)),
         ("Cost, time and tokens on questions both arms got right", cost_table(summary)),
+        ("hearth only, Chrome on and Playwright MCP, row by row", row_cost_table(summary)),
         ("Predictions written before the draw", predictions_table(summary)),
         ("Other agents (partial)", other_agents(summary)),
     ]
     lines: list[str] = []
     for title, table in sections:
+        if not table:
+            continue
         lines.extend([f"#### {title}", "", *table, ""])
     return "\n".join(lines).rstrip()

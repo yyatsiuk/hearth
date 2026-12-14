@@ -13,6 +13,7 @@ from evals.capability.b3_names import (
     OWN_TOOLS,
     setup_name,
 )
+from evals.capability.b3_row_cost import cost_rows_finding
 from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, p_text
 
 WRITEUP = "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14"
@@ -122,6 +123,7 @@ def findings(summary: dict[str, Any]) -> list[str]:
         b3_words.denial_finding(summary),
         b3_words.repeat_finding(summary),
         b3_words.cost_finding(summary),
+        cost_rows_finding(summary),
     ]
     return [f"- {item}" for item in items if item]
 

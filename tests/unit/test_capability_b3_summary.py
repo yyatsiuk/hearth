@@ -14,6 +14,7 @@ from evals.capability import (
     b3_names,
     b3_readme,
     b3_report,
+    b3_row_cost,
     b3_summary,
     b3_tables,
     b3_words,
@@ -388,3 +389,34 @@ def test_a_rival_hearth_beat_says_who_was_ahead() -> None:
         in readme
     )
     assert "clearly behind" not in readme
+
+
+def test_a_row_is_named_only_when_one_typical_cost_is_at_least_twice_the_other() -> None:
+    ratios = {"R1": 2.0, "R2": 1.99, "R3": 0.5, "R4": 0.51, "R5": 6.5}
+    assert b3_row_cost.split(ratios) == (["R1", "R5"], ["R3"], ["R2", "R4"])
+
+
+def _row_costs(hearth: dict[str, float], playwright: dict[str, float]) -> dict[str, Any]:
+    grades = []
+    for arm, costs in (("cc_hearth3", hearth), ("cc_playwright", playwright)):
+        grades += [replace(g, cost_usd=costs.get(g.row, 1.0)) for g in _full(arm, {"R1-01"})]
+    return b3_summary.summarise(grades, {}, flags=set())
+
+
+def test_the_row_cost_sentence_follows_the_data_and_drops_empty_clauses() -> None:
+    both = b3_row_cost.cost_rows_finding(_row_costs({"R7": 4.0}, {"R2": 3.0}))
+    assert both == (
+        "**Where the cost differs:** Playwright cost more on long PDFs (3.0\u00d7); on the other"
+        " kinds the two cost about the same, and hearth cost more on package releases"
+        " (4.0\u00d7). Figures compare the typical cost per question of each kind."
+    )
+    rival_only = b3_row_cost.cost_rows_finding(_row_costs({}, {"R8": 2.0}))
+    assert "Playwright cost more on long videos (2.0\u00d7); on the other kinds" in rival_only
+    assert "hearth cost more" not in rival_only
+    hearth_only = b3_row_cost.cost_rows_finding(_row_costs({"W3": 2.5}, {}))
+    assert "Playwright cost more" not in hearth_only
+    assert "hearth cost more on unreadable pages (2.5\u00d7)" in hearth_only
+    level = b3_row_cost.cost_rows_finding(_row_costs({"R1": 1.9}, {}))
+    assert "The two cost about the same on every kind." in level
+    table = b3_row_cost.row_cost_table(_row_costs({}, {"R2": 3.0}))
+    assert "| long PDFs | $1.000 | $3.000 | 3.0\u00d7 | 1.0 s | 1.0 s |" in table
