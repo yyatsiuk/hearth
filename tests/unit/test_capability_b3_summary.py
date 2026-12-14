@@ -3,6 +3,7 @@
 import json
 import re
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -193,3 +194,37 @@ def test_every_setup_added_after_the_results_is_marked_wherever_it_appears() -> 
     assert "† Added, or extended to all 360 questions" in outputs["benchmarks"]
     for arm in b3_names.PRE_REGISTERED:
         assert f"{b3_names.ARMS[arm].label}†" not in outputs["readme"]
+
+
+def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: Path) -> None:
+    run = {
+        "id": "R1-01",
+        "row": "R1",
+        "arm": "cc_crawl4ai",
+        "pass": 1,
+        "valid": True,
+        "outcome": "CORRECT",
+        "seconds": 9.0,
+        "cost_usd": 0.01,
+        "calls": [],
+    }
+    _jsonl(tmp_path / "grades" / "R1" / "final.jsonl", [run])
+    _jsonl(tmp_path / "lanes" / "batch-R1" / "runs.jsonl", [{**run, "crawl4ai_stealth": True}])
+    assert b3_summary.load_grades(tmp_path)[0].stealth
+
+    arms = ("cc_default", "cc_hearth_added", "cc_hearth3", "cc_crawl4ai")
+    grades = [g for arm in arms for g in _full(arm, {"R1-01", "R1-02", "R1-03"})]
+    plain = b3_summary.summarise(grades, {}, flags=set())
+    assert plain["arms"]["cc_crawl4ai"]["stealth"]["flagged"] == 0
+    assert "per-call stealth" not in b3_report.readme_block(plain)
+
+    stealthy = {"R1-01", "R1-05"}  # one correct, one not
+    grades = [replace(g, stealth=g.id in stealthy) if g.arm == "cc_crawl4ai" else g for g in grades]
+    summary = b3_summary.summarise(grades, {}, flags=set())
+    sentence = (
+        "In 2 of its 360 runs the agent switched on Crawl4AI's per-call stealth option;"
+        " without those runs it answered 2 of 358."
+    )
+    assert sentence in b3_report.readme_block(summary)
+    assert sentence in b3_tables.results_block(summary)
+    assert summary["arms"]["cc_crawl4ai"]["stealth"]["without_flagged"]["wilson95"]
