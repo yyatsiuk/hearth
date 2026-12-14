@@ -39,7 +39,7 @@ ARMS = {
     ),
     "cc_wigolo": Arm(
         "Wigolo",
-        "its quick-start setup at its shipped defaults (stealth on)",
+        "its quick-start setup at its shipped defaults (stealth set to auto)",
         "other",
     ),
     "cc_crawl4ai": Arm(
@@ -47,9 +47,38 @@ ARMS = {
         "its server image with its shipped config",
         "other",
     ),
-    "cc_tavily": Arm("Tavily", "quick-start, free plan", "other"),
-    "cc_pagesift": Arm("PageSift", "self-hosted", "other"),
+    "cc_tavily": Arm(
+        "Tavily",
+        "its official MCP server (search and extract), free plan; Tavily's own servers fetch"
+        " the pages",
+        "other",
+    ),
+    "cc_pagesift": Arm(
+        "PageSift",
+        "its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt",
+        "other",
+    ),
 }
+
+# Written into the protocol before the draw. Every other setup was added, or extended to all 360
+# questions, after the first results were seen (PROTOCOL-3's 2026-12-14 amendments), and every
+# place that names it carries POST_RESULTS_MARK.
+PRE_REGISTERED = frozenset({"cc_default", "cc_hearth_added", "cc_hearth3"})
+POST_RESULTS_MARK = "†"
+
+
+def setup_name(arm: str) -> str:
+    """The reader-facing name, marked when the setup was added or extended after the results."""
+    mark = "" if arm in PRE_REGISTERED else POST_RESULTS_MARK
+    return ARMS[arm].label + mark
+
+
+def post_results_note(link: str) -> str:
+    return (
+        f"{POST_RESULTS_MARK} Added, or extended to all 360 questions, after the first results"
+        f" were seen; see the [amendments]({link})."
+    )
+
 
 # Setups that keep Claude Code's own tools, and setups that swap them for one reader.
 OWN_TOOLS = ("cc_default", "cc_hearth_added", "cc_hearth_installed")

@@ -8,7 +8,7 @@ which pass its all-pairs colour-blind check in both modes; orange is hearth.
 from html import escape
 from typing import Any, NamedTuple
 
-from evals.capability.b3_names import ARMS, GROUPS, ROWS
+from evals.capability.b3_names import ARMS, GROUPS, ROWS, setup_name
 
 WIDTH = 560
 INSET = 4
@@ -88,7 +88,7 @@ def headline(summary: dict[str, Any], theme: Theme) -> str:
     pitch = 46
     for index, (arm, counts) in enumerate(measured):
         y = 20 + pitch * index
-        items.append(text(INSET, y, ARMS[arm].label))
+        items.append(text(INSET, y, setup_name(arm)))
         items.append(
             text(
                 WIDTH - INSET,
@@ -103,7 +103,7 @@ def headline(summary: dict[str, Any], theme: Theme) -> str:
     quarter = total // 4
     ticks = [(i / 4, f"{i * quarter}") for i in range(5)]
     items.extend(axis(theme, base, INSET, span, ticks))
-    desc = ". ".join(f"{ARMS[a].label}: {v['correct']} of {total} correct" for a, v in measured)
+    desc = ". ".join(f"{setup_name(a)}: {v['correct']} of {total} correct" for a, v in measured)
     return document(f"Correct answers out of {total}", desc, int(base + 26), theme.ink, items)
 
 
@@ -115,7 +115,7 @@ def by_row(summary: dict[str, Any], theme: Theme, left: str, right: str) -> str:
     items = []
     for x, arm in ((INSET, left), (INSET + 200, right)):
         items.append(bar(x, 9, 12, 12, colour(theme, arm)))
-        items.append(text(x + 18, 20, ARMS[arm].label, size=14))
+        items.append(text(x + 18, 20, setup_name(arm), size=14))
     y = 52
     desc = []
     for group, rows in summary["groups"].items():
@@ -144,5 +144,5 @@ def by_row(summary: dict[str, Any], theme: Theme, left: str, right: str) -> str:
         y += 8
     ticks = [(i / 4, f"{25 * i}%") for i in range(5)]
     items.extend(axis(theme, y - 18, INSET, span, ticks))
-    title = f"Correct share per question group: {ARMS[left].label} and {ARMS[right].label}"
+    title = f"Correct share per question group: {setup_name(left)} and {setup_name(right)}"
     return document(title, ". ".join(desc), int(y + 8), theme.ink, items)

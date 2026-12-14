@@ -2,7 +2,14 @@
 
 from typing import Any
 
-from evals.capability.b3_names import ARMS, GROUPS, ROWS
+from evals.capability.b3_names import (
+    ARMS,
+    GROUPS,
+    POST_RESULTS_MARK,
+    ROWS,
+    post_results_note,
+    setup_name,
+)
 from evals.capability.b3_words import (
     BASELINE,
     HEARTH_ONLY,
@@ -13,6 +20,7 @@ from evals.capability.b3_words import (
     verdict,
 )
 
+AMENDMENTS = "../evals/capability/PROTOCOL-3.md"
 # Written before the draw (PROTOCOL-3, "Predictions written before the draw"): the rows where
 # hearth was predicted ahead. Every other row was predicted to tie.
 PREDICTED_AHEAD = {
@@ -43,13 +51,13 @@ def arms_table(summary: dict[str, Any]) -> list[str]:
     for arm, counts in summary["arms"].items():
         if counts["status"] != "measured":
             lines.append(
-                _line(ARMS[arm].label, ARMS[arm].tools, "not measured yet", "", "", "", "")
+                _line(setup_name(arm), ARMS[arm].tools, "not measured yet", "", "", "", "")
             )
             continue
         low, high = counts["wilson95"]
         lines.append(
             _line(
-                ARMS[arm].label,
+                setup_name(arm),
                 ARMS[arm].tools,
                 counts["graded"],
                 counts["correct"],
@@ -67,8 +75,8 @@ def arms_table(summary: dict[str, Any]) -> list[str]:
 
 def rows_table(summary: dict[str, Any]) -> list[str]:
     others = list(summary.get("against_claude_code_alone", []))
-    head = ["Question group", "Questions", ARMS[BASELINE].label]
-    head += [f"{ARMS[p['left']].label}, against alone" for p in others]
+    head = ["Question group", "Questions", setup_name(BASELINE)]
+    head += [f"{setup_name(p['left'])}, against alone" for p in others]
     lines = [_line(*head), "|---|---:|---:|" + "---|" * len(others)]
     base = summary["arms"][BASELINE]["rows"]
     for row, label in ROWS.items():
@@ -113,14 +121,14 @@ def paired_table(summary: dict[str, Any]) -> list[str]:
         "|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for pair in _pairs(summary):
-        lines.append(_pair_line(f"{ARMS[pair['left']].label} / {ARMS[pair['right']].label}", pair))
+        lines.append(_pair_line(f"{setup_name(pair['left'])} / {setup_name(pair['right'])}", pair))
     denials = summary.get("permission_denials", {})
     for pair in denials.get("without_those_runs", []):
-        name = f"{ARMS[pair['left']].label} / {ARMS[pair['right']].label}, without refused runs"
+        name = f"{setup_name(pair['left'])} / {setup_name(pair['right'])}, without refused runs"
         lines.append(_pair_line(name, pair))
     repeat = summary.get("repeat")
     if repeat:
-        names = f"{ARMS[repeat['left']].label} / {ARMS[repeat['right']].label}"
+        names = f"{setup_name(repeat['left'])} / {setup_name(repeat['right'])}"
         lines.append(_pair_line(f"{names}, second pass", repeat["second_pass"]))
         lines.append(
             _pair_line(f"{names}, same questions, first pass", repeat["first_pass_same_tasks"])
@@ -134,7 +142,7 @@ def cost_table(summary: dict[str, Any]) -> list[str]:
         "|---|---:|---|---|---|",
     ]
     for pair in _pairs(summary):
-        name = f"{ARMS[pair['left']].label} / {ARMS[pair['right']].label}"
+        name = f"{setup_name(pair['left'])} / {setup_name(pair['right'])}"
         medians = pair["medians"]
         lines.append(_line(name, medians["both_correct"], *median_cells(medians)))
     return lines
@@ -155,11 +163,11 @@ def predictions_table(summary: dict[str, Any]) -> list[str]:
     by_arm = {p["left"]: p for p in summary.get("against_claude_code_alone", [])}
     for arm in (PRIMARY, HEARTH_ONLY):
         if arm in by_arm:
-            columns.append((f"{ARMS[arm].label} against alone", arm, BASELINE))
+            columns.append((f"{setup_name(arm)} against alone", arm, BASELINE))
     rivals = {p["right"]: p for p in summary.get("against_hearth_only", [])}
     for arm in ("cc_wigolo", "cc_playwright", "cc_crawl4ai"):
         if arm in rivals:
-            columns.append((f"hearth only against {ARMS[arm].label}", arm, arm))
+            columns.append((f"hearth only against {setup_name(arm)}", arm, arm))
     lines = [_line("Question group", *(h for h, _, _ in columns)), "|---|" + "---|" * len(columns)]
     held = total = 0
     for row, label in ROWS.items():
@@ -209,4 +217,6 @@ def results_block(summary: dict[str, Any]) -> str:
     lines: list[str] = []
     for title, table in sections:
         lines.extend([f"#### {title}", "", *table, ""])
+        if title == "Every setup" and any(POST_RESULTS_MARK in line for line in table):
+            lines.extend([post_results_note(AMENDMENTS), ""])
     return "\n".join(lines).rstrip()

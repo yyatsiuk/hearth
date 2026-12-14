@@ -123,7 +123,7 @@ We asked Claude Code 360 questions whose answers sit where web tools often miss 
 | Claude Code alone | its built-in WebFetch, WebSearch and shell | 224 | 57% to 67% | — | — |
 | Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 281 | 73% to 82% | 69 / 12 (p < 0.001) | $0.047 / $0.049, 21 s / 22 s, 158k / 182k |
 
-Not measured yet (a setup is shown once all 360 of its answers are graded): Claude Code + hearth, as installed.
+Not measured yet (a setup is shown once all 360 of its answers are graded): Claude Code + hearth, as installed†.
 
 **One reader each.** The same Claude Code with its built-in web tools and shell off, and one reader as its only way to the web.
 
@@ -131,7 +131,9 @@ Not measured yet (a setup is shown once all 360 of its answers are graded): Clau
 |---|---|---:|---|---|---|
 | hearth only, with Chrome | hearth, which may also read through Chrome | 297 | 78% to 86% | — | — |
 
-Not measured yet (a setup is shown once all 360 of its answers are graded): hearth only, as installed; Playwright MCP; Wigolo; Crawl4AI (self-hosted); Tavily; PageSift. hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
+Not measured yet (a setup is shown once all 360 of its answers are graded): hearth only, as installed†; Playwright MCP†; Wigolo†; Crawl4AI (self-hosted)†; Tavily†; PageSift†. hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
+
+† Added, or extended to all 360 questions, after the first results were seen; see the [amendments](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14).
 
 Tokens count every input, cached input and output token of a run, including the page digests Claude Code's WebFetch makes with a smaller model. Every setup ran Claude Sonnet 5.5 with 300 seconds and 25 turns a question; Claude Code alone kept its default tools and automatic permission mode, as shipped.
 
