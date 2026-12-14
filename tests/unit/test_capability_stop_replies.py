@@ -279,27 +279,32 @@ def test_an_empty_catalogue_record_is_asked_for_again(
     index = Index(_net(tmp_path), date(2026, 12, 7))
     with pytest.raises(PoolError, match="catalogue changed during offset sampling"):
         next(index.datasets("csv", random.Random(1)))
-    assert _statuses(tmp_path) == [200]  # the catalogue size, read before the empty record
+    assert _statuses(tmp_path) == [200]  # the catalogue size, read before the empty page
     assert next(index.datasets("csv", random.Random(1))).url == resource["url"]
-    assert len(server.urls) == 4  # the count, the empty record, a fresh count, the record
+    # The count, the page short of its own count and its fresh count (both dropped), then the
+    # page and its fresh count again.
+    assert len(server.urls) == 5
 
 
 def test_an_offset_past_a_shrunk_catalogue_is_a_missing_resource(
     tmp_path: Path, serve: Callable[[Handler], Server]
 ) -> None:
+    records = [{"resources": []}] * 9
+
     def ckan(url: str, _n: int) -> Reply:
         query = parse_qs(urlsplit(url).query)
         if query["rows"] == ["0"]:
-            # The first count saw two records; one was deleted before the draw reached it.
-            return _json({"result": {"count": 1 if "start" in query else 2, "results": []}})
-        return _json({"result": {"count": 1, "results": []}})
+            # The first count saw ten records; one was deleted before the draw reached it.
+            return _json({"result": {"count": 9 if "start" in query else 10, "results": []}})
+        return _json({"result": {"count": 9, "results": records}})
 
     serve(ckan)
-    index = Index(_net(tmp_path), date(2026, 12, 7))
-    first = next(index.datasets("csv", random.Random(1)))
-    assert "start=1" in first.url
-    # Replay reads the kept replies and reaches the same decision.
-    assert next(index.datasets("csv", random.Random(1))).url == first.url
+    drawn = list(Index(_net(tmp_path), date(2026, 12, 7)).datasets("csv", random.Random(1)))
+    assert {c.kind for c in drawn} == {"missing-resource"}
+    assert sum("start=9" in c.url for c in drawn) == 1
+    # Replay reads the kept replies and reaches the same decisions.
+    again = list(Index(_net(tmp_path), date(2026, 12, 7)).datasets("csv", random.Random(1)))
+    assert [c.url for c in again] == [c.url for c in drawn]
 
 
 def test_held_replies_are_kept_on_success_or_rejection_and_dropped_on_a_stop(

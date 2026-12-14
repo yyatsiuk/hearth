@@ -15,7 +15,14 @@ from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin
 
 from defusedxml.ElementTree import fromstring
 from evals.capability.controls_b3 import frame_family, wall_article
-from evals.capability.network import DownloadFailed, Network, Page, PoolError, Reject
+from evals.capability.network import (
+    DownloadFailed,
+    Network,
+    Page,
+    Patience,
+    PoolError,
+    Reject,
+)
 from evals.capability.qualify_extreme import VIDEO_FRAMES
 from evals.capability.scanned_b3 import scanned_candidates
 from lxml import html
@@ -244,6 +251,17 @@ def _decided_year(cell: str) -> str:
 INDEX_RETRY_WAITS = (10.0, 30.0)
 
 
+# The R4 frame reads data.gov.au's catalogue a page of datasets at a time. It answered one-record
+# requests at deep offsets in 33-70 s and often timed out (2026-12-13); a page costs one such
+# request instead of up to CATALOGUE_PAGE. CKAN's default rows_max is 1000.
+CATALOGUE_PAGE = 1000
+# A page request may wait longer for its first byte than a candidate download (PROTOCOL-3).
+CATALOGUE_PATIENCE = Patience(max_transfer_s=900, stall_s=600)
+# A page whose catalogue has lost more than this share of the frame is a broken reply, not a
+# shrink: at least 9 in 10 of the counted datasets must remain.
+CATALOGUE_KEPT = (9, 10)
+
+
 def _transient(error: Exception) -> bool:
     if isinstance(error, DownloadFailed):
         return True
@@ -261,13 +279,20 @@ class Index:
         )
         self.day = self.instant.date()
 
-    def source(self, url: str, *, expect_json: bool = False) -> Page:
+    def source(
+        self, url: str, *, expect_json: bool = False, patience: Patience | None = None
+    ) -> Page:
         # A refused index reply stops the draw, so it is never cached: the resume asks again.
         # A timed-out or failed transfer is asked twice more first (PROTOCOL-3, 2026-12-13).
         for wait in (*INDEX_RETRY_WAITS, None):
             try:
                 with self.net.held():
-                    page = self.net.get(url, expect_json=expect_json)
+                    # Only a slow page names its patience; other requests keep get's defaults.
+                    page = (
+                        self.net.get(url, expect_json=expect_json, patience=patience)
+                        if patience
+                        else self.net.get(url, expect_json=expect_json)
+                    )
                     if page.status != 200:
                         raise PoolError(
                             f"index returned HTTP {page.status}; retry with the same seed"
@@ -668,6 +693,50 @@ class Index:
                 rng.choice(fulltext), "pdf", title=title, publisher=publisher, year=year
             )
 
+    def _dataset(
+        self, url: str, params: dict[str, str], offset: int, total: int
+    ) -> dict[str, Any] | None:
+        """The catalogue record at offset, or None when the catalogue has shrunk below it.
+
+        An offset whose one-record reply is cached replays it, so draws journaled before
+        2026-12-13 replay byte for byte. Any other offset reads its record from the cached page
+        of CATALOGUE_PAGE records that holds it, with the same filter and order.
+        """
+        single = {"rows": 1, "start": offset}
+        if self.net.has(url + "?" + urlencode(params | single)):
+            records = self.api(url, **params, **single)["result"]["results"]
+            if records:
+                return dict(records[0])
+            # An empty record at a counted offset stops the draw, so it is never cached, unless
+            # the catalogue has since shrunk below that offset: a fresh count (its own URL, kept
+            # for replay) then shows the record is gone, and the offset is a missing resource.
+            now = self.api(url, **params, rows=0, start=offset)["result"]["count"]
+            if offset < now:
+                raise PoolError(
+                    "catalogue changed during offset sampling; retry with the same seed"
+                )
+            return None
+        first = offset - offset % CATALOGUE_PAGE
+        query = urlencode(params | {"rows": CATALOGUE_PAGE, "start": first})
+        result = self.source(url + "?" + query, patience=CATALOGUE_PATIENCE).json()["result"]
+        records, now = result["results"], result["count"]
+        # A page stands for up to CATALOGUE_PAGE offsets, so it is kept only when a fresh count
+        # (its own URL, kept for replay) agrees with the page's own, no more than a tenth of the
+        # frame has gone, and the page holds every record its count says it should. data.gov.au
+        # once answered a page with a count of 84 and no records for a 5,597-dataset frame
+        # (2026-12-13). Anything else stops the draw, and nothing in the block is cached.
+        fresh = self.api(url, **params, rows=0, start=first)["result"]["count"]
+        if (
+            now != fresh
+            or now * CATALOGUE_KEPT[1] < total * CATALOGUE_KEPT[0]
+            or len(records) < min(CATALOGUE_PAGE, now - first)
+        ):
+            raise PoolError("catalogue changed during offset sampling; retry with the same seed")
+        # An offset past that count is a dataset deleted since the frame was counted.
+        if offset - first < len(records):
+            return dict(records[offset - first])
+        return None
+
     def datasets(self, fmt: str, rng: random.Random) -> Iterator[Candidate]:
         # CKAN's resource-format filter scopes the random offset to this format. catalog.data.gov
         # retired its CKAN API in 2026 (all /api/3/action paths answer 404; checked 2026-12-07),
@@ -678,23 +747,14 @@ class Index:
         offsets = list(range(total))
         rng.shuffle(offsets)
         for offset in offsets:
-            # An empty record at a counted offset stops the draw, so it is never cached, unless
-            # the catalogue has since shrunk below that offset: a fresh count (its own URL, kept
-            # for replay) then shows the record is gone, and the offset is a missing resource.
             with self.net.held():
-                records = self.api(url, **params, rows=1, start=offset)["result"]["results"]
-                if not records:
-                    now = self.api(url, **params, rows=0, start=offset)["result"]["count"]
-                    if offset < now:
-                        raise PoolError(
-                            "catalogue changed during offset sampling; retry with the same seed"
-                        )
-            if not records:
+                record = self._dataset(url, params, offset, total)
+            if record is None:
                 yield Candidate(url + "?" + urlencode({"start": offset}), "missing-resource")
                 continue
             resources = sorted(
                 r["url"]
-                for r in records[0]["resources"]
+                for r in record["resources"]
                 if r.get("format", "").lower() == fmt and r.get("url")
             )
             if not resources:
@@ -703,9 +763,9 @@ class Index:
             yield Candidate(
                 rng.choice(resources),
                 fmt,
-                title=str(records[0].get("title") or ""),
-                publisher=_publisher(records[0].get("organization")),
-                year=_created_year(records[0].get("metadata_created")),
+                title=str(record.get("title") or ""),
+                publisher=_publisher(record.get("organization")),
+                year=_created_year(record.get("metadata_created")),
             )
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:  # noqa: PLR0912

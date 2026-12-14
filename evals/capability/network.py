@@ -222,6 +222,17 @@ MAX_TRANSFER_S = 300
 MIN_SPEED_BPS = 10_000
 STALL_S = 150
 
+
+@dataclass(frozen=True)
+class Patience:
+    """curl's whole-transfer limit and how long it may go without MIN_SPEED_BPS."""
+
+    max_transfer_s: int
+    stall_s: int
+
+
+DEFAULT_PATIENCE = Patience(MAX_TRANSFER_S, STALL_S)
+
 # Documented API limits that are stricter than the default plain-HTTP floor. arXiv's API terms
 # ask for one request every three seconds; at two seconds the draw met HTTP 429 (2026-12-07).
 # GitHub allows 10 unauthenticated searches a minute per address, shared with other clients on
@@ -412,8 +423,12 @@ class Network:
         browser_ua: bool = False,
         expect_json: bool = False,
         agent: str | None = None,
+        patience: Patience | None = None,
     ) -> Page:
-        """agent names the client to an API that asks for it; the cache entry ignores it."""
+        """agent names the client to an API that asks for it; the cache entry ignores it.
+
+        patience replaces the transfer and stall limits for one slow index request; candidate
+        downloads keep the defaults."""
         # A JSON request names its format, so it is a different cache entry from the plain URL.
         asked = {"Accept": JSON} if expect_json else {}
         for _ in range(11):
@@ -429,7 +444,14 @@ class Network:
             else:
                 fetched = self.clock()
                 named = asked | ({"User-Agent": agent} if agent else {})
-                page = self._curl(url, host, limit, browser_ua=browser_ua, headers=named)
+                # Only a slow index page names its patience; every other request keeps the defaults.
+                page = (
+                    self._curl(
+                        url, host, limit, browser_ua=browser_ua, headers=named, patience=patience
+                    )
+                    if patience
+                    else self._curl(url, host, limit, browser_ua=browser_ua, headers=named)
+                )
                 if expect_json and not redirected(page) and not json_reply(page):
                     raise PoolError(
                         f"index answered HTTP {page.status} without JSON; retry with the same seed"
@@ -505,7 +527,7 @@ class Network:
         self.saw(fetched)
         return page
 
-    def _curl(
+    def _curl(  # noqa: PLR0913 -- each request option is a separate curl argument
         self,
         url: str,
         host: str,
@@ -515,7 +537,9 @@ class Network:
         sink: Path | None = None,
         browser_ua: bool = False,
         headers: dict[str, str] | None = None,
+        patience: Patience | None = None,
     ) -> Page:
+        patience = patience or DEFAULT_PATIENCE
         port = urlsplit(url).port or (443 if url.startswith("https:") else 80)
         try:
             addresses = sorted({str(a[4][0]) for a in socket.getaddrinfo(host, port)})
@@ -546,11 +570,11 @@ class Network:
                     "--resolve",
                     pin,
                     "--max-time",
-                    str(MAX_TRANSFER_S),
+                    str(patience.max_transfer_s),
                     "--speed-limit",
                     str(MIN_SPEED_BPS),
                     "--speed-time",
-                    str(STALL_S),
+                    str(patience.stall_s),
                     *(["--max-filesize", str(limit)] if limit is not None else []),
                     "--compressed",
                     # A caller's own User-Agent header names the client instead.
@@ -572,7 +596,7 @@ class Network:
                 ],
                 capture_output=True,
                 input=data,
-                timeout=MAX_TRANSFER_S + 10,
+                timeout=patience.max_transfer_s + 10,
                 check=False,
             )
             if proc.returncode == 63:

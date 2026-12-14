@@ -13,7 +13,7 @@ from evals.capability import capture_manual, qualify, sample, trial
 from evals.capability.authors import CHECK, MEMORY, WRITER, prepare
 from evals.capability.fixture import FixtureSource
 from evals.capability.invalid import InvalidRun
-from evals.capability.network import Network, Page, PoolError, Reject, Rules
+from evals.capability.network import Network, Page, Patience, PoolError, Reject, Rules
 from evals.capability.pools import LiveSource
 from evals.capability.pools_flags import has_adapter
 from evals.capability.pools_index import Candidate, documentation_link
@@ -298,7 +298,7 @@ def test_trial_source_indexes_parse_provider_shaped_responses(
     net = Network(tmp_path, Rules((), frozenset()))
     source = LiveSource(net, date(2030, 1, 1))
 
-    def page(url: str, *, expect_json: bool = False) -> Page:
+    def page(url: str, *, expect_json: bool = False, patience: Patience | None = None) -> Page:
         parts = urlsplit(url)
         path = parts.path
         if path == "/api/query":
