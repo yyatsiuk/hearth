@@ -23,6 +23,7 @@ from evals.capability.design_b3 import (
     B3_FIRST,
     B3_PILOT,
     B3_PILOT_SEED,
+    DATA_RESERVES,
     OSTI_LONG,
     OSTI_ORIGINAL,
     R2_NEXT,
@@ -32,7 +33,7 @@ from evals.capability.design_b3 import (
 )
 from evals.capability.draw_pauses import B3_PAUSES, B3_SPAN, DownloadPauses
 from evals.capability.find_b3 import bind_name, document_name, name_is_unique
-from evals.capability.network import DownloadFailed, PoolError, Reject
+from evals.capability.network import CatalogueUnusable, DownloadFailed, PoolError, Reject
 from evals.capability.overlap import key
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
@@ -162,6 +163,13 @@ def prior_pages(paths: list[Path]) -> frozenset[bytes]:
 INDEX_PAUSE_ROWS = frozenset({"R2", "R6", "T1"})
 
 
+def _other_format(family: str) -> str:
+    """The other data format, in the same catalogue: data.gov.au's or the reserve's."""
+    other = {"csv": "xlsx", "xlsx": "csv"}
+    reserves = {DATA_RESERVES[a]: DATA_RESERVES[b] for a, b in other.items()}
+    return (other | reserves)[family]
+
+
 def _attempt_cap(row: str) -> int:
     """Benchmark 3 stops a row that cannot fill. Earlier draws keep the long cap."""
     if row == "W2":
@@ -232,6 +240,19 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     # holds. Afterwards T1 journals no "osti" event, so every later resume counts the same.
     t1_osti = sum(1 for e in history if e.get("row") == "T1" and e.get("pool") == "osti")
 
+    def journaled(row: str, pool: str) -> int:
+        return sum(1 for e in history if e.get("row") == row and e.get("pool") == pool)
+
+    # Full R4's and T1's data formats whose data.gov.au order has given way to the reserve.
+    # Once the journal holds a reserve event, the original order ends after its journaled
+    # candidates, so replay and every resume switch at the same attempt (PROTOCOL-3).
+    switched = {
+        (row, fmt)
+        for row in ("R4", "T1")
+        for fmt, reserve in DATA_RESERVES.items()
+        if journaled(row, reserve)
+    }
+
     def stream(name: str, family: str) -> Iterator[Candidate]:
         if (name, family) not in streams:
             found = source.stream(family, _rng(seed, name, family, "pool"))
@@ -242,8 +263,24 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                     found = islice(found, OSTI_ORIGINAL)
                 elif row == "T1":
                     found = islice(found, t1_osti)
+            if (row, family) in switched and plan[name] == B3.get(row):
+                found = islice(found, journaled(row, family))
             streams[name, family] = found
         return streams[name, family]
+
+    def drawn(name: str, family: str, data_slot: bool) -> Candidate | None:
+        """The next candidate. An unusable data.gov.au frame ends its order in a data slot."""
+        try:
+            return next(stream(name, family), None)
+        except CatalogueUnusable:
+            if not data_slot or family not in DATA_RESERVES:
+                raise
+            switched.add((stratum(name)[0], family))
+            streams[name, family] = iter(())
+            return None
+
+    def reserved(row: str, family: str) -> str | None:
+        return DATA_RESERVES[family] if (row, family) in switched else None
 
     cursor = 0
     seen: set[bytes] = set()
@@ -288,20 +325,29 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                     raise PoolError(f"{row} attempt limit exceeded")
                 attempt += 1
                 if csv_slot and attempt == cap + 1:
-                    family = "xlsx"
+                    family = DATA_RESERVES["xlsx"] if family == DATA_RESERVES["csv"] else "xlsx"
                 event: Data = {"row": row, "ordinal": n, "attempt": attempt, "pool": family}
                 if tier:
                     event["tier"] = tier
-                pool = stream(name, family)
                 try:
-                    candidate = next(pool, None)
+                    candidate = drawn(name, family, data_slot)
+                    if candidate is None and data_slot and reserved(row, family):
+                        # data.gov.au's frame is unusable: continue from the frozen reserve.
+                        # The switch consumes no attempt (PROTOCOL-3, 2026-12-13).
+                        family = reserved(row, family) or family
+                        event["pool"] = family
+                        candidate = drawn(name, family, data_slot)
                     if candidate is None and data_slot:
                         # No file, no attempt. Allow up to 200 from the surviving order
                         # without going past the existing 400-attempt ceiling (PROTOCOL-3).
-                        family = "csv" if family == "xlsx" else "xlsx"
+                        family = _other_format(family)
                         event["pool"] = family
                         limit = min(attempt - 1 + cap, 2 * cap)
-                        candidate = next(stream(name, family), None)
+                        candidate = drawn(name, family, data_slot)
+                        if candidate is None and reserved(row, family):
+                            family = reserved(row, family) or family
+                            event["pool"] = family
+                            candidate = drawn(name, family, data_slot)
                     elif candidate is None and video_reserve and family == primary:
                         # Switching lists consumes no attempt. Replay sees the actual family.
                         family = R8_RESERVE
@@ -347,7 +393,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         raise PoolError(f"{row} {primary} exhausted before task {n}")
                     family = replacement
                     continue
-                if (data_slot and family != primary) or (
+                if (data_slot and family not in {primary, DATA_RESERVES.get(primary)}) or (
                     pdf_slot and primary == "scotus" and family == OSTI_LONG
                 ):
                     event["shortfall_from"] = primary

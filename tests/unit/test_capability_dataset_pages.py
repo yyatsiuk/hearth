@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from evals.capability import network
-from evals.capability.network import Page, PoolError
+from evals.capability.network import CatalogueUnusable, DownloadFailed, Page, PoolError
 from evals.capability.pools_index import CATALOGUE_PAGE, Index
 
 from tests.unit.test_capability_stop_replies import Handler, Reply, Server, _json, _net, serve
@@ -143,17 +143,18 @@ def _broken_page(page_count: int, fresh_count: int, *, empty: bool = True) -> Ha
     return ckan
 
 
-def test_a_page_whose_count_collapsed_stops_the_draw_and_is_asked_for_again(
+def test_a_collapsed_count_makes_the_catalogue_unusable_and_caches_nothing(
     tmp_path: Path, serve: Callable[[Handler], Server]
 ) -> None:
     # data.gov.au answered a page with a count of 84 and no records (2026-12-13). Even a fresh
-    # count that agrees does not make 1,000 offsets missing resources.
+    # count that agrees does not make 1,000 offsets missing resources: the frame is unusable, so
+    # a full data slot switches to the reserve (test_capability_b3_data_reserve.py).
     server = serve(_broken_page(84, 84))
     offset = next(o for o in _order(5597, 3) if 4000 <= o < 5000)
     index = Index(_net(tmp_path), date(2026, 12, 13))
     # datasets() reads every record inside held(), as here.
     with (
-        pytest.raises(PoolError, match="catalogue changed during offset sampling"),
+        pytest.raises(CatalogueUnusable, match="catalogue holds 84 of the frame's 5597"),
         index.net.held(),
     ):
         index._dataset(ENDPOINT, PARAMS, offset, 5597)
@@ -181,3 +182,40 @@ def _order(total: int, seed: int) -> list[int]:
     order = list(range(total))
     random.Random(seed).shuffle(order)
     return order
+
+
+@pytest.mark.parametrize(
+    "failure,unusable",
+    [
+        ((504, {}, b""), True),
+        ("online", True),
+        ("offline", False),
+    ],
+)
+def test_a_failing_page_is_the_catalogues_only_when_the_internet_answers(
+    tmp_path: Path,
+    serve: Callable[[Handler], Server],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: object,
+    unusable: bool,
+) -> None:
+    monkeypatch.setattr("evals.capability.pools_index.sleep", lambda _s: None)
+    server = serve(_ckan)
+    net = _net(tmp_path)
+    net.online_failure_rejects = True
+    if isinstance(failure, tuple):
+        server.handler = lambda url, n: failure if "rows=1000" in url else _ckan(url, n)
+    else:
+
+        def run(argv: list[str], **kwargs: Any) -> Any:
+            if "rows=1000" in argv[-1]:
+                return network.subprocess.CompletedProcess(argv, 28, stdout="", stderr="")
+            return server(argv, **kwargs)
+
+        monkeypatch.setattr(network.subprocess, "run", run)
+        monkeypatch.setattr(network, "reachable", lambda *_a: failure == "online")
+    index = Index(net, date(2026, 12, 13))
+    expected = CatalogueUnusable if unusable else DownloadFailed
+    with pytest.raises(expected) as caught, net.held():
+        index._dataset(ENDPOINT, PARAMS, 1, 3)
+    assert isinstance(caught.value, CatalogueUnusable) == unusable

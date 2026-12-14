@@ -75,6 +75,11 @@ class PoolError(RuntimeError):
     """Acquisition failed. Do not silently replace a broken source with another pool."""
 
 
+class CatalogueUnusable(PoolError):
+    """data.gov.au's R4 frame can no longer be read: its count collapsed or its pages fail.
+    A full R4 or T1 data slot then continues from the frozen reserve (data_b3.py)."""
+
+
 class QuotaError(PoolError):
     """The request host asked the run to pause."""
 

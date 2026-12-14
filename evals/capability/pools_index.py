@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, quote, unquote, urldefrag, urlencode, urljoin
 from defusedxml.ElementTree import fromstring
 from evals.capability.controls_b3 import frame_family, wall_article
 from evals.capability.network import (
+    CatalogueUnusable,
     DownloadFailed,
     Network,
     Page,
@@ -260,6 +261,22 @@ CATALOGUE_PATIENCE = Patience(max_transfer_s=900, stall_s=600)
 # A page whose catalogue has lost more than this share of the frame is a broken reply, not a
 # shrink: at least 9 in 10 of the counted datasets must remain.
 CATALOGUE_KEPT = (9, 10)
+
+
+def dataset_candidate(record: Any, fmt: str, rng: random.Random) -> Candidate | None:
+    """One matching download of a CKAN dataset, chosen uniformly, or None if it has none."""
+    resources = sorted(
+        r["url"] for r in record["resources"] if r.get("format", "").lower() == fmt and r.get("url")
+    )
+    if not resources:
+        return None
+    return Candidate(
+        rng.choice(resources),
+        fmt,
+        title=str(record.get("title") or ""),
+        publisher=_publisher(record.get("organization")),
+        year=_created_year(record.get("metadata_created")),
+    )
 
 
 def _transient(error: Exception) -> bool:
@@ -718,7 +735,16 @@ class Index:
             return None
         first = offset - offset % CATALOGUE_PAGE
         query = urlencode(params | {"rows": CATALOGUE_PAGE, "start": first})
-        result = self.source(url + "?" + query, patience=CATALOGUE_PATIENCE).json()["result"]
+        try:
+            page = self.source(url + "?" + query, patience=CATALOGUE_PATIENCE)
+        except (DownloadFailed, Reject) as error:
+            # Asked three times already (INDEX_RETRY_WAITS). A server error, or a transfer that
+            # failed while the internet answered, is the catalogue's: the reserve takes over.
+            # A plain transfer failure may be our own network, so it pauses as before.
+            if not _transient(error) or str(error).startswith("HTTP transfer failed"):
+                raise
+            raise CatalogueUnusable(f"catalogue page failed: {error}") from error
+        result = page.json()["result"]
         records, now = result["results"], result["count"]
         # A page stands for up to CATALOGUE_PAGE offsets, so it is kept only when a fresh count
         # (its own URL, kept for replay) agrees with the page's own, no more than a tenth of the
@@ -726,11 +752,9 @@ class Index:
         # once answered a page with a count of 84 and no records for a 5,597-dataset frame
         # (2026-12-13). Anything else stops the draw, and nothing in the block is cached.
         fresh = self.api(url, **params, rows=0, start=first)["result"]["count"]
-        if (
-            now != fresh
-            or now * CATALOGUE_KEPT[1] < total * CATALOGUE_KEPT[0]
-            or len(records) < min(CATALOGUE_PAGE, now - first)
-        ):
+        if fresh * CATALOGUE_KEPT[1] < total * CATALOGUE_KEPT[0]:
+            raise CatalogueUnusable(f"catalogue holds {fresh} of the frame's {total} datasets")
+        if now != fresh or len(records) < min(CATALOGUE_PAGE, now - first):
             raise PoolError("catalogue changed during offset sampling; retry with the same seed")
         # An offset past that count is a dataset deleted since the frame was counted.
         if offset - first < len(records):
@@ -749,24 +773,8 @@ class Index:
         for offset in offsets:
             with self.net.held():
                 record = self._dataset(url, params, offset, total)
-            if record is None:
-                yield Candidate(url + "?" + urlencode({"start": offset}), "missing-resource")
-                continue
-            resources = sorted(
-                r["url"]
-                for r in record["resources"]
-                if r.get("format", "").lower() == fmt and r.get("url")
-            )
-            if not resources:
-                yield Candidate(url + "?" + urlencode({"start": offset}), "missing-resource")
-                continue
-            yield Candidate(
-                rng.choice(resources),
-                fmt,
-                title=str(record.get("title") or ""),
-                publisher=_publisher(record.get("organization")),
-                year=_created_year(record.get("metadata_created")),
-            )
+            found = None if record is None else dataset_candidate(record, fmt, rng)
+            yield found or Candidate(url + "?" + urlencode({"start": offset}), "missing-resource")
 
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:  # noqa: PLR0912
         family = frame_family(family)
