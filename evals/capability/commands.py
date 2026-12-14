@@ -17,7 +17,9 @@ from evals.capability.playwright_arm import (  # noqa: F401 -- re-exported for a
 )
 
 ARMS = ("cc_builtin", "cc_hearth", "cc_shell", "cx_builtin", "cx_hearth")
-B3_CC_HEARTH = ("cc_hearth3", "cc_hearth_added", "cc_hearth_public")
+# cc_hearth_public and cc_hearth_installed are cc_hearth3 and cc_hearth_added with the
+# connected browser off: hearth as shipped ("installed hearth and changed nothing").
+B3_CC_HEARTH = ("cc_hearth3", "cc_hearth_added", "cc_hearth_public", "cc_hearth_installed")
 CONNECTED_HEARTH = frozenset({"cc_hearth3", "cc_hearth_added", "cx_hearth3", "gk_hearth"})
 B3_ARMS = (
     "cc_default",

@@ -114,7 +114,7 @@ def claude_docker(arm: str, pins: Pins, prompt: str, shared: Path | None) -> lis
         *CC,
         "--tools",
         # Keep built-ins for the installation comparison. The other arms isolate each reader.
-        "default" if arm in {"cc_default", "cc_hearth_added"} else "Read",
+        "default" if arm in {"cc_default", "cc_hearth_added", "cc_hearth_installed"} else "Read",
         "--permission-mode",
         "auto",
         *_mcp_flags(arm, _servers(arm, pins), pins),
