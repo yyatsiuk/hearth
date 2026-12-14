@@ -27,6 +27,8 @@ LABELS = {
 # Only full R8 may continue into the reserve. Keep its original plan in the manifest.
 R8_RESERVE = "video-long-reserve"
 R8_POOLS = ("video-long", R8_RESERVE)
+# W3 walled articles from HN stories, used only after the original walled list ends (PROTOCOL-3).
+W3_RESERVE = "walled-reserve"
 
 # T1 is drawn from the R2, R4, R5 and original R8 frames. Thirty tasks do not divide by
 # four: the first two frames take eight and the last two take seven.

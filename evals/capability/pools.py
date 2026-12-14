@@ -22,10 +22,11 @@ from evals.capability import (
     qualify,
     qualify_extreme,
     video_b3,
+    walled_b3,
 )
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.controls_b3 import wall_cause
-from evals.capability.design_b3 import R8_RESERVE
+from evals.capability.design_b3 import R8_RESERVE, W3_RESERVE
 from evals.capability.find_b3 import DocumentName, SearchHit, dial_for, index_name, pdf_identity
 from evals.capability.freeze_b3 import InputFreeze
 from evals.capability.network import (
@@ -235,6 +236,8 @@ class LiveSource:
             return self._shops(rng)
         if family == R8_RESERVE:
             return video_b3.reserve(self.index, rng, self.freeze)
+        if family == W3_RESERVE:
+            return walled_b3.reserve(self.index, rng, self.freeze)
         found = self.index.stream(family, rng)
         if family not in _NAMED_FAMILIES:
             return found

@@ -17,7 +17,15 @@ from evals.capability import video_b3
 from evals.capability.authors import prepare as write_task
 from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
-from evals.capability.design_b3 import B3, B3_FIRST, B3_PILOT, B3_PILOT_SEED, R8_RESERVE, tier_for
+from evals.capability.design_b3 import (
+    B3,
+    B3_FIRST,
+    B3_PILOT,
+    B3_PILOT_SEED,
+    R8_RESERVE,
+    W3_RESERVE,
+    tier_for,
+)
 from evals.capability.draw_pauses import B3_PAUSES, B3_SPAN, DownloadPauses
 from evals.capability.find_b3 import bind_name, document_name, name_is_unique
 from evals.capability.network import DownloadFailed, PoolError, Reject
@@ -222,6 +230,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
         row, tier = stratum(name)
         full_r4 = row == "R4" and families == B3["R4"]
         full_r8 = row == "R8" and families == B3["R8"]
+        full_w3 = row == "W3" and families == B3["W3"]
         first = taken[row] + 1
         taken[row] += len(families)
         for n, primary in enumerate(families, first):
@@ -262,6 +271,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                     elif candidate is None and full_r8 and family == primary:
                         # Switching lists consumes no attempt. Replay sees the actual family.
                         family = R8_RESERVE
+                        event["pool"] = family
+                        candidate = next(stream(name, family), None)
+                    elif candidate is None and full_w3 and family == "walled":
+                        # Same rule for W3's walled half: the reserve opens only after the
+                        # original list ends, and the attempt keeps its number.
+                        family = W3_RESERVE
                         event["pool"] = family
                         candidate = next(stream(name, family), None)
                 except Reject as cause:
