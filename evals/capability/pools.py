@@ -217,6 +217,8 @@ class LiveSource:
         # Product URLs the W1 journal's first cycle drew; the second cycle skips them. Set by
         # the draw and read only when the second cycle opens.
         self.shop_used: Callable[[], Iterable[str]] = tuple
+        # Product URLs of the first cycle's kept W1 questions; read when the later passes open.
+        self.shop_first_kept: Callable[[], Iterable[str]] = tuple
         # Benchmark 3: the signed-out capbench-gold window makes the ordinary logged-out
         # observation a person would otherwise make (capture_manual). Set by the draw.
         self.gold_observes = False
@@ -263,7 +265,7 @@ class LiveSource:
                 catalog_text(),
                 self._blocked,
                 rng,
-                SecondRun(self._wide_links, self._shop_kept, self.shop_used),
+                SecondRun(self._wide_links, self._shop_kept, self.shop_used, self.shop_first_kept),
             )
         if family in _RESERVES:
             # T1's PDF and video slots continue into these too, so reserve names join its

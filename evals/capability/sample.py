@@ -355,6 +355,9 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         raise PoolError(f"{row} {primary} exhausted before task {n}")
                     family = replacement
                     continue
+                if candidate.shop_pass:
+                    # Only W1's later passes set it; earlier events have no such field.
+                    event["shop_pass"] = candidate.shop_pass
                 if (data_slot and family != primary) or (
                     pdf_slot and primary == "scotus" and family == OSTI_LONG
                 ):
@@ -526,6 +529,19 @@ def first_cycle_urls(events: list[Data]) -> list[str]:
     ]
 
 
+def first_cycle_kept_urls(events: list[Data]) -> list[str]:
+    """Pages of W1's first-cycle keeps. W1's later passes revisit their retailers."""
+    return [
+        str(event[field])
+        for event in events
+        if event.get("row") == "W1"
+        and event.get("pool") == "shop"
+        and event.get("decision") == "kept"
+        for field in ("source_url", "url")
+        if event.get(field)
+    ]
+
+
 def journaled_retailers(prior: list[Data], cap: int) -> dict[str, int]:
     """Hosts with a journaled W1 candidate, without "www.", each mapped to cap."""
     hosts = {
@@ -623,6 +639,8 @@ def main() -> None:
         source.shop_early_after = sum(1 for event in prior if event.get("row") == "W1")
         # Its second cycle skips every product URL the first cycle drew (PROTOCOL-3).
         source.shop_used = partial(first_cycle_urls, prior)
+        # Its later passes revisit only retailers with a keep (PROTOCOL-3, 2026-12-13).
+        source.shop_first_kept = partial(first_cycle_kept_urls, prior)
 
     def record(event: Data) -> None:
         prior.append(event)

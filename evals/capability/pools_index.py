@@ -43,6 +43,8 @@ class Candidate:
     publisher: str = ""
     year: str = ""
     catalog: bool = False
+    # W1's later passes over the retailers with a keep (PROTOCOL-3); 0 for every other draw.
+    shop_pass: int = 0
 
 
 def in_repository(landing: str, link: str) -> bool:
