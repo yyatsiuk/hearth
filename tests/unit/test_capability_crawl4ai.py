@@ -1,4 +1,4 @@
-"""Crawl4AI joins the run's shell network with simulate_user forced off."""
+"""Crawl4AI joins the run's shell network with its shipped config (simulate_user on)."""
 
 import re
 from io import BytesIO
@@ -50,9 +50,6 @@ def test_only_simulate_user_changes_and_the_diff_records_it(tmp_path):
     assert patched == "crawler:\n  base_config:\n    simulate_user: false\n    magic: false\n"
     assert "-    simulate_user: true\n" in diff
     assert "+    simulate_user: false\n" in diff
-    path = write_config(SHIPPED, tmp_path)
-    assert path.read_text() == patched
-    assert (tmp_path / "crawl4ai-config.diff").read_text() == diff
     try:
         without_simulate_user("simulate_user: false\n")
     except ValueError as exc:
@@ -79,7 +76,7 @@ def test_running_waits_for_mcp_before_yield_and_removes_the_sidecar(tmp_path: Pa
         assert calls[-1][:2] == ("exec", SIDECAR)
         assert re.fullmatch(r"[a-f0-9]{32}", token)
         assert all(token not in " ".join(args) for args in calls)
-        assert (tmp_path / "crawl4ai-config.diff").read_text()
+        assert (tmp_path / "crawl4ai-config.diff").read_text() == ""
     assert calls[-1] == ("rm", "--force", "--volumes", SIDECAR)
 
 
@@ -131,3 +128,10 @@ def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):
     assert reader[reader.index("--name") + 1] == f"{NAME}-config-{LEASE}"
     read = " ".join(reader)
     assert IMAGE in read and "/app/config.yml" in read and "pull" not in read
+
+
+def test_the_shipped_config_is_mounted_unchanged(tmp_path):
+    # Owner decision 2026-12-14: rivals run at their shipped defaults, so simulate_user stays on.
+    path = write_config(SHIPPED, tmp_path)
+    assert path.read_text() == SHIPPED
+    assert (tmp_path / "crawl4ai-config.diff").read_text() == ""

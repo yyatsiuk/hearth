@@ -1,7 +1,8 @@
 """Start the pinned Crawl4AI image on the run's shell network and stop it afterwards.
 
-The mounted config is the image's own file with simulate_user set to false. That is a
-labelled deviation from the shipped server config. The API token is generated per run.
+The mounted config is the image's own shipped file, unchanged (simulate_user stays on): the
+owner decided on 2026-12-14 that rivals run at their shipped defaults. The API token is
+generated per run.
 """
 
 import difflib
@@ -46,10 +47,12 @@ def without_simulate_user(text: str) -> tuple[str, str]:
 
 
 def write_config(shipped: str, directory: Path) -> Path:
-    patched, diff = without_simulate_user(shipped)
+    """Mount the shipped config unchanged; the diff file records that nothing was changed."""
+    if len(_TRUE.findall(shipped)) != 1:
+        raise ValueError("expected exactly one simulate_user: true in the shipped Crawl4AI config")
     path = directory / "crawl4ai-config.yml"
-    path.write_text(patched)
-    (directory / "crawl4ai-config.diff").write_text(diff)
+    path.write_text(shipped)
+    (directory / "crawl4ai-config.diff").write_text("")
     return path
 
 
