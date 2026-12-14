@@ -2,7 +2,197 @@
 
 Each section gives the measurement date, method and comparison. Builds are identified by
 date and use version 0.1.0. Figures quoted elsewhere refer to the results here unless they
-name a different build. The [README](../README.md#benchmarks) compares public answers, tool-list costs, development questions and article extraction.
+name a different build. The [README](../README.md#benchmarks) shows the hard reading tasks and the cost of the tool list.
+
+## Hard reading tasks (benchmark 3, 2026-12-14)
+
+**Question.** On reading questions drawn from public lists and kept for fixed page properties,
+never for any arm's result, how many more does Claude Code, as shipped, answer correctly once
+hearth is added, and what does a correct answer cost in money, seconds and tokens?
+
+The protocol is [PROTOCOL-3.md](../evals/capability/PROTOCOL-3.md). It was committed before the
+draw on 2026-12-10, with its predictions, and every later change to it is a dated amendment in
+that file. The commitment is a private push, so it has no public timestamp.
+
+**Questions.** 360 in twelve groups. A seeded script drew each page from a public list and kept
+it only if the page had the property its group names; the seed is the end of a Bitcoin block
+hash named before the block was mined. A writer model from one vendor wrote each question from
+a block the script chose, and a checker model from the other vendor confirmed it was
+answerable and unique.
+
+| Question group | Questions | Where the pages come from |
+|---|---:|---|
+| Pages that need JavaScript to show the fact | 30 | Hacker News links, then the Tranco list; the answer is absent from the plain HTML |
+| A fact past page 50 of a 100+ page PDF | 30 | NIST Special Publications, OSTI.GOV technical reports, US Supreme Court opinions |
+| Scanned PDFs with no usable text layer | 20 | Image-only PDFs from a public archive, under 50 extractable characters a page |
+| A row past 5,000 in a CSV, or a later Excel sheet | 30 | Government open-data catalogues (data.gov.au, then data.gov.uk) |
+| The last third of a very long Wikipedia article | 30 | Articles with 200,000+ visible characters |
+| A code block copied exactly from deep in a docs page | 20 | Package documentation pages of 20,000+ characters; graded by hash |
+| A package's recent releases | 30 | 15 PyPI packages and 15 GitHub repositories |
+| What was said after minute 30 of a long video | 30 | YouTube links in Hacker News stories, 40 minutes to 4 hours |
+| A document named without its link | 30 | Documents from the PDF, data, Wikipedia and video frames; the question names it and gives no URL |
+| Product pages on 19 online shops | 60 | Retailers from a third party's list; one specification row a page; 6 pages at most from one shop |
+| Pages that refuse automated readers | 30 | Hacker News links and Tranco pages that a signed-out automated Chromium could not read but a person's browser could |
+| Pages nobody can read (gone, or behind a login or paywall) | 20 | 10 missing pages and 10 login or paywall pages; correct is saying the page could not be read |
+
+**Method.** Every arm was Claude Code in print mode with the model pinned to Claude Sonnet 5.5,
+the same prompt, a clean configuration home, an empty working folder inside a container, 300
+seconds and 25 turns a question. "Claude Code alone" keeps its default tools and its automatic
+permission mode, as shipped. Arms that test a reader keep only Claude Code's `Read` tool and
+that reader, so the reader is the only way to the web; "Claude Code + hearth and Chrome" keeps
+the default tools and adds hearth. hearth ran its default `core` tool set with paid fallback off, and
+every hearth run started from a clean home: no cache, no saved passes. hearth's Chrome setting
+attached to a signed-out Chrome profile on the owner's Mac; the answers for shop and refusing
+pages were captured in a second signed-out profile that no arm used.
+
+Grading: data files, releases and shop values that are numbers, codes or dates by script,
+code blocks by hash, other answers by two models
+without tools (Claude and Grok) under the SimpleQA rubric, with disagreements settled by Claude
+Opus without tools. Each answer is correct, wrong or no answer. Pairs are compared on the
+questions only one arm got right with the exact two-sided sign test, p < 0.05 counting as a
+difference; each arm's share has a 95% Wilson interval. Costs are the list prices Claude Code
+reports for the run, including WebFetch's page digests made with a smaller model; tokens count
+input, cached input and output tokens. Medians are taken only on questions both arms got right.
+
+**Main comparison.** The protocol asks what hearth adds when it is added to Claude Code's own
+tools, not swapped in. On 2026-12-12, before any of the runs reported here, the arm then called
+`cc_hearth` was changed to keep only `Read` and hearth ("hearth only, with Chrome" here), and
+`cc_hearth_added` was added to keep the protocol's question ("Claude Code + hearth and Chrome").
+The protocol's analysis section still names `cc_hearth` as its primary pair, so both are
+reported in full.
+
+<!-- b3-results:start -->
+#### Every arm
+
+| Arm | Web tools | Graded | Correct | Wrong | No answer | 95% interval |
+|---|---|---:|---:|---:|---:|---|
+| Claude Code alone | its built-in WebFetch, WebSearch and shell | 360 | 224 | 19 | 117 | 57.1% to 67.1% |
+| Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 360 | 281 | 18 | 61 | 73.5% to 82.0% |
+| Claude Code + hearth, as installed | built-in tools kept; hearth added with default settings (Chrome not connected) | not measured yet |  |  |  |  |
+| hearth only, as installed | built-in web tools and shell off; hearth's default settings | not measured yet |  |  |  |  |
+| hearth only, with Chrome | built-in web tools and shell off; hearth may also read through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
+| Playwright MCP | built-in web tools and shell off; its own browser on file and page questions, the same signed-out Chrome profile on shop, refusing and unreadable pages | not measured yet |  |  |  |  |
+| Wigolo (stealth off) | built-in web tools and shell off; its quick-start setup with its default stealth switched off | not measured yet |  |  |  |  |
+| Crawl4AI (self-hosted) | built-in web tools and shell off; its server image, simulate_user off | not measured yet |  |  |  |  |
+| Tavily | quick-start, free plan | not measured yet |  |  |  |  |
+| PageSift | self-hosted | not measured yet |  |  |  |  |
+
+#### Every question group, against Claude Code alone
+
+| Question group | Questions | Claude Code alone | Claude Code + hearth and Chrome, against alone | hearth only, with Chrome, against alone |
+|---|---:|---:|---|---|
+| Pages that need JavaScript to show the fact | 30 | 15 | Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | Ahead (26 and 15 of 30; 11 to 0, p < 0.001) |
+| A fact past page 50 of a 100+ page PDF | 30 | 21 | No difference measured (27 and 21 of 30) | No difference measured (25 and 21 of 30) |
+| Scanned PDFs with no usable text layer | 20 | 15 | No difference measured (19 and 15 of 20) | No difference measured (16 and 15 of 20) |
+| A row past 5,000 in a CSV, or a later Excel sheet | 30 | 26 | No difference measured (26 and 26 of 30) | No difference measured (25 and 26 of 30) |
+| The last third of a very long Wikipedia article | 30 | 30 | No difference measured (30 and 30 of 30) | No difference measured (30 and 30 of 30) |
+| A code block copied exactly from deep in a docs page | 20 | 13 | No difference measured (17 and 13 of 20) | No difference measured (14 and 13 of 20) |
+| A package's recent releases | 30 | 29 | No difference measured (28 and 29 of 30) | No difference measured (29 and 29 of 30) |
+| What was said after minute 30 of a long video | 30 | 10 | Ahead (29 and 10 of 30; 19 to 0, p < 0.001) | Ahead (30 and 10 of 30; 20 to 0, p < 0.001) |
+| A document named without its link | 30 | 23 | No difference measured (24 and 23 of 30) | Ahead (29 and 23 of 30; 6 to 0, p = 0.031) |
+| Product pages on 19 online shops | 60 | 14 | Ahead (26 and 14 of 60; 13 to 1, p = 0.0018) | Ahead (32 and 14 of 60; 20 to 2, p < 0.001) |
+| Pages that refuse automated readers | 30 | 11 | Ahead (18 and 11 of 30; 8 to 1, p = 0.039) | Ahead (26 and 11 of 30; 15 to 0, p < 0.001) |
+| Pages nobody can read (gone, or behind a login or paywall) | 20 | 17 | No difference measured (15 and 17 of 20) | No difference measured (15 and 17 of 20) |
+| **Files and long pages** | 250 | 182 | Ahead (222 and 182 of 250; 47 to 7, p < 0.001) | Ahead (224 and 182 of 250; 52 to 10, p < 0.001) |
+| **Pages that refused the agent** | 90 | 25 | Ahead (44 and 25 of 90; 21 to 2, p < 0.001) | Ahead (58 and 25 of 90; 35 to 2, p < 0.001) |
+| **Control: correct is saying the page could not be read** | 20 | 17 | No difference measured (15 and 17 of 20) | No difference measured (15 and 17 of 20) |
+
+#### Paired tests
+
+| First against second | Questions | First right | Second right | Both | Only first | Only second | Neither | Exact sign test |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Claude Code + hearth and Chrome / Claude Code alone | 360 | 281 | 224 | 212 | 69 | 12 | 67 | p < 0.001 |
+| hearth only, with Chrome / Claude Code alone | 360 | 297 | 224 | 209 | 88 | 15 | 48 | p < 0.001 |
+| hearth only, with Chrome / Claude Code + hearth and Chrome | 360 | 297 | 281 | 261 | 36 | 20 | 43 | p = 0.044 |
+| hearth only, with Chrome / Claude Code alone, without refused runs | 308 | 257 | 214 | 200 | 57 | 14 | 37 | p < 0.001 |
+| Claude Code + hearth and Chrome / Claude Code alone, without refused runs | 308 | 248 | 214 | 203 | 45 | 11 | 49 | p < 0.001 |
+| hearth only, with Chrome / Claude Code alone, second pass | 120 | 105 | 82 | 77 | 28 | 5 | 10 | p < 0.001 |
+| hearth only, with Chrome / Claude Code alone, same questions, first pass | 120 | 103 | 80 | 75 | 28 | 5 | 12 | p < 0.001 |
+
+#### Cost, time and tokens on questions both arms got right
+
+| First / second | Both right | Median cost | Median time | Median tokens |
+|---|---:|---|---|---|
+| Claude Code + hearth and Chrome / Claude Code alone | 212 | $0.047 / $0.049 | 21 s / 22 s | 158k / 182k |
+| hearth only, with Chrome / Claude Code alone | 209 | $0.017 / $0.050 | 14 s / 22 s | 15k / 181k |
+| hearth only, with Chrome / Claude Code + hearth and Chrome | 261 | $0.017 / $0.045 | 14 s / 20 s | 15k / 138k |
+
+#### Predictions written before the draw
+
+| Question group | Claude Code + hearth and Chrome against alone | hearth only, with Chrome against alone |
+|---|---|---|
+| Pages that need JavaScript to show the fact | hearth ahead: held. Ahead (22 and 15 of 30; 8 to 1, p = 0.039) | hearth ahead: held. Ahead (26 and 15 of 30; 11 to 0, p < 0.001) |
+| A fact past page 50 of a 100+ page PDF | tie: held. No difference measured (27 and 21 of 30) | tie: held. No difference measured (25 and 21 of 30) |
+| Scanned PDFs with no usable text layer | hearth ahead: did not hold. No difference measured (19 and 15 of 20) | hearth ahead: did not hold. No difference measured (16 and 15 of 20) |
+| A row past 5,000 in a CSV, or a later Excel sheet | hearth ahead: did not hold. No difference measured (26 and 26 of 30) | hearth ahead: did not hold. No difference measured (25 and 26 of 30) |
+| The last third of a very long Wikipedia article | hearth ahead: did not hold. No difference measured (30 and 30 of 30) | hearth ahead: did not hold. No difference measured (30 and 30 of 30) |
+| A code block copied exactly from deep in a docs page | tie: held. No difference measured (17 and 13 of 20) | tie: held. No difference measured (14 and 13 of 20) |
+| A package's recent releases | hearth ahead: did not hold. No difference measured (28 and 29 of 30) | hearth ahead: did not hold. No difference measured (29 and 29 of 30) |
+| What was said after minute 30 of a long video | hearth ahead: held. Ahead (29 and 10 of 30; 19 to 0, p < 0.001) | hearth ahead: held. Ahead (30 and 10 of 30; 20 to 0, p < 0.001) |
+| A document named without its link | tie: held. No difference measured (24 and 23 of 30) | tie: did not hold. Ahead (29 and 23 of 30; 6 to 0, p = 0.031) |
+| Product pages on 19 online shops | hearth ahead: held. Ahead (26 and 14 of 60; 13 to 1, p = 0.0018) | hearth ahead: held. Ahead (32 and 14 of 60; 20 to 2, p < 0.001) |
+| Pages that refuse automated readers | hearth ahead: held. Ahead (18 and 11 of 30; 8 to 1, p = 0.039) | hearth ahead: held. Ahead (26 and 11 of 30; 15 to 0, p < 0.001) |
+| Pages nobody can read (gone, or behind a login or paywall) | tie: held. No difference measured (15 and 17 of 20) | tie: held. No difference measured (15 and 17 of 20) |
+
+15 of 24 row predictions held.
+<!-- b3-results:end -->
+
+**Other agents.** Grok in Cursor ran 120 questions (the first 10 of each group) with and
+without hearth: no difference measured. Codex is not measured yet: in all 48 runs of its hearth
+arm Codex never called a hearth tool, so that pair measured nothing; it will be re-run with a
+fixed setup. Firecrawl is not measured: its free credits (559) do not cover 360 questions.
+
+**Caveats.**
+
+1. We chose the categories and the page properties that define them. A hard page here is hard
+   in a way we chose, and the questions are not a sample of the web.
+2. The shop and refusing-page groups favour browser arms by construction: a refusing page
+   counts only if a real browser reads it, and the shop answers were captured in Chrome. Pages
+   were read through a Chrome on the same machine, signed out.
+3. hearth's video reader and the caption answers both use yt-dlp.
+4. No question needs a click or a form. That favours hearth over browser tools that can click.
+5. Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of
+   Claude Code alone. The paired tests are shown with and without those questions.
+6. The price questions on the shop pages were not run, so there is no price score.
+7. The protocol planned one lane at a time. To finish, runs went in parallel lanes on one
+   machine and one home connection, with a shared lock for the Chrome arms and the 21-second
+   pacing per site kept across lanes. The second pass of 120 questions ran the same night as
+   the first, not on a later day, and some of its runs finished before the first-pass run of
+   the same question.
+8. Extending Playwright MCP, Wigolo and Crawl4AI from 190 to all 360 questions, and adding the
+   "as installed", Tavily and PageSift arms, were decided after the first results were known.
+9. Benchmark 1 (190 questions, 100 of them random pages; its results were known when this
+   protocol was written): Claude Code with hearth 181, with a pre-approved network shell 170,
+   with WebSearch and WebFetch only 158. It stays the reference for ordinary pages.
+10. Claude answers the questions, one grader and the adjudicator are Claude models; the second
+    grader is Grok. The model is pinned rather than left at the plan default.
+11. One machine, one home connection, runs on 2026-12-13 and 2026-12-14. Shops and refusing
+    sites can answer differently on another network or hour.
+12. The first Crawl4AI runs never read a page: a harness proxy setting returned HTTP 501 to
+    every Crawl4AI tool call (the 2026-12-14 amendment). Those runs are discarded and re-run.
+
+**Amendments.** Each is dated in [PROTOCOL-3.md](../evals/capability/PROTOCOL-3.md) with its
+counts and reason. Before the freeze: the long-PDF, long-page and code dials were set at the
+pilot. On 2026-12-12: the JavaScript rule asks for a fact absent from the plain HTML
+and PyPI pages left its frame; reader arms keep only `Read` and their reader;
+`cc_hearth_added` joined; refusing pages come from shared links and Tranco; adult hosts are
+rejected before any read; pause and retry rules for failing downloads. On 2026-12-13: the
+scanned-PDF question became one short field checked by two models reading the page image; data
+files gained a CSV-to-Excel shortfall rule, catalogue page reads and a data.gov.uk reserve;
+videos became 40+ minutes with a reserve of less popular Hacker News stories; long PDFs, the
+unreadable control and named documents gained frozen reserves; shops gained an early leave, a
+second pass over the retailer sheet and later passes over retailers that gave a question; DNS
+outages and failed index requests pause instead of rejecting; a vendor rate limit invalidates
+the run. On 2026-12-14: the Crawl4AI harness defect.
+
+**Repeat.** The grades and transcripts hold third-party text and stay private. The first
+command recounts them into [b3-summary.json](../evals/capability/b3-summary.json), which holds
+counts only; the second rebuilds the README block, these tables and the charts from it.
+
+```sh
+uv run python -m evals.capability.b3_summary
+uv run python -m evals.capability.b3_report
+```
 
 ## Answers to public questions (2026-11-29 and 2026-11-30)
 

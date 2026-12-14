@@ -85,6 +85,52 @@ hearth was built to close that gap for any agent harness: one local MCP server t
 
 ## Benchmarks
 
+<!-- b3-readme:start -->
+### Hard reading tasks (2026-12-14)
+
+We asked Claude Code 360 questions whose answers sit where web tools often miss them: in files, deep in long pages, on pages that need JavaScript and on pages that refuse automated readers. Each arm answered each question once, and graders marked every answer correct, wrong or no answer. A script drew the pages from public lists and kept them for fixed page properties, never for any arm's result. We chose the categories, so this is not a sample of the web.
+
+**Chrome** below is an opt-in setting that lets hearth read a page in a Chrome profile on the same machine; here a signed-out profile. Shop and refusing pages were read through a Chrome on the same machine. Those groups favour browser arms by construction: their answers were captured in a real browser, and a refusing page was kept only if one could read it.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
+    <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360: Claude Code alone 224, Claude Code + hearth and Chrome 281, hearth only, with Chrome 297.">
+  </picture>
+</p>
+
+- **Adding hearth, with Chrome, to Claude Code raised correct answers from 224 to 281 of 360.** Only the arm with hearth was right on 69 questions, only Claude Code alone on 12 (p < 0.001, exact sign test). This is the comparison the protocol named before the draw. With hearth, and Chrome, as its only web tools, Claude Code answered 297.
+- **Claude Code + hearth and Chrome was ahead in 4 of 12 question groups** (pages that need JavaScript to show the fact; what was said after minute 30 of a long video; product pages on 19 online shops; pages that refuse automated readers). No difference measured in the other 8; Claude Code alone was nominally ahead in 2: a package's recent releases, 28 against 29; pages nobody can read (gone, or behind a login or paywall), 15 against 17.
+- **Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of Claude Code alone.** Leaving out those 52 questions, the questions only one arm got right still split 45 to 11 for Claude Code + hearth and Chrome (p < 0.001) and 57 to 14 for hearth only, with Chrome (p < 0.001).
+- **A second pass, run the same night, held.** On 120 questions (the first 10 of each group), hearth only answered 105 and Claude Code alone 82; the same questions in the first pass gave 103 and 80.
+- **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, with Chrome, cost $0.017 against $0.050 and 14 s against 22 s.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-groups-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-groups-light.svg">
+    <img src="assets/benchmark3-groups-light.svg" width="560" alt="Correct share per question group, Claude Code alone and Claude Code + hearth and Chrome.">
+  </picture>
+</p>
+
+| Arm | Web tools | Correct of 360 | 95% interval | Only this right / only Claude Code alone right | Where both right: median cost, time, tokens (this / alone) |
+|---|---|---:|---|---|---|
+| Claude Code alone | its built-in WebFetch, WebSearch and shell | 224 | 57% to 67% | — | — |
+| Claude Code + hearth and Chrome | built-in tools kept; hearth added with the Chrome connection on | 281 | 74% to 82% | 69 / 12 (p < 0.001) | $0.047 / $0.049, 21 s / 22 s, 158k / 182k |
+| hearth only, with Chrome | built-in web tools and shell off; hearth may also read through Chrome | 297 | 78% to 86% | 88 / 15 (p < 0.001) | $0.017 / $0.050, 14 s / 22 s, 15k / 181k |
+
+Tokens count every input, cached input and output token of a run, including the page digests Claude Code's WebFetch makes with a smaller model. Each arm ran Claude Sonnet 5.5 with 300 seconds and 25 turns a question; Claude Code alone kept its default tools and automatic permission mode, as shipped.
+
+Not measured yet (an arm is shown once all 360 of its answers are graded): Claude Code + hearth, as installed; hearth only, as installed; Playwright MCP; Wigolo (stealth off); Crawl4AI (self-hosted); Tavily; PageSift. hearth itself reads pages with the Playwright library. Firecrawl: not measured; its free credits (559) do not cover 360 questions.
+
+Other agents. Grok in Cursor, 120 questions: no difference measured with hearth. Codex: not measured yet.
+
+An earlier benchmark on 190 questions, 100 of them random pages from Python package documentation and Hacker News links, gave Claude Code with hearth 181, with a pre-approved network shell 170 and with WebSearch and WebFetch only 158.
+
+[Method, every question group, paired tests, predictions and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
+<!-- b3-readme:end -->
+
 ### Input tokens added by the tool list
 
 On 30 November 2026, a Claude Sonnet 5.5 turn in Claude Code used 590 input tokens with no MCP server. The bars show what each list added with no tool called. The default is `core`. The measurement predates `unlock`, which adds 516 characters of definition to `core` and `all`. [Measurement and baseline](docs/BENCHMARKS.md#cost-of-the-tool-list-2026-11-30)
