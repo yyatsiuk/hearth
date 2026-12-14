@@ -7,6 +7,7 @@ import pytest
 from evals.capability.analyze import analyze
 from evals.capability.grade import bind_tasks, grade_runs
 from evals.capability.tasks import Record, read_jsonl, read_tasks, write_jsonl
+from evals.capability.tasks_progress import file_digest
 
 from tests.unit.test_capability_analysis import invented_files
 from tests.unit.test_capability_tasks import never_called
@@ -28,7 +29,7 @@ def test_tagged_no_answers_recount_from_public_grades(tmp_path: Path) -> None:
             cause, tag = failures[key]
             run.update(call_failed=True, failure_cause=cause, failure_tag=tag)
             results, pending = grade_runs(index, [run], never_called, tmp_path)
-            [public[i]] = bind_tasks(results, tasks)
+            [public[i]] = results
             assert not pending
             assert (public[i]["outcome"], public[i]["failure_cause"], public[i]["failure_tag"]) == (
                 "NO ANSWER",
@@ -36,6 +37,7 @@ def test_tagged_no_answers_recount_from_public_grades(tmp_path: Path) -> None:
                 tag,
             )
     write_jsonl(runs, observations)
+    public = bind_tasks(public, tasks, file_digest(runs))
     write_jsonl(grades, public)
     for name, records in (("private", runs), ("public", grades)):
         analyze(

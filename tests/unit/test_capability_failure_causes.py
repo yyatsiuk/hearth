@@ -134,7 +134,9 @@ def test_vendor_429_precedes_error_text_even_without_an_error_flag(vendor, event
         "hit your plan limit",
         "WEEKLY LIMIT",
         "session limit",
-        "limit reached",
+        "plan limit reached",
+        "5-hour limit reached",
+        "spend limit reached",
         "resets at 10",
         "resets in 2 hours",
     ],
@@ -144,6 +146,14 @@ def test_limit_wording_in_failed_results_pauses_the_vendor(measured, tmp_path, m
     with pytest.raises(invalid.InvalidRun, match="rate limit") as caught:
         measured("cc_builtin", [init, {"type": "result", "is_error": True, "result": message}])
     assert caught.value.cause == "vendor"
+
+
+@pytest.mark.parametrize(
+    "message", ["limit reached", "context limit reached", "tool limit reached"]
+)
+def test_non_quota_limits_need_review(message: str) -> None:
+    event = {"type": "error", "message": message}
+    assert invalid.client_failure("gpt", [event], 1, False) == "unclassified"
 
 
 def test_only_vendor_errors_count_as_limits() -> None:

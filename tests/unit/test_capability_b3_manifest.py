@@ -5,8 +5,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from evals.capability import b3_analyze
+from evals.capability import b3_analyze, b3_manifest
 from evals.capability.tasks import Record, write_jsonl
+from evals.capability.tasks_progress import file_digest
 
 # Hand count for the first task of an open row, independent of the scheduler.
 FIRST = (
@@ -36,7 +37,8 @@ def _files(path: Path, runs: list[Record], grades: list[Record] | None) -> list[
     write_jsonl(path / "runs", runs)
     args = ["--tasks", str(path / "tasks"), "--runs", str(path / "runs")]
     if grades is not None:
-        write_jsonl(path / "grades", grades)
+        stamp = file_digest(path / "runs")
+        write_jsonl(path / "grades", [row | {"runs_sha256": stamp} for row in grades])
         args.extend(["--grades", str(path / "grades")])
     return args
 
@@ -75,6 +77,33 @@ def test_previously_scored_unknown_client_failures_are_invalid(tmp_path: Path) -
     failed = _manifest(_files(tmp_path, runs, grades))
     assert failed.returncode != 0
     assert "unclassified" in failed.stdout and "R1-01" in failed.stdout
+
+
+def test_manifest_rejects_missing_stamps_and_replaced_runs_with_identical_keys(
+    tmp_path: Path,
+) -> None:
+    runs = _runs()
+    _files(tmp_path, runs, None)
+    tasks, saved = tmp_path / "tasks", tmp_path / "runs"
+    stamp = file_digest(saved)
+    grades = [r | {"outcome": "CORRECT", "runs_sha256": stamp} for r in runs]
+    assert not b3_manifest.check(tasks, saved, grades).problems
+    missing = [*grades[:-1], runs[-1] | {"outcome": "CORRECT"}]
+    assert len(b3_manifest.check(tasks, saved, missing).grades) == len(grades) - 1
+    write_jsonl(saved, [*runs[:-1], runs[-1] | {"seconds": 12}])
+    stale = b3_manifest.check(tasks, saved, grades)
+    assert not stale.grades
+    assert any("different runs file" in issue for issue in stale.problems)
+
+
+def test_manifest_excludes_both_runs_sharing_a_transcript(tmp_path: Path) -> None:
+    runs = _runs()
+    for row in (runs[0], runs[-2]):
+        row["transcript_path"] = "private/shared.jsonl"
+    _files(tmp_path, runs, None)
+    result = b3_manifest.check(tmp_path / "tasks", tmp_path / "runs", None)
+    assert result.planned - result.runs == {("R1-01", "cc_default", n) for n in (1, 2)}
+    assert "transcript" in result.report() and "private" not in result.report()
 
 
 def test_manifest_counts_missing_grok_and_repeat_even_without_grades(tmp_path: Path) -> None:

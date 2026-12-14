@@ -93,6 +93,12 @@ def _claude(arm: str, events: list[Data], prompt: str) -> Data:
 
 
 @dataclass(frozen=True)
+class TranscriptPaths:
+    scored: Path
+    invalid: Path | None = None
+
+
+@dataclass(frozen=True)
 class Transcript:
     arm: str
     vendor: str
@@ -112,6 +118,7 @@ class Transcript:
     tool_cap: bool = False
     # The MCP servers the agent CLI listed as ready; Grok's stream names none.
     servers: tuple[str, ...] | None = None
+    invalid_path: Path | None = None
 
 
 def _record(item: Transcript) -> Data:
@@ -143,8 +150,9 @@ def _store(path: Path, events: list[Data], raw: str, malformed: bool, nested: li
     dumped = "".join(json.dumps(event) + "\n" for event in events)
     body = dumped if malformed else raw.rstrip() + "\n"
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.write_text(body + "".join(json.dumps(event) + "\n" for event in nested), encoding="utf-8")
+    path.touch(mode=0o600)
     path.chmod(0o600)
+    path.write_text(body + "".join(json.dumps(event) + "\n" for event in nested), encoding="utf-8")
 
 
 def _status(data: Data, budget: bool, startup: str | None, tag: str | None) -> Data:
@@ -200,6 +208,11 @@ def finish(item: Transcript) -> Data:
     if item.vendor == "gpt" and nested:
         _credentials(item.home, "".join(json.dumps(event) for event in nested))
     scored = _status(data, budget, startup, tag)
-    require_classified(scored)
+    try:
+        require_classified(scored)
+    except InvalidRun:
+        if item.invalid_path is not None:
+            _store(item.invalid_path, item.events, item.raw, item.malformed, nested)
+        raise
     _store(item.path, item.events, item.raw, item.malformed, nested)
     return {**scored, "seconds": round(item.seconds, 3), "transcript_path": str(item.path)}

@@ -22,6 +22,31 @@ grades and blind queue and exits 1. Adjudicate that queue before the final check
 Add `--partial` to the analyzer for a preview or
 `--exclude-flagged-crawl4ai` for the recount without flagged Crawl4AI runs.
 
+The manifest rejects runs that share a transcript and checks each grade against the
+SHA-256 of the entire runs file. Regenerate grades after changing that file or when
+using grades that predate the stamp. Use a fresh grade output path if the inputs changed.
+
+## Resuming a pass
+
+Exit 75 means a vendor is unavailable. Repeat the command once service resumes.
+Exit 1 means the pass needs attention, even if another vendor is unavailable.
+For an unclassified failure, `invalid-runs.jsonl` gives the private transcript path
+under `transcripts/invalid/`. A failed Grok check skips Grok while other arms run.
+
+If an older batch has unclassified or invalid rows in `runs.jsonl`, stop the runner
+and set `BATCH` to the directory containing that file. Run
+
+```bash
+uv run python -m evals.capability.b3_runner --batch "$BATCH" --requeue-unclassified
+```
+
+This moves rejected rows from both passes to `runs.quarantined.jsonl` with a
+`quarantine_reason`, atomically replaces `runs.jsonl` with the remaining rows,
+prints the count and exits without calling a vendor. Resume each affected pass with
+its original command. The runner skips completed rows.
+
+## Runtime setup
+
 Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the
 current commit under `~/.hearth-bench/capability/b3/runtime` and writes
 `~/.hearth-bench/capability/b3/home/config.toml` with `[fallback.firecrawl] enabled = false`.

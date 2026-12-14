@@ -121,12 +121,16 @@ def test_grades_keep_read_evidence_even_when_the_budget_was_hit(tmp_path: Path) 
     }
     runs = [
         run | {"arm": "cc_default", "grounded": True, "grounded_tool": "Bash"},
-        run | {"arm": "cc_hearth3", "grounded": False},
+        run | {"arm": "cc_hearth3", "grounded": False, "grounded_tool": None},
+        run | {"arm": "cc_playwright", "grounded": True},
+        run | {"arm": "cc_wigolo", "grounded": False},
         run | {"arm": "cx_default"},
     ]
     grades, _ = grade_runs({task.id: task}, runs, lambda *_: pytest.fail("model"), tmp_path)
     assert [(g["grounded"], g["grounded_tool"]) for g in grades] == [
         (True, "Bash"),
         (False, None),
+        (None, None),
+        (None, None),
         (None, None),
     ]

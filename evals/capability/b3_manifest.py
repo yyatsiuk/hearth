@@ -95,13 +95,23 @@ class Manifest:
 
 
 def _check(
-    kind: str, records: list[Record], planned: set[Key], rows: dict[str, str], digest: str
+    kind: str,
+    records: list[Record],
+    planned: set[Key],
+    rows: dict[str, str],
+    digest: str,
+    runs_sha256: str | None = None,
 ) -> tuple[set[Key], list[str]]:
     seen: set[Key] = set()
     valid: set[Key] = set()
     problems: list[str] = []
+    # Exclude both owners of shared evidence, including in a partial analysis.
+    paths = Counter(
+        path for row in records if isinstance(path := row.get("transcript_path"), str) and path
+    )
     for record in records:
         item = key(record)
+        path = record.get("transcript_path")
         reason = None
         if item in seen:
             reason = f"duplicate {kind}"
@@ -111,6 +121,10 @@ def _check(
             reason = f"mismatched {kind} row"
         elif record.get("tasks_sha256", digest) != digest:
             reason = f"{kind} from a different task file"
+        elif kind == "grade" and record.get("runs_sha256") != runs_sha256:
+            reason = "grade missing stamp or from a different runs file"
+        elif kind == "run" and isinstance(path, str) and paths[path] > 1:
+            reason = "shared transcript_path"
         else:
             reason = grade_error(record) if kind == "grade" else run_error(record)
         seen.add(item)
@@ -132,7 +146,7 @@ def check(tasks_path: Path, runs_path: Path, grades: list[Record] | None) -> Man
     runs, run_errors = _check("run", read_jsonl(runs_path), planned, rows, digest)
     if grades is None:
         return Manifest(rows, planned, runs, set(), tuple(run_errors))
-    final, grade_errors = _check("grade", grades, planned, rows, digest)
+    final, grade_errors = _check("grade", grades, planned, rows, digest, file_digest(runs_path))
     return Manifest(rows, planned, runs, final, (*run_errors, *grade_errors))
 
 

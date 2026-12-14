@@ -433,11 +433,15 @@ def test_grades_record_the_task_file_they_were_graded_against(
     stamp = file_digest(files["tasks"])
     grades = read_jsonl(files["grades"])
     assert [row["tasks_sha256"] for row in grades] == [stamp, stamp]
+    assert [row["runs_sha256"] for row in grades] == [file_digest(files["runs"])] * 2
     decisions = [
         {"review_id": case["review_id"], "outcome": "CORRECT", "reason": "Birch."}
         for case in read_jsonl(files["blind"])
     ]
     assert {row["tasks_sha256"] for row in adjudicate(grades, decisions)} == {stamp}
+    assert {row["runs_sha256"] for row in adjudicate(grades, decisions)} == {
+        file_digest(files["runs"])
+    }
 
 
 def test_claude_votes_first_and_the_full_grade_reuses_the_saved_vote(tmp_path: Path) -> None:

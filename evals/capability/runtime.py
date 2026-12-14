@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from evals.capability import grok, telemetry
-from evals.capability.b3_finish import Transcript, finish
+from evals.capability.b3_finish import Transcript, TranscriptPaths, finish
 from evals.capability.b3_invoke import invoke_capped
 from evals.capability.client_lifetime import guarded
 from evals.capability.commands import (
@@ -344,9 +344,10 @@ def measure(
     hh: Path,
     pins: Pins,
     prompt: str,
-    path: Path,
+    path: Path | TranscriptPaths,
     shared: Path | None = None,
 ) -> Data:
+    paths = path if isinstance(path, TranscriptPaths) else TranscriptPaths(path)
     vendor = _vendor(arm)
     with session(vendor) as s:
         if arm == "gk_hearth":
@@ -356,7 +357,9 @@ def measure(
         _check_executable(arm, vendor, argv)
         if arm == "cx_hearth" and (failure := check_hearth(runtime, hh, s, arm)):
             return failure
-        raw, stderr, seconds, cap, code, tool_cap = _invoke(arm, vendor, argv, s, prompt, path)
+        raw, stderr, seconds, cap, code, tool_cap = _invoke(
+            arm, vendor, argv, s, prompt, paths.scored
+        )
         if vendor == "gpt":
             check_credentials(s, raw + "\n" + stderr)
         events, malformed = telemetry.measured_events(raw)
@@ -372,7 +375,7 @@ def measure(
                 seconds,
                 cap,
                 code,
-                path,
+                paths.scored,
                 pins,
                 folder,
                 prompt,
@@ -380,5 +383,6 @@ def measure(
                 s.home,
                 tool_cap,
                 servers,
+                invalid_path=paths.invalid,
             )
         )

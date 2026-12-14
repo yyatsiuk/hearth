@@ -148,7 +148,7 @@ _STATUS = (
 _LIMIT = re.compile(
     _STATUS + r"429\b|rate.limit|usage.limit|(?:exceeded|insufficient)[ _]quota"
     r"|too many requests|out of extra usage|\bhit your (?:\w+ )?limit\b"
-    r"|\b(?:weekly|session) limit\b|\blimit reached\b|\bresets (?:at|in)\b",
+    r"|\b(?:weekly|session) limit\b|\b(?:plan|spend|5-hour) limit reached\b|\bresets (?:at|in)\b",
     re.M,
 )
 
