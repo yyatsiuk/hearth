@@ -6,7 +6,7 @@ import stat
 from pathlib import Path
 
 import pytest
-from evals.capability import b3_runner
+from evals.capability import b3_runner, b3_setup, container_lease, grade
 from evals.capability.b3_finish import _claude
 from evals.capability.b3_plan import BenchTask
 from evals.capability.b3_rivals import (
@@ -20,7 +20,9 @@ from evals.capability.b3_runner import Job, run_task
 from evals.capability.commands import Pins, command
 from evals.capability.containers import PROXY
 from evals.capability.invalid import InvalidRun
+from evals.capability.runtime import load_pins
 from evals.capability.tasks import read_jsonl
+from evals.capability.tasks_progress import file_digest
 
 KEY = "tvly-fixture-0123456789abcdef"
 PINS = Pins(
@@ -299,3 +301,54 @@ def test_harness_reason_names_the_error_code_and_no_page_text() -> None:
     with pytest.raises(InvalidRun) as raised:
         _claude("cc_tavily", _tavily(page, reply), "Read x.")
     assert raised.value.reason == "cc_tavily harness error: proxy [status code 502]"
+
+
+# --- pin-rivals.json: the rival image IDs never touch pin.json --------------------------------
+
+
+def test_rival_pin_leaves_the_grading_digest_and_pin_json_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pin = {
+        "codex_model": "m",
+        "codex_effort": "low",
+        "image": "sha256:" + "c" * 64,
+        "wigolo_image": "sha256:" + "a" * 64,
+        "playwright_image": "sha256:" + "b" * 64,
+    }
+    path = tmp_path / "pin.json"
+    path.write_text(json.dumps(pin))  # not pin_images' own formatting, on purpose
+    before, digest = path.read_bytes(), file_digest(path)
+    tags = {
+        "capbench-claude-wigolo:0.3.6": pin["wigolo_image"],
+        "capbench-claude-playwright:0.0.86": pin["playwright_image"],
+        "capbench-claude-tavily:0.2.22": "sha256:" + "d" * 64,
+        "capbench-claude-pagesift:1.8.1": "sha256:" + "e" * 64,
+    }
+    monkeypatch.setattr(container_lease, "local_docker", lambda: None)
+    monkeypatch.setattr(container_lease, "docker", lambda *args: tags[args[2]])
+    b3_setup.pin_rival_images(tmp_path)
+    b3_setup.pin_images(tmp_path)
+    # grade.py keys saved votes and grader identities by this digest.
+    assert path.read_bytes() == before and file_digest(path) == digest
+    assert "pin-rivals" not in Path(grade.__file__).read_text()
+    rivals = tmp_path / "pin-rivals.json"
+    assert stat.S_IMODE(rivals.stat().st_mode) == 0o600
+    assert json.loads(rivals.read_text()) == {
+        "tavily_image": tags["capbench-claude-tavily:0.2.22"],
+        "pagesift_image": tags["capbench-claude-pagesift:1.8.1"],
+    }
+    pins = load_pins(tmp_path)
+    assert (pins.tavily_image, pins.pagesift_image) == tuple(
+        json.loads(rivals.read_text()).values()
+    )
+    assert pins.wigolo_image == pin["wigolo_image"]
+
+
+def test_rival_images_come_only_from_their_own_file(tmp_path: Path) -> None:
+    pin = {"codex_model": "m", "codex_effort": "low", "image": "sha256:" + "c" * 64}
+    (tmp_path / "pin.json").write_text(json.dumps(pin | {"tavily_image": "sha256:" + "d" * 64}))
+    assert load_pins(tmp_path).tavily_image == ""
+    (tmp_path / "pin-rivals.json").write_text(json.dumps({"other_image": "sha256:" + "d" * 64}))
+    with pytest.raises(ValueError, match="holds only"):
+        load_pins(tmp_path)

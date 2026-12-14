@@ -76,7 +76,7 @@ def test_w_draw_alternates_which_browser_arm_goes_first() -> None:
     odd = arms_for(BenchTask("W1-01", "W1", "q", 1, 1), 1)
     assert even.index("cc_hearth3") < even.index("cc_playwright_ext")
     assert odd.index("cc_playwright_ext") < odd.index("cc_hearth3")
-    assert even[-1] == odd[-1] == "cc_hearth_installed"
+    assert even[-3:] == odd[-3:] == ["cc_hearth_installed", "cc_tavily", "cc_pagesift"]
     late = arms_for(BenchTask("R1-99", "R1", "q", 9, 99), 1)
     assert late == [
         *CLAUDE_CORE,
@@ -84,9 +84,9 @@ def test_w_draw_alternates_which_browser_arm_goes_first() -> None:
         "cc_wigolo",
         "cc_playwright",
         "cc_crawl4ai",
+        "cc_hearth_installed",
         "cc_tavily",
         "cc_pagesift",
-        "cc_hearth_installed",
     ]
 
 
@@ -283,10 +283,10 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "image": PINS.image,
         "wigolo_image": PINS.wigolo_image,
         "playwright_image": PINS.playwright_image,
-        "tavily_image": PINS.tavily_image,
-        "pagesift_image": PINS.pagesift_image,
     }
     (tmp_path / "pin.json").write_text(json.dumps(pin))
+    rivals = {"tavily_image": PINS.tavily_image, "pagesift_image": PINS.pagesift_image}
+    (tmp_path / "pin-rivals.json").write_text(json.dumps(rivals))
     argv = ["runner", "--runtime", str(tmp_path)]
     for key in ("home", "tasks", "batch", "snapshot"):
         argv.extend([f"--{key}", str(tmp_path / key)])
@@ -352,9 +352,9 @@ def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
         "cc_crawl4ai",
         "cx_default",
         "cx_hearth3",
+        "cc_hearth_installed",
         "cc_tavily",
         "cc_pagesift",
-        "cc_hearth_installed",
     ]
 
 

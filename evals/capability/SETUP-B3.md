@@ -9,11 +9,14 @@ To run a subset, pass e.g. `--arms cc_default cc_hearth3` to `b3_runner`.
 
 The Tavily and PageSift arms (2026-12-14) need two more builds, `Dockerfile.tavily` as
 `capbench-claude-tavily:0.2.22` and `Dockerfile.pagesift` as
-`capbench-claude-pagesift:1.8.1`, pinned the same way. `cc_tavily` also needs
+`capbench-claude-pagesift:1.8.1`. Their IDs go in `runtime/pin-rivals.json` (mode 0600),
+never in `pin.json`, whose digest keys the saved grades:
+`uv run python -m evals.capability.b3_setup --rival-images`. `cc_tavily` also needs
 `CAPBENCH_TAVILY_KEY_FILE` set to the owner's key file in the runner's environment. Each
-run copies the key into a mode 0600 env file for Docker and deletes it afterwards. Until
-both image IDs are in `pin.json` (and, for Tavily, the variable is set), the runner skips
-these arms without journaling them, so the pass stays incomplete instead of scoring them.
+run copies the key into a read-only mode 0600 file for the server and deletes it
+afterwards. Until both IDs are in `pin-rivals.json` (and, for Tavily, the variable is set),
+the runner skips these arms without journaling them, so the pass stays incomplete instead
+of scoring them.
 
 Keep the separate W1 price prompts out of the main results. With runs and final grades
 from both passes, check completeness and compare the matched first-pass results.

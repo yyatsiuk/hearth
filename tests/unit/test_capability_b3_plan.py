@@ -94,9 +94,10 @@ def test_reader_arms_and_installed_hearth_run_on_every_task_others_keep_scope() 
         for arm in (*readers, "cc_tavily", "cc_pagesift"):
             assert arms.count(arm) == 1, (task.id, arm)
         assert len(arms) == len(set(arms))
-        # Last in every task, so cutting it never reorders or drops another arm.
-        assert arms[-1] == "cc_hearth_installed" and arms.count("cc_hearth_installed") == 1
-        assert arms[:-1] == [a for a in arms if a != "cc_hearth_installed"]
+        # After every older arm, so cutting it never reorders or drops another arm; the two
+        # rival readers follow it in every task.
+        assert arms[-3:] == ["cc_hearth_installed", "cc_tavily", "cc_pagesift"]
+        assert arms.count("cc_hearth_installed") == 1
     first = Counter(arm for task in tasks for arm in arms_for(task, 1))
     # The Playwright arm keeps its launch per row: its own browser on R and T (250 tasks),
     # the --extension attach on W (60 + 30 + 20). Together they cover all 360.

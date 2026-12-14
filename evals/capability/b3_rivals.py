@@ -40,7 +40,36 @@ _TAVILY_START = (
 TAVILY_TOOLS = ("mcp__tavily__tavily_search", "mcp__tavily__tavily_extract")
 TAVILY_DENIED = tuple(f"mcp__tavily__tavily_{name}" for name in ("crawl", "map", "research"))
 RIVALS = {"cc_tavily": "mcp__tavily__", "cc_pagesift": "mcp__pagesift__"}
+# The two image IDs live beside pin.json, never in it: grade.py keys saved grader votes and
+# identities by pin.json's digest, and adding keys there would re-grade every run.
+RIVAL_PIN = "pin-rivals.json"
+RIVAL_IMAGES = {"tavily_image": TAVILY_TAG, "pagesift_image": PAGESIFT_TAG}
 _PROXY_ENV = dict.fromkeys(("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"), PROXY)
+
+
+def rival_images(runtime: Path) -> dict[str, str]:
+    """The pinned rival image IDs from runtime/pin-rivals.json, or none if it is absent."""
+    path = runtime / RIVAL_PIN
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_bytes())
+    if not isinstance(raw, dict) or set(raw) - set(RIVAL_IMAGES):
+        raise ValueError(f"{RIVAL_PIN} holds only {', '.join(sorted(RIVAL_IMAGES))}")
+    images = {key: str(value) for key, value in raw.items()}
+    if any(not re.fullmatch(r"sha256:[0-9a-f]{64}", value) for value in images.values()):
+        raise ValueError(f"{RIVAL_PIN} pins images by their immutable image ID")
+    return images
+
+
+def write_rival_images(runtime: Path, images: dict[str, str]) -> Path:
+    """Write runtime/pin-rivals.json, mode 0600, in pin.json's style. pin.json is not read."""
+    path = runtime / RIVAL_PIN
+    prior = rival_images(runtime)
+    for key, image in images.items():
+        if prior.get(key) and prior[key] != image:
+            raise ValueError(f"pin changed: {key}")
+    _private(path, json.dumps({**prior, **images}, indent=2) + "\n")
+    return path
 
 
 def pagesift_server() -> dict[str, object]:
@@ -60,7 +89,7 @@ def unconfigured(arm: str, image: str) -> str | None:
     if arm not in RIVALS:
         return None
     if not image:
-        return f"{arm}: pin its image in pin.json (b3_setup --images-only)"
+        return f"{arm}: pin its image in {RIVAL_PIN} (b3_setup --rival-images)"
     if arm == "cc_tavily" and not os.environ.get(KEY_ENV):
         return f"{arm}: set {KEY_ENV}"
     return None

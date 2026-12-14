@@ -22,9 +22,9 @@ FIRST = (
     "cx_hearth3",
     "gk_default",
     "gk_hearth",
+    "cc_hearth_installed",
     "cc_tavily",
     "cc_pagesift",
-    "cc_hearth_installed",
 )
 
 
