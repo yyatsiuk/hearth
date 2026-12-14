@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 import pytest
 from evals.capability import sample
-from evals.capability.design_b3 import B3
+from evals.capability.design_b3 import B3, OSTI_LONG, SCOTUS_RESERVE
 from evals.capability.find_b3 import dial_for
 from evals.capability.network import PoolError, Reject
 from evals.capability.pools_index import Candidate
@@ -20,6 +20,9 @@ KINDS = {
     "xlsx": "xlsx",
     "wikipedia": "page",
     "video-long": "video",
+    # Full T1 draws its OSTI slots from the OSTI reserve once its journaled OSTI order closes.
+    OSTI_LONG: "pdf",
+    SCOTUS_RESERVE: "pdf",
 }
 
 
