@@ -237,7 +237,8 @@ class LiveSource:
         if family == "shop":
             return self._shops(rng)
         if family == R8_RESERVE:
-            return video_b3.reserve(self.index, rng, self.freeze)
+            # T1's video slots continue here too; their uniqueness frame includes the reserve.
+            return self._note_names(video_b3.reserve(self.index, rng, self.freeze))
         if family == W3_RESERVE:
             return walled_b3.reserve(self.index, rng, self.freeze)
         found = self.index.stream(family, rng)
