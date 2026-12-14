@@ -29,6 +29,8 @@ R8_RESERVE = "video-long-reserve"
 R8_POOLS = ("video-long", R8_RESERVE)
 # W3 walled articles from HN stories, used only after the original walled list ends (PROTOCOL-3).
 W3_RESERVE = "walled-reserve"
+# Full W1's second pass over the retailer sheet, opened only when the first pass ends (PROTOCOL-3).
+W1_SECOND = "shop-second"
 # Full R2's long-PDF reserves and the list each original family continues into (PROTOCOL-3).
 # A Supreme Court slot whose reserve also ends continues from the OSTI reserve.
 OSTI_LONG = "osti-long"

@@ -28,6 +28,7 @@ from evals.capability.design_b3 import (
     OSTI_ORIGINAL,
     R2_NEXT,
     R8_RESERVE,
+    W1_SECOND,
     W3_RESERVE,
     tier_for,
 )
@@ -292,6 +293,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
         full_r4 = row == "R4" and families == B3["R4"]
         full_r8 = row == "R8" and families == B3["R8"]
         full_w3 = row == "W3" and families == B3["W3"]
+        full_w1 = row == "W1" and families == B3["W1"]
         full_r2 = row == "R2" and families == B3["R2"]
         full_t1 = row == "T1" and families == B3["T1"]
         index_pause = full_r4 or (row in INDEX_PAUSE_ROWS and families == B3[row])
@@ -357,6 +359,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         # Same rule for W3's walled half: the reserve opens only after the
                         # original list ends, and the attempt keeps its number.
                         family = W3_RESERVE
+                        event["pool"] = family
+                        candidate = next(stream(name, family), None)
+                    elif candidate is None and full_w1 and family == "shop":
+                        # Full W1 walks the retailer sheet a second time once the first pass
+                        # ends (PROTOCOL-3). The attempt keeps its number.
+                        family = W1_SECOND
                         event["pool"] = family
                         candidate = next(stream(name, family), None)
                     elif candidate is None and pdf_slot and family in R2_NEXT:
@@ -552,6 +560,18 @@ def _parser() -> argparse.ArgumentParser:
 B3_FIRST_TRIES = 47
 
 
+def first_cycle_urls(events: list[Data]) -> list[str]:
+    """Pages W1's first cycle drew. The list grows while the draw runs; the second cycle reads
+    it when it opens, after the first cycle's last event."""
+    return [
+        str(event[field])
+        for event in events
+        if event.get("row") == "W1" and event.get("pool") == "shop"
+        for field in ("source_url", "url")
+        if event.get(field)
+    ]
+
+
 def journaled_retailers(prior: list[Data], cap: int) -> dict[str, int]:
     """Hosts with a journaled W1 candidate, without "www.", each mapped to cap."""
     hosts = {
@@ -647,6 +667,8 @@ def main() -> None:
         # Full W1 leaves a retailer that gave nothing in 3 tries (PROTOCOL-3, 2026-12-13).
         source.shop_early_leave = 3
         source.shop_early_after = sum(1 for event in prior if event.get("row") == "W1")
+        # Its second cycle skips every product URL the first cycle drew (PROTOCOL-3).
+        source.shop_used = partial(first_cycle_urls, prior)
 
     def record(event: Data) -> None:
         prior.append(event)
