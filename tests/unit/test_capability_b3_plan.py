@@ -76,6 +76,23 @@ def test_hearth_added_runs_once_on_every_first_pass_task_and_never_repeats() -> 
         assert arms_for(task, 2) == (["cc_default", "cc_hearth3"] if task.index <= 10 else [])
 
 
+def test_pass_3_runs_playwright_in_its_own_browser_on_the_w_rows_only() -> None:
+    # PROTOCOL-3, "Playwright in its own browser on W (2026-12-14)": pass 1 attached Playwright
+    # to the shared Chrome profile on W; pass 3 runs its default launch there, nothing else.
+    tasks = number_tasks(
+        [
+            (f"{row}-{i:02d}", row, "q")
+            for row, frames in B3.items()
+            for i in range(1, len(frames) + 1)
+        ]
+    )
+    for task in tasks:
+        on_w = task.row.startswith("W")
+        assert arms_for(task, 3) == (["cc_playwright"] if on_w else [])
+        assert ("cc_playwright_ext" in arms_for(task, 1)) == on_w
+    assert sum(len(arms_for(task, 3)) for task in tasks) == 110
+
+
 def test_reader_arms_and_installed_hearth_run_on_every_task_others_keep_scope() -> None:
     # PROTOCOL-3, "Reader arms on all 360 (2026-12-14)". Before it, cc_hearth_public ran on
     # W1 and W2 (90) and wigolo, Playwright and Crawl4AI on the first 190.

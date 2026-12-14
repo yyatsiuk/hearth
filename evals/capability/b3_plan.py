@@ -30,10 +30,15 @@ def _alternate(arms: list[str], draw: int) -> list[str]:
 def arms_for(task: BenchTask, number: int) -> list[str]:
     if number == 2:
         return ["cc_default", "cc_hearth3"] if task.index <= 10 else []
-    if number != 1:
+    if number not in (1, 3):
         raise ValueError("unknown pass")
     if task.row not in _ROWS:
         raise ValueError(f"unknown row {task.row}")
+    if number == 3:
+        # PROTOCOL-3, "Playwright in its own browser on W (2026-12-14)", a post-results
+        # amendment by the owner: pass 1 attached Playwright to the shared Chrome profile on
+        # W (cc_playwright_ext); pass 3 runs its default launch there once, reported apart.
+        return ["cc_playwright"] if task.row.startswith("W") else []
     # Every reader arm runs on every task since 2026-12-14 (PROTOCOL-3, "Reader arms on all
     # 360"). Before it, cc_hearth_public ran on W1 and W2 only, and wigolo, Playwright and
     # Crawl4AI on the first 15 of each R and T row, 30 of W1, 15 of W2 and 10 of W3 (190).

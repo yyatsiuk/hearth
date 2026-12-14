@@ -13,7 +13,7 @@ from evals.capability.tasks import Record, read_jsonl
 from evals.capability.tasks_progress import file_digest
 
 type Key = tuple[str, str, int]
-PASSES = (1, 2)
+PASSES = (1, 2, 3)
 
 
 def expected(plan: Iterable[int] | int, tasks: Sequence[BenchTask]) -> set[Key]:
