@@ -291,3 +291,11 @@ def test_an_unconfigured_arm_is_skipped_and_never_journaled(
     assert called == []
     assert not (tmp_path / "batch/runs.jsonl").exists()
     assert not (tmp_path / "batch/invalid-runs.jsonl").exists()
+
+
+def test_harness_reason_names_the_error_code_and_no_page_text() -> None:
+    page = "# Secret page title\nbody"
+    reply = "Tavily API error: Request failed with status code 502" + DOCS
+    with pytest.raises(InvalidRun) as raised:
+        _claude("cc_tavily", _tavily(page, reply), "Read x.")
+    assert raised.value.reason == "cc_tavily harness error: proxy [status code 502]"

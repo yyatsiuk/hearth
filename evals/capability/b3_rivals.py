@@ -232,6 +232,18 @@ def rival_summary(events: list[dict[str, Any]], arm: str) -> dict[str, Any]:
     return {"rival_calls": calls, "rival_content": content, "rival_errors": errors}
 
 
+# Only codes from the error line itself go into a journal reason, never page text.
+_MARK = re.compile(r"status code \d{3}|\b(?:E[A-Z]{4,}|ERR_[A-Z_]+)\b|tunnel error: [a-z ]{1,40}")
+
+
+def _marks(events: list[dict[str, Any]], arm: str, kind: str) -> list[str]:
+    found: set[str] = set()
+    for _block, text in _calls(events, RIVALS[arm]):
+        if _classify(arm, text) == kind:
+            found.update(match.strip() for match in _MARK.findall(text[:300]))
+    return sorted(found)
+
+
 def require_rival_reads(events: list[dict[str, Any]], arm: str) -> None:
     """Void a run whose rival tool returned a harness- or account-caused error.
 
@@ -245,7 +257,8 @@ def require_rival_reads(events: list[dict[str, Any]], arm: str) -> None:
             raise InvalidRun("vendor", f"tavily {kind}", cause="vendor")
     for kind in ("proxy", "dns"):
         if errors.get(kind):
-            raise InvalidRun(arm, f"{arm} harness error: {kind}", cause="harness")
+            marks = ",".join(_marks(events, arm, kind)) or "no code"
+            raise InvalidRun(arm, f"{arm} harness error: {kind} [{marks}]", cause="harness")
     refused = errors.get("tunnel_refused", 0)
     if refused and refused == summary["rival_calls"]:
         raise InvalidRun(arm, f"{arm} harness error: every call refused", cause="harness")
