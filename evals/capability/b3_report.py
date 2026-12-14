@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from evals.capability import b3_chart, b3_words
-from evals.capability.b3_names import ARMS, ONE_READER, OWN_TOOLS
+from evals.capability.b3_names import (
+    ARMS,
+    ONE_READER,
+    OWN_TOOLS,
+    POST_RESULTS_MARK,
+    post_results_note,
+    setup_name,
+)
 from evals.capability.b3_tables import results_block
 from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, p_text
 
@@ -47,13 +54,13 @@ def picture(stem: str, alt: str) -> str:
 
 def headline_alt(summary: dict[str, Any]) -> str:
     total = summary["tasks"]
-    parts = [f"{ARMS[a].label} {summary['arms'][a]['correct']}" for a in measured(summary)]
+    parts = [f"{setup_name(a)} {summary['arms'][a]['correct']}" for a in measured(summary)]
     return f"Correct answers out of {total}: " + ", ".join(parts) + "."
 
 
 def _table(summary: dict[str, Any], setups: tuple[str, ...], against: str) -> list[str]:
     """One row per measured setup; the pair columns compare it with `against`."""
-    total, other = summary["tasks"], SHORT.get(against, ARMS[against].label)
+    total, other = summary["tasks"], SHORT.get(against, setup_name(against))
     lines = [
         f"| Setup | Web tools | Correct of {total} | 95% interval | Only this right / only"
         f" {other} right | Where both right: median cost, time, tokens (this / {other}) |",
@@ -62,7 +69,7 @@ def _table(summary: dict[str, Any], setups: tuple[str, ...], against: str) -> li
     for arm in (a for a in setups if a in measured(summary)):
         counts = summary["arms"][arm]
         low, high = counts["wilson95"]
-        cells = [ARMS[arm].label, ARMS[arm].tools, str(counts["correct"])]
+        cells = [setup_name(arm), ARMS[arm].tools, str(counts["correct"])]
         cells.append(f"{low:.0%} to {high:.0%}")
         pair = _against(summary, arm, against)
         if pair is None:
@@ -99,7 +106,7 @@ def _against(summary: dict[str, Any], arm: str, against: str) -> dict[str, Any] 
 
 
 def waiting_line(summary: dict[str, Any], setups: tuple[str, ...]) -> str:
-    waiting = [ARMS[a].label for a in setups if a not in measured(summary)]
+    waiting = [setup_name(a) for a in setups if a not in measured(summary)]
     if not waiting:
         return ""
     return (
@@ -160,7 +167,7 @@ def readme_block(summary: dict[str, Any]) -> str:
         "",
     ]
     if PRIMARY in measured(summary):
-        alt = f"Correct share per question group, {ARMS[BASELINE].label} and {ARMS[PRIMARY].label}."
+        alt = f"Correct share per question group, {setup_name(BASELINE)} and {setup_name(PRIMARY)}."
         lines.extend([picture("benchmark3-groups", alt), ""])
     lines.extend(["**With Claude Code's own tools.**", ""])
     lines.extend([*_table(summary, OWN_TOOLS, BASELINE), ""])
@@ -168,6 +175,8 @@ def readme_block(summary: dict[str, Any]) -> str:
     if waiting:
         lines.extend([waiting, ""])
     lines.extend([*readers_section(summary), ""])
+    if any(POST_RESULTS_MARK in line for line in lines):
+        lines.extend([post_results_note(WRITEUP), ""])
     lines.append(
         "Tokens count every input, cached input and output token of a run, including the page"
         " digests Claude Code's WebFetch makes with a smaller model. Every setup ran Claude Sonnet"

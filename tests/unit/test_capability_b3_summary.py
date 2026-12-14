@@ -1,11 +1,12 @@
 """Benchmark 3 summary statistics on small synthetic grades."""
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
 import pytest
-from evals.capability import b3_chart, b3_report, b3_summary, b3_tables, b3_words
+from evals.capability import b3_chart, b3_names, b3_report, b3_summary, b3_tables, b3_words
 from evals.capability.b3_summary import Grade
 
 
@@ -156,7 +157,39 @@ def test_a_measured_rival_gets_its_line_table_columns_and_bar() -> None:
     grades += _full("cc_hearth_added", {"R1-01", "R1-02"}) + _full("cc_playwright", {"W1-01"})
     summary = b3_summary.summarise(grades, {}, flags=set())
     readme = b3_report.readme_block(summary)
-    assert "**Playwright MCP: 1 of 360, hearth only with Chrome 3**" in readme
+    assert "**Playwright MCP†: 1 of 360, hearth only with Chrome 3**" in readme
     assert "Playwright MCP;" not in readme  # not listed as unmeasured
     assert "hearth only against Playwright MCP" in b3_tables.results_block(summary)
-    assert "Playwright MCP: 1 of 360 correct" in b3_chart.headline(summary, b3_chart.THEMES["dark"])
+    assert "Playwright MCP†: 1 of 360 correct" in b3_chart.headline(
+        summary, b3_chart.THEMES["dark"]
+    )
+
+
+def test_every_setup_added_after_the_results_is_marked_wherever_it_appears() -> None:
+    arms = list(b3_summary.CLAUDE_ARMS)
+    grades = [
+        g
+        for i, arm in enumerate(arms)
+        for g in _full(arm, {f"R1-{j:02d}" for j in range(1, i + 2)})
+    ]
+    summary = b3_summary.summarise(grades, {}, flags=set())
+    assert all(v["status"] == "measured" for v in summary["arms"].values())
+    outputs = {
+        "readme": b3_report.readme_block(summary),
+        "benchmarks": b3_tables.results_block(summary),
+        "chart": b3_chart.headline(summary, b3_chart.THEMES["light"]),
+        "groups": b3_chart.by_row(
+            summary, b3_chart.THEMES["light"], "cc_default", "cc_hearth_installed"
+        ),
+    }
+    marked = [a for a in arms if a not in b3_names.PRE_REGISTERED]
+    assert set(marked) == set(arms) - {"cc_default", "cc_hearth_added", "cc_hearth3"}
+    for arm in marked:
+        bare = re.compile(re.escape(b3_names.ARMS[arm].label) + r"(?!†|'s)")
+        for where, text in outputs.items():
+            assert not bare.search(text), f"{arm} unmarked in {where}"
+        assert f"{b3_names.ARMS[arm].label}†" in outputs["readme"]
+    assert "† Added, or extended to all 360 questions" in outputs["readme"]
+    assert "† Added, or extended to all 360 questions" in outputs["benchmarks"]
+    for arm in b3_names.PRE_REGISTERED:
+        assert f"{b3_names.ARMS[arm].label}†" not in outputs["readme"]

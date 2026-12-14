@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from evals.capability.b3_names import ARMS, ROWS
+from evals.capability.b3_names import ROWS, setup_name
 
 PRIMARY = "cc_hearth_added"
 HEARTH_ONLY = "cc_hearth3"
@@ -170,7 +170,7 @@ def denial_finding(summary: dict[str, Any]) -> str:
     without = {d["left"]: d for d in denials["without_those_runs"]}
     parts = [
         f"{without[arm]['left_only']} to {without[arm]['right_only']} for"
-        f" {ARMS[arm].label} ({p_text(without[arm]['p'])})"
+        f" {setup_name(arm)} ({p_text(without[arm]['p'])})"
         for arm in (PRIMARY, HEARTH_ONLY)
         if arm in without
     ]
@@ -227,7 +227,7 @@ def reader_finding(summary: dict[str, Any], arm: str) -> str:
     pair = comparison(summary, HEARTH_ONLY, arm)
     if pair is None:
         return ""
-    name = ARMS[arm].label
+    name = setup_name(arm)
     result = verdict(pair)
     lead = {"ahead": "hearth only was ahead", "behind": f"{name} was ahead"}.get(
         result, "no difference measured"
