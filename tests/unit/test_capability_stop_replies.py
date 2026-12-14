@@ -281,7 +281,25 @@ def test_an_empty_catalogue_record_is_asked_for_again(
         next(index.datasets("csv", random.Random(1)))
     assert _statuses(tmp_path) == [200]  # the catalogue size, read before the empty record
     assert next(index.datasets("csv", random.Random(1))).url == resource["url"]
-    assert len(server.urls) == 3
+    assert len(server.urls) == 4  # the count, the empty record, a fresh count, the record
+
+
+def test_an_offset_past_a_shrunk_catalogue_is_a_missing_resource(
+    tmp_path: Path, serve: Callable[[Handler], Server]
+) -> None:
+    def ckan(url: str, _n: int) -> Reply:
+        query = parse_qs(urlsplit(url).query)
+        if query["rows"] == ["0"]:
+            # The first count saw two records; one was deleted before the draw reached it.
+            return _json({"result": {"count": 1 if "start" in query else 2, "results": []}})
+        return _json({"result": {"count": 1, "results": []}})
+
+    serve(ckan)
+    index = Index(_net(tmp_path), date(2026, 12, 7))
+    first = next(index.datasets("csv", random.Random(1)))
+    assert "start=1" in first.url
+    # Replay reads the kept replies and reaches the same decision.
+    assert next(index.datasets("csv", random.Random(1))).url == first.url
 
 
 def test_held_replies_are_kept_on_success_or_rejection_and_dropped_on_a_stop(

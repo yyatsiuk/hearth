@@ -634,13 +634,20 @@ class Index:
         offsets = list(range(total))
         rng.shuffle(offsets)
         for offset in offsets:
-            # An empty record at a counted offset stops the draw, so it is never cached.
+            # An empty record at a counted offset stops the draw, so it is never cached, unless
+            # the catalogue has since shrunk below that offset: a fresh count (its own URL, kept
+            # for replay) then shows the record is gone, and the offset is a missing resource.
             with self.net.held():
                 records = self.api(url, **params, rows=1, start=offset)["result"]["results"]
                 if not records:
-                    raise PoolError(
-                        "catalogue changed during offset sampling; retry with the same seed"
-                    )
+                    now = self.api(url, **params, rows=0, start=offset)["result"]["count"]
+                    if offset < now:
+                        raise PoolError(
+                            "catalogue changed during offset sampling; retry with the same seed"
+                        )
+            if not records:
+                yield Candidate(url + "?" + urlencode({"start": offset}), "missing-resource")
+                continue
             resources = sorted(
                 r["url"]
                 for r in records[0]["resources"]
