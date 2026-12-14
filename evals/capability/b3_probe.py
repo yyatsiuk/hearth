@@ -92,6 +92,7 @@ def probe_commands(image: str, network: str, env_file: str) -> dict[str, tuple[s
         "cc_hearth3": hearth,
         "cc_hearth_added": hearth,
         "cc_hearth_public": hearth,
+        "cc_hearth_installed": hearth,
         "cc_wigolo": _browser(image, network),
         "cc_playwright": _browser(image, network),
         "cc_playwright_ext": ("skip", "extension attaches to the capbench profile"),

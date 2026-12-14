@@ -7,7 +7,7 @@ from itertools import islice
 
 import pytest
 from evals.capability import sample
-from evals.capability.b3_plan import arms_for, number_tasks
+from evals.capability.b3_plan import BenchTask, arms_for, number_tasks
 from evals.capability.design_b3 import (
     B3,
     B3_FIRST,
@@ -74,6 +74,53 @@ def test_hearth_added_runs_once_on_every_first_pass_task_and_never_repeats() -> 
         assert first.count("cc_hearth_added") == first.count("cc_hearth3") == 1
         assert first.count("cc_default") == 1
         assert arms_for(task, 2) == (["cc_default", "cc_hearth3"] if task.index <= 10 else [])
+
+
+def test_reader_arms_and_installed_hearth_run_on_every_task_others_keep_scope() -> None:
+    # PROTOCOL-3, "Reader arms on all 360 (2026-12-14)". Before it, cc_hearth_public ran on
+    # W1 and W2 (90) and wigolo, Playwright and Crawl4AI on the first 190.
+    tasks = number_tasks(
+        [
+            (f"{row}-{i:02d}", row, "q")
+            for row, frames in B3.items()
+            for i in range(1, len(frames) + 1)
+        ]
+    )
+    assert len(B3) == 12 and len(tasks) == 360
+    for task in tasks:
+        arms = arms_for(task, 1)
+        browser = "cc_playwright_ext" if task.row.startswith("W") else "cc_playwright"
+        for arm in ("cc_hearth_public", "cc_wigolo", browser, "cc_crawl4ai"):
+            assert arms.count(arm) == 1, (task.id, arm)
+        assert len(arms) == len(set(arms))
+        # Last in every task, so cutting it never reorders or drops another arm.
+        assert arms[-1] == "cc_hearth_installed" and arms.count("cc_hearth_installed") == 1
+        assert arms[:-1] == [a for a in arms if a != "cc_hearth_installed"]
+    first = Counter(arm for task in tasks for arm in arms_for(task, 1))
+    # The Playwright arm keeps its launch per row: its own browser on R and T (250 tasks),
+    # the --extension attach on W (60 + 30 + 20). Together they cover all 360.
+    assert first == {
+        "cc_default": 360,
+        "cc_hearth3": 360,
+        "cc_hearth_added": 360,
+        "cc_hearth_public": 360,
+        "cc_hearth_installed": 360,
+        "cc_wigolo": 360,
+        "cc_playwright": 250,
+        "cc_playwright_ext": 110,
+        "cc_crawl4ai": 360,
+        "gk_default": 120,
+        "gk_hearth": 120,
+        "cx_default": 48,
+        "cx_hearth3": 48,
+    }
+    second = Counter(arm for task in tasks for arm in arms_for(task, 2))
+    assert second == {"cc_default": 120, "cc_hearth3": 120}
+
+
+def test_an_unknown_row_has_no_schedule() -> None:
+    with pytest.raises(ValueError, match="unknown row"):
+        arms_for(BenchTask("X1-01", "X1", "q", 1, 1), 1)
 
 
 def test_reused_rows_keep_benchmark_2_very_hard_families() -> None:

@@ -178,7 +178,7 @@ def test_registered_socket_in_use_stops_the_pass_without_overwriting_it(
     assert not _locked(job.runtime / "chrome.lock")
 
 
-@pytest.mark.parametrize("arm", ["cc_hearth_public", "gk_hearth"])
+@pytest.mark.parametrize("arm", ["cc_hearth_public", "cc_hearth_installed", "gk_hearth"])
 def test_never_restore_over_the_registered_home(
     job: Job, monkeypatch: pytest.MonkeyPatch, arm: str
 ) -> None:

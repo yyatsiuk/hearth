@@ -148,10 +148,11 @@ The Claude arms that isolate a reader (hearth, hearth public, wigolo, Playwright
 | `cc_default` | `claude -p --tools default --permission-mode auto`. No MCP server. No `--allowedTools`. | all 360 |
 | `cc_hearth` (runner name `cc_hearth3`) | `cc_default` with `--tools Read` (no built-in fetch, search or shell) plus the hearth MCP server, five `core` tools, `--allowedTools mcp__hearth__*`. Any-site connected browser on, attached to the `capbench` profile. Paid fallback off. Machine policy file passed through. | all 360 |
 | `cc_hearth_added` | `cc_default` (`--tools default --permission-mode auto`, including WebFetch, WebSearch and Bash) plus the same connected hearth MCP server, bridge, relay and `--allowedTools mcp__hearth__*` as `cc_hearth3`. Paired with `cc_default` to measure the benefit of installing hearth. | all 360, pass 1 only |
-| `cc_hearth_public` | `cc_hearth` with the connected browser off, which is hearth's shipped default. | W1 and W2 (90) |
-| `cc_wigolo` | `cc_default` plus wigolo 0.3.6, a separate process inside the container, never vendored. `WIGOLO_STEALTH=off` (its default is `auto`, a labelled deviation) and `WIGOLO_TLS_TIER=off` (its default). `WIGOLO_STEALTH_DRIVER` stays at its default, plain Playwright; patchright is an optional dependency that this setting never selects. The argv is the slot `wigolo_argv`, fixed at the pilot from that version's Claude Code quick start. | same 190 as `cc_playwright` |
-| `cc_playwright` | `cc_default` plus `@playwright/mcp`. Default launch (its own browser) on R and T. `--extension` attached to `capbench` on W. | first 15 of each R and T row, first 30 of W1, first 15 of W2, first 10 of W3 (190) |
-| `cc_crawl4ai` | `cc_default` plus the self-hosted Crawl4AI 0.9.6 server, image `unclecode/crawl4ai:0.9`, image id `sha256:50c6d7d2ab296572dfd5295dec2f4b877e35ed9a45de3644c134b7eedc7df11a`, as container `capbench-crawl4ai` on the run's network. MCP over SSE at `/mcp/sse` with a per-run API token. The mounted server config is the shipped one with `simulate_user` off (a labelled deviation; the shipped config turns it on for the `crawl` tool). Stealth, undetected-browser, proxy and evasion options off. | same 190 as `cc_playwright` |
+| `cc_hearth_public` | `cc_hearth` with the connected browser off, which is hearth's shipped default. | all 360 (W1 and W2, 90, before the 2026-12-14 amendment) |
+| `cc_hearth_installed` | `cc_hearth_added` with the connected browser off, made from `cc_hearth_added` the way `cc_hearth_public` is made from `cc_hearth`: Claude Code's built-in tools kept and hearth added as shipped, "installed hearth and changed nothing". Added by the 2026-12-14 amendment. Runs last on every task. | all 360, pass 1 only |
+| `cc_wigolo` | `cc_default` plus wigolo 0.3.6, a separate process inside the container, never vendored. `WIGOLO_STEALTH=off` (its default is `auto`, a labelled deviation) and `WIGOLO_TLS_TIER=off` (its default). `WIGOLO_STEALTH_DRIVER` stays at its default, plain Playwright; patchright is an optional dependency that this setting never selects. The argv is the slot `wigolo_argv`, fixed at the pilot from that version's Claude Code quick start. | all 360 (190 before the 2026-12-14 amendment) |
+| `cc_playwright` | `cc_default` plus `@playwright/mcp`. Default launch (its own browser) on R and T. `--extension` attached to `capbench` on W. | all 360: 250 R and T tasks with its own browser, 110 W tasks attached (before the 2026-12-14 amendment: first 15 of each R and T row, first 30 of W1, first 15 of W2, first 10 of W3, 190) |
+| `cc_crawl4ai` | `cc_default` plus the self-hosted Crawl4AI 0.9.6 server, image `unclecode/crawl4ai:0.9`, image id `sha256:50c6d7d2ab296572dfd5295dec2f4b877e35ed9a45de3644c134b7eedc7df11a`, as container `capbench-crawl4ai` on the run's network. MCP over SSE at `/mcp/sse` with a per-run API token. The mounted server config is the shipped one with `simulate_user` off (a labelled deviation; the shipped config turns it on for the `crawl` tool). Stealth, undetected-browser, proxy and evasion options off. | all 360 (190 before the 2026-12-14 amendment) |
 | `cx_default` | `codex exec --ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --json -m <model fixed at the pin>`. Nothing else: read-only sandbox, cached search, shell on without network, default effort. | first 4 of each row (48) |
 | `cx_hearth` | `cx_default` plus hearth MCP with approval mode `approve`. | same 48 |
 | `gk_default` | The pinned Cursor agent binary, `--print --output-format stream-json --trust --workspace <empty> --model grok-4.7-medium --sandbox enabled`. Fresh home as in the grader. No `--mode`. No `--force`, unless slot `gk_web_approval` says otherwise. | first 10 of each row (120) |
@@ -173,16 +174,15 @@ Record classifier denials on every `cc_default` run. Pre-register tool and skill
 
 | Block | Runs |
 |---|---:|
-| `cc_default`, `cc_hearth` and `cc_hearth_added`, 360 tasks each | 1,080 |
-| `cc_wigolo`, `cc_playwright` and `cc_crawl4ai`, 190 tasks each | 570 |
-| `cc_hearth_public` on W1 and W2 | 90 |
+| `cc_default`, `cc_hearth`, `cc_hearth_added`, `cc_hearth_public` and `cc_hearth_installed`, 360 tasks each | 1,800 |
+| `cc_wigolo`, `cc_playwright` and `cc_crawl4ai`, 360 tasks each (190 each before the 2026-12-14 amendment) | 1,080 |
 | Repeat of `cc_default` and `cc_hearth` on a later day, first 10 tasks of each row | 240 |
-| Claude total before the price prompts | 1,980 |
+| Claude total before the price prompts | 3,120 (1,980 before the 2026-12-14 amendment) |
 | Price prompts: `cc_default`, `cc_hearth`, `cc_playwright`, 60 W1 pages | 180 |
 | Grok pair, 120 tasks | 240 |
 | Codex pair, 48 tasks | 96 |
 
-Price prompts are a second prompt on the same page and are not part of the 1,980.
+Price prompts are a second prompt on the same page and are not part of the 3,120.
 
 Codex may need two weekly windows for 96 runs. Grok is paced 20 seconds apart. Other spacing follows PROTOCOL.md: one task and one lane at a time, at least 20 seconds between arms and 21 seconds between hearth searches. No Firecrawl fallback, no paid search, no proxies.
 
@@ -191,6 +191,8 @@ Codex may need two weekly windows for 96 runs. Grok is paced 20 seconds apart. O
 **2026-12-13.** A vendor HTTP 429 or a reported usage limit invalidates the attempt and pauses that vendor for the rest of the invocation. Other vendors continue. An unclassified client failure stays invalid for human review. Neither counts toward the retry limit or receives a score.
 
 **Crawl4AI harness defect (2026-12-14).** No `cc_crawl4ai` run in benchmark 3 read a page. Crawl4AI's MCP bridge serves every tool by POSTing to the sidecar's own REST API at `127.0.0.1:11235` with httpx, which honours `HTTP_PROXY`. The sidecar had `HTTP_PROXY` set to the harness egress proxy and no `NO_PROXY`, so that internal POST went to the egress proxy, which answers only GET, HEAD and CONNECT and replied 501. Every Crawl4AI tool (`md`, `crawl`, `html`, `execute_js`) therefore returned `{"error": 501, ...}` with Python's stock error page, and the runner scored those runs as valid: 180 of 190 graded runs ended with no answer. The scope is every `cc_crawl4ai` run in benchmark 3. The sidecar now sets `NO_PROXY` to its own names (`localhost`, `127.0.0.1`, `::1`, `capbench-crawl4ai` and its container name). Page fetches still go through the egress proxy; a crawl target on that list is refused inside the sidecar, as the egress proxy refused it before. With the 501 gone, a second defect showed: the harness patch that hands the hostname to the egress proxy (`crawl4ai_dns.py`, mounted as `sitecustomize`) never loaded, because it ran before the server's folder was on Python's path. Crawl4AI then looked the name up itself on a network with no outside resolver and refused every URL as "URL blocked (SSRF protection)". The patch now loads from the server's working directory. A `cc_crawl4ai` run whose Crawl4AI tool returns either harness reply (the egress proxy's error page, or that refusal for a public web URL) is now invalid ("crawl4ai harness error", cause harness) instead of scored; replayed over the recorded runs, the check marks all 190 invalid. A live run on one R7 task after both fixes read the page through `md`. All `cc_crawl4ai` runs are re-run with the fix and re-graded; the earlier runs and grades are not used.
+
+**Reader arms on all 360 and installed hearth (2026-12-14), a post-results amendment.** Every reader arm now runs on every task of every row: `cc_hearth_public`, `cc_wigolo`, the Playwright arm and `cc_crawl4ai`, 360 tasks each, like `cc_default` and `cc_hearth`. Before this amendment `cc_wigolo`, the Playwright arm and `cc_crawl4ai` ran on 190 tasks (the first 15 of each R and T row, the first 30 of W1, the first 15 of W2 and the first 10 of W3), and `cc_hearth_public` on W1 and W2 (90). The 190 cut was a planning projection, made to fit the weekly Claude allowance. The allowance turned out to have room: 19% used with 6.5 days left. The owner then set the definition of done as every arm on all 360 tasks. That decision was made after the first-pass results were seen, so this is a post-results amendment and is labelled as one wherever these comparisons are reported. Each arm keeps its launch configuration per row: the Playwright arm uses its own browser on R and T (`cc_playwright`, 250 tasks) and attaches with `--extension` on W (`cc_playwright_ext`, 110 tasks). The secondary paired comparisons of `cc_hearth` (runner arm `cc_hearth3`) against `cc_hearth_public`, `cc_wigolo`, the Playwright arm and `cc_crawl4ai` are reported on all 360 tasks. The same amendment adds one arm, `cc_hearth_installed`: `cc_hearth_added` (Claude Code's built-in tools kept, hearth added) with the connected browser off, as `cc_hearth_public` is `cc_hearth` with it off. It measures installing hearth and changing nothing. It runs on all 360 tasks in pass 1, scheduled after every other arm of each task, so that cutting it removes no other run and moves no other arm. The Grok pair, the Codex pair and pass 2 are unchanged. The runner schedule (`b3_plan.py`), and with it `b3_manifest --require`, expects the added runs.
 
 ## Grading
 
@@ -220,10 +222,10 @@ Only the first pass enters the paired tests. On the same tasks, count the tasks 
 
 **Secondary.** Each uses the same two-sided test and is descriptive. Report p and both counts.
 
-- `cc_hearth` against `cc_wigolo` on the 190 tasks both run. Alternative: hearth ahead.
-- `cc_hearth` against `cc_playwright` on the 190 tasks both run. Alternative: hearth ahead.
-- `cc_hearth` against `cc_crawl4ai` on those 190 tasks. Alternative: hearth ahead.
-- `cc_hearth` against `cc_hearth_public` on W1 and W2 (90). Alternative: the any-site browser ahead of the shipped default. Connected-assisted reads are counted per task, and totals are given without them.
+- `cc_hearth` against `cc_wigolo` on all 360 tasks (190 before the 2026-12-14 amendment). Alternative: hearth ahead.
+- `cc_hearth` against the Playwright arm (`cc_playwright` on R and T, its `--extension` attach on W) on all 360 tasks (190 before the 2026-12-14 amendment). Alternative: hearth ahead.
+- `cc_hearth` against `cc_crawl4ai` on all 360 tasks (190 before the 2026-12-14 amendment). Alternative: hearth ahead.
+- `cc_hearth` against `cc_hearth_public` on all 360 tasks (W1 and W2, 90, before the 2026-12-14 amendment). Alternative: the any-site browser ahead of the shipped default. Connected-assisted reads are counted per task, and totals are given without them.
 - The Claude pair on each row. Rows stay in the table order.
 - The Claude pair's wrong answers on all 360 tasks. Alternative: fewer wrong answers with hearth. No-answer is not a wrong answer.
 - The price sub-score, for `cc_default`, `cc_hearth` and `cc_playwright`, with and without volatile tasks. Not part of the headline.
@@ -259,7 +261,7 @@ PREDICTION: where both arms are correct, median tokens stay near 12k with hearth
 The README shows four things, and the same method note for a win, a loss and a tie.
 
 1. One chart, three panels: Claude Code, Codex, Grok. Two bars each, default and default + hearth, correct out of N, with the counts on the bars. Split the Claude panel into "files and long pages" (R and T) and "pages that refused the agent" (W). W3 is a small third group. Codex and Grok use their own denominators, which the note states. The Codex panel's first sentence states cached search and no network. A contaminated Grok pair is left out of the README.
-2. One scatter for Claude Code: correct share against median tokens, for default, hearth, wigolo, Playwright MCP and Crawl4AI, on the 190 tasks all five ran.
+2. One scatter for Claude Code: correct share against median tokens, for default, hearth, wigolo, Playwright MCP and Crawl4AI, on all 360 tasks (the 190 all five ran before the 2026-12-14 amendment).
 3. One method note: the task and row counts, "pages filtered by fixed properties, not by results", what default means, the model pin, the signed-out profile, the Codex and Grok denominators, and a link to the full results.
 4. One line for benchmark 1: random pages, built-in tools, and the pre-approved shell.
 
@@ -276,7 +278,7 @@ PROTOCOL.md's wording table applies to the Claude primary with these substitutio
 | Codex default uses a cached index and no network | First sentence of the Codex result. |
 | Grok receives the owner's Cursor rules | Rules emptied for the run, plus the canary. Otherwise the Grok result is labelled contaminated and kept out of the README. |
 | Competitors set up by hearth's authors | README quick-start configs, versions printed, configs published. Maintainers may send a tuned config; it is rerun and labelled as such. |
-| hearth runs with an opt-in feature (any-site browser) | The `cc_hearth_public` ablation on W1 and W2. Connected-assisted reads counted per task. Totals without them. |
+| hearth runs with an opt-in feature (any-site browser) | The `cc_hearth_public` ablation on all 360 tasks (W1 and W2 before the 2026-12-14 amendment). Connected-assisted reads counted per task. Totals without them. |
 | W gold needs a real browser | Stated as W2's definition. The profile is signed out. |
 | Shared mechanisms between gold and hearth (yt-dlp for captions, Chrome for W) | Listed in the limits. |
 | hearth changed after benchmark 1 on the same frames | New pin. List every change since benchmark 1's pin that its failures motivated. Benchmark 1's pages are excluded from the draw. |

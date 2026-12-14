@@ -11,7 +11,7 @@ from evals.capability.crawl4ai import running
 from evals.capability.mcp_bridge import MCP_ALIAS, StdioSpec, relay_plan, serve
 from evals.capability.playwright_arm import extension_argv, extension_env, profile_directory
 
-HEARTH = CONNECTED_HEARTH | {"cc_hearth_public"}
+HEARTH = CONNECTED_HEARTH | {"cc_hearth_public", "cc_hearth_installed"}
 BRIDGE = frozenset({*B3_CC_HEARTH, "cc_playwright_ext"})
 Docker = Callable[..., str]
 

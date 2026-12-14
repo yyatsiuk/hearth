@@ -14,19 +14,7 @@ class BenchTask:
     url: str = ""
 
 
-_OPEN = frozenset({"R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "T1"})
-
-
-def _limit(row: str) -> int:
-    if row in _OPEN:
-        return 15
-    if row == "W1":
-        return 30
-    if row == "W2":
-        return 15
-    if row == "W3":
-        return 10
-    raise ValueError(f"unknown row {row}")
+_ROWS = frozenset({"R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "T1", "W1", "W2", "W3"})
 
 
 def _alternate(arms: list[str], draw: int) -> list[str]:
@@ -44,19 +32,24 @@ def arms_for(task: BenchTask, number: int) -> list[str]:
         return ["cc_default", "cc_hearth3"] if task.index <= 10 else []
     if number != 1:
         raise ValueError("unknown pass")
-    arms = ["cc_default", "cc_hearth3", "cc_hearth_added"]
-    if task.row in {"W1", "W2"}:
-        arms.append("cc_hearth_public")
-    if task.index <= _limit(task.row):
-        browser = "cc_playwright_ext" if task.row.startswith("W") else "cc_playwright"
-        arms.extend(["cc_wigolo", browser, "cc_crawl4ai"])
+    if task.row not in _ROWS:
+        raise ValueError(f"unknown row {task.row}")
+    # Every reader arm runs on every task since 2026-12-14 (PROTOCOL-3, "Reader arms on all
+    # 360"). Before it, cc_hearth_public ran on W1 and W2 only, and wigolo, Playwright and
+    # Crawl4AI on the first 15 of each R and T row, 30 of W1, 15 of W2 and 10 of W3 (190).
+    # The Playwright arm keeps its launch per row: its own browser on R and T, the
+    # --extension attach (cc_playwright_ext) on W.
+    browser = "cc_playwright_ext" if task.row.startswith("W") else "cc_playwright"
+    arms = ["cc_default", "cc_hearth3", "cc_hearth_added", "cc_hearth_public"]
+    arms.extend(["cc_wigolo", browser, "cc_crawl4ai"])
     if task.index <= 10:
         arms.extend(["gk_default", "gk_hearth"])
     if task.index <= 4:
         arms.extend(["cx_default", "cx_hearth3"])
     if task.row.startswith("W"):
-        return _alternate(arms, task.draw)
-    return arms
+        arms = _alternate(arms, task.draw)
+    # Last on every task (PROTOCOL-3, 2026-12-14), so cutting it never moves another arm.
+    return [*arms, "cc_hearth_installed"]
 
 
 def number_tasks(rows: list[tuple[str, str, str]]) -> list[BenchTask]:

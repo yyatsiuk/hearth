@@ -29,6 +29,9 @@ from evals.capability.mcp_bridge import Endpoint, StdioSpec
 from evals.capability.playwright_arm import profile_directory
 from evals.capability.tasks import read_jsonl, write_jsonl
 
+# The three Claude arms every first-pass task runs, before any arm with a narrower scope.
+CLAUDE_CORE = ("cc_default", "cc_hearth3", "cc_hearth_added")
+
 PINS = Pins(
     "example-model",
     "low",
@@ -68,12 +71,20 @@ def test_w_draw_alternates_which_browser_arm_goes_first() -> None:
     odd = arms_for(BenchTask("W1-01", "W1", "q", 1, 1), 1)
     assert even.index("cc_hearth3") < even.index("cc_playwright_ext")
     assert odd.index("cc_playwright_ext") < odd.index("cc_hearth3")
+    assert even[-1] == odd[-1] == "cc_hearth_installed"
     late = arms_for(BenchTask("R1-99", "R1", "q", 9, 99), 1)
-    assert late == ["cc_default", "cc_hearth3", "cc_hearth_added"]
+    assert late == [
+        *CLAUDE_CORE,
+        "cc_hearth_public",
+        "cc_wigolo",
+        "cc_playwright",
+        "cc_crawl4ai",
+        "cc_hearth_installed",
+    ]
 
 
 def test_missing_mcp_server_is_a_harness_invalid_run() -> None:
-    for arm in ("cc_hearth3", "cc_hearth_added"):
+    for arm in ("cc_hearth3", "cc_hearth_added", "cc_hearth_installed"):
         with pytest.raises(InvalidRun, match="not connected") as raised:
             require_connected(arm, {"catalog": {"servers": []}})
         assert raised.value.cause == "harness"
@@ -129,11 +140,40 @@ def test_hearth_service_restores_the_home_and_starts_the_relay(tmp_path: Path, a
     assert any(args[0] == "rm" for args in calls)
 
 
+@pytest.mark.parametrize("arm", ["cc_hearth_public", "cc_hearth_installed"])
+def test_public_hearth_service_restores_the_home_with_the_connected_browser_off(
+    tmp_path: Path, arm: str
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text("clean")
+    snap = tmp_path / "snap"
+    snapshot_clean(home, snap)
+    (home / "cache.db").write_text("stale")
+    stopped: list[Path] = []
+
+    def public_bridge(spec: StdioSpec) -> AbstractContextManager[Endpoint]:
+        assert spec.env["HEARTH_CONNECTED_BROWSER__ALLOW_MCP"] == "false"
+        assert json.loads(spec.env["HEARTH_CONNECTED_ANY_SITE"]) == {"enabled": False}
+        return _bridge(spec)
+
+    with arm_services(
+        Service(arm, PINS, Path("/bench/runtime"), home, tmp_path / "work", snap),
+        run=lambda *_args: "",
+        bridge=public_bridge,
+        stop=stopped.append,
+    ) as ready:
+        assert ready.pins.mcp_url == "http://capbench-mcp:9/mcp"
+        assert not (home / "cache.db").exists()
+    assert stopped == [home, home]
+
+
 def test_probe_sends_container_browsers_through_the_egress_proxy(tmp_path: Path) -> None:
     env = tmp_path / "crawl4ai.env"
     env.write_text("CRAWL4AI_API_TOKEN=not-in-argv\n")
     commands = probe_commands("sha256:" + "ab" * 32, "capbench-shell-" + "cd" * 16, str(env))
     assert commands["cc_hearth_added"] == commands["cc_hearth3"]
+    assert commands["cc_hearth_installed"] == commands["cc_hearth_public"]
     browser = " ".join(commands["cc_playwright"])
     assert PROXY in browser and "example.com" in browser
     crawl = " ".join(commands["cc_crawl4ai"])
@@ -190,11 +230,16 @@ def test_invalid_run_is_journaled_and_a_third_failure_is_exhausted(tmp_path: Pat
         raise InvalidRun("inventory", "required MCP server was not connected", cause="harness")
 
     job = Job(task, Path("/bench/runtime"), home, PINS, batch, snap, 1)
-    run_task(job, run=lambda *_args: "", measure_fn=fail, stop=lambda _path: None, bridge=_bridge)
+    core = frozenset(CLAUDE_CORE)
+    run_task(
+        job, arms=core, run=lambda *_a: "", measure_fn=fail, stop=lambda _p: None, bridge=_bridge
+    )
     journal = (batch / "invalid-runs.jsonl").read_text()
     assert journal.count("inventory") == 6
     assert not (batch / "runs.jsonl").exists()
-    run_task(job, run=lambda *_args: "", measure_fn=fail, stop=lambda _path: None, bridge=_bridge)
+    run_task(
+        job, arms=core, run=lambda *_a: "", measure_fn=fail, stop=lambda _p: None, bridge=_bridge
+    )
     saved = [json.loads(line) for line in (batch / "runs.jsonl").read_text().splitlines()]
     assert {row["arm"] for row in saved} == {"cc_default", "cc_hearth3", "cc_hearth_added"}
     assert all(row["failure_cause"] == "invalid_exhausted" for row in saved)
@@ -292,11 +337,13 @@ def test_pass_leases_network_and_runs_non_grok_arms_when_canary_fails(
         "cc_default",
         "cc_hearth3",
         "cc_hearth_added",
+        "cc_hearth_public",
         "cc_wigolo",
         "cc_playwright",
         "cc_crawl4ai",
         "cx_default",
         "cx_hearth3",
+        "cc_hearth_installed",
     ]
 
 
@@ -462,10 +509,15 @@ def test_a_finished_run_is_not_run_again(tmp_path: Path) -> None:
 
     for _ in range(2):
         state = run_task(
-            job, run=lambda *_a: "", measure_fn=measure, stop=lambda _p: None, bridge=_bridge
+            job,
+            arms=frozenset(CLAUDE_CORE),
+            run=lambda *_a: "",
+            measure_fn=measure,
+            stop=lambda _p: None,
+            bridge=_bridge,
         )
         assert not state.blocked
-    assert calls == ["cc_default", "cc_hearth3", "cc_hearth_added"]
+    assert calls == list(CLAUDE_CORE)
     assert len(read_jsonl(job.batch / "runs.jsonl")) == 3
 
 

@@ -14,6 +14,7 @@ FIRST = (
     "cc_default",
     "cc_hearth3",
     "cc_hearth_added",
+    "cc_hearth_public",
     "cc_wigolo",
     "cc_playwright",
     "cc_crawl4ai",
@@ -21,6 +22,7 @@ FIRST = (
     "cx_hearth3",
     "gk_default",
     "gk_hearth",
+    "cc_hearth_installed",
 )
 
 
@@ -108,9 +110,9 @@ def test_manifest_excludes_both_runs_sharing_a_transcript(tmp_path: Path) -> Non
 
 def test_manifest_counts_missing_grok_and_repeat_even_without_grades(tmp_path: Path) -> None:
     runs = _runs()
-    missing = _manifest(_files(tmp_path, runs[:8] + runs[10:11], None))
+    missing = _manifest(_files(tmp_path, runs[:9] + runs[11:13], None))
     assert missing.returncode != 0
-    assert "row\tR1\t12\t9\t0" in missing.stdout
+    assert "row\tR1\t14\t11\t0" in missing.stdout
     assert "arm\tgk_hearth\t1\t0\t0" in missing.stdout
     assert "missing run\tR1-01\tgk_hearth\t1" in missing.stdout
     assert "missing run\tR1-01\tcc_hearth3\t2" in missing.stdout
@@ -120,7 +122,7 @@ def test_manifest_counts_missing_grok_and_repeat_even_without_grades(tmp_path: P
     grades = [r | {"outcome": "NO ANSWER"} for r in runs]
     complete = _manifest(_files(tmp_path, runs, grades))
     assert complete.returncode == 0, complete.stderr
-    assert "row\tR1\t12\t12\t12" in complete.stdout
+    assert "row\tR1\t14\t14\t14" in complete.stdout
     assert "arm\tcc_hearth3\t2\t2\t2" in complete.stdout
 
 
@@ -203,3 +205,31 @@ def test_complete_analysis_uses_pass_one_only(
     report = capsys.readouterr().out
     assert "cc_default\tcc_hearth3\t1\t1\t0\t0\t0" in report
     assert "cc_hearth3\tcc_wigolo\t1\t1\t0\t0\t0" in report
+
+
+def test_require_expects_every_reader_arm_past_the_old_cuts(tmp_path: Path) -> None:
+    # R1-16 was outside the readers' first 190 and cc_hearth_public's W1 and W2 (PROTOCOL-3,
+    # "Reader arms on all 360", 2026-12-14).
+    readers = (
+        "cc_hearth_public",
+        "cc_wigolo",
+        "cc_playwright",
+        "cc_crawl4ai",
+        "cc_hearth_installed",
+    )
+    late = [
+        {"id": "R1-16", "row": "R1", "arm": arm, "pass": 1, "valid": True}
+        for arm in ("cc_default", "cc_hearth3", "cc_hearth_added", *readers)
+    ]
+    write_jsonl(tmp_path / "tasks", [{"id": "R1-16", "row": "R1"}])
+    args = ["--tasks", str(tmp_path / "tasks"), "--runs", str(tmp_path / "runs"), "--require"]
+    write_jsonl(tmp_path / "runs", late)
+    complete = _manifest(args)
+    assert complete.returncode == 0, complete.stdout + complete.stderr
+    for arm in readers:
+        write_jsonl(tmp_path / "runs", [run for run in late if run["arm"] != arm])
+        failed = _manifest(args)
+        assert failed.returncode != 0 and "missing run" in failed.stdout and arm in failed.stdout
+    write_jsonl(tmp_path / "runs", [*late, late[0] | {"arm": "gk_default"}])
+    extra = _manifest(args)
+    assert extra.returncode != 0 and "extra run" in extra.stdout
