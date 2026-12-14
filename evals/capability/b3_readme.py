@@ -138,11 +138,42 @@ def _browser_note(summary: dict[str, Any], pair: dict[str, Any], top: str) -> st
     files = pair["groups"]["files"]
     pages = summary["tasks"] - files["n"]
     name = setup_name(top)
-    return (
+    text = (
         f" On the {pages} shop, refusing and unreadable pages, {name} drove the same signed-out"
-        " Chrome profile for every page, while hearth used it only as a fallback; on the"
-        f" other {files['n']} questions, where {name} used its own browser, hearth (Chrome on)"
-        f" answered {files['left_correct']} and {name} {files['right_correct']}."
+        " Chrome profile for every page, while hearth used it only as a fallback"
+    )
+    own = summary.get("playwright_own_browser", {})
+    if own.get("status") == "measured":
+        return f"{text}. {_own_browser(own, name)}"
+    return (
+        f"{text}; on the other {files['n']} questions, where {name} used its own browser,"
+        f" hearth (Chrome on) answered {files['left_correct']} and {name} {files['right_correct']}."
+    )
+
+
+def _own_browser(own: dict[str, Any], name: str) -> str:
+    """PROTOCOL-3 pass 3, against both hearth setups on all questions (b3_summary.own_browser)."""
+    words = {
+        "ahead": "clearly behind",
+        "none": "no measurable difference from",
+        "behind": "clearly ahead of",
+    }
+    found: dict[str, list[str]] = {}
+    for key, label in (
+        ("hearth_only", "hearth (Chrome on, {})"),
+        ("hearth_public", "hearth with Chrome off ({})"),
+    ):
+        pair = own[f"against_{key}"]["all"]
+        found.setdefault(verdict(pair), []).append(label.format(pair["left_correct"]))
+    results = [
+        f"{words[result]} {'both ' if len(labels) == 2 else ''}{' and '.join(labels)}"
+        for result, labels in found.items()
+    ]
+    total = own["against_hearth_only"]["all"]
+    return (
+        f"Run again there in its own browser, its default, {name} answered {own['correct']} of"
+        f" {own['graded']} instead of {own['attached']['correct']}, and {total['right_correct']}"
+        f" of {total['n']} in all: {', and '.join(results)}."
     )
 
 
