@@ -11,7 +11,9 @@ Run `uv run python -m evals.capability.b3_analyze --grades final.jsonl` on the
 adjudicated main grades. Keep the separate W1 price prompts out of this file.
 Each arm's total includes all its first-pass grades. Paired counts use only tasks
 also graded for its default. Add `--exclude-flagged-crawl4ai` for the recount
-without Crawl4AI runs flagged in the transcript.
+without Crawl4AI runs flagged in the transcript. For the full R8 report, add
+`--draw draw.jsonl` with the matching public R8 draw log. The report keeps the
+combined R8 row and gives separate scores for the original and reserve lists.
 
 Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the
 current commit under `~/.hearth-bench/capability/b3/runtime` and writes

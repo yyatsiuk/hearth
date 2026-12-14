@@ -43,10 +43,10 @@ CODE_MIN_OFFSET = 10_000
 # B6: releases that must be published (by date) after the window's last day.
 NEWER_RELEASES = 30
 # B7: the HN frame of each video family (days back, minimum points); benchmark 1's "video" keeps
-# its year at 200 points. A very hard video lasts over an hour and at most four, and its window
-# starts half an hour in or later.
+# its year at 200 points. Only new full R8 candidates use the amended floor (PROTOCOL-3).
 VIDEO_FRAMES = {"video": (365, 200), "video-730": (730, 200), "video-long": (1_825, 100)}
 VIDEO_MIN_SECONDS = 3_600  # exclusive
+R8_MIN_SECONDS = 2_400  # exclusive
 VIDEO_MAX_SECONDS = 14_400  # inclusive
 VIDEO_MIN_START = 1_800
 
@@ -212,10 +212,17 @@ def releases(
     )
 
 
-def video(info: Data, rng: random.Random, recipe: Data) -> Data:
+def video_length(duration: int | float | str | None, *, minimum: int) -> int:
+    length = int(duration or 0)
+    if not minimum < length <= VIDEO_MAX_SECONDS:
+        raise Reject("video duration outside range")
+    return length
+
+
+def video(
+    info: Data, rng: random.Random, recipe: Data, *, minimum: int = VIDEO_MIN_SECONDS
+) -> Data:
     if "second" not in recipe:
-        length = int(info["duration"] or 0)
-        if not VIDEO_MIN_SECONDS < length <= VIDEO_MAX_SECONDS:
-            raise Reject("video duration outside range")
+        length = video_length(info["duration"], minimum=minimum)
         recipe["second"] = rng.randrange(VIDEO_MIN_START, length - 59)
     return qualify.video(info, rng, recipe)

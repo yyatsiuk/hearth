@@ -203,6 +203,9 @@ def videos(root: Path) -> Data:
     return {
         "seconds": distribution(values, (300, 3_600, 7_200, 14_400)),
         "very_hard_range": within,
+        "r8_added": sum(
+            qualify_extreme.R8_MIN_SECONDS < v <= qualify_extreme.VIDEO_MIN_SECONDS for v in values
+        ),
     }
 
 

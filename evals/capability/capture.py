@@ -10,6 +10,7 @@ import os
 import re
 import time
 import zipfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -222,7 +223,13 @@ def player_headers(headers: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in dict(headers).items() if str(k).lower() in PLAYER_HEADERS}
 
 
-def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]:
+def captions(
+    net: Network,
+    url: str,
+    *,
+    refresh: bool = False,
+    check_duration: Callable[[Any], int] | None = None,
+) -> dict[str, Any]:
     """Only request metadata and one English subtitle file; never call a media downloader."""
     ydl_mod = importlib.import_module("yt_dlp")
     request_mod = importlib.import_module("yt_dlp.networking")
@@ -285,6 +292,8 @@ def captions(net: Network, url: str, *, refresh: bool = False) -> dict[str, Any]
             info = ydl.extract_info(lookup, download=False, process=False)
         except ydl_mod.utils.DownloadError as error:
             raise video_failure(error) from None
+        if check_duration is not None:
+            check_duration(info.get("duration"))
         return _english_captions(net, info, refresh)
 
 

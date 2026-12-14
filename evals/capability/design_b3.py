@@ -24,7 +24,11 @@ LABELS = {
     "W3": "Unreadable pages",
 }
 
-# T1 is drawn from the R2, R4, R5 and R8 frames. Thirty tasks do not divide by
+# Only full R8 may continue into the reserve. Keep its original plan in the manifest.
+R8_RESERVE = "video-long-reserve"
+R8_POOLS = ("video-long", R8_RESERVE)
+
+# T1 is drawn from the R2, R4, R5 and original R8 frames. Thirty tasks do not divide by
 # four: the first two frames take eight and the last two take seven.
 _T1 = (
     tuple(("nist-sp", "osti", "scotus")[i % 3] for i in range(8))

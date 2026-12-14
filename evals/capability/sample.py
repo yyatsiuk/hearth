@@ -9,14 +9,16 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
 from functools import partial
+from itertools import count
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from evals.capability import video_b3
 from evals.capability.authors import prepare as write_task
 from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
-from evals.capability.design_b3 import B3, B3_FIRST, B3_PILOT, B3_PILOT_SEED, tier_for
+from evals.capability.design_b3 import B3, B3_FIRST, B3_PILOT, B3_PILOT_SEED, R8_RESERVE, tier_for
 from evals.capability.draw_pauses import B3_PAUSES, B3_SPAN, DownloadPauses
 from evals.capability.find_b3 import bind_name, document_name, name_is_unique
 from evals.capability.network import DownloadFailed, PoolError, Reject
@@ -201,6 +203,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     only a row draws exactly as before strata existed.
     """
     streams: dict[tuple[str, str], Iterator[Candidate]] = {}
+
+    def stream(name: str, family: str) -> Iterator[Candidate]:
+        if (name, family) not in streams:
+            streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
+        return streams[name, family]
+
     history = iter(restored or [])
     seen: set[bytes] = set()
     hosts: set[str | None] = set()
@@ -208,6 +216,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     result = []
     for name, families in plan.items():
         row, tier = stratum(name)
+        full_r8 = row == "R8" and families == B3["R8"]
         first = taken[row] + 1
         taken[row] += len(families)
         for n, primary in enumerate(families, first):
@@ -223,18 +232,23 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             # Keep numbering within the slot so the old journal replays up to the switch.
             csv_slot = row == "R4" and families == B3["R4"] and primary == "csv"
             limit = 2 * cap if csv_slot else cap
-            for attempt in range(1, limit + 1):
+            # Full R8 stops at the end of its two finite lists, even across slot boundaries.
+            for attempt in count(1) if full_r8 else range(1, limit + 1):
                 event: Data = {"row": row, "ordinal": n, "attempt": attempt}
-                if attempt > cap:
+                if csv_slot and attempt > cap:
                     family = "xlsx"
                     event["shortfall_from"] = primary
                 event["pool"] = family
                 if tier:
                     event["tier"] = tier
-                if (name, family) not in streams:
-                    streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
+                pool = stream(name, family)
                 try:
-                    candidate = next(streams[name, family], None)
+                    candidate = next(pool, None)
+                    if candidate is None and full_r8 and family == primary:
+                        # Switching lists consumes no attempt. Replay sees the actual family.
+                        family = R8_RESERVE
+                        event["pool"] = family
+                        candidate = next(stream(name, family), None)
                 except Reject as cause:
                     # A refusal while the stream is still producing candidates is that
                     # candidate's rejection. It must not abort the draw.
@@ -399,6 +413,7 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
     source = LiveSource.open(
         private, instant, private_evals=args.private_evals, no_manual=args.no_manual
     )
+    source.r8_duration_first = args.design == "b3" and args.seed != B3_PILOT_SEED
     if args.design in {"b3", "b3-first"}:
         # Shop and refusing pages are read from the capbench window, not from the driven browser.
         source.page_view = capture_page
@@ -521,6 +536,8 @@ def _publish(
     }
     if args.no_manual or unavailable:
         summary["manual_unavailable_by_row"] = {name: unavailable[name] for name in plan}
+    if plan.get("R8") == B3["R8"]:
+        summary["r8_by_pool"] = video_b3.counts(entries)
     report = getattr(source, "shop_report", None)
     if report:
         summary["shop_strata"] = dict(report)
