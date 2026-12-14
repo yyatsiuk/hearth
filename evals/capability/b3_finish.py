@@ -6,7 +6,13 @@ from pathlib import Path
 
 from evals.capability import telemetry
 from evals.capability.b3_inventory import require_connected
-from evals.capability.b3_telemetry import claude_extra, grok_extra, grok_run, require_auto
+from evals.capability.b3_telemetry import (
+    claude_extra,
+    grok_extra,
+    grok_run,
+    require_auto,
+    require_crawl4ai_reads,
+)
 from evals.capability.commands import ARMS, B3_ARMS, Pins, grok_approval_label
 from evals.capability.grok import MODEL_LABEL
 from evals.capability.invalid import InvalidRun, client_failure, require_classified
@@ -88,6 +94,8 @@ def _claude(arm: str, events: list[Data], prompt: str) -> Data:
         raise
     if arm in _DOCKER:
         require_auto(events)
+        if arm == "cc_crawl4ai":
+            require_crawl4ai_reads(events)
         data.update(claude_extra(events, prompt, arm=arm))
     return data
 
