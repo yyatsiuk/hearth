@@ -283,3 +283,12 @@ def test_the_readme_block_stays_short_and_carries_the_three_lines_of_value() -> 
     assert f"Playwright MCP† 20 (no difference measured) {ratios}" in readme
     assert "|" not in readme and "###" not in readme  # no tables, no heading
     assert "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14" in readme
+
+
+def test_a_rival_hearth_beat_says_who_was_ahead() -> None:
+    hearth = {f"R1-{i:02d}" for i in range(1, 31)}
+    grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
+    grades += _full("cc_hearth3", hearth) + _full("cc_wigolo", set())
+    readme = b3_report.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    assert "Wigolo† 0 (hearth ahead, p < 0.001)" in readme
+    assert "(behind)" not in readme

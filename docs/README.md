@@ -1,18 +1,19 @@
 # hearth documentation
 
-Start with the [one-command install](../README.md#quick-start) and the [agent connection instructions](../README.md#connect-an-agent). The README also covers what hearth reads, the
-tools, how well it works and [what stays compatible](../README.md#compatibility). The pages here go further.
+Start with the [README](../README.md): what hearth does, the [quick start](../README.md#quick-start) and the
+[tools](../README.md#tools). The pages here go further.
 
 ## Use it
 
 | Page | What it covers |
 |---|---|
-| [USAGE.md](USAGE.md) | Every command with examples, and the full story of pages behind a check (`hearth unlock`, passes). |
+| [USAGE.md](USAGE.md) | Install, compatibility, every command with examples, and the full story of pages behind a check (`hearth unlock`, passes). |
 | [CONFIGURATION.md](CONFIGURATION.md) | Every setting: host policy, tool sets, output files, cache, HTTP first, evidence reads, crawls, search engines, proxies, copies of blocked pages, Firecrawl recovery, the daemon and its logs. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Fixes for install and setup, search, blocked pages, the daemon, and Linux. |
 | [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) | Reading granted sites through your own signed-in Chrome profile. |
 | [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) | The tier, on by default, that retries a detected bot check in a separate browser. |
 | [BROWSER_HTTP.md](BROWSER_HTTP.md) | HTTP reading for public HTML and the optional browser-like transport for typed files. |
+| [SITE_OPERATORS.md](SITE_OPERATORS.md) | What hearth does and never does when it reads a site, and every access behaviour with its default and switch. |
 
 ## How it is built
 

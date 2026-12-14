@@ -2,7 +2,7 @@
 
 Each section gives the measurement date, method and comparison. Builds are identified by
 date and use version 0.1.0. Figures quoted elsewhere refer to the results here unless they
-name a different build. The [README](../README.md#benchmarks) shows the hard reading tasks and the cost of the tool list.
+name a different build. The [README](../README.md#benchmark) shows the hard reading tasks.
 
 ## Hard reading tasks (benchmark 3, 2026-12-14)
 
