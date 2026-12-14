@@ -109,6 +109,12 @@ class ShopRun:
     # Per-retailer caps that differ, keyed by host without "www.": a resumed draw keeps the cap
     # its journal was drawn under for the retailers it already tried.
     tries_by_host: Mapping[str, int] = field(default_factory=dict)
+    # Full W1 (2026-12-13): a retailer with no kept page after this many tries is left. Every
+    # retailer that gave a question gave its first on try 1 or 2; 16 of 20 gave none in 12.
+    early_leave: int | None = None
+    # Candidates the journal already holds. A retailer whose first page comes at or after this
+    # count is new and takes early_leave; earlier ones replay under the rule they were drawn by.
+    early_after: int = 0
 
 
 @dataclass(frozen=True)
@@ -282,6 +288,7 @@ def shop_candidates(
         options.report["other"] = drawn.other
     state = options.kept if options.kept is not None else {"n": 0}
     reserves = iter(drawn.reserves)
+    yielded = 0
     for primary in drawn.retailers:
         # Already kept products stand. A reserve fills only this retailer's remaining slots.
         target = state["n"] + options.per_retailer
@@ -294,7 +301,12 @@ def shop_candidates(
             cap = options.tries_by_host.get(
                 retailer.host.removeprefix("www."), options.tries_per_retailer
             )
-            for url in urls[:cap]:
+            early = options.early_leave if yielded >= options.early_after else None
+            start = state["n"]
+            for tried, url in enumerate(urls[:cap]):
+                if early is not None and tried >= early and state["n"] == start:
+                    break
+                yielded += 1
                 yield Candidate(url, "page", retailer.name, catalog=retailer.host in known)
                 if state["n"] >= target:
                     break

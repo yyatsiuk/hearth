@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import random
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 import pytest
@@ -635,3 +636,53 @@ def test_a_journaled_retailer_keeps_its_own_cap() -> None:
     first = hosts({})[0]
     seen = hosts({first: 6})
     assert seen[:6] == [first] * 6 and seen[6] != first and len(set(seen[6:10])) == 1
+
+
+def _twenty_shops() -> tuple[str, Callable[[str], str]]:
+    rows = [f"Shop {i},shop-{i}.example,x" for i in range(20)]
+    text = "Retailer,Domain\n" + "\n".join(rows)
+
+    def fetch(url: str) -> str:
+        if not url.endswith("/sitemap.xml"):
+            raise Reject("product sitemap refused")
+        host = urlsplit(url).hostname
+        locs = "".join(f"<url><loc>https://{host}/products/{i}</loc></url>" for i in range(20))
+        return f"<urlset>{locs}</urlset>"
+
+    return text, fetch
+
+
+def _hosts(run: ShopRun, n: int, keep_on: frozenset[int] = frozenset()) -> list[str]:
+    text, fetch = _twenty_shops()
+    found = shop_candidates(fetch, text, "# none\n", lambda _h: False, random.Random(0), run)
+    seen = []
+    for i in range(n):
+        seen.append(urlsplit(next(found).url).hostname or "")
+        if i in keep_on:
+            assert run.kept is not None
+            run.kept["n"] += 1
+    return seen
+
+
+def test_a_new_retailer_with_no_keep_in_three_tries_is_left() -> None:
+    seen = _hosts(ShopRun(kept={"n": 0}, per_retailer=3, tries_per_retailer=12, early_leave=3), 9)
+    assert [len(set(seen[i : i + 3])) for i in (0, 3, 6)] == [1, 1, 1]
+    assert len(set(seen)) == 3
+
+
+def test_a_retailer_that_keeps_early_takes_its_full_tries() -> None:
+    run = ShopRun(kept={"n": 0}, per_retailer=3, tries_per_retailer=12, early_leave=3)
+    seen = _hosts(run, 6, keep_on=frozenset({1}))
+    assert len(set(seen[:6])) == 1
+
+
+def test_retailers_already_in_the_journal_replay_under_their_old_cap() -> None:
+    old = _hosts(ShopRun(kept={"n": 0}, per_retailer=3, tries_per_retailer=12), 30)
+    run = ShopRun(
+        kept={"n": 0}, per_retailer=3, tries_per_retailer=12, early_leave=3, early_after=13
+    )
+    new = _hosts(run, 30)
+    # The first 12 tries are one retailer under the old cap; the 13th starts a journaled
+    # retailer before the cut, which also keeps 12. The next retailer is new and takes 3.
+    assert new[:24] == old[:24]
+    assert len(set(new[24:27])) == 1 and new[27] != new[24]

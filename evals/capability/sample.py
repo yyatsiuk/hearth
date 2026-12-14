@@ -548,6 +548,10 @@ def main() -> None:
 
     if args.design == "b3-first":
         source.shop_tries_by_host = journaled_retailers(prior, B3_FIRST_TRIES)
+    if args.design == "b3" and args.seed != B3_PILOT_SEED:
+        # Full W1 leaves a retailer that gave nothing in 3 tries (PROTOCOL-3, 2026-12-13).
+        source.shop_early_leave = 3
+        source.shop_early_after = sum(1 for event in prior if event.get("row") == "W1")
 
     def record(event: Data) -> None:
         prior.append(event)
