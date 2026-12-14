@@ -188,10 +188,14 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     log: Callable[[Data], None],
     *,
     restored: list[Data] | None = None,
+    kept_only: bool = False,
     pauses: DownloadPauses | None = None,
     excluded: frozenset[bytes] = frozenset(),
 ) -> list[Data]:
     """A journal can resume an interrupted draw with previously checked tasks and rejections.
+
+    With `kept_only`, replay just those records, even if the last slot ended in rejection.
+    The caller supplies a cache-only source so replay cannot fetch missing indexes.
 
     `pauses` records each pause for a candidate's own failed download and rejects a candidate
     whose download keeps failing (draw_pauses.py); without it every such failure pauses.
@@ -208,11 +212,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
         return streams[name, family]
 
-    history = iter(restored or [])
+    history = restored or []
+    cursor = 0
     seen: set[bytes] = set()
     hosts: set[str | None] = set()
     taken: Counter[str] = Counter()
-    result = []
+    result: list[Data] = []
     for name, families in plan.items():
         row, tier = stratum(name)
         full_r4 = row == "R4" and families == B3["R4"]
@@ -232,7 +237,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             limit = 2 * cap if csv_slot else cap
             attempt = 0
             # Full R8 stops at the end of its two finite lists, even across slot boundaries.
-            while full_r8 or attempt < limit:
+            while True:
+                # Even opening the next pool may need a new index. Stop before touching it.
+                if kept_only and cursor == len(history):
+                    return result
+                if not full_r8 and attempt >= limit:
+                    raise PoolError(f"{row} attempt limit exceeded")
                 attempt += 1
                 if csv_slot and attempt == cap + 1:
                     family = "xlsx"
@@ -263,7 +273,15 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         ) from cause
                     # A refusal while the stream is still producing candidates is that
                     # candidate's rejection. It must not abort the draw.
-                    log(event | {"decision": "rejected", "reason": str(cause)})
+                    rejection = event | {"decision": "rejected", "reason": str(cause)}
+                    if kept_only:
+                        if history[cursor] != rejection:
+                            raise ValueError(
+                                "draw journal disagrees with the replayed pool"
+                            ) from cause
+                        cursor += 1
+                    else:
+                        log(rejection)
                     streams[name, family] = iter(())
                     continue
                 if candidate is None:
@@ -274,8 +292,9 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                     continue
                 if full_r4 and family != primary:
                     event["shortfall_from"] = primary
-                prior = next(history, None)
-                if prior is not None:
+                if cursor < len(history):
+                    prior = history[cursor]
+                    cursor += 1
                     if prior.get("tier") != tier or any(
                         prior[k] != value for k, value in event.items()
                     ):
@@ -357,9 +376,7 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                     hosts.add(urlsplit(task["url"]).hostname)
                 result.append(task)
                 break
-            else:
-                raise PoolError(f"{row} attempt limit exceeded")
-    if next(history, None) is not None:
+    if cursor < len(history):
         raise ValueError("draw journal has extra records")
     return result
 
@@ -376,6 +393,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--private", type=Path, required=True, help="private replay and capture folder")
     p.add_argument("--out", type=Path, required=True, help="task and draw log directory")
+    p.add_argument(
+        "--kept-only",
+        action="store_true",
+        help="replay cached pools and export the journal so far without advancing the draw",
+    )
     p.add_argument(
         "--runtime", type=Path, required=True, help="clean no-tool author runtime config"
     )
@@ -424,7 +446,11 @@ def journaled_retailers(prior: list[Data], cap: int) -> dict[str, int]:
 
 def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> LiveSource:
     source = LiveSource.open(
-        private, instant, private_evals=args.private_evals, no_manual=args.no_manual
+        private,
+        instant,
+        private_evals=args.private_evals,
+        no_manual=args.no_manual,
+        cache_only=getattr(args, "kept_only", False),
     )
     source.r8_duration_first = args.design == "b3" and args.seed != B3_PILOT_SEED
     if args.design in {"b3", "b3-first"}:
@@ -465,6 +491,11 @@ def main() -> None:
     if args.seed in pilots and args.block_a_80:
         p.error("pilot size is fixed")
     private = external(args.private)
+    if args.kept_only and any(
+        path.resolve().is_relative_to(private)
+        for path in (args.out, args.out / "tasks.jsonl", args.out / "draw.jsonl")
+    ):
+        p.error("--kept-only needs --out outside the private directory")
     if (private / "trial.json").exists():
         p.error("use a separate private directory for the task draw")
     try:
@@ -488,7 +519,8 @@ def main() -> None:
     content = json.dumps(meta, sort_keys=True).encode()
     if manifest.exists() and manifest.read_bytes() != content:
         raise ValueError("use a separate private directory for each draw")
-    write_private(manifest, content)
+    if not args.kept_only:
+        write_private(manifest, content)
     journal = private / "draw-journal.jsonl"
     prior = (
         [json.loads(line) for line in journal.read_bytes().splitlines()] if journal.exists() else []
@@ -508,6 +540,7 @@ def main() -> None:
         partial(write_task, runtime=args.runtime, headings=source.headings),
         record,
         restored=prior.copy(),
+        kept_only=args.kept_only,
         pauses=(
             DownloadPauses(private / "draw-pauses.jsonl", least=B3_PAUSES, span=B3_SPAN)
             if args.design in {"b3", "b3-first"}
