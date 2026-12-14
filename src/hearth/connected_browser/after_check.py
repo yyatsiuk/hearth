@@ -7,8 +7,8 @@ connected and the site granted, an ordinary single scrape whose public result is
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
 In any-site mode, callers' batch and named evidence pages use the same hook. It runs
 for every unprotected origin, and for a plain HTTP 403,
-a bare HTTP 503, a vendor's check served with status 429, an HTTP/2 stream the site ended
-and a page the public reader got only as a loading shell.
+a bare HTTP 503, a vendor's check served with status 429, an HTTP/2 stream the site ended,
+a page the public reader got only as a loading shell and a page that drew no text there.
 """
 
 import asyncio
@@ -57,6 +57,11 @@ def _qualifies(public: Document, any_site: bool) -> bool:
     if not any_site:
         return False
     if public.status == "error" and block is not None:
+        # Benchmark 3 (2026-12-14): shop product pages drew no text in the public reader 15
+        # times; Playwright, reading through the same signed-out Chrome profile, answered 9 of
+        # those questions. The error's own advice is to open the page in your own browser.
+        if block.kind == "not_rendered":
+            return True
         # A shop answered this reader's listing page with a bare 503 and served the user's
         # Chrome the same page, 2,081 words (2026-11-24). A 503 that asks to wait carries
         # rate headers and is a rate limit, not this error (detect.py).
@@ -92,7 +97,8 @@ def listed_origin(
 
     In any-site mode every unprotected origin counts as listed, and more public results
     qualify: a plain HTTP 403, a bare HTTP 503, a vendor's check served with status 429, an
-    HTTP/2 stream the site ended, and a page returned as a loading shell. A rate limit
+    HTTP/2 stream the site ended, a page returned as a loading shell, and a page that drew
+    no text (`not_rendered`). A rate limit
     never does: the site asked to wait.
     """
     mode = settings.connected_any_site
