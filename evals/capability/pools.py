@@ -1,5 +1,6 @@
 """Resolve an index entry and construct its independently captured evidence."""
 
+import base64
 import hashlib
 import importlib
 import json
@@ -593,19 +594,19 @@ class LiveSource:
         with file.open("rb") as stream:
             if stream.read(5) != b"%PDF-":
                 raise Reject("not a PDF")
-        reason = dial(capture.pdf_text(file, born_digital=False))
+        pages = capture.pdf_text(file, born_digital=False)
+        reason = dial(pages)
         if reason:
             raise Reject(reason)
         folder = self.net.root / "scans" / hashlib.sha256(url.encode()).hexdigest()
-        image, text_path = save_scan(file, folder, self.ocr)
-        shown = text_path.read_text() or "image-only page"
+        image, _ = save_scan(file, folder, self.ocr)
+        # Pending rechecks must keep these exact pixels even if a later capture replaces
+        # page.png. Only the page number and locator go into the public task.
         return {
-            "blocks": [shown],
-            "question": "What does the scanned page show?",
-            "answer": shown,
+            "page": 1,
             "locator": "page 1",
-            "page_image": image.name,
-            "title": "",
+            "page_png": base64.b64encode(image.read_bytes()).decode("ascii"),
+            "exclude": "\n".join(pages),
         }
 
     def _wall(self, url: str, fresh: bool) -> Data:
@@ -696,7 +697,7 @@ class LiveSource:
         if isinstance(dial, str) and dial != row:
             return self._capture(dial, n, c, url, rng, recipe, fresh)
         if row == "R3":
-            return self._scanned(url, fresh)
+            return self._scanned(url, fresh) | {"title": c.label}
         if row == "W3":
             return self._wall(url, fresh)
         if row == "W1":

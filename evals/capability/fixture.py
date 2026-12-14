@@ -21,7 +21,7 @@ from evals.capability.pools_index import Candidate
 from evals.capability.refresh import RECHECK, check, reconcile
 from evals.capability.runner import plan
 from evals.capability.sample import PILOT, draw
-from evals.capability.tasks import Record, Task, Tier, read_tasks, write_jsonl
+from evals.capability.tasks import Prompt, Record, Task, Tier, read_tasks, write_jsonl
 from evals.capability.vendors import SECOND
 
 DAY = date(2001, 4, 5)
@@ -140,7 +140,9 @@ class FixtureModels:
     def __init__(self) -> None:
         self.calls: Counter[str] = Counter()
 
-    def __call__(self, vendor: str, prompt: str, runtime: Path) -> str:
+    def __call__(self, vendor: str, prompt: Prompt, runtime: Path) -> str:
+        if not isinstance(prompt, str):
+            raise AssertionError("the benchmark 1 fixture has no image tasks")
         if prompt.startswith(MEMORY):
             self.calls[f"{vendor} memory"] += 1
             if "what it says about" in prompt:

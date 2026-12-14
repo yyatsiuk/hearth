@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from evals.capability.tasks import Invoke, Record
+from evals.capability.tasks import ImagePrompt, Invoke, Prompt, Record
 
 PAUSE = 21
 
@@ -89,8 +89,11 @@ class Checked:
         data: Record,
         runtime: Path,
         validate: Callable[[Record], T],
+        *,
+        image: bytes | None = None,
     ) -> T:
-        prompt = json_prompt(instruction, data)
+        text = json_prompt(instruction, data)
+        prompt = text if image is None else ImagePrompt(text, image)
 
         def parse(raw: str) -> T:
             raw = raw.strip()
@@ -109,7 +112,7 @@ class Checked:
 
         return self._ask(vendor, prompt, runtime, parse)
 
-    def _ask[T](self, vendor: str, prompt: str, runtime: Path, parse: Callable[[str], T]) -> T:
+    def _ask[T](self, vendor: str, prompt: Prompt, runtime: Path, parse: Callable[[str], T]) -> T:
         for attempt in (1, 2):
             try:
                 answer = parse(self.invoke(vendor, prompt, runtime))

@@ -49,7 +49,9 @@ Not measured, and the report says so: Office files, crawl, map, library, flights
 
 R1, R2 and R4–R8 reuse the benchmark 2 very-hard frames, dials, sampler, block chooser, writer and checker. `qualify_extreme.py` and `calibrate_hard.py` apply. Except for the prospective R8 amendment below, a dial may change only before the freeze, and only from counts that `calibrate_hard.py` prints. Record each change and the counts behind it.
 
-R3 draws image-only PDFs from the public archive named in `r3_frame`. Reject a file with 50 or more extractable characters on a sampled page. The draw qualifies the file and saves the page image and the OCR text; the two readers below run at the gold step. A row stops after 200 attempts with its reason.
+R3 draws image-only PDFs from the public archive named in `r3_frame`. Reject a file if any page has 50 or more extractable characters. Save the first page image and its Tesseract transcript privately. Apply the image checks under Gold before keeping a task. The attempt limit remains 200 per slot.
+
+**R3 amendment (2026-12-13).** The old draw used the entire first-page OCR transcript as the reference for a generic question. This could exceed the 500-character task limit and neither image reader had checked the value. Supersede all 10 R3 tasks kept in part `p2`. Preserve that journal for audit. In a new part with empty private and output directories, reuse `p2`'s cached archive responses and PDFs (`http/` and `pdf/`), seed, draw instant, exclusions and runtime. Run `--design b3 --rows R3` from slot 1 without importing any decisions or recipes. Verify that the new `freeze/archive-order.json` hash matches the original. Keep the first 20 qualifying tasks in that order under the amended rule. Use only the new part's R3 tasks and recipes, keeping all other rows unchanged.
 
 **R4 shortfall rule (2026-12-13).** The first six CSV slots took 115 attempts. Slot 13 kept none in 200 attempts. We added this rule before resuming the full draw and retained the first 12 tasks.
 
@@ -86,7 +88,9 @@ Report the numbers drawn, qualified, rejected and kept by row, and the qualifyin
 
 R and T gold is built as in benchmark 1 and benchmark 2. A script picks the block. A writer from one vendor, with all tools disabled, writes the question. A checker from the other vendor verifies answerability, uniqueness and gold against the capture. Neither task building nor gold uses hearth. Claude and Grok are the two vendors, as in PROTOCOL.md on 2026-12-10. The memory screen and the overlap test apply. Gold is rechecked within 24 hours before and after the scored run. If a value changes, accept both documented values for every arm.
 
-R3 gold adds an OCR engine that is not Apple Vision, because hearth uses Vision. Two no-tool readers from different vendors then see the page image. Gold stands when two of the three agree.
+For R3 the seeded writer sees page 1 as an image and asks one short factual question about one specific field. The question is at most 200 characters before the script adds the URL and page. The answer is one literal value of at most 80 characters and 10 words, with no aliases. Reject a value disclosed by the question, URL, archive title or any page of the PDF's text layer, ignoring case, Unicode compatibility differences and whitespace.
+
+In separate no-tool sessions, Claude and Grok each receive the same page image and the question. Neither sees the proposed value, OCR transcript or the other's reply. Both must independently return the writer's value after whitespace normalization. An unclear field, abstention or disagreement rejects the candidate. Tesseract is retained for audit only. This replaces the former two-of-three vote. The before and after checks use the same two image readers on a fresh image and repeat the text-layer exclusion. Disagreement leaves the check unverified.
 
 T1 grading accepts the fact only. A correct URL with a wrong fact is wrong. A wrong URL with the right fact is wrong if the checker did not confirm that the name denotes one document.
 

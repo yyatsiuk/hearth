@@ -8,7 +8,6 @@ from evals.capability.freeze_b3 import InputFreeze
 from evals.capability.network import Page
 from evals.capability.scanned_b3 import (
     IMAGE_PDF,
-    OPEN_GOLD,
     assess,
     dial,
     image_pdf,
@@ -88,7 +87,6 @@ def test_the_frame_downloads_the_image_pdf_in_seed_order() -> None:
     assert all(item.url.endswith(".pdf") and "_text" not in item.url for item in found)
     assert all("archive.org/download/" in item.url for item in found)
     assert search_url(1).startswith("https://archive.org/advancedsearch.php?")
-    assert OPEN_GOLD == "scanned gold needs the two image readers"
 
 
 def test_the_frame_stops_at_the_archive_search_limit() -> None:

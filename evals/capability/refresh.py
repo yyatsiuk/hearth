@@ -14,10 +14,11 @@ from evals.capability.held_readers import HeldReader, ReplyBook, reading
 from evals.capability.invalid import Checked, InvalidRun
 from evals.capability.network import DownloadFailed, Reject
 from evals.capability.refresh_review import matches_gold, resolve
+from evals.capability.scanned_b3 import read_field
 from evals.capability.tasks import (
+    FreshAnswer,
     Invoke,
     Record,
-    ShortText,
     Task,
     behaves_as,
     graded_as,
@@ -27,7 +28,6 @@ from evals.capability.tasks import (
 )
 from evals.capability.tasks_progress import completed, file_digest
 from evals.capability.vendors import PAIR
-from pydantic import BaseModel, ConfigDict
 
 RECHECK = (
     "Answer this frozen question using only the fresh capture at its frozen locator. Return JSON "
@@ -41,11 +41,6 @@ type Capture = Callable[[Record], Record]
 
 DISAGREED = "readers could not verify one fresh answer"
 TIE_BREAKER = "opus"
-
-
-class FreshAnswer(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-    gold: ShortText
 
 
 def fingerprint(task: Task) -> str:
@@ -78,6 +73,12 @@ def _typed_gold(task: Task, ev: Record) -> Record:
 def _read_gold(
     task: Task, ev: Record, invoke: Invoke, runtime: Path, readers: tuple[str, ...] = PAIR
 ) -> Record:
+    if task.row == "R3":
+        reader = Checked(invoke, task.id, "refresh", "recheck")
+        try:
+            return {"gold": read_field(task, ev, reader, runtime)}
+        except Reject as error:
+            return {"status": "unverified", "reason": str(error)}
     if graded_as(task.row, task.source_row) in {"B3", "B5", "B6"}:
         return _typed_gold(task, ev)
     if task.unreadable:

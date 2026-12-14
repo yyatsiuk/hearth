@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
+from evals.capability import scanned_b3
 from evals.capability.controls_b3 import COULD_NOT_READ
 from evals.capability.find_b3 import t1_question
 from evals.capability.grade_model import Headings, Vote, captured, model_data
@@ -167,7 +168,11 @@ def _public(data: Record, evidence: Record, draft: Draft, key: str, ordinal: int
     rules = graded_as(str(data["row"]), _source_row(evidence))
     if rules == "B2" and ordinal % 2:
         question = f"On page {evidence['page']}, {question}"
-    if data["row"] == "T1":
+    if rules == "R3":
+        question = f"Read page {evidence['page']} of {data['url']}. {question}"
+        if len(question) > 2000:
+            raise Reject("scan question and URL too long")
+    elif data["row"] == "T1":
         question = t1_question(question, data["url"], str(evidence["document_label"]))
         if not question:
             raise Reject("question names a URL")
@@ -220,7 +225,34 @@ def _memory_correct(
     return vote.grade == "CORRECT"
 
 
-def _prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampler
+def _scan_task(
+    ordinal: int,
+    url: str,
+    evidence: Record,
+    writer: str,
+    write: Checked,
+    check: Checked,
+    runtime: Path,
+) -> Task:
+    data = {"row": "R3", "url": url, "title": evidence.get("title", "")}
+    draft = write.model_json(
+        writer,
+        scanned_b3.WRITE_FIELD,
+        data,
+        runtime,
+        lambda reply: Draft.model_validate(reply) if reply else None,
+        image=scanned_b3.page_png(evidence),
+    )
+    if not draft or draft.accepted:
+        raise Reject("no checkable fact")
+    scanned_b3.check_field(draft.question, draft.gold, url, evidence)
+    task = _public(data, evidence, draft, evidence["locator"], ordinal)
+    if scanned_b3.read_field(task, evidence, check, runtime) != " ".join(task.gold.split()):
+        raise Reject("image readers disagree with proposed field")
+    return task
+
+
+def _prepare(
     row: str,
     ordinal: int,
     url: str,
@@ -229,14 +261,13 @@ def _prepare(  # noqa: PLR0913 -- callback signature shared with the seeded samp
     *,
     invoke: Invoke,
     runtime: Path,
-    headings: Headings | None = None,
-) -> Record:
+) -> Task:
     ident = f"{row}-{ordinal:02d}"
     write = Checked(invoke, ident, "writer", "draft")
     check_draft = Checked(invoke, ident, "checker", "check")
-    recall = Checked(invoke, ident, "memory", "answer")
-    grade_recall = Checked(invoke, ident, "memory-grader", "grade")
     writer = rng.choice(PAIR)
+    if row == "R3":
+        return _scan_task(ordinal, url, evidence, writer, write, check_draft, runtime)
     checker = SECOND if writer == FIRST else FIRST
     fixed = _fixed(row, url, evidence)
     rejected = 0
@@ -282,21 +313,7 @@ def _prepare(  # noqa: PLR0913 -- callback signature shared with the seeded samp
             if rejected == 2 or fixed:
                 raise Reject("cross-vendor check failed")
             continue
-        if not task.unreadable:
-            prompt = MEMORY + json.dumps(task.question)
-            replies = [recall("claude", prompt, runtime) for _ in range(2)]
-            correct = [
-                _memory_correct(task, reply, grade_recall, runtime, headings) for reply in replies
-            ]
-            if all(correct):
-                raise Reject("memory screen")
-        public = task.model_dump(mode="json", exclude_none=True)
-        # Default-off fields would change benchmark 1's task bytes. They appear only when set.
-        if not task.catalog_host:
-            public.pop("catalog_host", None)
-        if not task.price_unavailable:
-            public.pop("price_unavailable", None)
-        return public
+        return task
     raise Reject("cross-vendor check failed" if rejected else "no checkable fact")
 
 
@@ -316,9 +333,24 @@ def prepare(  # noqa: PLR0913 -- callback signature shared with the seeded sampl
 
         invoke = no_tools
     try:
-        return _prepare(
-            row, ordinal, url, evidence, rng, invoke=invoke, runtime=runtime, headings=headings
-        )
+        task = _prepare(row, ordinal, url, evidence, rng, invoke=invoke, runtime=runtime)
+        if not task.unreadable:
+            recall = Checked(invoke, task.id, "memory", "answer")
+            grade_recall = Checked(invoke, task.id, "memory-grader", "grade")
+            prompt = MEMORY + json.dumps(task.question)
+            replies = [recall("claude", prompt, runtime) for _ in range(2)]
+            correct = [
+                _memory_correct(task, reply, grade_recall, runtime, headings) for reply in replies
+            ]
+            if all(correct):
+                raise Reject("memory screen")
+        public = task.model_dump(mode="json", exclude_none=True)
+        # Default-off fields would change benchmark 1's task bytes. They appear only when set.
+        if not task.catalog_host:
+            public.pop("catalog_host", None)
+        if not task.price_unavailable:
+            public.pop("price_unavailable", None)
+        return public
     except InvalidRun as error:
         if error.cause == "vendor" or error.step == "disk" or error.tag == "unclassified":
             # A vendor limit, login, server error or full disk says nothing about the page.

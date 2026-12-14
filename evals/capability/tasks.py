@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal, Self
@@ -65,11 +66,25 @@ def graded_as(row: str, source_row: str | None = None) -> str:
     return behaves_as(row)
 
 
+@dataclass(frozen=True, repr=False)
+class ImagePrompt:
+    """Private input to a no-tool role. The PNG is an attachment, never prompt text."""
+
+    text: str
+    png: bytes
+
+
 type Outcome = Literal["CORRECT", "WRONG", "NO ANSWER"]
-type Invoke = Callable[[str, str, Path], str]
+type Prompt = str | ImagePrompt
+type Invoke = Callable[[str, Prompt, Path], str]
 type Record = dict[str, Any]
 type ShortText = Annotated[str, Field(min_length=1, max_length=500)]
 type Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class FreshAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    gold: ShortText
 
 
 class Task(BaseModel):
