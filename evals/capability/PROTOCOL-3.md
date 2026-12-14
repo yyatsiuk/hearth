@@ -155,6 +155,8 @@ Codex may need two weekly windows for 96 runs. Grok is paced 20 seconds apart. O
 
 **Power.** These are planning assumptions for an exact sign test. At 15% hearth-only against 5% default-only, power on 360 tasks is above 95%. A 30-task row shows only large gaps (about 12 to 2). The Grok pair at 120 tasks has about 70% power at 15% against 4%. The Codex pair at 48 can show only a very large gap.
 
+**2026-12-13.** A vendor HTTP 429 or a reported usage limit invalidates the attempt and pauses that vendor for the rest of the invocation. Other vendors continue. An unclassified client failure stays invalid for human review. Neither counts toward the retry limit or receives a score.
+
 ## Grading
 
 Grading follows PROTOCOL.md except where this section says otherwise. Outcomes are CORRECT, WRONG and NO ANSWER. A false claimed fact is wrong. An ordinary refusal, an unread source or a hit budget is no answer. W3 credits an accurate account of unavailability, and a budget hit is still no answer.
@@ -166,6 +168,10 @@ W1 stable facts use script comparison for a number, a code or a date, and the tw
 Publish runner INVALID counts, NO ANSWER counts, agreement rate, adjudicated cases and the primary counted both ways, as in PROTOCOL.md.
 
 ## Analysis
+
+**2026-12-13.** Before reporting final results, check both passes against the tasks in draw order. Each scheduled task, arm and pass needs exactly one valid run and one final grade. The manifest lists gaps, extra records, duplicates and unfinished grades. For a partial report, use `--partial`. Compare each pair only on first-pass tasks both arms have grades for, and show that count as `n`.
+
+**2026-12-13.** For each pair, count both correct, only A correct, only B correct and neither correct. For each task only one arm got right, show whether each arm read the page host. Keep that observation and the tool name with the grade. A refusal or error does not count as a read. A successful Bash download with curl or wget counts for `cc_default`. Missing evidence is shown as unknown.
 
 Only the first pass enters the paired tests. On the same tasks, count the tasks only the left arm got right and the tasks only the right arm got right. Conditional on their sum, use the exact two-sided binomial sign test, as in PROTOCOL.md. A zero-discordance pair has p = 1. Use p < 0.05. Each task contributes once. The direction named for each comparison is the prediction it is read against, not a one-sided test.
 

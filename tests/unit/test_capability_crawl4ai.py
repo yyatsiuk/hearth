@@ -22,6 +22,7 @@ from evals.capability.invalid import InvalidRun
 
 SHIPPED = "crawler:\n  base_config:\n    simulate_user: true\n    magic: false\n"
 LEASE = "ab" * 16
+SIDECAR = f"{NAME}-{LEASE}"
 
 
 def test_probe_retries_refusal_and_waits_for_an_mcp_event(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,19 +68,19 @@ def test_running_waits_for_mcp_before_yield_and_removes_the_sidecar(tmp_path: Pa
         calls.append(args)
         if args[0] == "run":
             return SHIPPED
-        if args[:2] == ("exec", NAME):
-            assert calls[-2] == ("start", NAME)
+        if args[:2] == ("exec", SIDECAR):
+            assert calls[-2] == ("start", SIDECAR)
             assert "/mcp/sse" in args
             return "ready"
         return ""
 
     network = f"capbench-shell-{LEASE}"
     with running(LEASE, tmp_path, network, run=fake) as token:
-        assert calls[-1][:2] == ("exec", NAME)
+        assert calls[-1][:2] == ("exec", SIDECAR)
         assert re.fullmatch(r"[a-f0-9]{32}", token)
         assert all(token not in " ".join(args) for args in calls)
         assert (tmp_path / "crawl4ai-config.diff").read_text()
-    assert calls[-1] == ("rm", "--force", "--volumes", NAME)
+    assert calls[-1] == ("rm", "--force", "--volumes", SIDECAR)
 
 
 def test_mcp_timeout_is_a_harness_failure_and_removes_the_sidecar(tmp_path: Path) -> None:
@@ -97,7 +98,7 @@ def test_mcp_timeout_is_a_harness_failure_and_removes_the_sidecar(tmp_path: Path
     ):
         pytest.fail("Claude must not start without its MCP server")
     assert raised.value.cause == "harness"
-    assert calls[-1] == ("rm", "--force", "--volumes", NAME)
+    assert calls[-1] == ("rm", "--force", "--volumes", SIDECAR)
 
 
 def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):
@@ -113,7 +114,8 @@ def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):
     argv = server_plan(LEASE, env, config, network, dns)
     joined = " ".join(argv)
     assert argv[0] == "docker"
-    assert NAME in argv
+    assert argv[argv.index("--name") + 1] == SIDECAR
+    assert argv[argv.index("--network-alias") + 1] == NAME
     assert IMAGE in argv
     assert network in argv
     assert token not in argv and token not in joined
@@ -124,6 +126,8 @@ def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):
     server = mcp_server(token)
     assert server["url"] == "http://capbench-crawl4ai:11235/mcp/sse"
     assert server["headers"] == {"Authorization": f"Bearer {token}"}
-    assert token not in " ".join(remove_plan())
-    read = " ".join(shipped_argv(LEASE))
+    assert token not in " ".join(remove_plan(LEASE))
+    reader = shipped_argv(LEASE)
+    assert reader[reader.index("--name") + 1] == f"{NAME}-config-{LEASE}"
+    read = " ".join(reader)
     assert IMAGE in read and "/app/config.yml" in read and "pull" not in read

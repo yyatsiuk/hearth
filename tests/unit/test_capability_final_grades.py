@@ -10,6 +10,7 @@ from evals.capability.grade_rules import code_hashes
 from evals.capability.runner import exhausted
 from evals.capability.runtime import failed_arm
 from evals.capability.tasks import Record, Task, read_jsonl, write_jsonl
+from evals.capability.tasks_progress import file_digest
 from evals.capability.telemetry import unavailable_usage
 
 from tests.unit.test_capability_analysis import invented_files, sample_tasks
@@ -71,7 +72,10 @@ def test_final_grades_recount_as_runs_and_grades(tmp_path: Path) -> None:
     }
     final_path, task_path = tmp_path / "final.jsonl", tmp_path / "verified.jsonl"
     write_jsonl(task_path, [t.model_dump(mode="json") for t in tasks])
-    final = adjudicate(bind_tasks(pending, task_path), [decision], by_model=True)
+    runs_path = tmp_path / "runs.jsonl"
+    write_jsonl(runs_path, runs)
+    bound = bind_tasks(pending, task_path, file_digest(runs_path))
+    final = adjudicate(bound, [decision], by_model=True)
     write_jsonl(final_path, final)
     out, pin = tmp_path / "results", tmp_path / "pin.json"
     pin.write_text(json.dumps({"commit": "a" * 40, "codex_model": "m", "codex_effort": "low"}))

@@ -51,6 +51,7 @@ def failure_accounting(trials: list[Trial], invalid: list[InvalidAttempt]) -> di
                 "arm": arm,
                 "vendor": runner[arm, "vendor"],
                 "harness": runner[arm, "harness"],
+                "unclassified": runner[arm, "unclassified"],
                 "legacy_unknown": runner[arm, "unknown"],
             }
             for arm in ARMS

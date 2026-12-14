@@ -21,6 +21,16 @@ DONE = {
 }
 
 
+@pytest.mark.parametrize("failure", [{"api_error_status": 429}, {"result": "Session limit"}])
+def test_grok_preflight_recognizes_limits_in_json_without_stderr(
+    failure: dict[str, object],
+) -> None:
+    raw = stream(INIT, {"type": "result", "is_error": True, **failure})
+    with pytest.raises(InvalidRun, match="rate limit") as caught:
+        grok.answer(raw, 1, "")
+    assert caught.value.cause == "vendor"
+
+
 def test_a_clean_stream_returns_the_final_reply_and_its_usage() -> None:
     text, usage = grok.answer(stream(INIT, {"type": "assistant"}, DONE), 0, "")
     assert text == '{"gold": "birch"}' and usage == {"inputTokens": 10, "outputTokens": 3}

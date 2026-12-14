@@ -18,6 +18,7 @@ from evals.capability.playwright_arm import (  # noqa: F401 -- re-exported for a
 
 ARMS = ("cc_builtin", "cc_hearth", "cc_shell", "cx_builtin", "cx_hearth")
 B3_CC_HEARTH = ("cc_hearth3", "cc_hearth_added", "cc_hearth_public")
+CONNECTED_HEARTH = frozenset({"cc_hearth3", "cc_hearth_added", "cx_hearth3", "gk_hearth"})
 B3_ARMS = (
     "cc_default",
     *B3_CC_HEARTH,
@@ -86,6 +87,7 @@ class Pins:
     playwright_image: str = ""
     mcp_config: str = ""
     mcp_env: str = ""
+    searxng_url: str = ""
 
 
 def server(runtime: Path, home: Path) -> dict[str, object]:

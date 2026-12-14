@@ -7,13 +7,47 @@ image (see `b3_images.py`). Tag the local builds `capbench-claude-wigolo:0.3.6` 
 `uv run python -m evals.capability.b3_setup --images-only` before scoring.
 To run a subset, pass e.g. `--arms cc_default cc_hearth3` to `b3_runner`.
 
-Run `uv run python -m evals.capability.b3_analyze --grades final.jsonl` on the
-adjudicated main grades. Keep the separate W1 price prompts out of this file.
-Each arm's total includes all its first-pass grades. Paired counts use only tasks
-also graded for its default. Add `--exclude-flagged-crawl4ai` for the recount
-without Crawl4AI runs flagged in the transcript. For the full R8 report, add
-`--draw draw.jsonl` with the matching public R8 draw log. The report keeps the
+Keep the separate W1 price prompts out of the main results. With runs and final grades
+from both passes, check completeness and compare the matched first-pass results.
+
+```bash
+uv run python -m evals.capability.b3_manifest --tasks tasks.jsonl --runs runs.jsonl --grades final.jsonl
+uv run python -m evals.capability.b3_analyze --tasks tasks.jsonl --runs runs.jsonl --grades final.jsonl
+```
+
+Before grading, use `b3_manifest --tasks tasks.jsonl --runs runs.jsonl --require` to
+check both passes for exactly one valid run per scheduled task and arm. By default
+the manifest also requires final grades. If any outcome is pending, `grade` saves the
+grades and blind queue and exits 1. Adjudicate that queue before the final check.
+Add `--partial` to the analyzer for a preview or
+`--exclude-flagged-crawl4ai` for the recount without flagged Crawl4AI runs. For the full R8
+report, add `--draw draw.jsonl` with the matching public R8 draw log; the report keeps the
 combined R8 row and gives separate scores for the original and reserve lists.
+
+The manifest rejects runs that share a transcript and checks each grade against the
+SHA-256 of the entire runs file. Regenerate grades after changing that file or when
+using grades that predate the stamp. Use a fresh grade output path if the inputs changed.
+
+## Resuming a pass
+
+Exit 75 means a vendor is unavailable. Repeat the command once service resumes.
+Exit 1 means the pass needs attention, even if another vendor is unavailable.
+For an unclassified failure, `invalid-runs.jsonl` gives the private transcript path
+under `transcripts/invalid/`. A failed Grok check skips Grok while other arms run.
+
+If an older batch has unclassified or invalid rows in `runs.jsonl`, stop the runner
+and set `BATCH` to the directory containing that file. Run
+
+```bash
+uv run python -m evals.capability.b3_runner --batch "$BATCH" --requeue-unclassified
+```
+
+This moves rejected rows from both passes to `runs.quarantined.jsonl` with a
+`quarantine_reason`, atomically replaces `runs.jsonl` with the remaining rows,
+prints the count and exits without calling a vendor. Resume each affected pass with
+its original command. The runner skips completed rows.
+
+## Runtime setup
 
 Run `uv run python -m evals.capability.b3_setup` from this checkout. It freezes the
 current commit under `~/.hearth-bench/capability/b3/runtime` and writes
@@ -54,6 +88,52 @@ In the same `capbench` profile, install the Playwright MCP browser extension tha
 `~/.hearth-bench/capability/b3/playwright-extension-token`, one line, mode `0600`.
 Point `CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE` at that file. The token is read at
 run time and is not an argument and not a log line.
+
+## Running in parallel
+
+After setup and `uv sync`, put three disjoint sets of **whole rows** in
+`b3/tasks-1.jsonl`, `b3/tasks-2.jsonl` and `b3/tasks-3.jsonl`, in draw order.
+Keep each task's `url`, including T1. Run from the checkout in Bash or zsh.
+The original setup home stays stopped. Its Chrome launcher reaches only the
+connected runner's socket while that runner holds the Chrome lock.
+
+```sh
+(
+  set -e
+  umask 077
+  b3="$HOME/.hearth-bench/capability/b3"
+  export CAPBENCH_CHROME_HOME="$b3/home"
+  export CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE="$b3/playwright-extension-token"
+  hearth="$b3/runtime/source/.venv/bin/hearth"
+  for i in 1 2 3; do
+    test -s "$b3/tasks-$i.jsonl"
+    d="$b3/runner-$i"
+    if test -d "$d/home"; then HEARTH_HOME="$d/home" "$hearth" daemon stop; fi
+    mkdir -p "$d/snapshot"
+    test -f "$d/snapshot/config.toml" || cp "$b3/home/config.toml" "$d/snapshot/config.toml"
+  done
+  HEARTH_HOME="$b3/home" "$hearth" daemon stop
+  pids=()
+  for i in 1 2 3; do
+    d="$b3/runner-$i"
+    .venv/bin/python -m evals.capability.b3_runner --runtime "$b3/runtime" \
+      --tasks "$b3/tasks-$i.jsonl" --home "$d/home" --snapshot "$d/snapshot" \
+      --batch "$d/batch" --local-state "$HOME/Library/Application Support/Google/Chrome/Local State" \
+      >>"$d/runner.log" 2>&1 &
+    pids+=("$!")
+  done
+  result=0
+  for pid in "${pids[@]}"; do wait "$pid" || result=$?; done
+  exit "$result"
+)
+```
+
+Each runner restores its disposable home from its config-only snapshot. Keep
+`CAPBENCH_CHROME_LOCK` and `CAPBENCH_PACING_DIR` identical across processes
+(defaults under `~/.hearth-bench/capability/`). Attempts on one task host wait
+21 seconds after the previous attempt ends. Record parallel execution as a
+departure from the protocol's single lane. Resume with the same inputs and batches
+after all three processes exit.
 
 ## Gold capture permissions
 

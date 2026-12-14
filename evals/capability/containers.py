@@ -140,26 +140,28 @@ def shell_network(image: str, token: str) -> str:
     return inner
 
 
-def start_search(token: str, checkout: Path, pins: Mapping[str, object]) -> None:
+def start_search(
+    token: str, checkout: Path, pins: Mapping[str, object], *, fixed_port: bool = False
+) -> str:
     verify_search_pin(checkout, pins)
     settings = (checkout / "searxng/settings.yml").resolve(strict=True)
     image = str(pins["searxng_image_digest"])
     backend = network(token, f"capbench-search-{token}")
     cid = container(
         token,
-        "capbench-searxng",
+        f"capbench-searxng-{token}",
         "--network",
         backend,
         "--publish",
-        f"127.0.0.1:{SEARXNG_PORT}:8080",
+        # Let Docker allocate and bind in one operation. Benchmark 1 pins its port.
+        f"127.0.0.1:{SEARXNG_PORT if fixed_port else ''}:8080",
         "--tmpfs",
         "/etc/searxng",
         "--tmpfs",
         "/var/cache/searxng",
         "--mount",
         f"type=bind,src={settings},dst=/etc/searxng/settings.yml,readonly",
-        "--env",
-        f"SEARXNG_BASE_URL={SEARXNG_URL}/",
+        *(("--env", f"SEARXNG_BASE_URL={SEARXNG_URL}/") if fixed_port else ()),
         "--env",
         f"SEARXNG_SECRET={secrets.token_hex(32)}",
         "--log-driver=none",
@@ -188,19 +190,33 @@ def start_search(token: str, checkout: Path, pins: Mapping[str, object]) -> None
     )
 
     binding = json.loads(docker("inspect", "--format", "{{json .NetworkSettings.Ports}}", cid))
-    if binding.get("8080/tcp") != [{"HostIp": "127.0.0.1", "HostPort": str(SEARXNG_PORT)}]:
+    match binding.get("8080/tcp"):
+        case [{"HostIp": "127.0.0.1", "HostPort": str(value)}] if value.isdecimal():
+            port = int(value)
+        case _:
+            raise ValueError("expected one private SearXNG port")
+    if not 1 <= port <= 65535 or (fixed_port and port != SEARXNG_PORT):
         raise ValueError("running SearXNG port differs from benchmark configuration")
-    connection = http.client.HTTPConnection("127.0.0.1", SEARXNG_PORT, timeout=3)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     try:
         connection.request("GET", "/healthz")
         if connection.getresponse().status != 200:
             raise ValueError("benchmark SearXNG health check failed on its published port")
     finally:
         connection.close()
+    return f"http://127.0.0.1:{port}"
+
+
+@contextmanager
+def pass_endpoints(
+    runtime: Path, pins: Mapping[str, object], batch: Path, *, fixed_port: bool = False
+) -> Iterator[tuple[str, str]]:
+    with service_lease(batch) as token:
+        url = start_search(token, runtime / "source", pins, fixed_port=fixed_port)
+        yield shell_network(str(pins["image"]), token), url
 
 
 @contextmanager
 def pass_services(runtime: Path, pins: Mapping[str, object], batch: Path) -> Iterator[str]:
-    with service_lease(batch) as token:
-        start_search(token, runtime / "source", pins)
-        yield shell_network(str(pins["image"]), token)
+    with pass_endpoints(runtime, pins, batch, fixed_port=True) as (network, _):
+        yield network

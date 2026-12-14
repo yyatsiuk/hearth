@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Self
 
 from evals.capability.failure import validate_client_failure
 from evals.capability.grade_rules import fenced_hashes
+from evals.capability.invalid import Cause
 from evals.capability.tasks import Digest, Outcome, Task, behaves_as, read_tasks
 from evals.capability.tasks_progress import file_digest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -58,7 +59,7 @@ class InvalidAttempt(Record):
     step: str = Field(min_length=1)
     reason: str = Field(min_length=1)
     origin: Literal["runner", "role"] | None = None
-    cause: Literal["vendor", "harness"] | None = None
+    cause: Cause | None = None
     check: str | None = None
 
     @property

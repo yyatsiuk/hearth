@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from evals.capability.invalid import InvalidRun
+from evals.capability.invalid import InvalidRun, vendor_errors
 from evals.capability.isolation import OWNER
 from evals.capability.tasks import ImagePrompt, Prompt
 
@@ -26,7 +26,6 @@ GROK = OWNER / ".local/share/cursor-agent/versions" / VERSION / "cursor-agent"
 MODEL = "grok-4.7-medium"
 MODEL_LABEL = "Grok 4.7 256K Medium"
 TIMEOUT = 600
-LIMIT_WORDS = ("rate limit", "usage limit", "quota", "too many requests", "limit reached")
 PREFIX = "Use no tools. Answer only from this message.\n"
 
 
@@ -57,15 +56,13 @@ def answer(raw: str, code: int, err: str) -> tuple[str, dict[str, int]]:
             except ValueError:
                 raise InvalidRun("no-tools", "grok stream was not JSON lines") from None
     results = [e for e in events if e.get("type") == "result"]
-    if (
+    failed = (
         code
         or not results
         or results[-1].get("is_error")
         or results[-1].get("subtype") != "success"
-    ):
-        lowered = err.lower()
-        if any(word in lowered for word in LIMIT_WORDS):
-            raise InvalidRun("vendor", "grok rate limit", cause="vendor")
+    )
+    if vendor_errors("grok", events, stderr=err if failed else "") or failed:
         raise InvalidRun("no-tools", "grok invocation failed or returned no result")
     if any("tool" in str(e.get("type", "")) for e in events):
         raise InvalidRun("isolation", "grok made a tool call")

@@ -179,3 +179,112 @@ def test_grok_labels_the_approval_mode_and_counts_rejections():
     assert extra["permission_denials"] == [{"tool": "webFetchRequestQuery", "decision": "rejected"}]
     assert extra["other_model_tokens"] == 10 and extra["haiku_tokens"] == 0
     assert extra["installs"] == 1 and extra["bash_calls"] == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Daemon reply failed (TimeoutError).",
+        "Hearth could not complete this request",
+        "Status: BLOCKED (bot_check)",
+        "not_rendered",
+        "Access Denied",
+        "Complete the visitor check to continue",
+        "Visitor-check required",
+        "Verify you are human",
+        "Status: ERROR · HTTP 503",
+        "Error fetching URL",
+        "Status: BLOCKED\nStatus: ok",
+        "HTTP error 403",
+        "403 Forbidden",
+        "Request failed with status code 403",
+        "<title>403 Forbidden</title>",
+        "",
+    ],
+)
+def test_text_failure_overrides_a_matching_input_url(reply: str) -> None:
+    events = _claude(("mcp__hearth__scrape", reply, {}, {"url": HOST}))
+    assert claude_extra(events, HOST)["grounded"] is False
+
+
+def test_grok_checks_nested_mcp_replies_and_keeps_the_successful_tool() -> None:
+    call = {
+        "type": "tool_call",
+        "subtype": "completed",
+        "tool_call": {
+            "mcpToolCall": {
+                "args": {"providerIdentifier": "hearth", "name": "scrape", "args": {"url": HOST}},
+                "result": {"success": {"content": [{"text": "Status: BLOCKED"}]}},
+            },
+        },
+    }
+    assert grok_extra([call], approval="", prompt=HOST)["grounded"] is False
+    fetch = {
+        "type": "tool_call",
+        "subtype": "completed",
+        "tool_call": {"webFetchToolCall": {"args": {"url": HOST}, "result": "ok"}},
+    }
+    extra = grok_extra([call, fetch], approval="", prompt=HOST)
+    assert extra["grounded"] is True and extra["grounded_tool"] == "webFetch"
+
+
+@pytest.mark.parametrize("command", [f"curl -fsSL '{HOST}' | head", f"wget -qO- {HOST}"])
+def test_default_counts_a_successful_shell_download_only(command: str) -> None:
+    events = _claude(("Bash", "ok", {}, {"command": command}))
+    extra = claude_extra(events, HOST)
+    assert extra["grounded"] is True and extra["grounded_tool"] == "Bash"
+    for other, text in [
+        (f"echo curl {HOST}", "ok"),
+        (command, "curl: (22) HTTP 403"),
+        (command, "Exit code 1"),
+        (command, "Access Denied"),
+        (command.replace("shop.test", "shop.test.other.test"), HOST),
+    ]:
+        failed = _claude(("Bash", text, {}, {"command": other}))
+        assert not claude_extra(failed, HOST)["grounded"]
+
+
+def test_claude_keeps_the_tool_that_returned_content_after_a_failed_read() -> None:
+    events = _claude(
+        ("mcp__hearth__scrape", "not_rendered", {}, {"url": HOST}),
+        ("WebFetch", "ok", {}, {"url": HOST}),
+    )
+    extra = claude_extra(events, HOST)
+    assert extra["grounded"] is True and extra["grounded_tool"] == "WebFetch"
+
+
+def test_mcp_error_flags_and_link_mentions_are_not_reads() -> None:
+    tool = "mcp__hearth__scrape"
+    events = _claude((tool, "ok", {}, {"url": HOST}))
+    events[2]["message"]["content"][0]["isError"] = True
+    assert not claude_extra(events, HOST)["grounded"]
+    link = _claude((tool, f"link {HOST}", {}, {"url": "https://other.test/"}))
+    assert not claude_extra(link, HOST)["grounded"]
+    success = _claude(
+        (tool, "Status: ok · html via browser\nWhy requests get blocked", {}, {"url": HOST})
+    )
+    extra = claude_extra(success, HOST)
+    assert extra["grounded"] and extra["grounded_tool"] == tool
+
+
+@pytest.mark.parametrize(
+    ("command", "output"),
+    [
+        (f"curl {HOST} -I", "HTTP/2 200"),
+        (f"curl -e {HOST} https://other.test/", "ok"),
+        (f"wget {HOST}", "ERROR 404: Not Found."),
+        (f"curl {HOST}", "Command failed"),
+    ],
+)
+def test_shell_headers_referrers_and_failed_downloads_are_not_reads(
+    command: str,
+    output: str,
+) -> None:
+    events = _claude(("Bash", output, {}, {"command": command}))
+    assert claude_extra(events, HOST)["grounded"] is False
+
+
+def test_no_target_url_means_the_read_is_unknown() -> None:
+    events = _claude(("WebFetch", "ok", {}, {"url": HOST}))
+    assert claude_extra(events, "")["grounded"] is None
+    assert grok_extra([], approval="", prompt="")["grounded"] is None
