@@ -415,6 +415,38 @@ async def test_any_site_reads_a_loading_shell_once_and_keeps_the_fuller_reading(
     assert listed.calls == []
 
 
+def not_rendered() -> Document:
+    return _doc(
+        PAGE,
+        "error",
+        BlockInfo(
+            kind="not_rendered",
+            evidence="The page rendered no text: nothing readable was on screen.",
+            suggestion="Open it in your own browser.",
+        ),
+    ).model_copy(update={"http_status": 200, "markdown": ""})
+
+
+async def test_any_site_reads_a_page_that_drew_no_text_in_the_public_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 2026-12-14 benchmark 3: on product pages of online shops the public reader returned
+    # `not_rendered` 15 times; Playwright, reading through the same signed-out Chrome
+    # profile, answered 9 of the questions where that was hearth's first result.
+    spy = Spy()
+    result = await scrape(
+        monkeypatch, FakeBrowser({PAGE: not_rendered()}), await any_site_browser(monkeypatch, spy)
+    )
+    assert result.ok and result.tier == "connected_browser" and SIGNED_IN_TEXT in result.markdown
+    assert READ in result.diagnostics.warnings and spy.calls == [PAGE]
+    # Per-site mode keeps such a page on the public route, as with a loading shell.
+    listed = Spy()
+    stays = await scrape(
+        monkeypatch, FakeBrowser({PAGE: not_rendered()}), connected_browser(monkeypatch, listed)
+    )
+    assert stays.status == "error" and listed.calls == []
+
+
 @pytest.mark.parametrize(
     ("source", "tool_set", "instruction"),
     [("cli", "all", "run"), ("mcp", "small", "ask the user to run")],
