@@ -116,6 +116,18 @@ def _private_file(path: Path, label: str) -> None:
         raise ValueError(f"{label} must be an absolute mode 0600 file")
 
 
+def self_names(lease: str) -> tuple[str, ...]:
+    """Names the sidecar calls itself by. They bypass the egress proxy.
+
+    The MCP bridge serves every tool by POSTing to the sidecar's own REST API at
+    127.0.0.1:11235 with httpx, which honours HTTP_PROXY. The egress proxy answers
+    only GET, HEAD and CONNECT, so without this list every tool call got a 501.
+    crawl4ai_dns refuses these names as crawl targets, so the egress policy is unchanged.
+    """
+    _lease(lease)
+    return ("localhost", "127.0.0.1", "::1", NAME, f"{NAME}-{lease}")
+
+
 def server_plan(
     lease: str, env_file: Path, config: Path, network: str, dns_file: Path
 ) -> tuple[str, ...]:
@@ -130,6 +142,8 @@ def server_plan(
     dns = f"type=bind,src={dns_file},dst=/opt/capbench/sitecustomize.py,readonly"
     names = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
     proxy = tuple(f"--env={name}={PROXY}" for name in names)
+    bypass = ",".join(self_names(lease))
+    direct = tuple(f"--env={name}={bypass}" for name in ("NO_PROXY", "no_proxy"))
     return (
         "docker",
         "create",
@@ -154,6 +168,7 @@ def server_plan(
         "--mount",
         dns,
         *proxy,
+        *direct,
         IMAGE,
     )
 

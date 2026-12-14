@@ -1,7 +1,9 @@
 """Per-run telemetry for benchmark 3. Benchmark 1's claude() result is left unchanged."""
 
+import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from evals.capability.b3_grounding import read_host
 from evals.capability.grok_stream import tool_input, tool_name
@@ -30,6 +32,72 @@ def require_auto(events: list[dict[str, Any]]) -> str:
     if mode != "auto":
         raise InvalidRun("permission", "Claude arm did not report permission mode auto")
     return mode
+
+
+# Python http.server's stock error page. Crawl4AI's own API is FastAPI, so a bridge
+# error carrying this page came from the harness egress proxy, not from a crawled site.
+_STOCK_ERROR = ("<title>Error response</title>", "Error code: ")
+# Crawl4AI's lookup refusal. With the harness DNS patch loaded it refuses only the
+# sidecar's own names, so a refusal of any other web URL means the patch is not loaded.
+_REFUSED = "URL blocked (SSRF protection): URL blocked"
+_SELF = ("localhost", "127.0.0.1", "::1", "capbench-crawl4ai")
+
+
+def _text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(str(item.get("text") or "") for item in content if isinstance(item, dict))
+    return ""
+
+
+def _urls(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value] if "://" in value else []
+    if isinstance(value, dict):
+        return [url for item in value.values() for url in _urls(item)]
+    if isinstance(value, list):
+        return [url for item in value for url in _urls(item)]
+    return []
+
+
+def _public_web(url: str) -> bool:
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in {"http", "https"} or not host:
+        return False
+    return not any(host == name or host.startswith(name + "-") for name in _SELF)
+
+
+def harness_error(content: object, tool_input: object = None) -> bool:
+    """True for a bridge reply {"error": N, "detail": ...} that the harness caused."""
+    try:
+        body = json.loads(_text(content))
+    except ValueError:
+        return False
+    if not isinstance(body, dict) or not isinstance(body.get("error"), int):
+        return False
+    detail = body.get("detail")
+    if not isinstance(detail, str):
+        return False
+    if all(mark in detail for mark in _STOCK_ERROR):
+        return True
+    urls = _urls(tool_input)
+    return _REFUSED in detail and bool(urls) and all(_public_web(url) for url in urls)
+
+
+def require_crawl4ai_reads(events: list[dict[str, Any]]) -> None:
+    """A Crawl4AI tool reply that the harness caused voids the run instead of scoring it."""
+    uses = _uses(events)
+    for event in events:
+        for block in _blocks(event):
+            if block.get("type") != "tool_result":
+                continue
+            use = uses.get(str(block.get("tool_use_id") or "")) or {}
+            if not str(use.get("name") or "").startswith("mcp__crawl4ai__"):
+                continue
+            if harness_error(block.get("content"), use.get("input")):
+                raise InvalidRun("crawl4ai", "crawl4ai harness error", cause="harness")
 
 
 def _blocks(event: dict[str, Any]) -> list[dict[str, Any]]:
