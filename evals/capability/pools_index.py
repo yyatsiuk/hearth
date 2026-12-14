@@ -253,16 +253,25 @@ class Index:
             for r in rows[:1000]
         ]
 
-    def hn(self, days: int, videos: bool = False, points: int = 200) -> list[Candidate]:
+    @cached_property
+    def long_videos(self) -> list[Candidate]:
+        """Keep all original records for R8 reserve exclusions. shuffle() sorts a copy."""
+        days, points = VIDEO_FRAMES["video-long"]
+        return self.hn(days, videos=True, points=points)
+
+    def hn(
+        self, days: int, videos: bool = False, points: int = 200, *, below: int | None = None
+    ) -> list[Candidate]:
         end = int(self.instant.timestamp())
         bounds = [(end - days * 86400, end)]
+        band = f"points>={points}" + (f",points<{below}" if below is not None else "")
         result: list[Candidate] = []
         while bounds:
             lo, hi = bounds.pop()
             data = self.api(
                 "https://hn.algolia.com/api/v1/search_by_date",
                 tags="story",
-                numericFilters=f"points>={points},created_at_i>={lo},created_at_i<{hi}",
+                numericFilters=f"{band},created_at_i>={lo},created_at_i<{hi}",
                 hitsPerPage=1000,
             )
             if data["nbHits"] > len(data["hits"]):
@@ -694,6 +703,8 @@ class Index:
             # Login and paywall controls: the shared and Tranco pages that are articles on a
             # subscription publisher (controls_b3.WALL_PUBLISHERS says why).
             items = [c for c in self.shared + self.tranco() if wall_article(c.url)]
+        elif family == "video-long":
+            items = self.long_videos
         elif family in VIDEO_FRAMES:
             days, points = VIDEO_FRAMES[family]
             items = self.hn(days, videos=True, points=points)

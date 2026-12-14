@@ -8,6 +8,7 @@ import random
 import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, urldefrag, urlencode, urlsplit, urlunsplit
@@ -19,9 +20,11 @@ from evals.capability import (
     overlap,
     qualify,
     qualify_extreme,
+    video_b3,
 )
 from evals.capability.capture_video import UNPLAYABLE
 from evals.capability.controls_b3 import wall_cause
+from evals.capability.design_b3 import R8_RESERVE
 from evals.capability.find_b3 import DocumentName, SearchHit, dial_for, index_name, pdf_identity
 from evals.capability.freeze_b3 import InputFreeze
 from evals.capability.network import (
@@ -199,6 +202,7 @@ class LiveSource:
         # refuses, instead of pausing 10 minutes for it: the refusal outlasted every pause on
         # 2026-12-12 and the video is replaced from the same seeded stream.
         self.translated_429_rejects = False
+        self.r8_duration_first = False
         self.freeze = InputFreeze(net.root / "freeze")
         self.index.on_archive = self._archive_order
         # W1's refused sitemaps and its home and category page links, kept for the whole draw.
@@ -227,6 +231,8 @@ class LiveSource:
     def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
         if family == "shop":
             return self._shops(rng)
+        if family == R8_RESERVE:
+            return video_b3.reserve(self.index, rng, self.freeze)
         found = self.index.stream(family, rng)
         if family not in _NAMED_FAMILIES:
             return found
@@ -651,9 +657,12 @@ class LiveSource:
             data = index_name(data, pdf_identity(file))
         return data
 
-    def _captions(self, url: str, fresh: bool) -> dict[str, Any]:
+    def _captions(self, url: str, fresh: bool, *, minimum: int | None = None) -> dict[str, Any]:
+        check = (
+            partial(qualify_extreme.video_length, minimum=minimum) if minimum is not None else None
+        )
         try:
-            return capture.captions(self.net, url, refresh=fresh)
+            return capture.captions(self.net, url, refresh=fresh, check_duration=check)
         except capture.TranslatedCaptionRefused as error:
             if self.translated_429_rejects:
                 raise Reject("translated caption track refused (HTTP 429)") from error
@@ -673,6 +682,17 @@ class LiveSource:
         fresh: bool,
     ) -> Data:
         dial = recipe.get("dial")
+        # Only the full draw's new R8 captures use the amendment. T1 also maps to B7.
+        if (
+            row == "R8"
+            and dial == "B7"
+            and self.r8_duration_first
+            and not fresh
+            and "second" not in recipe
+        ):
+            minimum = qualify_extreme.R8_MIN_SECONDS
+            info = self._captions(url, fresh, minimum=minimum)
+            return qualify_extreme.video(info, rng, recipe, minimum=minimum)
         if isinstance(dial, str) and dial != row:
             return self._capture(dial, n, c, url, rng, recipe, fresh)
         if row == "R3":

@@ -3,6 +3,7 @@
 import random
 from collections import Counter
 from collections.abc import Iterator
+from itertools import islice
 
 import pytest
 from evals.capability import sample
@@ -209,6 +210,75 @@ def test_full_r4_stops_if_the_replacement_workbooks_also_fail() -> None:
     with pytest.raises(PoolError, match="R4 attempt limit exceeded"):
         sample.draw("seed", {"R4": B3["R4"]}, Unusable(), write, events.append)
     assert Counter(e["pool"] for e in events) == {"csv": 200, "xlsx": 200}
+
+
+@pytest.mark.parametrize("empty,other,slot", [("xlsx", "csv", 4), ("csv", "xlsx", 3)])
+def test_full_r4_continues_the_other_order_when_one_runs_out(
+    empty: str, other: str, slot: int
+) -> None:
+    class Short(Recording):
+        def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+            yield from islice(Tables().stream(family, rng), 2 if family == empty else 40)
+
+        def check(self, url: str) -> None:
+            if url.endswith(f"/2.{empty}") or url.endswith(f"/{slot - 1}.{other}"):
+                raise Reject("unsuitable table")
+
+    plan = {"R4": B3["R4"]}
+    journal: list[Record] = []
+    tasks = sample.draw("seed", plan, Short(), write, journal.append)
+    assert len(tasks) == 30
+    assert [t["url"] for t in tasks if t["url"].endswith(other)] == [
+        f"https://draw.example/{i}.{other}" for i in range(1, 31) if i != slot - 1
+    ]
+    assert [
+        (e["attempt"], e["pool"], e.get("shortfall_from")) for e in journal[slot - 1 : slot + 3]
+    ] == [
+        (1, empty, None),
+        (2, other, empty),
+        (3, other, empty),
+        (1, other, None),
+    ]
+    assert journal[slot + 3]["shortfall_from"] == empty
+    resumed: list[Record] = []
+    assert (
+        sample.draw("seed", plan, Short(), write, resumed.append, restored=journal[:slot]) == tasks
+    )
+    assert resumed == journal[slot:]
+
+
+def test_full_r4_catalogue_failure_pauses_without_rejecting_or_switching() -> None:
+    class Timeout(Tables):
+        def stream(self, family: str, rng: random.Random) -> Iterator[Candidate]:
+            if family == "xlsx":
+                yield from islice(super().stream(family, rng), 10)
+                raise Reject("transfer failed while online (curl exit 28)")
+            yield from super().stream(family, rng)
+
+    plan = {"R4": B3["R4"]}
+    prior: list[Record] = []
+    tasks = sample.draw("seed", plan, Tables(), write, prior.append)
+    cut = next(i for i, e in enumerate(prior) if e["ordinal"] == 18)
+    # The old sampler logged a rejection on the first attempt at slot 18.
+    old = [
+        *prior[:cut],
+        {
+            "row": "R4",
+            "ordinal": 18,
+            "attempt": 1,
+            "pool": "xlsx",
+            "decision": "rejected",
+            "reason": "transfer failed while online (curl exit 28)",
+        },
+    ]
+    more: list[Record] = []
+    for prefix in (prior[:cut], old):
+        with pytest.raises(PoolError, match="catalogue"):
+            sample.draw("seed", plan, Timeout(), write, more.append, restored=prefix)
+        assert not more
+    resumed = sample.draw("seed", plan, Tables(), write, more.append, restored=old)
+    assert resumed[:17] == tasks[:17] and len(resumed) == 30
+    assert (more[0]["ordinal"], more[0]["attempt"], more[0]["pool"]) == (18, 2, "xlsx")
 
 
 def test_an_r6_task_is_a_code_task() -> None:

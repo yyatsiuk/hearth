@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from evals.capability import video_b3
 from evals.capability.authors import prepare as write_task
 from evals.capability.capture_bench import capture_page
 from evals.capability.capture_manual import UNAVAILABLE
-from evals.capability.design_b3 import B3, B3_FIRST, B3_PILOT, B3_PILOT_SEED, tier_for
+from evals.capability.design_b3 import B3, B3_FIRST, B3_PILOT, B3_PILOT_SEED, R8_RESERVE, tier_for
 from evals.capability.draw_pauses import B3_PAUSES, B3_SPAN, DownloadPauses
 from evals.capability.find_b3 import bind_name, document_name, name_is_unique
 from evals.capability.network import DownloadFailed, PoolError, Reject
@@ -201,6 +202,12 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     only a row draws exactly as before strata existed.
     """
     streams: dict[tuple[str, str], Iterator[Candidate]] = {}
+
+    def stream(name: str, family: str) -> Iterator[Candidate]:
+        if (name, family) not in streams:
+            streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
+        return streams[name, family]
+
     history = iter(restored or [])
     seen: set[bytes] = set()
     hosts: set[str | None] = set()
@@ -208,6 +215,8 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
     result = []
     for name, families in plan.items():
         row, tier = stratum(name)
+        full_r4 = row == "R4" and families == B3["R4"]
+        full_r8 = row == "R8" and families == B3["R8"]
         first = taken[row] + 1
         taken[row] += len(families)
         for n, primary in enumerate(families, first):
@@ -219,23 +228,39 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
             queue = iter([primary, *fallback])
             family = next(queue)
             cap = _attempt_cap(row)
-            # Only the full R4 draw can replace a CSV after 200 rejections (PROTOCOL-3).
-            # Keep numbering within the slot so the old journal replays up to the switch.
-            csv_slot = row == "R4" and families == B3["R4"] and primary == "csv"
+            csv_slot = full_r4 and primary == "csv"
             limit = 2 * cap if csv_slot else cap
-            for attempt in range(1, limit + 1):
-                event: Data = {"row": row, "ordinal": n, "attempt": attempt}
-                if attempt > cap:
+            attempt = 0
+            # Full R8 stops at the end of its two finite lists, even across slot boundaries.
+            while full_r8 or attempt < limit:
+                attempt += 1
+                if csv_slot and attempt == cap + 1:
                     family = "xlsx"
-                    event["shortfall_from"] = primary
-                event["pool"] = family
+                event: Data = {"row": row, "ordinal": n, "attempt": attempt, "pool": family}
                 if tier:
                     event["tier"] = tier
-                if (name, family) not in streams:
-                    streams[name, family] = source.stream(family, _rng(seed, name, family, "pool"))
+                pool = stream(name, family)
                 try:
-                    candidate = next(streams[name, family], None)
+                    candidate = next(pool, None)
+                    if candidate is None and full_r4:
+                        # No file, no attempt. Allow up to 200 from the surviving order
+                        # without going past the existing 400-attempt ceiling (PROTOCOL-3).
+                        family = "csv" if family == "xlsx" else "xlsx"
+                        event["pool"] = family
+                        limit = min(attempt - 1 + cap, 2 * cap)
+                        candidate = next(stream(name, family), None)
+                    elif candidate is None and full_r8 and family == primary:
+                        # Switching lists consumes no attempt. Replay sees the actual family.
+                        family = R8_RESERVE
+                        event["pool"] = family
+                        candidate = next(stream(name, family), None)
                 except Reject as cause:
+                    if full_r4:
+                        # A failed CKAN lookup closes the generator before yielding a file.
+                        # Logging a rejection here also duplicates the attempt on replay.
+                        raise PoolError(
+                            f"R4 {family} catalogue failed: {cause}; retry with the same seed"
+                        ) from cause
                     # A refusal while the stream is still producing candidates is that
                     # candidate's rejection. It must not abort the draw.
                     log(event | {"decision": "rejected", "reason": str(cause)})
@@ -247,6 +272,8 @@ def draw(  # noqa: PLR0912, PLR0913, PLR0915
                         raise PoolError(f"{row} {primary} exhausted before task {n}")
                     family = replacement
                     continue
+                if full_r4 and family != primary:
+                    event["shortfall_from"] = primary
                 prior = next(history, None)
                 if prior is not None:
                     if prior.get("tier") != tier or any(
@@ -399,6 +426,7 @@ def _open_source(args: argparse.Namespace, private: Path, instant: datetime) -> 
     source = LiveSource.open(
         private, instant, private_evals=args.private_evals, no_manual=args.no_manual
     )
+    source.r8_duration_first = args.design == "b3" and args.seed != B3_PILOT_SEED
     if args.design in {"b3", "b3-first"}:
         # Shop and refusing pages are read from the capbench window, not from the driven browser.
         source.page_view = capture_page
@@ -521,6 +549,8 @@ def _publish(
     }
     if args.no_manual or unavailable:
         summary["manual_unavailable_by_row"] = {name: unavailable[name] for name in plan}
+    if plan.get("R8") == B3["R8"]:
+        summary["r8_by_pool"] = video_b3.counts(entries)
     report = getattr(source, "shop_report", None)
     if report:
         summary["shop_strata"] = dict(report)

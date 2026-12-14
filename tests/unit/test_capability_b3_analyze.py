@@ -71,6 +71,32 @@ def test_grades_alone_require_explicit_partial_mode(
     assert "--partial" in capsys.readouterr().err
 
 
+def test_r8_scores_preserve_the_original_list_and_count_the_reserve_separately() -> None:
+    draw = [
+        {"row": "R8", "ordinal": 1, "pool": "video-long", "decision": "kept"},
+        {"row": "R8", "ordinal": 2, "pool": "video-long", "decision": "rejected"},
+        {"row": "R8", "ordinal": 2, "pool": "video-long-reserve", "decision": "kept"},
+    ]
+    grades = [
+        grade("R8-01", "cc_default", "WRONG"),
+        grade("R8-01", "cc_hearth3", "CORRECT"),
+        grade("R8-02", "cc_default", "CORRECT"),
+        grade("R8-02", "cc_hearth3", "WRONG"),
+    ]
+    lines = b3_analyze.analyze(grades, draw=draw).splitlines()
+    assert [
+        s.split()
+        for s in lines
+        if s.startswith("R8") and not s.startswith("R8-") and "\tcc_hearth3\t" in s
+    ] == [
+        ["R8", "cc_hearth3", "cc_default", "2", "1", "1", "1", "1"],
+        ["R8/video-long", "cc_hearth3", "cc_default", "1", "1", "0", "1", "0"],
+        ["R8/video-long-reserve", "cc_hearth3", "cc_default", "1", "0", "1", "0", "1"],
+    ]
+    with pytest.raises(ValueError, match="R8"):
+        b3_analyze.analyze(grades, draw=draw[:-1])
+
+
 def test_analyzer_does_not_score_duplicates_or_pending_decisions() -> None:
     item = grade("R8-01", "cc_default", "CORRECT")
     with pytest.raises(ValueError, match="duplicate"):

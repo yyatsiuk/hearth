@@ -20,7 +20,9 @@ check both passes for exactly one valid run per scheduled task and arm. By defau
 the manifest also requires final grades. If any outcome is pending, `grade` saves the
 grades and blind queue and exits 1. Adjudicate that queue before the final check.
 Add `--partial` to the analyzer for a preview or
-`--exclude-flagged-crawl4ai` for the recount without flagged Crawl4AI runs.
+`--exclude-flagged-crawl4ai` for the recount without flagged Crawl4AI runs. For the full R8
+report, add `--draw draw.jsonl` with the matching public R8 draw log; the report keeps the
+combined R8 row and gives separate scores for the original and reserve lists.
 
 The manifest rejects runs that share a transcript and checks each grade against the
 SHA-256 of the entire runs file. Regenerate grades after changing that file or when

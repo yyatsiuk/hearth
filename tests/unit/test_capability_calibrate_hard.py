@@ -65,7 +65,9 @@ def private_folder(root: Path) -> None:
     for fmt, body in (("xlsx", xlsx.getvalue()), ("csv", rows.encode())):
         write(root / "http" / key(URLS[fmt]), body)
         write(root / "http" / f"{key(URLS[fmt])}.json", b'[200, {}, "2030-01-01T00:00:00"]')
-    for n, (video, seconds) in enumerate((("vid-a", 3_700), ("vid-a", 3_700), ("vid-b", 600))):
+    for n, (video, seconds) in enumerate(
+        (("vid-a", 3_700), ("vid-b", 2400), ("vid-c", 3600), ("vid-c", 3600))
+    ):
         reply = {"videoDetails": {"videoId": f"{SECRET}{video}", "lengthSeconds": str(seconds)}}
         write(root / "player" / f"reply{n}", json.dumps(reply).encode())
         write(root / "player" / f"reply{n}.json", b"[200, {}]")
@@ -105,7 +107,8 @@ def test_calibration_reports_numbers_only(
     assert data["xlsx_later_visible_sheets"]["max"] == 1
     assert data["csv_data_rows"]["max"] == 5_200 and data["csv_data_rows"]["at_least"]["5001"] == 1
     video = report["video"]
-    assert video["seconds"]["n"] == 2 and video["very_hard_range"] == 1
+    assert video["seconds"]["n"] == 3 and video["very_hard_range"] == 1
+    assert video["r8_added"] == 1
     if importlib.util.find_spec("pdfplumber") is None:
         assert report["pdf"] == {"unavailable": "pdfplumber is not installed"}
     else:
