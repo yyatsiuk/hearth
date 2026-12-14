@@ -8,7 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## 0.1.0 - Unreleased
 
 First version. hearth is alpha: the CLI, the MCP tools and `config.toml` may change in a
-minor release ([what stays compatible](README.md#compatibility)).
+minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 

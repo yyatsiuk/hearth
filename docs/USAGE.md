@@ -92,6 +92,12 @@ tool_timeout_sec = 150
 measurement, taken before `unlock` added 516 characters of definition to each set but `small`. `[mcp] tools` in `config.toml` selects a set for every registration
 without `--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
 
+## Compatibility
+
+macOS supports the full reader. CI runs on macOS with Python 3.13. Python 3.12 is also supported. Debian can run the reader with headless Chromium. Scanned-PDF OCR, hidden-window Chrome and interactive unlock require macOS. Windows is unsupported. [Debian setup and limits](#linux-setup)
+
+During the 0.x series, a minor release may change a CLI command or flag, an MCP tool or argument, or a configuration key. Patch releases preserve these interfaces. The daemon protocol, cache format and Python modules are internal. [Changelog](../CHANGELOG.md)
+
 ## Linux setup
 
 On minimal Debian 13, install Git, uv and these system packages. Run Playwright from
