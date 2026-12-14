@@ -42,11 +42,11 @@ DOT = "\u00b7"  # a middle dot between the three medians
 
 
 def per_question_text(stats: dict[str, Any]) -> str:
-    """Median time, median context and mean cost per question, as under each chart bar."""
+    """Median time, context and cost per question, as under each chart bar."""
     parts = (
         seconds(stats["seconds"]),
         f"{tokens(stats['context_tokens'])} tokens in context",
-        money(stats["cost_usd_mean"]),
+        money(stats["cost_usd"]),
     )
     return f" {DOT} ".join(parts) + " per question"
 

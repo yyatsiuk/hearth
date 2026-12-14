@@ -139,7 +139,7 @@ def headline(summary: dict[str, Any], theme: Theme) -> str:
     quarter = total // 4
     ticks = [(i / 4, f"{i * quarter}") for i in range(5)]
     items.extend(axis(theme, y + 4, INSET, span, ticks))
-    title = f"Correct answers out of {total}, with median time, median context and mean cost"
+    title = f"Correct answers out of {total}, with median time, context and cost per question"
     return document(title, ". ".join(desc) + ".", int(y + 32), theme.ink, items)
 
 

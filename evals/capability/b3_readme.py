@@ -1,7 +1,7 @@
 """The README's benchmark 3 block, in plain words, built only from b3-summary.json.
 
 Every sentence is chosen from the verdicts and the numbers, so it stays true if the data change:
-"cheaper" only when the mean costs are lower, "matched" only when no difference was measured.
+"cheaper" only when the median costs are lower, "matched" only when no difference was measured.
 p-values stay in docs/BENCHMARKS.md.
 """
 
@@ -22,9 +22,9 @@ HOW_TO_READ = (
     " WebSearch and the shell), alone or with hearth added. The bottom group turns those tools"
     " off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an"
     " opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed"
-    " out in this test). Under each bar: time is the typical (median) seconds a question took;"
-    " context is how many tokens the model was holding when it answered (median); cost is the"
-    " average spend per question at API prices."
+    " out in this test). Under each bar, time, context and cost are each the typical (median)"
+    " value per question: the seconds it took, how many tokens the model was holding when it"
+    " answered, and the spend at API prices."
 )
 
 
@@ -52,8 +52,8 @@ def own_tools_bullet(summary: dict[str, Any]) -> str:
         frozenset({"none"}): "Adding hearth made no measurable difference to correct answers",
         frozenset({"behind"}): "Adding hearth made Claude Code right less often",
     }.get(frozenset(results), "Adding hearth changed how often Claude Code was right")
-    alone_cost = _stat(summary, BASELINE, "cost_usd_mean")
-    costs = [_stat(summary, a, "cost_usd_mean") for a, _ in pairs]
+    alone_cost = _stat(summary, BASELINE, "cost_usd")
+    costs = [_stat(summary, a, "cost_usd") for a, _ in pairs]
     if alone_cost is not None and all(c is not None and c < alone_cost for c in costs):
         lead += " and cheaper to run"
     elif alone_cost is not None and all(c is not None and c > alone_cost for c in costs):
@@ -68,11 +68,17 @@ def own_tools_bullet(summary: dict[str, Any]) -> str:
         parts.append(part)
     alone = pairs[0][1]["right_correct"]
     # No token claim here: Claude Code's own instructions dominate the context of all three.
-    spent = " and ".join(b3_words.money(c) for c in costs)
+    spent = " and ".join(dict.fromkeys(b3_words.money(c) for c in costs))
+    totals = " / ".join(_total(summary, a) for a, _ in pairs)
     return (
-        f"**{lead}:** {alone} → " + " and ".join(parts) + f", costing {spent} per question on"
-        f" average instead of {b3_words.money(alone_cost)}."
+        f"**{lead}:** {alone} → " + " and ".join(parts) + f", costing {spent} per question"
+        f" instead of {b3_words.money(alone_cost)}, and {totals} instead of"
+        f" {_total(summary, BASELINE)} for all {summary['tasks']} questions."
     )
+
+
+def _total(summary: dict[str, Any], arm: str) -> str:
+    return f"${_stat(summary, arm, 'cost_usd_total') or 0:.2f}"
 
 
 def gains_bullet(summary: dict[str, Any]) -> str:
@@ -94,9 +100,13 @@ def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
     def both(key: str, show: Any) -> str:
         return f"{show(_stat(summary, left, key))} against {show(_stat(summary, right, key))}"
 
-    cost = both("cost_usd_mean", b3_words.money)
+    cost = both("cost_usd", b3_words.money)
     context = both("context_tokens", b3_words.tokens)
-    return f"while costing {cost} per question on average and holding {context} tokens of context"
+    totals = f"{_total(summary, left)} against {_total(summary, right)}"
+    return (
+        f"while a typical question cost {cost} and held {context} tokens of context; all"
+        f" {summary['tasks']} questions cost {totals}"
+    )
 
 
 def readers_bullet(summary: dict[str, Any]) -> str:

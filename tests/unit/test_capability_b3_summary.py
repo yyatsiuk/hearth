@@ -302,8 +302,9 @@ def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_value
         in readme
     )
     assert "It showed no measurable difference from Tavily (20)" in readme
-    assert "while costing $1.000 against $1.000 per question on average" in readme
-    assert "holding 0k against 0k tokens of context" in readme
+    assert "while a typical question cost $1.000 against $1.000 and held 0k against 0k" in readme
+    assert "all 360 questions cost $360.00 against $360.00" in readme
+    assert "and $360.00 / $360.00 instead of $360.00 for all 360 questions" in readme
     assert "p =" not in readme and "p <" not in readme  # p-values stay in BENCHMARKS
     assert "as installed" not in readme
     assert "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14" in readme
@@ -342,8 +343,12 @@ def test_per_question_medians_cover_every_run_and_count_runs_without_tokens() ->
     assert stats["cost_usd_mean"] == pytest.approx(718.0 / 359)  # the mean counts it
 
 
-def test_every_headline_chart_row_carries_its_time_context_and_mean_cost_line() -> None:
+def test_every_headline_chart_row_carries_its_time_context_and_median_cost_line() -> None:
     summary = _every_setup({"R1-01"})
+    # One expensive question moves the mean, not the median shown under the bar.
+    arm = summary["arms"]["cc_hearth3"]["per_question"]
+    assert arm["cost_usd"] == 1.0
+    assert "$1.000 per question" in b3_words.per_question_text({**arm, "cost_usd_mean": 9.0})
     chart = b3_chart.headline(summary, b3_chart.THEMES["light"])
     measured = [a for a, v in summary["arms"].items() if v["status"] == "measured"]
     assert len(measured) == 10
