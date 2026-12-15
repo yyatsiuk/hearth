@@ -27,7 +27,8 @@ from evals.capability.b3_words import (
 
 INSTALLED = "cc_hearth_installed"
 DARK = THEMES["dark"]
-PANEL, EDGE, LINK = "#161b22", "#30363d", "#4493f8"
+EN_DASH = "\u2013"  # a range, as in 186\u2013252
+PANEL, EDGE, LINK, TRACK = "#161b22", "#30363d", "#4493f8", "#272e38"
 
 
 class Bar(NamedTuple):
@@ -35,6 +36,10 @@ class Bar(NamedTuple):
     value: float
     printed: str
     colour: str
+    start: float = 0.0  # above 0, a range from start to value
+
+
+WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
 
 class Tile(NamedTuple):
@@ -92,7 +97,8 @@ def cost_tile(summary: dict[str, Any]) -> Tile | None:
     return Tile(title, money(added), bars, max(alone, added), "typical cost per question")
 
 
-def _rivals(summary: dict[str, Any]) -> list[str]:
+def rivals(summary: dict[str, Any]) -> list[str]:
+    """The similar tools shown beside hearth, each Claude Code's only web tool."""
     done = measured(summary)
     playwright = shown_playwright(summary)
     return [
@@ -103,30 +109,37 @@ def _rivals(summary: dict[str, Any]) -> list[str]:
 
 
 def reader_tile(summary: dict[str, Any]) -> Tile | None:
-    rivals = _rivals(summary)
-    pairs = [comparison(summary, HEARTH_PUBLIC, arm) for arm in rivals]
-    if not rivals or HEARTH_PUBLIC not in measured(summary) or None in pairs:
+    """hearth as Claude Code's only web tool, beside the range of the similar tools.
+
+    Not a contest: the title says hearth holds its own only while no tool is clearly ahead.
+    """
+    others = rivals(summary)
+    pairs = [comparison(summary, HEARTH_PUBLIC, arm) for arm in others]
+    if not others or HEARTH_PUBLIC not in measured(summary) or None in pairs:
         return None
-    best = max(rivals, key=lambda arm: int(shown(summary, arm)["correct"]))
-    hearth, other = shown(summary, HEARTH_PUBLIC)["correct"], shown(summary, best)["correct"]
-    ahead = all(pair is not None and verdict(pair) == "ahead" for pair in pairs)
-    count = len(rivals)
-    title = (
-        f"Ahead of {count} other web tool{'s' * (count > 1)}" if ahead else "As the only web tool"
+    hearth = shown(summary, HEARTH_PUBLIC)["correct"]
+    scores = sorted(int(shown(summary, arm)["correct"]) for arm in others)
+    behind = any(pair is not None and verdict(pair) == "behind" for pair in pairs)
+    title = "As the only web tool" if behind else "Holds its own"
+    count = len(others)
+    low, high = scores[0], scores[-1]
+    field = Bar(
+        f"{count} similar tool{'s' * (count > 1)}",
+        high,
+        f"{low}{EN_DASH}{high}" if low != high else str(high),
+        DARK.other,
+        start=low if low != high else 0.0,
     )
-    bars = (
-        Bar(setup_name(HEARTH_PUBLIC), hearth, str(hearth), DARK.hearth),
-        Bar(f"{setup_name(best)}, next best", other, str(other), DARK.other),
-    )
+    bars = (Bar(setup_name(HEARTH_PUBLIC), hearth, str(hearth), DARK.hearth), field)
     caption = f"correct out of {summary['tasks']}, each tool alone"
     return Tile(title, str(hearth), bars, summary["tasks"], caption)
 
 
-def footer(summary: dict[str, Any]) -> str:
-    """The one-tool setups' cost and context, said only where hearth is strictly lowest."""
-    arms = [HEARTH_PUBLIC, *_rivals(summary)]
+def lowest(summary: dict[str, Any]) -> list[str]:
+    """What hearth, used on its own, is strictly lowest on among the one-tool setups."""
+    arms = [HEARTH_PUBLIC, *rivals(summary)]
     if len(arms) < 2 or HEARTH_PUBLIC not in measured(summary):
-        return ""
+        return []
     claims = []
     for key, words, show in (
         ("cost_usd", "the lowest typical cost", money),
@@ -138,11 +151,22 @@ def footer(summary: dict[str, Any]) -> str:
         if mine is not None and None not in others and all(mine < v for v in others):
             unit = " tokens" if key == "context_tokens" else ""
             claims.append(f"{words} ({show(mine)}{unit})")
+    return claims
+
+
+def tools_tested(summary: dict[str, Any]) -> str:
+    count = 1 + len(rivals(summary))
+    return WORDS.get(count, str(count))
+
+
+def footer(summary: dict[str, Any]) -> str:
+    """The one-tool setups' cost and context, said only where hearth is strictly lowest."""
+    claims = lowest(summary)
     if not claims:
         return ""
     return (
-        f"As the only web tool, hearth also had {' and '.join(claims)} of the {len(arms)}"
-        " tools tested."
+        f"Used on its own, hearth also had {' and '.join(claims)} of the"
+        f" {tools_tested(summary)} web tools tested."
     )
 
 
@@ -176,8 +200,10 @@ def draw_tile(tile: Tile, x: float, y: float, width: float, lay: Layout) -> list
                 text_anchor="end",
             )
         )
-        share = item.value / tile.scale if tile.scale else 0.0
-        items.append(bar(x, label_y + 6, width * share, 8, item.colour))
+        left = width * item.start / tile.scale if tile.scale else 0.0
+        right = width * item.value / tile.scale if tile.scale else 0.0
+        items.append(bar(x, label_y + 6, width, 8, TRACK))  # the scale, so a range reads as one
+        items.append(bar(x + left, label_y + 6, right - left, 8, item.colour))
         label_y += 32
     items.append(text(x, label_y + 4, tile.caption, size=lay.small, fill=DARK.muted))
     return items
@@ -211,14 +237,11 @@ def card(summary: dict[str, Any], lay: Layout) -> str:
     pad, gap = (28, 40) if lay.columns > 1 else (20, 30)
     head = f"{summary['tasks']} hard web questions"
     sub = "the same Claude Code in every setup"
-    items = [text(lay.width - pad, 36, "Benchmark ↓", size=14, fill=LINK, text_anchor="end")]
-    if lay.columns > 1:
-        items.append(text(pad, 36, f"{head} · {sub}", size=14, fill=DARK.muted))
-        top, step, tile_h = 66, 0.0, 166.0
-    else:
-        items.append(text(pad, 36, head, size=16, font_weight="650"))
-        items.append(text(pad, 57, sub, size=14, fill=DARK.muted))
-        top, step, tile_h = 82, 160.0, 128.0
+    wide = lay.columns > 1
+    items = [text(lay.width - pad, 42, "Benchmark ↓", size=15, fill=LINK, text_anchor="end")]
+    items.append(text(pad, 44, head, size=26 if wide else 23, font_weight="700"))
+    items.append(text(pad, 70, sub, size=16 if wide else 15, fill=DARK.muted))
+    top, step, tile_h = (104, 0.0, 166.0) if wide else (110, 160.0, 128.0)
     width = (lay.width - 2 * pad - (lay.columns - 1) * gap) / lay.columns
     for index, tile in enumerate(tiles_):
         column, row = index % lay.columns, index // lay.columns
