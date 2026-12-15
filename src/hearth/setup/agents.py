@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import sys
 import tomllib
@@ -184,12 +185,17 @@ def registered_tool_sets(root: Path, default: MCPSettings) -> list[tuple[str, st
     return result
 
 
+def describe_other_agents(emit: Callable[[str], None]) -> None:
+    """Any MCP client can run hearth, so give the command to those setup does not know."""
+    home = ["env", f"HEARTH_HOME={hearth_home()}"] if "HEARTH_HOME" in os.environ else []
+    emit("For any other agent, add a local (stdio) MCP server named hearth that runs:")
+    emit(shlex.join([*home, str(Path(sys.argv[0]).absolute()), "mcp"]))
+
+
 def offer_registration(
     root: Path, emit: Callable[[str], None], answer: Callable[[str], str] | None
 ) -> None:
     found = [agent for agent in _clients(root) if agent.detected]
-    if not found:
-        emit("Agent connection is optional. Configure your MCP client to run hearth mcp.")
     for agent in found:
         try:
             _save_registration(ConfigFile.read(agent.path), agent, emit, answer)
@@ -197,3 +203,4 @@ def offer_registration(
             return
         except (OSError, ValueError) as exc:
             emit(f"{agent.name} registration skipped. {exc}")
+    describe_other_agents(emit)

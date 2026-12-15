@@ -4,7 +4,7 @@
 
 <h1 align="center">hearth</h1>
 
-<p align="center">A local web reader and search tool for coding and research agents.</p>
+<p align="center">A local web reader and search tool for any AI agent.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a>
@@ -18,7 +18,9 @@
   <a href="#what-your-agent-gets">What your agent gets</a>&ensp;<a href="#benchmark">Benchmark</a>&ensp;<a href="#quick-start">Quick&nbsp;start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&ensp;<a href="docs/README.md">Docs</a>
 </p>
 
-Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources. It runs on your Mac as one MCP server for every agent, with no API key.
+Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources. It runs on your Mac, with no API key.
+
+**Works with any agent that supports MCP**, the standard way to give an agent tools: Claude Code, Codex, Cursor, Claude Desktop, Antigravity, Grok Build or one you built yourself.
 
 <p align="center"><picture>
   <source media="(max-width: 600px)" srcset="assets/demo-raft-narrow.svg">
@@ -35,15 +37,17 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 
 ## What your agent gets
 
-- 📄 **The page itself, not a summary.** Claude Code's WebFetch hands the model a smaller model's answer about the first 100,000 characters of a page ([docs](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior)). hearth returns the source: headings, tables, code and exact quotes.
+- 🤝 **One server for every agent.** All your agents share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
+- 📄 **The page itself, not a summary.** hearth returns the source: headings, tables, code and exact quotes. Built-in tools can give less: Claude Code's WebFetch, for example, hands the model a smaller model's answer about the first 100,000 characters of a page ([docs](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior)).
 - 🌐 **Pages that need a browser.** Pages built by JavaScript are read in Chrome.
 - 📚 **Files, not only web pages.** PDFs (scans by OCR on macOS), Word, PowerPoint, Excel and CSV, arXiv papers with math, and the captions of long videos.
 - 🔎 **Long pages in full.** Read on with an offset, or pass a `query` and get only the passages, rows or fields that match.
 - 🆕 **What changed since your model was trained.** Release notes of any PyPI, npm or GitHub project since a date.
 - 🔓 **Pages behind a check, with you.** When a site shows a check a person can pass, hearth opens it in Chrome and notifies you. Once you pass it, later reads of that site work.
-- 🤝 **One server for every agent.** Claude Code, Codex, Cursor, Claude Desktop, Antigravity or your own agent share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
 
 ## Benchmark
+
+We ran this benchmark in Claude Code. hearth is the same MCP server in every agent.
 
 <!-- b3-readme:start -->
 We gave Claude Code 360 questions whose answers web tools often miss, and graded every answer. Every setup is the same Claude Code (Claude Sonnet 5.5, at most 5 minutes and 25 turns a question); only its web tools change.
@@ -83,7 +87,9 @@ hearth setup                        # connect your agents; start local search if
 hearth scrape https://example.org   # try a read
 ```
 
-`hearth setup` writes the entries you approve for Claude Code, Codex, Cursor, Claude Desktop and Antigravity. Any other MCP client runs hearth over stdio; set `command` to the output of `command -v hearth`:
+If your shell can't find `hearth`, run `uv tool update-shell` and open a new terminal.
+
+`hearth setup` finds Claude Code, Codex, Cursor, Claude Desktop and Antigravity, and adds hearth to the ones you approve. For any other agent, it prints the command to add as a local (stdio) MCP server. Many agents take it in this form:
 
 ```json
 {
@@ -93,7 +99,9 @@ hearth scrape https://example.org   # try a read
 }
 ```
 
-[Install, Linux and updates](docs/USAGE.md#install-and-update) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+Open a new agent session and ask it to read a page with hearth.
+
+[Install, update and uninstall](docs/USAGE.md#install-and-update) · [Linux](docs/USAGE.md#linux-setup) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 ## Tools
 

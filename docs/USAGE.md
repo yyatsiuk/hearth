@@ -12,8 +12,8 @@ uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk
 uv tool upgrade --compile-bytecode hearth-reader && hearth setup   # later, to apply an update
 ```
 
-uv installs the requested Python if needed. Put uv's tool directory on your `PATH` so
-your shell can find `hearth`. After a package-only upgrade, run `hearth doctor` to see
+uv installs the requested Python if needed. If your shell cannot find `hearth`, run
+`uv tool update-shell`, open a new terminal and run `hearth setup`. After a package-only upgrade, run `hearth doctor` to see
 whether `hearth setup` is needed to refresh search settings.
 
 Setup checks the reader, starts search if Docker is available, and offers to register
@@ -46,6 +46,19 @@ If Hearth stays unavailable, reconnect it (in Claude Code, open `/mcp`, choose *
 then **Reconnect**) or start a new session. If the MCP SDK’s stdin helpers have changed,
 Hearth uses the standard transport and asks you to reconnect or start a new session.
 
+### Uninstall
+
+Remove the `hearth` entry from each agent's configuration, then stop the daemon and the
+search container. `docker compose ls` shows the project name to use for `PROJECT`; skip that
+line if you never ran local search.
+
+```bash
+hearth daemon stop
+docker compose -p PROJECT down --volumes
+uv tool uninstall hearth-reader
+rm -r ~/.hearth    # settings, cache, saved site passes and the docs library
+```
+
 ## Connect an agent
 
 `hearth setup` and `hearth setup --register` find Claude Code, Codex, Cursor, Claude Desktop
@@ -54,8 +67,9 @@ when you answer yes. Existing entries are left in place. `hearth setup --dry-run
 manual registration commands instead. `hearth doctor` shows the tool set of each user-level
 registration.
 
-To register by hand, give the client the absolute path of the installed entry point
-(`command -v hearth` prints it). The server then keeps your project as its working
+Any other agent that supports MCP can run hearth too. Setup ends by printing the command to
+add as a local (stdio) server; it is the absolute path of the installed entry point
+(`command -v hearth` prints it) followed by `mcp`. The server then keeps your project as its working
 directory, which is where `save_to` may write.
 
 **Codex** (`~/.codex/config.toml`)

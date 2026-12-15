@@ -11,10 +11,9 @@ from pathlib import Path
 
 import httpx
 
-from hearth import registry
 from hearth.config import Settings, hearth_home
 from hearth.daemon.lifecycle import stop_daemon
-from hearth.setup.agents import offer_registration
+from hearth.setup.agents import describe_other_agents, offer_registration
 from hearth.setup.doctor import diagnose, render_doctor
 from hearth.setup.files import (
     SearchPlan,
@@ -38,12 +37,12 @@ def _registration(emit: Callable[[str], None]) -> None:
     command = ["--", str(Path(sys.argv[0]).absolute()), "mcp"]
     env = ["--env", f"HEARTH_HOME={hearth_home()}"] if "HEARTH_HOME" in os.environ else []
     emit(
-        "Run the line for your agent. It lists the mcp.tools set (core, 5 tools, unless "
-        "config.toml pins another); append --tools all for all "
-        + ("15 tools, offers included." if registry.present() else "14 tools.")
+        "Run the line for your agent. It lists the core tools unless mcp.tools in config.toml "
+        "names another set; append --tools all for every tool."
     )
     emit(shlex.join(["claude", "mcp", "add", "--scope", "user", "hearth", *env, *command]))
     emit(shlex.join(["codex", "mcp", "add", "hearth", *env, *command]))
+    describe_other_agents(emit)
 
 
 def _plan() -> SearchPlan:

@@ -7,7 +7,6 @@ from typing import Annotated, Literal, cast
 
 import typer
 
-from hearth import registry
 from hearth.cli.common import _guard, app, cache_app, daemon_app, recovery_app
 from hearth.tools.sets import ToolSet
 from hearth.unlock.cli import register as register_unlock
@@ -17,13 +16,7 @@ from hearth.unlock.cli import register as register_unlock
 def mcp(
     tools: Annotated[
         ToolSet | None,
-        typer.Option(
-            help=(
-                "core (5 tools), small (4), research (6), or "
-                + ("all (15, with offers)" if registry.present() else "all (14)")
-                + ". Default: mcp.tools (core)."
-            )
-        ),
+        typer.Option(help="core, small, research, or all (every tool). Default: mcp.tools (core)."),
     ] = None,
 ) -> None:
     """Run the stdio MCP server."""

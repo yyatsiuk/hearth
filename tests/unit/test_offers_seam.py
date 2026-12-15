@@ -118,7 +118,7 @@ def test_without_the_offer_kinds_the_command_line_has_no_offers(absent: dict[str
     assert "offers" not in absent["help"]
     code, output = absent["offers_command"]
     assert code == 2 and "No such command 'offers'" in output
-    assert "all (14)" in absent["mcp_help"] and "offers" not in absent["mcp_help"]
+    assert "--tools" in absent["mcp_help"] and "offers" not in absent["mcp_help"]
 
 
 def test_without_the_offer_kinds_an_offers_call_gets_one_sentence(absent: dict[str, Any]) -> None:

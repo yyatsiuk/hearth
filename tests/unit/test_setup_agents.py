@@ -103,3 +103,22 @@ def test_antigravity_is_offered_an_entry_that_shows_the_page_reader(
     assert entry["tools"] == {"scrape": {"eager": True}}
     described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
     assert described == [("Antigravity", "core")]
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_setup_gives_any_other_agent_the_command_to_run(
+    known: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    monkeypatch.setattr(setup_agents.Agent, "detected", property(lambda agent: agent.path.exists()))
+    monkeypatch.delenv("HEARTH_HOME", raising=False)
+    monkeypatch.setattr("sys.argv", ["/a person/bin/hearth"])
+    if known:
+        cursor = tmp_path / ".cursor/mcp.json"
+        cursor.parent.mkdir()
+        cursor.write_text("{}")
+    lines: list[str] = []
+    setup_agents.offer_registration(tmp_path, lines.append, lambda _: "")
+    assert lines[-1] == "'/a person/bin/hearth' mcp"
+    assert "any other agent" in lines[-2].lower()
