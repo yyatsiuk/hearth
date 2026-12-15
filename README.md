@@ -129,11 +129,12 @@ Releases since 2026-10-01: 57 · with GitHub release notes: 57 · notes shown he
 
 ## How it works
 
-<p align="center">
-  <img src="assets/architecture.svg" width="880" alt="The CLI and agent sessions share one local daemon over a Unix socket. It manages site access, pacing, readers, Chrome, the SQLite cache and SearXNG.">
-</p>
+<p align="center"><picture>
+  <source media="(max-width: 600px)" srcset="assets/architecture-narrow.svg">
+  <img src="assets/architecture.svg" width="880" alt="How hearth answers an agent. A question goes to four search engines, which are merged into one ranking; a link goes straight in. 1, the cache, site rules and one pace per site. 2, the reader that fits: site API, file reader, video captions, plain HTTP or hidden Chrome. 3, a check that the page was really read, with other ways to try if it was not. 4, keep the content. 5, fit it to the question. The agent gets text with a status, or a report of what blocked it.">
+</picture></p>
 
-The CLI and every agent session share one local daemon. It sends each URL to the reader that fits (a site's API, the file reader, plain HTTP or Chrome), keeps one cache and paces requests to each site. A login wall, bot check or rate limit comes back as a status line, not as an empty page. hearth never clicks, types, solves a CAPTCHA, logs in on its own or rotates IP addresses.
+Every agent and the command line share one local process, so they also share its cache and its pace on each site. A login wall, bot check or rate limit comes back as a status line, not as an empty page. hearth never clicks, types, solves a CAPTCHA, logs in on its own or rotates IP addresses.
 
 [Design](docs/DESIGN.md) · [Security](SECURITY.md) · [For site operators](docs/SITE_OPERATORS.md)
 

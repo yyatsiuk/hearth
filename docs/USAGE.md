@@ -142,9 +142,10 @@ Hidden-window mode, scanned-PDF OCR and the interactive unlock window require ma
 
 ## How it works
 
-<p align="center">
-  <img src="../assets/architecture.svg" width="880" alt="Agent sessions and the CLI talk to thin hearth clients; every client talks to one hearthd daemon over a Unix socket; the daemon owns host policy, pacing and the fetch ladder, and drives a hidden Chrome, a SQLite cache, a local SearXNG container and site APIs.">
-</p>
+<p align="center"><picture>
+  <source media="(max-width: 600px)" srcset="../assets/architecture-narrow.svg">
+  <img src="../assets/architecture.svg" width="880" alt="How hearth answers an agent. A question goes to four search engines, which are merged into one ranking; a link goes straight in. 1, the cache, site rules and one pace per site. 2, the reader that fits: site API, file reader, video captions, plain HTTP or hidden Chrome. 3, a check that the page was really read, with other ways to try if it was not. 4, keep the content. 5, fit it to the question. The agent gets text with a status, or a report of what blocked it.">
+</picture></p>
 
 - **One daemon for every agent session.** The MCP server and the CLI are thin clients. One
   daemon per installation and hearth home manages the browser, cache access and per-host pacing. It listens on a Unix
