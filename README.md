@@ -67,7 +67,7 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 **What it shows**
 - **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings, costing $0.043 per question instead of $0.049, and $17.94 instead of $19.99 for all 360 questions.
 - **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 27 of 60, long PDFs 21 → 28 of 30.
-- **As Claude Code's only web tool, hearth held its own:** it got 293 of 360 right, against 186 to 252 for five similar tools (Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187 and Crawl4AI 186). On this benchmark it was clearly ahead of each one. It also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.
+- **As Claude Code's only web tool, hearth held its own:** it got 293 of 360 right, against 186 to 252 for five similar tools (Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187 and Crawl4AI 186). It also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.
 - **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (5.5×), long videos (6.4×) and find, then read (2.9×), and hearth cost more on package releases (3.4×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
 
 [Full method, results for each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)

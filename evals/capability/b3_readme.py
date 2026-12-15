@@ -148,9 +148,9 @@ def readers_bullet(summary: dict[str, Any]) -> str:
     }
     if not pairs:
         return ""
-    by: dict[str, list[str]] = {"ahead": [], "none": [], "behind": []}
-    for arm, pair in pairs.items():
-        by[verdict(pair)].append(setup_name(arm))
+    # No "ahead of" claim (owner, 2026-12-14): the point is that hearth helps Claude Code, not a
+    # ranking of tools. A similar tool clearly ahead is still said, in the lead.
+    behind = [setup_name(arm) for arm, pair in pairs.items() if verdict(pair) == "behind"]
     low, high = min(scores.values()), max(scores.values())
     span = str(high) if low == high else f"{low} to {high}"
     tools = (
@@ -160,29 +160,14 @@ def readers_bullet(summary: dict[str, Any]) -> str:
     )
     named = _listing([f"{setup_name(arm)} {scores[arm]}" for arm in pairs])
     lead = (
-        f"**As Claude Code's only web tool, hearth was clearly behind {_listing(by['behind'])}:**"
-        if by["behind"]
+        f"**As Claude Code's only web tool, hearth was clearly behind {_listing(behind)}:**"
+        if behind
         else "**As Claude Code's only web tool, hearth held its own:**"
     )
     text = (
         f"{lead} it got {shown(summary, HEARTH_PUBLIC)['correct']} of {summary['tasks']} right,"
         f" against {span} for {tools} ({named})."
     )
-    if by["ahead"] and len(by["ahead"]) == len(pairs):
-        text += " On this benchmark it was clearly ahead of " + (
-            "it." if len(pairs) == 1 else "each one."
-        )
-    else:
-        parts = [
-            f"it {words} {_listing(by[key])}"
-            for key, words in (
-                ("ahead", "was clearly ahead of"),
-                ("none", "showed no measurable difference from"),
-            )
-            if by[key]
-        ]
-        if parts:
-            text += " On this benchmark " + "; ".join(parts) + "."
     claims = lowest(summary)
     if claims:
         text += (
