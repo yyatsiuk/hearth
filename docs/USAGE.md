@@ -48,9 +48,9 @@ Hearth uses the standard transport and asks you to reconnect or start a new sess
 
 ## Connect an agent
 
-`hearth setup` and `hearth setup --register` find Claude Code, Codex, Cursor and Claude
-Desktop, show the exact entry each would get and the file it goes in, and save it only when
-you answer yes. Existing entries are left in place. `hearth setup --dry-run` prints the
+`hearth setup` and `hearth setup --register` find Claude Code, Codex, Cursor, Claude Desktop
+and Antigravity, show the exact entry each would get and the file it goes in, and save it only
+when you answer yes. Existing entries are left in place. `hearth setup --dry-run` prints the
 manual registration commands instead. `hearth doctor` shows the tool set of each user-level
 registration.
 
@@ -83,6 +83,10 @@ tool_timeout_sec = 150
 ```
 
 **Claude Code** (`~/.claude.json`) takes the same entry with `"type": "stdio"` added.
+
+**Antigravity** (`~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` in a
+workspace) takes the same entry with `"tools": {"scrape": {"eager": true}}` added. Without it
+Antigravity shows its model only the names of hearth's tools.
 
 `hearth mcp` lists the `core` set by default: `evidence`, `scrape`, `search`, `changes`,
 `batch_scrape` and `unlock`, about 2,980 input tokens a turn before `unlock` joined it.

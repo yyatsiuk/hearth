@@ -52,6 +52,7 @@ def _clients(root: Path) -> tuple[Agent, ...]:
             bundle="Claude.app",
         ),
         Agent("Codex", codex / "config.toml", "codex"),
+        Agent("Antigravity", root / ".gemini/config/mcp_config.json", "agy", "Antigravity.app"),
     )
 
 
@@ -63,6 +64,10 @@ def _entry(agent: Agent) -> dict[str, object]:
         entry["type"] = "stdio"
     if agent.name == "Codex":
         entry.update(startup_timeout_sec=15, tool_timeout_sec=150)
+    if agent.name == "Antigravity":
+        # It lists other tools to the model by name alone, without a description or the
+        # server's instructions (antigravity.google/docs/mcp, Tool loading, 2026-12-14).
+        entry["tools"] = {"scrape": {"eager": True}}
     if "HEARTH_HOME" in os.environ:
         entry["env"] = {"HEARTH_HOME": str(hearth_home())}
     return entry
@@ -72,7 +77,8 @@ def _read(config: ConfigFile, agent: Agent) -> tuple[MutableMapping[str, object]
     if agent.name == "Codex":
         return config.toml(), "mcp_servers"
     try:
-        data = json.loads(config.original) if config.original is not None else {}
+        # Antigravity creates its file empty.
+        data = json.loads(config.original) if config.original else {}
     except (UnicodeError, ValueError):
         raise ValueError(f"Fix invalid JSON in {config.path} and retry.") from None
     if not isinstance(data, dict):

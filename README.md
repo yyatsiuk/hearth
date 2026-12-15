@@ -41,7 +41,7 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 - 🔎 **Long pages in full.** Read on with an offset, or pass a `query` and get only the passages, rows or fields that match.
 - 🆕 **What changed since your model was trained.** Release notes of any PyPI, npm or GitHub project since a date.
 - 🔓 **Pages behind a check, with you.** When a site shows a check a person can pass, hearth opens it in Chrome and notifies you. Once you pass it, later reads of that site work.
-- 🤝 **One server for every agent.** Claude Code, Codex, Cursor, Claude Desktop or your own agent share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
+- 🤝 **One server for every agent.** Claude Code, Codex, Cursor, Claude Desktop, Antigravity or your own agent share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
 
 ## Benchmark
 
@@ -83,7 +83,7 @@ hearth setup                        # connect your agents; start local search if
 hearth scrape https://example.org   # try a read
 ```
 
-`hearth setup` writes the entries you approve for Claude Code, Codex, Cursor and Claude Desktop. Any other MCP client runs hearth over stdio; set `command` to the output of `command -v hearth`:
+`hearth setup` writes the entries you approve for Claude Code, Codex, Cursor, Claude Desktop and Antigravity. Any other MCP client runs hearth over stdio; set `command` to the output of `command -v hearth`:
 
 ```json
 {

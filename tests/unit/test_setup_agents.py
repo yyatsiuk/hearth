@@ -82,3 +82,24 @@ def test_agent_entries_keep_the_symlinked_home_spelling(
     for name in ("Claude Code", "Codex"):
         entry = setup_agents._entry(setup_agents.Agent(name, tmp_path / "unused"))
         assert entry["env"] == {"HEARTH_HOME": str(home)}
+
+
+def test_antigravity_is_offered_an_entry_that_shows_the_page_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    monkeypatch.setattr(setup_agents.Agent, "detected", property(lambda agent: agent.path.exists()))
+    config = tmp_path / ".gemini/config/mcp_config.json"
+    config.parent.mkdir(parents=True)
+    # Antigravity creates this file empty.
+    config.touch()
+
+    setup_agents.offer_registration(tmp_path, lambda _: None, lambda _: "y")
+
+    entry = json.loads(config.read_text())["mcpServers"]["hearth"]
+    assert entry["args"] == ["mcp"]
+    # It tells the model only the names of other tools, so scrape has to be loaded up front.
+    assert entry["tools"] == {"scrape": {"eager": True}}
+    described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
+    assert described == [("Antigravity", "core")]
