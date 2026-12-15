@@ -166,16 +166,14 @@ def test_committed_summary_matches_readme_and_charts() -> None:
 def test_a_measured_rival_gets_its_line_table_columns_and_bar() -> None:
     grades = _full("cc_default", {"R1-01"}) + _full("cc_hearth3", {"R1-01", "W1-01", "W1-02"})
     grades += _full("cc_hearth_added", {"R1-01", "R1-02"}) + _full("cc_playwright", {"W1-01"})
+    grades += _full("cc_hearth_public", {"R1-01", "W1-01", "W1-02"})
     summary = b3_summary.summarise(grades, {}, flags=set())
     details = b3_tables.results_block(summary)
     assert "**Playwright MCP: 1 of 360, hearth only, Chrome on 3**" in details
     assert "Playwright MCP;" not in details  # not listed as unmeasured
     assert "hearth only, Chrome on against Playwright MCP" in details
     readme = b3_readme.readme_block(summary)
-    assert (
-        "**As the only web tool, hearth (Chrome on) matched Playwright MCP:** 3 against 1 correct"
-        in readme
-    )
+    assert "**As the only web tool, hearth matched Playwright MCP:** 3 against 1 correct" in readme
     assert "Playwright MCP: 1 of 360 correct" in b3_chart.headline(summary, b3_chart.THEMES["dark"])
 
 
@@ -298,11 +296,9 @@ def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_value
     assert "with hearth's default settings and 20 with Chrome on" in readme
     gains = "**The largest gains, with Chrome on:** speech late in long videos 0 → 20 of 30."
     assert gains in readme
-    assert (
-        "**As the only web tool, hearth (Chrome on) matched Playwright MCP:** 20 against 20"
-        in readme
-    )
+    assert "**As the only web tool, hearth matched Playwright MCP:** 20 against 20" in readme
     assert "It showed no measurable difference from Tavily (20)" in readme
+    assert "hearth (Chrome on)" not in readme  # no Chrome profile as the only web tool
     assert "while a typical question cost $1.000 against $1.000 and held 0k against 0k" in readme
     assert "all 360 questions cost $360.00 against $360.00" in readme
     assert "and $360.00 / $360.00 instead of $360.00 for all 360 questions" in readme
@@ -354,7 +350,8 @@ def test_every_headline_chart_row_carries_its_time_context_and_median_cost_line(
     measured = [a for a, v in summary["arms"].items() if v["status"] == "measured"]
     assert len(measured) == 10
     lines = re.findall(r">([^<]* per question)</text>", chart)
-    assert len(lines) == len(measured)
+    assert len(lines) == len(measured) - 1  # every setup but hearth only, Chrome on
+    assert "hearth only, Chrome on:" not in chart
     line = r"\d+ s · \d+k tokens in context · \$\d\.\d{3} per question"
     assert all(re.fullmatch(line, x) for x in lines)
     assert "Claude Code with its own web tools" in chart and "One web tool only" in chart
@@ -388,12 +385,9 @@ def test_context_is_the_input_of_the_last_main_model_request(tmp_path: Path) -> 
 def test_a_rival_hearth_beat_says_who_was_ahead() -> None:
     hearth = {f"R1-{i:02d}" for i in range(1, 31)}
     grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
-    grades += _full("cc_hearth3", hearth) + _full("cc_wigolo", set())
+    grades += _full("cc_hearth_public", hearth) + _full("cc_wigolo", set())
     readme = b3_readme.readme_block(b3_summary.summarise(grades, {}, flags=set()))
-    assert (
-        "**As the only web tool, hearth (Chrome on) was clearly ahead of Wigolo:** 30 against 0"
-        in readme
-    )
+    assert "**As the only web tool, hearth was clearly ahead of Wigolo:** 30 against 0" in readme
     assert "clearly behind" not in readme
 
 
@@ -404,7 +398,7 @@ def test_a_row_is_named_only_when_one_typical_cost_is_at_least_twice_the_other()
 
 def _row_costs(hearth: dict[str, float], playwright: dict[str, float]) -> dict[str, Any]:
     grades = []
-    for arm, costs in (("cc_hearth3", hearth), ("cc_playwright", playwright)):
+    for arm, costs in (("cc_hearth_public", hearth), ("cc_playwright", playwright)):
         grades += [replace(g, cost_usd=costs.get(g.row, 1.0)) for g in _full(arm, {"R1-01"})]
     return b3_summary.summarise(grades, {}, flags=set())
 
@@ -412,21 +406,21 @@ def _row_costs(hearth: dict[str, float], playwright: dict[str, float]) -> dict[s
 def test_the_readers_bullet_names_a_group_that_goes_the_other_way_and_missing_costs() -> None:
     # Level overall (10 to 10), but Playwright alone right on 10 shop pages: p = 0.002 there.
     grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
-    grades += _full("cc_hearth3", {f"R1-{i:02d}" for i in range(1, 11)})
+    hearth = _full("cc_hearth_public", {f"R1-{i:02d}" for i in range(1, 11)})
+    grades += [replace(g, cost_usd=None) if g.id == "R3-01" else g for g in hearth]
     rival = _full("cc_playwright", {f"W1-{i:02d}" for i in range(1, 11)})
     grades += [replace(g, cost_usd=None) if g.id in {"R2-01", "R2-02"} else g for g in rival]
     text = b3_readme.readers_bullet(b3_summary.summarise(grades, {}, flags=set()))
-    assert "hearth (Chrome on) matched Playwright MCP:** 10 against 10 correct" in text
+    assert "hearth matched Playwright MCP:** 10 against 10 correct" in text
     assert (
         "On shop pages and pages that refuse automated readers, Playwright MCP was clearly"
-        " ahead of hearth (Chrome on): 10 against 0 of 90." in text
+        " ahead of hearth: 10 against 0 of 90." in text
     )
-    assert "(Playwright MCP's total leaves out 2 time-outs that logged no cost)" in text
     assert (
-        "On the 110 shop, refusing and unreadable pages, Playwright MCP drove the same"
-        " signed-out Chrome profile for every page" in text
+        "(the totals leave out time-outs that logged no cost: 1 for hearth only and 2 for"
+        " Playwright MCP)" in text
     )
-    assert "where Playwright MCP used its own browser, hearth (Chrome on) answered 10 and" in text
+    assert "Chrome profile" not in text
 
 
 def test_the_row_cost_sentence_follows_the_data_and_drops_empty_clauses() -> None:
@@ -515,17 +509,19 @@ def test_pass_three_grades_load_from_their_own_folders(tmp_path: Path) -> None:
 
 def test_the_readme_and_method_page_add_the_own_browser_run() -> None:
     summary = _own_browser_setups({"W1-01", "W1-02", "W1-03"})
-    assert "signed-out Chrome profile" not in b3_readme.readers_bullet(summary)
-    assert b3_readme.own_browser_bullet(summary) == (
-        "**Playwright MCP's lead on shop and refusing pages came from the Chrome profile:** on"
-        " the 110 shop, refusing and unreadable pages, it drove the same signed-out Chrome"
-        " profile as hearth's Chrome-on setting for every page, while hearth used it only as a"
-        " fallback. Run again in its own browser, its default, Playwright MCP answered 3 of the"
-        " 110 instead of 20, and 13 of 360 in all: no measurable difference from both hearth"
-        " (Chrome on, 15) and hearth with Chrome off (10)."
+    # The README shows Playwright as shipped: pass 1 on R and T, its own browser (pass 3) on W.
+    assert b3_readme.readers_bullet(summary).startswith(
+        "**As the only web tool, hearth matched Playwright MCP:** 10 against 13 correct, no"
+        " measurable difference"
     )
+    [(_, own), (_, readers)] = b3_chart.headline_groups(summary)
+    assert own == ["cc_default"]
+    assert readers == ["cc_playwright_default", "cc_hearth_public"]
+    chart = b3_chart.headline(summary, b3_chart.THEMES["dark"])
+    assert "Playwright MCP: 13 of 360 correct" in chart and "Chrome on: 15" not in chart
     readme = b3_readme.readme_block(summary)
-    assert "- **Playwright MCP's lead on shop and refusing pages" in readme
+    assert "Chrome profile" in readme  # only the pointer to the method page
+    assert "came from the Chrome profile" not in readme
     assert len(readme.splitlines()) <= 40
     line = b3_words.reader_finding(summary, "cc_playwright")
     assert line.endswith(

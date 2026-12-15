@@ -6,7 +6,9 @@ from evals.capability.b3_names import ROWS, setup_name
 
 PRIMARY = "cc_hearth_added"
 HEARTH_ONLY = "cc_hearth3"
+HEARTH_PUBLIC = "cc_hearth_public"
 BASELINE = "cc_default"
+PLAYWRIGHT, DEFAULT_PLAYWRIGHT = "cc_playwright", "cc_playwright_default"
 TOOL_WORDS = {"Bash": "shell commands", "WebFetch": "fetches", "WebSearch": "searches"}
 
 
@@ -51,8 +53,27 @@ def per_question_text(stats: dict[str, Any]) -> str:
     return f" {DOT} ".join(parts) + " per question"
 
 
+def own_browser(summary: dict[str, Any]) -> dict[str, Any] | None:
+    """PROTOCOL-3 pass 3, once all of it is graded (b3_summary.own_browser)."""
+    own = summary.get("playwright_own_browser", {})
+    return own if own.get("status") == "measured" else None
+
+
+def shown_playwright(summary: dict[str, Any]) -> str:
+    """Playwright as people get it: its own browser everywhere, once pass 3 exists."""
+    return DEFAULT_PLAYWRIGHT if own_browser(summary) else PLAYWRIGHT
+
+
+def shown(summary: dict[str, Any], arm: str) -> dict[str, Any]:
+    """A setup's counts; Playwright's default combines pass 1 on R and T with pass 3 on W."""
+    own = own_browser(summary)
+    if arm == DEFAULT_PLAYWRIGHT and own is not None:
+        return dict(own["shipped"])
+    return dict(summary["arms"][arm])
+
+
 def comparison(summary: dict[str, Any], left: str, right: str = BASELINE) -> dict[str, Any] | None:
-    for key in ("against_claude_code_alone", "against_hearth_only"):
+    for key in ("against_claude_code_alone", "against_hearth_only", "against_hearth_public"):
         for pair in summary.get(key, []):
             if pair["left"] == left and pair["right"] == right:
                 return dict(pair)

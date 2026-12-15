@@ -73,7 +73,7 @@ reported in full.
 - **Claude Code's own permission check refused 50 shell commands and 2 fetches in 52 runs of Claude Code alone.** Leaving out those 52 questions, the questions only one setup got right still split 45 to 11 for Claude Code + hearth, Chrome on (p < 0.001) and 57 to 14 for hearth only, Chrome on (p < 0.001).
 - **A second pass, run the same night, held.** On 120 questions (the first 10 of each group), hearth only, Chrome on answered 105 and Claude Code alone 82; the same questions in the first pass gave 103 and 80.
 - **With its own tools kept, Claude Code called hearth in only 134 of 360 runs.** On questions both it and Claude Code alone got right, its median run cost $0.047 against $0.049 and took 21 s against 22 s. hearth only, Chrome on cost $0.017 against $0.049 and took 14 s against 22 s, but part of that saving comes from its shorter tool list (Read plus hearth), so the like-for-like figures are the first ones.
-- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (3.6×), long videos (6.5×), find, then read (2.7×) and unreadable pages (2.1×), and hearth cost more on package releases (4.3×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
+- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (5.5×), long videos (6.4×) and find, then read (2.9×), and hearth cost more on package releases (3.4×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/benchmark3-groups-dark.svg">
@@ -220,24 +220,24 @@ The bench ran with a warm prompt cache, so the size of each tool's instructions 
 | hearth only, Chrome on / Tavily | 226 | $0.017 / $0.025 | 13 s / 12 s | 15k / 22k |
 | hearth only, Chrome on / PageSift | 180 | $0.016 / $0.039 | 13 s / 9 s | 14k / 78k |
 
-#### hearth only, Chrome on and Playwright MCP, row by row
+#### hearth only and Playwright MCP, row by row
 
-| Row | hearth only, Chrome on: median cost | Playwright MCP: median cost | Playwright MCP / hearth only, Chrome on | hearth only, Chrome on: median time | Playwright MCP: median time |
+| Row | hearth only: median cost | Playwright MCP: median cost | Playwright MCP / hearth only | hearth only: median time | Playwright MCP: median time |
 |---|---:|---:|---:|---:|---:|
-| JavaScript pages | $0.028 | $0.023 | 0.8× | 13.7 s | 10.1 s |
-| long PDFs | $0.018 | $0.059 | 3.3× | 17.6 s | 41.1 s |
-| scanned PDFs | $0.021 | $0.032 | 1.6× | 35.7 s | 13.1 s |
-| data files | $0.018 | $0.065 | 3.6× | 13.3 s | 26.1 s |
-| long articles | $0.013 | $0.013 | 1.0× | 11.1 s | 8.9 s |
-| code in docs | $0.014 | $0.014 | 1.0× | 9.3 s | 8.2 s |
-| package releases | $0.093 | $0.022 | 0.2× | 24.6 s | 12.9 s |
-| long videos | $0.014 | $0.089 | 6.5× | 9.0 s | 25.2 s |
-| find, then read | $0.030 | $0.082 | 2.7× | 20.7 s | 41.7 s |
-| shop pages | $0.012 | $0.018 | 1.6× | 18.4 s | 10.1 s |
-| refusing pages | $0.012 | $0.015 | 1.2× | 12.2 s | 10.6 s |
-| unreadable pages | $0.013 | $0.027 | 2.1× | 14.5 s | 8.8 s |
+| JavaScript pages | $0.027 | $0.023 | 0.9× | 17.3 s | 10.1 s |
+| long PDFs | $0.018 | $0.059 | 3.3× | 25.1 s | 41.1 s |
+| scanned PDFs | $0.021 | $0.032 | 1.6× | 37.5 s | 13.1 s |
+| data files | $0.012 | $0.065 | 5.5× | 14.1 s | 26.1 s |
+| long articles | $0.015 | $0.013 | 0.9× | 16.2 s | 8.9 s |
+| code in docs | $0.013 | $0.014 | 1.0× | 12.1 s | 8.2 s |
+| package releases | $0.075 | $0.022 | 0.3× | 22.9 s | 12.9 s |
+| long videos | $0.014 | $0.089 | 6.4× | 9.5 s | 25.2 s |
+| find, then read | $0.028 | $0.082 | 2.9× | 21.1 s | 41.7 s |
+| shop pages | $0.012 | $0.014 | 1.3× | 17.0 s | 7.9 s |
+| refusing pages | $0.012 | $0.015 | 1.2× | 12.5 s | 13.0 s |
+| unreadable pages | $0.012 | $0.014 | 1.1× | 14.4 s | 10.9 s |
 
-Medians over each row's pass-1 runs that logged a cost; a row is named in the finding when one setup's median is at least 2× the other's.
+Medians over each row's runs that logged a cost (Playwright MCP in its own browser: pass 1, and pass 3 on shop, refusing and unreadable pages); a row is named in the finding when one setup's median is at least 2× the other's.
 
 #### Predictions written before the draw
 

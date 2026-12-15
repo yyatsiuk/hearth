@@ -37,6 +37,8 @@ ARMS = {
         " refusing and unreadable pages",
         "other",
     ),
+    # Not a run of its own: pass 1's own-browser runs on R and T, pass 3 on W (PROTOCOL-3).
+    "cc_playwright_default": Arm("Playwright MCP", "its own browser, its default", "other"),
     "cc_wigolo": Arm(
         "Wigolo",
         "its quick-start setup at its shipped defaults (stealth set to auto)",
@@ -110,6 +112,10 @@ ONE_READER = (
     "cc_tavily",
     "cc_pagesift",
 )
+
+# What the README and the results page show (owner, 2026-12-14): the setups people get without
+# setting anything up, so no Chrome profile as the only web tool. The method page keeps them all.
+SHOWN_READERS = tuple(a for a in ONE_READER if a != "cc_hearth3")
 
 ROWS = {
     "R1": "Pages that need JavaScript to show the fact",

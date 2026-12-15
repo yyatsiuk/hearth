@@ -43,6 +43,8 @@ CLAUDE_ARMS = (
 )
 STEALTH_ARM = "cc_crawl4ai"
 PLAYWRIGHT, HEARTH_PUBLIC = "cc_playwright", "cc_hearth_public"
+# Pass 1 on R and T with pass 3 on W: Playwright at its default on every question.
+DEFAULT_PLAYWRIGHT = "cc_playwright_default"
 # PROTOCOL-3, "Playwright in its own browser on W (2026-12-14)": pass 3 ran and was graded in
 # folders of its own (lanes/batch3-<row>, grades3/<row>) beside the main ones.
 FOLDERS = (("grades", "batch"), ("grades3", "batch3"))
@@ -356,6 +358,9 @@ def summarise(
         summary["against_hearth_only"] = [
             comparison(HEARTH_ONLY, a, arms) for a in measured if a != HEARTH_ONLY
         ]
+    if HEARTH_PUBLIC in arms:
+        measured_own = summary["playwright_own_browser"]["status"] == "measured"
+        summary["against_hearth_public"] = _against_public(grades, arms, measured_own)
     summary["permission_denials"] = _denials(denials, arms)
     summary["repeat"] = _repeat(grades, arms)
     if "cc_hearth_added" in arms:
@@ -394,13 +399,31 @@ def own_browser(grades: list[Grade], arms: dict[str, dict[str, Grade]]) -> dict[
     result["per_question"] = per_question(own)
     result["attached"] = {**tally(attached.values()), "per_question": per_question(attached)}
     result["against_attached"] = _grouped(own, attached)
-    result["shipped"] = tally(shipped.values())
+    result["shipped"] = {
+        **tally(shipped.values()),
+        "per_question": per_question(shipped),
+        "row_medians": row_medians(shipped),
+    }
     for key, arm in (("hearth_only", HEARTH_ONLY), ("hearth_public", HEARTH_PUBLIC)):
         result[f"against_{key}"] = {
             "w": _grouped(arms[arm], own),
             "all": _grouped(arms[arm], shipped),
         }
     return result
+
+
+def _against_public(
+    grades: list[Grade], arms: dict[str, dict[str, Grade]], own_measured: bool
+) -> list[dict[str, Any]]:
+    """hearth with its default settings against every other one-tool setup, as the README shows.
+
+    Playwright's default (its own browser everywhere) joins once pass 3 covers the W rows.
+    """
+    shown = dict(arms)
+    if own_measured:
+        shown[DEFAULT_PLAYWRIGHT] = arms[PLAYWRIGHT] | by_task(grades, PLAYWRIGHT, 3)
+    skip = {HEARTH_PUBLIC, BASELINE, "cc_hearth_added", "cc_hearth_installed"}
+    return [comparison(HEARTH_PUBLIC, a, shown) for a in shown if a not in skip]
 
 
 def _denials(denials: dict[str, Counter[str]], arms: dict[str, dict[str, Grade]]) -> dict[str, Any]:
