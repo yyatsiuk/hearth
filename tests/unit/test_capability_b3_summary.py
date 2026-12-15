@@ -175,7 +175,8 @@ def test_a_measured_rival_gets_its_line_table_columns_and_bar() -> None:
     readme = b3_readme.readme_block(summary)
     assert (
         "**As Claude Code's only web tool, hearth held its own:** it got 3 of 360 right,"
-        " against 1 for a similar tool (Playwright MCP 1)." in readme
+        " against 1 for a similar tool (Playwright MCP 1). On this benchmark it showed no"
+        " measurable difference from Playwright MCP." in readme
     )
     assert "Playwright MCP: 1 of 360 correct" in b3_chart.headline(summary, b3_chart.THEMES["dark"])
 
@@ -303,7 +304,10 @@ def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_value
     gains = "**The largest gains:** speech late in long videos 0 → 20 of 30."
     assert gains in readme
     assert "**As Claude Code's only web tool, hearth held its own:** it got 20 of 360" in readme
-    assert "measurable difference from" not in readme
+    assert (
+        "it showed no measurable difference from Playwright MCP, Wigolo, Crawl4AI, Tavily and"
+        " PageSift." in readme
+    )
     assert "compete" not in readme  # shown beside the similar tools, not as a contest
     assert "hearth (Chrome on)" not in readme  # no Chrome profile as the only web tool
     assert "and $360.00 instead of $360.00 for all 360 questions" in readme
@@ -394,9 +398,9 @@ def test_a_rival_hearth_beat_says_who_was_ahead() -> None:
     readme = b3_readme.readme_block(b3_summary.summarise(grades, {}, flags=set()))
     assert (
         "**As Claude Code's only web tool, hearth held its own:** it got 30 of 360 right,"
-        " against 0 for a similar tool (Wigolo 0)." in readme
+        " against 0 for a similar tool (Wigolo 0). On this benchmark it was clearly ahead"
+        " of it." in readme
     )
-    assert "ahead of" not in readme  # helps Claude Code; not a ranking of tools
     assert "clearly behind" not in readme
     # The other way round, the lead says so: a loss is never softened into "held its own".
     grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
@@ -429,6 +433,7 @@ def test_the_readers_bullet_names_a_group_where_a_similar_tool_was_clearly_ahead
     grades += [replace(g, cost_usd=None) if g.id in {"R2-01", "R2-02"} else g for g in rival]
     text = b3_readme.readers_bullet(b3_summary.summarise(grades, {}, flags=set()))
     assert text.startswith("**As Claude Code's only web tool, hearth held its own:**")
+    assert "it showed no measurable difference from Playwright MCP." in text
     assert (
         "On shop pages and pages that refuse automated readers, Playwright MCP was clearly"
         " ahead of hearth: 10 against 0 of 90." in text
