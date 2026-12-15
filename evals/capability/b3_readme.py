@@ -11,18 +11,27 @@ from evals.capability import b3_words
 from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
 from evals.capability.b3_names import GROUPS, KINDS, ROW_SHORT, setup_name
 from evals.capability.b3_row_cost import cost_rows_finding
-from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, verdict
+from evals.capability.b3_words import (
+    BASELINE,
+    HEARTH_PUBLIC,
+    PRIMARY,
+    shown,
+    shown_playwright,
+    verdict,
+)
 
 INSTALLED = "cc_hearth_installed"
 # The readers other than hearth, each run as Claude Code's only web tool.
-RIVALS = ("cc_playwright", "cc_tavily", "cc_pagesift", "cc_wigolo", "cc_crawl4ai")
+RIVALS = ("cc_tavily", "cc_pagesift", "cc_wigolo", "cc_crawl4ai")
 MODEL = "Claude Sonnet 5.5, at most 5 minutes and 25 turns a question"
 HOW_TO_READ = (
     "**How to read it.** The top group is Claude Code with its own web tools (WebFetch,"
     " WebSearch and the shell), alone or with hearth added. The bottom group turns those tools"
     " off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an"
     " opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed"
-    " out in this test). Under each bar, time, context and cost are each the typical (median)"
+    " out in this test). In the bottom group every tool runs at its default; the method page"
+    " also has hearth and Playwright MCP each driving a Chrome profile. Under each bar, time,"
+    " context and cost are each the typical (median)"
     " value per question: the seconds it took, how many tokens the model was holding when it"
     " answered, and the spend at API prices."
 )
@@ -52,7 +61,7 @@ def kinds_table(summary: dict[str, Any]) -> list[str]:
 
 
 def _stat(summary: dict[str, Any], arm: str, key: str) -> float | None:
-    value = summary["arms"][arm]["per_question"][key]
+    value = shown(summary, arm)["per_question"][key]
     return float(value) if value is not None else None
 
 
@@ -120,76 +129,16 @@ def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
     context = both("context_tokens", b3_words.tokens)
     totals = f"{_total(summary, left)} against {_total(summary, right)}"
     gaps = [
-        f"{setup_name(arm)}'s total leaves out {n} time-outs that logged no cost"
+        f"{n} for {setup_name(arm)}"
         for arm in (left, right)
-        if (n := summary["arms"][arm]["per_question"]["cost_usd_missing"])
+        if (n := shown(summary, arm)["per_question"]["cost_usd_missing"])
     ]
-    note = f" ({'; '.join(gaps)})" if gaps else ""
+    note = (
+        f" (the totals leave out time-outs that logged no cost: {_listing(gaps)})" if gaps else ""
+    )
     return (
         f"while a typical question cost {cost} and held {context} tokens of context; all"
         f" {summary['tasks']} questions cost {totals}{note}"
-    )
-
-
-def _browser_note(summary: dict[str, Any], pair: dict[str, Any], top: str) -> str:
-    """Playwright drove the shared Chrome profile on the W rows (b3_plan: --extension on W).
-
-    Once Playwright has also run in its own browser there, own_browser_bullet says this instead.
-    """
-    if top != "cc_playwright" or _own(summary):
-        return ""
-    files = pair["groups"]["files"]
-    pages = summary["tasks"] - files["n"]
-    name = setup_name(top)
-    return (
-        f" On the {pages} shop, refusing and unreadable pages, {name} drove the same signed-out"
-        " Chrome profile for every page, while hearth used it only as a fallback; on the"
-        f" other {files['n']} questions, where {name} used its own browser, hearth (Chrome on)"
-        f" answered {files['left_correct']} and {name} {files['right_correct']}."
-    )
-
-
-def _own(summary: dict[str, Any]) -> dict[str, Any] | None:
-    own = summary.get("playwright_own_browser", {})
-    return own if own.get("status") == "measured" else None
-
-
-def own_browser_bullet(summary: dict[str, Any]) -> str:
-    """PROTOCOL-3 pass 3: Playwright in its own browser on the W rows, beside its main run."""
-    own, pair = _own(summary), b3_words.comparison(summary, HEARTH_ONLY, "cc_playwright")
-    if own is None or pair is None:
-        return ""
-    name = setup_name("cc_playwright")
-    led = verdict(pair["groups"]["refused"]) == "behind"
-    leads_alone = verdict(own["against_hearth_only"]["w"]["groups"]["refused"]) == "behind"
-    lead = (
-        f"**{name}'s lead on shop and refusing pages came from the Chrome profile:**"
-        if led and not leads_alone
-        else f"**{name} in its own browser:**"
-    )
-    words = {
-        "ahead": "clearly behind",
-        "none": "no measurable difference from",
-        "behind": "clearly ahead of",
-    }
-    found: dict[str, list[str]] = {}
-    for key, label in (
-        ("hearth_only", "hearth (Chrome on, {})"),
-        ("hearth_public", "hearth with Chrome off ({})"),
-    ):
-        both = own[f"against_{key}"]["all"]
-        found.setdefault(verdict(both), []).append(label.format(both["left_correct"]))
-    results = [
-        f"{words[result]} {'both ' if len(labels) == 2 else ''}{' and '.join(labels)}"
-        for result, labels in found.items()
-    ]
-    total = own["against_hearth_only"]["all"]
-    return (
-        f"{lead} on the {own['graded']} shop, refusing and unreadable pages, it drove the same"
-        " signed-out Chrome profile as hearth's Chrome-on setting for every page, while hearth"
-        f" used it only as a fallback. Run again in its own browser, its default, {name} answered"
-        f" {own['correct']} of the {own['graded']} instead of {own['attached']['correct']}, and"
-        f" {total['right_correct']} of {total['n']} in all: {', and '.join(results)}."
     )
 
 
@@ -215,20 +164,23 @@ def _group_exceptions(pair: dict[str, Any], hearth_name: str, rival: str) -> str
 
 
 def readers_bullet(summary: dict[str, Any]) -> str:
-    """hearth as the only web tool against every rival reader."""
-    rivals = sorted(
+    """hearth with its default settings against every rival at its default, Playwright first."""
+    if HEARTH_PUBLIC not in measured(summary):
+        return ""
+    playwright = shown_playwright(summary)
+    others = sorted(
         (a for a in RIVALS if a in measured(summary)), key=lambda a: -summary["arms"][a]["correct"]
     )
-    found = {a: b3_words.comparison(summary, HEARTH_ONLY, a) for a in rivals}
+    found = {a: b3_words.comparison(summary, HEARTH_PUBLIC, a) for a in [playwright, *others]}
     pairs = {a: p for a, p in found.items() if p is not None}
     if not pairs:
         return ""
     top = next(iter(pairs))
     pair, name = pairs[top], setup_name(top)
     hearth, rival = pair["left_correct"], pair["right_correct"]
-    costs = _per_question(summary, HEARTH_ONLY, top)
+    costs = _per_question(summary, HEARTH_PUBLIC, top)
     lead = "**As the only web tool,"
-    hearth_name = "hearth (Chrome on)"
+    hearth_name = "hearth"
     text = {
         "none": f"{lead} {hearth_name} matched {name}:** {hearth} against {rival} correct,"
         f" no measurable difference, {costs}.",
@@ -241,7 +193,7 @@ def readers_bullet(summary: dict[str, Any]) -> str:
     for arm, other in list(pairs.items())[1:]:
         groups[verdict(other)].append(f"{setup_name(arm)} ({other['right_correct']})")
     words = {
-        "ahead": "It was clearly ahead of",
+        "ahead": "It was also clearly ahead of",
         "none": "It showed no measurable difference from",
         "behind": "It was clearly behind",
     }
@@ -249,7 +201,7 @@ def readers_bullet(summary: dict[str, Any]) -> str:
         if names:
             text += f" {words[result]} {_listing(names)}."
     # After the rivals, so "It" above still means hearth.
-    return text + _group_exceptions(pair, hearth_name, name) + _browser_note(summary, pair, top)
+    return text + _group_exceptions(pair, hearth_name, name)
 
 
 def _listing(names: list[str]) -> str:
@@ -262,7 +214,6 @@ def readme_block(summary: dict[str, Any]) -> str:
         own_tools_bullet(summary),
         gains_bullet(summary),
         readers_bullet(summary),
-        own_browser_bullet(summary),
         cost_rows_finding(summary),
     ]
     lines = [

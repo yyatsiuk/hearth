@@ -1,4 +1,4 @@
-"""Where hearth only (Chrome on) and Playwright MCP differ in typical cost, row by row.
+"""Where hearth only and Playwright MCP, each at its default, differ in typical cost, row by row.
 
 Built from each row's median cost per question, so the sentence follows the data: a row is
 named only when one setup's median is at least FACTOR times the other's.
@@ -7,9 +7,8 @@ named only when one setup's median is at least FACTOR times the other's.
 from typing import Any
 
 from evals.capability.b3_names import ROW_BRIEF, setup_name
-from evals.capability.b3_words import HEARTH_ONLY
+from evals.capability.b3_words import DEFAULT_PLAYWRIGHT, HEARTH_PUBLIC, shown, shown_playwright
 
-RIVAL = "cc_playwright"
 FACTOR = 2.0  # "costs more" only when one typical cost is at least twice the other
 TIMES = "\u00d7"  # the multiplication sign
 
@@ -18,10 +17,19 @@ def _measured(summary: dict[str, Any], arm: str) -> bool:
     return bool(summary["arms"].get(arm, {}).get("status") == "measured")
 
 
+def _pair(summary: dict[str, Any]) -> tuple[str, str] | None:
+    """hearth with its default settings and Playwright as shipped (its own browser)."""
+    if not (_measured(summary, HEARTH_PUBLIC) and _measured(summary, "cc_playwright")):
+        return None
+    return HEARTH_PUBLIC, shown_playwright(summary)
+
+
 def cost_ratios(summary: dict[str, Any]) -> dict[str, float]:
     """Rival median cost over hearth's, per row where both logged a cost."""
-    hearth = summary["arms"][HEARTH_ONLY]["row_medians"]
-    rival = summary["arms"][RIVAL]["row_medians"]
+    pair = _pair(summary)
+    if pair is None:
+        return {}
+    hearth, rival = (shown(summary, a)["row_medians"] for a in pair)
     ratios: dict[str, float] = {}
     for row in hearth:
         mine, theirs = hearth[row]["cost_usd"], rival[row]["cost_usd"]
@@ -47,13 +55,12 @@ def _rows(rows: list[str], ratio: dict[str, float]) -> str:
 
 
 def cost_rows_finding(summary: dict[str, Any]) -> str:
-    if not (_measured(summary, HEARTH_ONLY) and _measured(summary, RIVAL)):
-        return ""
+    pair = _pair(summary)
     ratios = cost_ratios(summary)
-    if not ratios:
+    if pair is None or not ratios:
         return ""
     rival_more, hearth_more, same = split(ratios)
-    rival = setup_name(RIVAL).removesuffix(" MCP")
+    rival = setup_name(pair[1]).removesuffix(" MCP")
     clauses = []
     if rival_more:
         clauses.append(f"{rival} cost more on {_rows(rival_more, ratios)}")
@@ -76,12 +83,12 @@ def cost_rows_finding(summary: dict[str, Any]) -> str:
 
 def row_cost_table(summary: dict[str, Any]) -> list[str]:
     """Median cost and seconds per question in each row, for the two setups."""
-    if not (_measured(summary, HEARTH_ONLY) and _measured(summary, RIVAL)):
+    pair = _pair(summary)
+    if pair is None:
         return []
-    hearth = summary["arms"][HEARTH_ONLY]["row_medians"]
-    rival = summary["arms"][RIVAL]["row_medians"]
+    hearth, rival = (shown(summary, a)["row_medians"] for a in pair)
     ratios = cost_ratios(summary)
-    h, r = setup_name(HEARTH_ONLY), setup_name(RIVAL)
+    h, r = setup_name(pair[0]), setup_name(pair[1])
     lines = [
         f"| Row | {h}: median cost | {r}: median cost | {r} / {h} | {h}: median time"
         f" | {r}: median time |",
@@ -95,8 +102,15 @@ def row_cost_table(summary: dict[str, Any]) -> list[str]:
             f" | {_secs(rival[row]['seconds'])} |"
         )
     note = (
-        f"Medians over each row's pass-1 runs that logged a cost; a row is named in the finding"
-        f" when one setup's median is at least {FACTOR:.0f}{TIMES} the other's."
+        "Medians over each row's runs that logged a cost"
+        + (
+            " (Playwright MCP in its own browser: pass 1, and pass 3 on shop, refusing and"
+            " unreadable pages)"
+            if pair[1] == DEFAULT_PLAYWRIGHT
+            else ""
+        )
+        + f"; a row is named in the finding when one setup's median is at least"
+        f" {FACTOR:.0f}{TIMES} the other's."
     )
     return [*lines, "", note]
 

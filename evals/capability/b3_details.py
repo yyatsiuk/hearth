@@ -14,7 +14,7 @@ from evals.capability.b3_names import (
     setup_name,
 )
 from evals.capability.b3_row_cost import cost_rows_finding
-from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, p_text
+from evals.capability.b3_words import BASELINE, HEARTH_ONLY, PRIMARY, p_text, shown
 
 WRITEUP = "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14"
 NOT_RUN = "Firecrawl: not measured; its free credits (559) do not cover 360 questions."
@@ -50,7 +50,7 @@ def headline_alt(summary: dict[str, Any]) -> str:
     total = summary["tasks"]
     groups = []
     for (head, _), arms in headline_groups(summary):
-        parts = [f"{setup_name(a)} {summary['arms'][a]['correct']}" for a in arms]
+        parts = [f"{setup_name(a)} {shown(summary, a)['correct']}" for a in arms]
         groups.append(f"{head}: " + ", ".join(parts))
     return f"Correct answers out of {total}. " + ". ".join(groups) + "."
 

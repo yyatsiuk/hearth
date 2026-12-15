@@ -8,8 +8,8 @@ which pass its all-pairs colour-blind check in both modes; orange is hearth.
 from html import escape
 from typing import Any, NamedTuple
 
-from evals.capability.b3_names import ARMS, GROUPS, ONE_READER, ROWS, setup_name
-from evals.capability.b3_words import per_question_text
+from evals.capability.b3_names import ARMS, GROUPS, ROWS, SHOWN_READERS, setup_name
+from evals.capability.b3_words import PLAYWRIGHT, per_question_text, shown, shown_playwright
 
 WIDTH = 560
 INSET = 4
@@ -91,7 +91,9 @@ def headline_groups(summary: dict[str, Any]) -> list[tuple[tuple[str, str], list
     arms = summary["arms"]
     done = [a for a, v in arms.items() if v["status"] == "measured"]
     own = [a for a in OWN_ORDER if a in done]
-    readers = sorted((a for a in ONE_READER if a in done), key=lambda a: -arms[a]["correct"])
+    playwright = shown_playwright(summary)
+    readers = [playwright if a == PLAYWRIGHT else a for a in SHOWN_READERS if a in done]
+    readers.sort(key=lambda a: -int(shown(summary, a)["correct"]))
     return [
         (head, group) for head, group in zip(HEADLINE_GROUPS, (own, readers), strict=True) if group
     ]
@@ -115,7 +117,7 @@ def headline(summary: dict[str, Any], theme: Theme) -> str:
             items.append(text(INSET, y, sub, size=16, fill=theme.muted))
         y += 12
         for arm in group:
-            counts = summary["arms"][arm]
+            counts = shown(summary, arm)
             stats = per_question_text(counts["per_question"])
             y += 26
             items.append(text(INSET, y, setup_name(arm), size=18))
