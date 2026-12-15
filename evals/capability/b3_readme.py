@@ -8,6 +8,7 @@ p-values stay in docs/BENCHMARKS.md.
 from typing import Any
 
 from evals.capability import b3_words
+from evals.capability.b3_card import WORDS, lowest, rivals, tools_tested
 from evals.capability.b3_chart import headline_groups
 from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
 from evals.capability.b3_names import GROUPS, KINDS, ROW_SHORT, setup_name
@@ -16,20 +17,17 @@ from evals.capability.b3_words import (
     BASELINE,
     HEARTH_PUBLIC,
     shown,
-    shown_playwright,
     verdict,
 )
 
 INSTALLED = "cc_hearth_installed"
-# The readers other than hearth, each run as Claude Code's only web tool.
-RIVALS = ("cc_tavily", "cc_pagesift", "cc_wigolo", "cc_crawl4ai")
 MODEL = "Claude Sonnet 5.5, at most 5 minutes and 25 turns a question"
 HOW_TO_READ = (
     "**How to read it.** The top group is Claude Code with its own web tools (WebFetch,"
     " WebSearch and the shell), alone or with hearth added. The bottom group turns those tools"
-    " off and gives Claude Code one web tool, so the tools compete directly. Every setup runs"
-    " at its defaults; the method page also has setups that read through a Chrome profile on"
-    " your Mac. Under each bar, time, context and cost are each the typical (median)"
+    " off and gives Claude Code just one web tool, to show how each does on its own. Every"
+    " setup runs at its defaults; the method page also has setups that read through a Chrome"
+    " profile on your Mac. Under each bar, time, context and cost are each the typical (median)"
     " value per question: the seconds it took, how many tokens the model was holding when it"
     " answered, and the spend at API prices."
 )
@@ -120,87 +118,77 @@ def gains_bullet(summary: dict[str, Any]) -> str:
     return "**The largest gains:** " + ", ".join(parts) + "."
 
 
-def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
-    def both(key: str, show: Any) -> str:
-        return f"{show(_stat(summary, left, key))} against {show(_stat(summary, right, key))}"
-
-    cost = both("cost_usd", b3_words.money)
-    context = both("context_tokens", b3_words.tokens)
-    totals = f"{_total(summary, left)} against {_total(summary, right)}"
-    gaps = [
-        f"{n} for {setup_name(arm)}"
-        for arm in (left, right)
-        if (n := shown(summary, arm)["per_question"]["cost_usd_missing"])
-    ]
-    note = (
-        f" (the totals leave out time-outs that logged no cost: {_listing(gaps)})" if gaps else ""
-    )
-    return (
-        f"while a typical question cost {cost} and held {context} tokens of context; all"
-        f" {summary['tasks']} questions cost {totals}{note}"
-    )
-
-
-def _group_exceptions(pair: dict[str, Any], hearth_name: str, rival: str) -> str:
-    """A question group whose clear result differs from the overall one."""
-    overall = verdict(pair)
+def _against_hearth(pairs: dict[str, dict[str, Any]]) -> str:
+    """A question group where a similar tool was clearly ahead of hearth."""
     text = ""
-    for key, group in pair.get("groups", {}).items():
-        result = verdict(group)
-        if result in ("none", overall):
-            continue
-        won, lost = (hearth_name, rival) if result == "ahead" else (rival, hearth_name)
-        first, second = (
-            (group["left_correct"], group["right_correct"])
-            if result == "ahead"
-            else (group["right_correct"], group["left_correct"])
-        )
-        text += (
-            f" On {GROUPS[key][0].lower() + GROUPS[key][1:]}, {won} was clearly ahead of {lost}:"
-            f" {first} against {second} of {group['n']}."
-        )
+    for arm, pair in pairs.items():
+        if verdict(pair) == "behind":
+            continue  # already said in the lead
+        for key, group in pair.get("groups", {}).items():
+            if verdict(group) != "behind":
+                continue
+            text += (
+                f" On {GROUPS[key][0].lower() + GROUPS[key][1:]}, {setup_name(arm)} was clearly"
+                f" ahead of hearth: {group['right_correct']} against {group['left_correct']} of"
+                f" {group['n']}."
+            )
     return text
 
 
 def readers_bullet(summary: dict[str, Any]) -> str:
-    """hearth with its default settings against every rival at its default, Playwright first."""
+    """hearth used on its own, beside the similar tools: not a contest, and never hiding a loss."""
     if HEARTH_PUBLIC not in measured(summary):
         return ""
-    playwright = shown_playwright(summary)
-    others = sorted(
-        (a for a in RIVALS if a in measured(summary)), key=lambda a: -summary["arms"][a]["correct"]
-    )
-    found = {a: b3_words.comparison(summary, HEARTH_PUBLIC, a) for a in [playwright, *others]}
-    pairs = {a: p for a, p in found.items() if p is not None}
+    found = {arm: b3_words.comparison(summary, HEARTH_PUBLIC, arm) for arm in rivals(summary)}
+    scores = {arm: int(shown(summary, arm)["correct"]) for arm, p in found.items() if p}
+    pairs = {
+        arm: pair
+        for arm in sorted(scores, key=lambda arm: -scores[arm])
+        if (pair := found[arm]) is not None
+    }
     if not pairs:
         return ""
-    top = next(iter(pairs))
-    pair, name = pairs[top], setup_name(top)
-    hearth, rival = pair["left_correct"], pair["right_correct"]
-    costs = _per_question(summary, HEARTH_PUBLIC, top)
-    lead = "**As the only web tool,"
-    hearth_name = "hearth"
-    text = {
-        "none": f"{lead} {hearth_name} matched {name}:** {hearth} against {rival} correct,"
-        f" no measurable difference, {costs}.",
-        "ahead": f"{lead} {hearth_name} was clearly ahead of {name}:** {hearth} against {rival}"
-        f" correct, {costs}.",
-        "behind": f"{lead} {name} was clearly ahead of {hearth_name}:** {rival} against {hearth}"
-        f" correct, {costs}.",
-    }[verdict(pair)]
-    groups: dict[str, list[str]] = {"ahead": [], "none": [], "behind": []}
-    for arm, other in list(pairs.items())[1:]:
-        groups[verdict(other)].append(f"{setup_name(arm)} ({other['right_correct']})")
-    words = {
-        "ahead": "It was also clearly ahead of",
-        "none": "It showed no measurable difference from",
-        "behind": "It was clearly behind",
-    }
-    for result, names in groups.items():
-        if names:
-            text += f" {words[result]} {_listing(names)}."
-    # After the rivals, so "It" above still means hearth.
-    return text + _group_exceptions(pair, hearth_name, name)
+    by: dict[str, list[str]] = {"ahead": [], "none": [], "behind": []}
+    for arm, pair in pairs.items():
+        by[verdict(pair)].append(setup_name(arm))
+    low, high = min(scores.values()), max(scores.values())
+    span = str(high) if low == high else f"{low} to {high}"
+    tools = (
+        "a similar tool"
+        if len(pairs) == 1
+        else f"{WORDS.get(len(pairs), len(pairs))} similar tools"
+    )
+    named = _listing([f"{setup_name(arm)} {scores[arm]}" for arm in pairs])
+    lead = (
+        f"**As Claude Code's only web tool, hearth was clearly behind {_listing(by['behind'])}:**"
+        if by["behind"]
+        else "**As Claude Code's only web tool, hearth held its own:**"
+    )
+    text = (
+        f"{lead} it got {shown(summary, HEARTH_PUBLIC)['correct']} of {summary['tasks']} right,"
+        f" against {span} for {tools} ({named})."
+    )
+    if by["ahead"] and len(by["ahead"]) == len(pairs):
+        text += " On this benchmark it was clearly ahead of " + (
+            "it." if len(pairs) == 1 else "each one."
+        )
+    else:
+        parts = [
+            f"it {words} {_listing(by[key])}"
+            for key, words in (
+                ("ahead", "was clearly ahead of"),
+                ("none", "showed no measurable difference from"),
+            )
+            if by[key]
+        ]
+        if parts:
+            text += " On this benchmark " + "; ".join(parts) + "."
+    claims = lowest(summary)
+    if claims:
+        text += (
+            f" It also had {' and '.join(claims)} of the {tools_tested(summary)} web tools tested."
+        )
+    return text + _against_hearth(pairs)
 
 
 def _listing(names: list[str]) -> str:

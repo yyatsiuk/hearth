@@ -29,7 +29,7 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 <!-- b3-card:start -->
 <p align="center"><a href="#benchmark"><picture>
   <source media="(max-width: 600px)" srcset="assets/benchmark3-card-narrow.svg">
-  <img src="assets/benchmark3-card.svg" alt="Benchmark of 360 hard web questions. Right more often: Claude Code alone 224, Claude Code + hearth 271 (correct answers out of 360). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.043 (typical cost per question). Ahead of 5 other web tools: hearth only 293, Tavily, next best 252 (correct out of 360, each tool alone). As the only web tool, hearth also had the lowest typical cost ($0.016) and the least context (8k tokens) of the 6 tools tested.">
+  <img src="assets/benchmark3-card.svg" alt="Benchmark of 360 hard web questions. Right more often: Claude Code alone 224, Claude Code + hearth 271 (correct answers out of 360). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.043 (typical cost per question). Holds its own: hearth only 293, 5 similar tools 186–252 (correct out of 360, each tool alone). Used on its own, hearth also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.">
 </picture></a></p>
 <!-- b3-card:end -->
 
@@ -62,12 +62,12 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
   <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360. Claude Code with its own web tools: Claude Code alone 224, Claude Code + hearth 271. One web tool only: hearth only 293, Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187, Crawl4AI 186.">
 </picture></p>
 
-**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code one web tool, so the tools compete directly. Every setup runs at its defaults; the method page also has setups that read through a Chrome profile on your Mac. Under each bar, time, context and cost are each the typical (median) value per question: the seconds it took, how many tokens the model was holding when it answered, and the spend at API prices. Totals leave out runs that hit the time limit without logging a cost: at most 6 of 360 per setup.
+**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code just one web tool, to show how each does on its own. Every setup runs at its defaults; the method page also has setups that read through a Chrome profile on your Mac. Under each bar, time, context and cost are each the typical (median) value per question: the seconds it took, how many tokens the model was holding when it answered, and the spend at API prices. Totals leave out runs that hit the time limit without logging a cost: at most 6 of 360 per setup.
 
 **What it shows**
 - **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings, costing $0.043 per question instead of $0.049, and $17.94 instead of $19.99 for all 360 questions.
 - **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 27 of 60, long PDFs 21 → 28 of 30.
-- **As the only web tool, hearth was clearly ahead of Playwright MCP:** 293 against 250 correct, while a typical question cost $0.016 against $0.023 and held 8k against 13k tokens of context; all 360 questions cost $11.06 against $14.74 (the totals leave out time-outs that logged no cost: 1 for hearth only and 4 for Playwright MCP). It was also clearly ahead of Tavily (252), PageSift (189), Wigolo (187) and Crawl4AI (186).
+- **As Claude Code's only web tool, hearth held its own:** it got 293 of 360 right, against 186 to 252 for five similar tools (Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187 and Crawl4AI 186). On this benchmark it was clearly ahead of each one. It also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.
 - **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (5.5×), long videos (6.4×) and find, then read (2.9×), and hearth cost more on package releases (3.4×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
 
 [Full method, results for each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
