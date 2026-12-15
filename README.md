@@ -20,15 +20,28 @@
 
 Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources. It runs on your Mac as one MCP server for every agent, with no API key.
 
+<p align="center"><picture>
+  <source media="(max-width: 600px)" srcset="assets/demo-raft-narrow.svg">
+  <img src="assets/demo-raft.svg" alt="A terminal runs hearth scrape on the Raft paper (a 14,507-word PDF) with the query &quot;randomized election timeouts&quot;. hearth returns only the passage that answers it: election timeouts are chosen randomly from a fixed interval (e.g., 150–300ms).">
+</picture></p>
+<p align="center"><sub>One question to a 14,507-word paper: hearth returns the passage that answers it, word for word.</sub></p>
+
+<!-- b3-card:start -->
+<p align="center"><a href="#benchmark"><picture>
+  <source media="(max-width: 600px)" srcset="assets/benchmark3-card-narrow.svg">
+  <img src="assets/benchmark3-card.svg" alt="Benchmark of 360 hard web questions. Right more often: Claude Code alone 224, Claude Code + hearth 271 (correct answers out of 360). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.043 (typical cost per question). Ahead of 5 other web tools: hearth only 293, Tavily, next best 252 (correct out of 360, each tool alone). As the only web tool, hearth also had the lowest typical cost ($0.016) and the least context (8k tokens) of the 6 tools tested.">
+</picture></a></p>
+<!-- b3-card:end -->
+
 ## What your agent gets
 
-- **The page itself, not a summary.** Claude Code's WebFetch hands the model a smaller model's answer about the first 100,000 characters of a page ([docs](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior)). hearth returns the source: headings, tables, code and exact quotes.
-- **Pages that need a browser.** Pages built by JavaScript are read in Chrome.
-- **Files, not only web pages.** PDFs (scans by OCR on macOS), Word, PowerPoint, Excel and CSV, arXiv papers with math, and the captions of long videos.
-- **Long pages in full.** Read on with an offset, or pass a `query` and get only the passages, rows or fields that match.
-- **What changed since your model was trained.** Release notes of any PyPI, npm or GitHub project since a date.
-- **Pages behind a check, with you.** When a site shows a check a person can pass, hearth opens it in Chrome and notifies you. Once you pass it, later reads of that site work.
-- **One server for every agent.** Claude Code, Codex, Cursor, Claude Desktop or your own agent share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
+- 📄 **The page itself, not a summary.** Claude Code's WebFetch hands the model a smaller model's answer about the first 100,000 characters of a page ([docs](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior)). hearth returns the source: headings, tables, code and exact quotes.
+- 🌐 **Pages that need a browser.** Pages built by JavaScript are read in Chrome.
+- 📚 **Files, not only web pages.** PDFs (scans by OCR on macOS), Word, PowerPoint, Excel and CSV, arXiv papers with math, and the captions of long videos.
+- 🔎 **Long pages in full.** Read on with an offset, or pass a `query` and get only the passages, rows or fields that match.
+- 🆕 **What changed since your model was trained.** Release notes of any PyPI, npm or GitHub project since a date.
+- 🔓 **Pages behind a check, with you.** When a site shows a check a person can pass, hearth opens it in Chrome and notifies you. Once you pass it, later reads of that site work.
+- 🤝 **One server for every agent.** Claude Code, Codex, Cursor, Claude Desktop or your own agent share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
 
 ## Benchmark
 
@@ -46,14 +59,14 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
-  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360. Claude Code with its own web tools: Claude Code alone 224, Claude Code + hearth 271, Claude Code + hearth, Chrome on 281. One web tool only: hearth only 293, Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187, Crawl4AI 186.">
+  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360. Claude Code with its own web tools: Claude Code alone 224, Claude Code + hearth 271. One web tool only: hearth only 293, Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187, Crawl4AI 186.">
 </picture></p>
 
-**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed out in this test). In the bottom group every tool runs at its default; the method page also has hearth and Playwright MCP each driving a Chrome profile. Under each bar, time, context and cost are each the typical (median) value per question: the seconds it took, how many tokens the model was holding when it answered, and the spend at API prices. Totals leave out runs that hit the time limit without logging a cost: at most 6 of 360 per setup.
+**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code one web tool, so the tools compete directly. Every setup runs at its defaults; the method page also has setups that read through a Chrome profile on your Mac. Under each bar, time, context and cost are each the typical (median) value per question: the seconds it took, how many tokens the model was holding when it answered, and the spend at API prices. Totals leave out runs that hit the time limit without logging a cost: at most 6 of 360 per setup.
 
 **What it shows**
-- **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings and 281 with Chrome on, costing $0.043 per question instead of $0.049, and $17.94 / $17.58 instead of $19.99 for all 360 questions.
-- **The largest gains, with Chrome on:** speech late in long videos 10 → 29 of 30, shop pages 14 → 26 of 60, JavaScript pages 15 → 22 of 30, pages that refuse automated readers 11 → 18 of 30.
+- **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings, costing $0.043 per question instead of $0.049, and $17.94 instead of $19.99 for all 360 questions.
+- **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 27 of 60, long PDFs 21 → 28 of 30.
 - **As the only web tool, hearth was clearly ahead of Playwright MCP:** 293 against 250 correct, while a typical question cost $0.016 against $0.023 and held 8k against 13k tokens of context; all 360 questions cost $11.06 against $14.74 (the totals leave out time-outs that logged no cost: 1 for hearth only and 4 for Playwright MCP). It was also clearly ahead of Tavily (252), PageSift (189), Wigolo (187) and Crawl4AI (186).
 - **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (5.5×), long videos (6.4×) and find, then read (2.9×), and hearth cost more on package releases (3.4×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
 
