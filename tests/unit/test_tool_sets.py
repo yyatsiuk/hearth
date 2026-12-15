@@ -23,6 +23,7 @@ from hearth.tools.sets import (
 from tests.support.reply_service import installed_replies
 
 server = mcp_server.server
+UPFRONT_MARK = "anthropic/alwaysLoad"
 _LEAN = {"core": CORE_TOOLS, "small": SMALL_TOOLS, "research": RESEARCH_TOOLS}
 
 
@@ -75,6 +76,30 @@ async def test_a_lean_set_lists_its_tools_with_their_full_set_definitions(
     named = set(re.findall(r"\b[a-z_]+\b", server.instructions or ""))
     assert not named & unlisted, named & unlisted
     assert len(server.instructions or "") < len(ALL_INSTRUCTIONS)
+
+
+@pytest.mark.parametrize("tool_set", TOOL_SETS)
+async def test_only_the_page_reader_asks_to_be_shown_from_the_start(tool_set: ToolSet) -> None:
+    server.use_tools(tool_set)
+    marked = {t.name for t in await server.list_tools() if (t.meta or {}).get(UPFRONT_MARK)}
+    assert marked == {"scrape"}
+
+
+@pytest.mark.parametrize("tool_set", TOOL_SETS)
+def test_the_instructions_open_with_when_to_read_a_page_here(tool_set: ToolSet) -> None:
+    # Claude Code and Codex show a server's instructions before the model has seen any tool.
+    server.use_tools(tool_set)
+    first, *rest = (server.instructions or "").splitlines()
+    assert "scrape" in first and "another tool was refused" in first
+    # "Do not retry blocked pages" also fit a page that only another tool was refused.
+    assert "do not retry a page scrape reports as blocked" in "\n".join(rest)
+
+
+async def test_the_advice_fits_any_agent() -> None:
+    server.use_tools("all")
+    listing = [server.instructions or "", *(t.description or "" for t in await server.list_tools())]
+    named = re.findall(r"WebFetch|WebSearch|Claude|Codex|Cursor|Gemini|Grok", " ".join(listing))
+    assert not named, named
 
 
 def test_core_adds_batch_scrape_and_unlock_to_small_and_research_adds_batch_search() -> None:

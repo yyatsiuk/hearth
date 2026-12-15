@@ -13,7 +13,7 @@ from hearth.tools.catalog import finish_catalog
 from hearth.tools.registration import ToolResult, cli_manager, tool_manager
 from hearth.tools.reply import Reply, ReplyCall, ToolCatalog
 from hearth.tools.schema import lean_schema
-from hearth.tools.sets import ToolSet, listed
+from hearth.tools.sets import UPFRONT_TOOLS, ToolSet, listed
 
 
 @cache
@@ -39,6 +39,7 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
             name=item.name,
             description=item.description,
             input_schema=lean_schema(item.parameters),
+            _meta={"anthropic/alwaysLoad": True} if item.name in UPFRONT_TOOLS else None,
         )
         for item in tool_manager.list_tools()
         if names is None or item.name in names

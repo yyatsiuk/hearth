@@ -108,12 +108,14 @@ _EVIDENCE_BROWSER = (
 
 @tool(
     description=(
-        "Read a URL. query selects passages (initially up to 4,600 chars), JSON/XML fields or a "
+        "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, "
+        "CSV/XLSX, code, and videos as timestamped transcripts. "
+        "query selects passages (initially up to 4,600 chars), JSON/XML fields or a "
         "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name "
         "(RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. "
         "Use section for a heading, offset without "
-        "query for paging, or save_to for the full text. Video reads include timestamped "
-        "transcripts. fresh=true bypasses cache. mode='full' includes surrounding page content. "
+        "query for paging, or save_to for the full text. "
+        "fresh=true bypasses cache. mode='full' includes surrounding page content. "
         "images=true lists links. fallback=false disables paid Firecrawl. "
         "browser_http=false forces rendering for HTML. " + _CONNECTED_BROWSER
     ),

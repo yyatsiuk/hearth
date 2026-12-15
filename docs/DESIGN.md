@@ -860,6 +860,24 @@ each set. `tools/list` asks the daemon (150 ms) and falls back to the packaged d
 calls pass the argument object through, so an added optional argument works before a host
 refreshes its catalog, and a reply notes once when the catalog changed.
 
+#### Agents see little before they choose a tool
+
+An agent with web tools of its own has to pick hearth before it has read a definition. What
+its model is shown by default, on 2026-12-14:
+
+| Agent | Shown before a tool is looked up |
+|---|---|
+| Claude Code | Tool names and the server's instructions; a tool marked `anthropic/alwaysLoad` in full |
+| Codex | The server's instructions, inside its tool search |
+| Antigravity | Tool names; a tool its config marks `eager` in full |
+
+So the advice on when to read a page here opens the server instructions, and the first
+sentence of `scrape` says what it reads. Both name no client's tools. `scrape` alone carries
+the `alwaysLoad` mark, which other clients ignore. On 36 questions outside benchmark 3,
+Claude Code called hearth on 36 instead of 24, at a mean cost of $0.037 instead of $0.045 and
+a median of 17 s instead of 22 s; correct answers did not change measurably (26 and 25). On 18
+of them Codex called hearth on 10 instead of 3 (14 and 13 correct).
+
 #### Tool sets
 
 | Set | Tools |
