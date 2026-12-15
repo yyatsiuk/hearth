@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from evals.capability import b3_chart
+from evals.capability import b3_card, b3_chart
 from evals.capability.b3_details import measured
 from evals.capability.b3_readme import readme_block
 from evals.capability.b3_tables import results_block
@@ -41,8 +41,11 @@ def outputs(summary: dict[str, Any]) -> dict[Path, str]:
             files[REPO / "assets" / f"benchmark3-groups-{variant}.svg"] = b3_chart.by_row(
                 summary, theme, BASELINE, PRIMARY
             )
+    files[REPO / "assets" / "benchmark3-card.svg"] = b3_card.card(summary, b3_card.WIDE)
+    files[REPO / "assets" / "benchmark3-card-narrow.svg"] = b3_card.card(summary, b3_card.NARROW)
     readme = REPO / "README.md"
-    files[readme] = splice(readme.read_text(encoding="utf-8"), "readme", readme_block(summary))
+    page = splice(readme.read_text(encoding="utf-8"), "card", b3_card.readme_block(summary))
+    files[readme] = splice(page, "readme", readme_block(summary))
     bench = REPO / "docs" / "BENCHMARKS.md"
     files[bench] = splice(bench.read_text(encoding="utf-8"), "results", results_block(summary))
     return files

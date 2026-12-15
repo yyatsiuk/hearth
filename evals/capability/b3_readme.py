@@ -8,13 +8,13 @@ p-values stay in docs/BENCHMARKS.md.
 from typing import Any
 
 from evals.capability import b3_words
+from evals.capability.b3_chart import headline_groups
 from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
 from evals.capability.b3_names import GROUPS, KINDS, ROW_SHORT, setup_name
 from evals.capability.b3_row_cost import cost_rows_finding
 from evals.capability.b3_words import (
     BASELINE,
     HEARTH_PUBLIC,
-    PRIMARY,
     shown,
     shown_playwright,
     verdict,
@@ -27,11 +27,9 @@ MODEL = "Claude Sonnet 5.5, at most 5 minutes and 25 turns a question"
 HOW_TO_READ = (
     "**How to read it.** The top group is Claude Code with its own web tools (WebFetch,"
     " WebSearch and the shell), alone or with hearth added. The bottom group turns those tools"
-    " off and gives Claude Code one web tool, so the tools compete directly. **Chrome on** is an"
-    " opt-in hearth setting that also reads pages through a Chrome profile on your Mac (signed"
-    " out in this test). In the bottom group every tool runs at its default; the method page"
-    " also has hearth and Playwright MCP each driving a Chrome profile. Under each bar, time,"
-    " context and cost are each the typical (median)"
+    " off and gives Claude Code one web tool, so the tools compete directly. Every setup runs"
+    " at its defaults; the method page also has setups that read through a Chrome profile on"
+    " your Mac. Under each bar, time, context and cost are each the typical (median)"
     " value per question: the seconds it took, how many tokens the model was holding when it"
     " answered, and the spend at API prices."
 )
@@ -39,10 +37,11 @@ HOW_TO_READ = (
 
 def how_to_read(summary: dict[str, Any]) -> str:
     """The fixed reading guide, plus how many runs each total leaves out."""
+    # Only the setups the chart shows; a hidden setup's time-outs say nothing about these totals.
     missing = [
-        a["per_question"]["cost_usd_missing"]
-        for a in summary["arms"].values()
-        if a.get("status") == "measured" and "per_question" in a
+        shown(summary, arm)["per_question"]["cost_usd_missing"]
+        for _, group in headline_groups(summary)
+        for arm in group
     ]
     worst = max(missing, default=0)
     if not worst:
@@ -67,7 +66,7 @@ def _stat(summary: dict[str, Any], arm: str, key: str) -> float | None:
 
 def own_tools_bullet(summary: dict[str, Any]) -> str:
     """Claude Code alone against the setups that add hearth to its own tools."""
-    added = [(a, b3_words.comparison(summary, a)) for a in (INSTALLED, PRIMARY)]
+    added = [(a, b3_words.comparison(summary, a)) for a in (INSTALLED,)]
     pairs = [(a, p) for a, p in added if a in measured(summary) and p is not None]
     if not pairs:
         return ""
@@ -83,7 +82,7 @@ def own_tools_bullet(summary: dict[str, Any]) -> str:
         lead += " and cheaper to run"
     elif alone_cost is not None and all(c is not None and c > alone_cost for c in costs):
         lead += ", but dearer to run"
-    words = {INSTALLED: "with hearth's default settings", PRIMARY: "with Chrome on"}
+    words = {INSTALLED: "with hearth's default settings"}
     parts = []
     for index, (arm, pair) in enumerate(pairs):
         count = f"{pair['left_correct']} correct" if index == 0 else str(pair["left_correct"])
@@ -107,7 +106,7 @@ def _total(summary: dict[str, Any], arm: str) -> str:
 
 
 def gains_bullet(summary: dict[str, Any]) -> str:
-    pair = b3_words.comparison(summary, PRIMARY)
+    pair = b3_words.comparison(summary, INSTALLED)
     if pair is None:
         return ""
     ahead = b3_words.split_rows(pair)[0]
@@ -118,7 +117,7 @@ def gains_bullet(summary: dict[str, Any]) -> str:
         f"{ROW_SHORT[r]} {rows[r]['right_correct']} → {rows[r]['left_correct']} of {rows[r]['n']}"
         for r in ahead
     ]
-    return "**The largest gains, with Chrome on:** " + ", ".join(parts) + "."
+    return "**The largest gains:** " + ", ".join(parts) + "."
 
 
 def _per_question(summary: dict[str, Any], left: str, right: str) -> str:

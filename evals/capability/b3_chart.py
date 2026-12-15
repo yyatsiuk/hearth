@@ -80,7 +80,9 @@ def colour(theme: Theme, arm: str) -> str:
     return {"alone": theme.alone, "hearth": theme.hearth}.get(ARMS[arm].kind, theme.other)
 
 
-OWN_ORDER = ("cc_default", "cc_hearth_installed", "cc_hearth_added")
+# Defaults only (owner, 2026-12-14): Chrome on reads through a Chrome profile people must set up,
+# so the summary leaves it out; the method page keeps it with every other setup.
+OWN_ORDER = ("cc_default", "cc_hearth_installed")
 HEADLINE_GROUPS = (
     ("Claude Code with its own web tools", ""),
     ("One web tool only", "Claude Code's own web tools and shell off"),

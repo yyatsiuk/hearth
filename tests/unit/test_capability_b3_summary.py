@@ -292,16 +292,19 @@ def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_value
     assert len(readme.splitlines()) <= 40, "the README block must stay at 40 lines or fewer"
     assert "| Kind of question | Questions |" in readme
     assert "**How to read it.**" in readme
-    assert "**Adding hearth made Claude Code right more often:** 0 → 20 correct" in readme
-    assert "with hearth's default settings and 20 with Chrome on" in readme
-    gains = "**The largest gains, with Chrome on:** speech late in long videos 0 → 20 of 30."
+    assert (
+        "**Adding hearth made Claude Code right more often:** 0 → 20 correct with hearth's"
+        " default settings, costing" in readme
+    )
+    assert "Chrome on" not in readme  # the summary shows defaults only
+    gains = "**The largest gains:** speech late in long videos 0 → 20 of 30."
     assert gains in readme
     assert "**As the only web tool, hearth matched Playwright MCP:** 20 against 20" in readme
     assert "It showed no measurable difference from Tavily (20)" in readme
     assert "hearth (Chrome on)" not in readme  # no Chrome profile as the only web tool
     assert "while a typical question cost $1.000 against $1.000 and held 0k against 0k" in readme
     assert "all 360 questions cost $360.00 against $360.00" in readme
-    assert "and $360.00 / $360.00 instead of $360.00 for all 360 questions" in readme
+    assert "and $360.00 instead of $360.00 for all 360 questions" in readme
     assert "p =" not in readme and "p <" not in readme  # p-values stay in BENCHMARKS
     assert "as installed" not in readme
     assert "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14" in readme
@@ -350,8 +353,8 @@ def test_every_headline_chart_row_carries_its_time_context_and_median_cost_line(
     measured = [a for a, v in summary["arms"].items() if v["status"] == "measured"]
     assert len(measured) == 10
     lines = re.findall(r">([^<]* per question)</text>", chart)
-    assert len(lines) == len(measured) - 1  # every setup but hearth only, Chrome on
-    assert "hearth only, Chrome on:" not in chart
+    assert len(lines) == len(measured) - 2  # defaults only: no Chrome-on setup
+    assert "Chrome on" not in chart
     line = r"\d+ s · \d+k tokens in context · \$\d\.\d{3} per question"
     assert all(re.fullmatch(line, x) for x in lines)
     assert "Claude Code with its own web tools" in chart and "One web tool only" in chart
@@ -539,3 +542,13 @@ def test_the_readme_and_method_page_add_the_own_browser_run() -> None:
         " that run is reported beside the main one."
     )
     assert "Later on" not in b3_names.planned_note([], "#amendments")
+
+
+def test_how_to_read_counts_time_outs_only_in_the_setups_shown() -> None:
+    grades = _full("cc_default", set()) + _full("cc_hearth_installed", set())
+    hidden = [  # hearth only, Chrome on is left out of the README, so its time-outs are too
+        replace(g, cost_usd=None) if g.id in {"R1-01", "R1-02", "R1-03"} else g
+        for g in _full("cc_hearth3", set())
+    ]
+    summary = b3_summary.summarise([*grades, *hidden], {}, flags=set())
+    assert "Totals leave out" not in b3_readme.how_to_read(summary)
