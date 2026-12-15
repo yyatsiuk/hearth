@@ -599,7 +599,7 @@ jobs than were read says so (`board_list_not_read`).
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
 
 A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
 An error screen drawn by scripts over a 2xx page is answered from the served HTML

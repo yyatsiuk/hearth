@@ -65,16 +65,16 @@ def _short(text: str, size: int) -> str:
     return text if len(text) <= size else text[: size - 1] + "…"
 
 
+_PREVIEWS = frozenset({"possible_paywall", "connected_subscription_preview"})
+
+
 def _method(doc: Document | None) -> str:
     if not doc or not doc.ok:
         return "snippet only"
     method = "first-party API" if doc.tier == "adapter" else _source(doc)
     if method in {"browser", "browser_recovery"}:
         method = "rendered"
-    if (
-        method == "connected_browser"
-        and "connected_subscription_preview" in doc.diagnostics.warnings
-    ):
+    if _PREVIEWS.intersection(doc.diagnostics.warnings):
         method += " · subscription preview"
     if doc.meta.get("read_instead"):
         method += " · copy " + _line(doc.meta["read_instead"])

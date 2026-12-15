@@ -84,6 +84,8 @@ def test_a_paywall_warning_says_what_it_means_in_plain_words() -> None:
             "diagnostics": doc.diagnostics.model_copy(update={"warnings": ("possible_paywall",)}),
         }
     )
-    text = render_document(doc)
-    assert "Warnings: possible_paywall" in text
-    assert "Likely subscription preview" in text.partition("--- page content")[0]
+    head = render_document(doc).partition("--- page content")[0]
+    assert "Warnings: possible_paywall" in head
+    # Benchmark 3: every wrong answer on an unreadable page followed a preview marked `ok`.
+    assert "Status: PREVIEW ONLY · " in head and "Status: ok" not in head
+    assert "the article itself was not read" in head

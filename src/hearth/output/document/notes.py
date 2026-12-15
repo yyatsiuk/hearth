@@ -33,7 +33,10 @@ _WARNING_NOTES = {
     "connected_browser_incomplete": (
         "The page was still loading when it was read: content it had yet to show may be missing."
     ),
-    "possible_paywall": "Likely subscription preview. Treat the visible text as an excerpt.",
+    "possible_paywall": (
+        "Likely subscription preview: the article itself was not read. Say so in your answer, "
+        "and use the preview only for what it states."
+    ),
     # A closed posting must not pass for an open job (posting_facts.py).
     "posting_expired": 'Posting expired: the page says "{posting_expired}"',
     "thin_content": (

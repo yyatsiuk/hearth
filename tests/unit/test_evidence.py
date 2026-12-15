@@ -111,6 +111,17 @@ def test_untrusted_boundaries_wall_status_provenance_and_snippets(budget: int) -
     assert "rate limited" in reply and "Engine maintenance" in reply
 
 
+def test_a_preview_read_by_the_public_reader_is_marked_on_its_source_line() -> None:
+    doc = page(URL + "1", text="The lunar relay's alloy is named in this story.")
+    preview = doc.diagnostics.model_copy(update={"warnings": ("possible_paywall",)})
+    manual = page(URL + "2", text="The relay alloy is tin.")
+    docs = (doc.model_copy(update={"diagnostics": preview}), manual)
+    reply = render(results("Relay story.", "Relay manual."), docs, QUESTION, 1500)
+    lines = {line[:3]: line for line in reply.splitlines() if line.startswith("[")}
+    assert lines["[1]"].endswith(" · subscription preview")
+    assert "subscription preview" not in lines["[2]"]
+
+
 def test_shared_paragraph_and_distinct_snippet() -> None:
     shared = "The alloy protects the lunar relay from corrosion during its flight."
     response = results(shared, "A lunar relay inspection revealed damage in winter.")

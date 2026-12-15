@@ -77,6 +77,13 @@ def _source_lines(doc: Document, query: str | None) -> list[str]:
     return [*lines, route]
 
 
+def _label(warnings: tuple[str, ...]) -> str:
+    # An agent told `ok` summarized a paywalled article from its preview (benchmark 3, W3).
+    if "possible_paywall" in warnings:
+        return "PREVIEW ONLY"
+    return "INCOMPLETE" if UNFILLED_VALUES in warnings else "ok"
+
+
 def _head(
     doc: Document, query: str | None = None, *, outline: bool = False, count_words: bool = True
 ) -> list[str]:
@@ -94,7 +101,7 @@ def _head(
     # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
     when = archive_label(doc) or f"fetched {fetched}"
-    label = "INCOMPLETE" if UNFILLED_VALUES in doc.diagnostics.warnings else "ok"
+    label = _label(doc.diagnostics.warnings)
     count = f" · {doc.stats.words:,} words" if count_words else ""
     status = f"Status: {label} · {kind} via {_source(doc)}{count} · {when}"
     lines.append(status + _status_routes(doc))
