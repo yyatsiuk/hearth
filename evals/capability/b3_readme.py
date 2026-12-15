@@ -132,27 +132,41 @@ def _per_question(summary: dict[str, Any], left: str, right: str) -> str:
 
 
 def _browser_note(summary: dict[str, Any], pair: dict[str, Any], top: str) -> str:
-    """Playwright drove the shared Chrome profile on the W rows (b3_plan: --extension on W)."""
-    if top != "cc_playwright":
+    """Playwright drove the shared Chrome profile on the W rows (b3_plan: --extension on W).
+
+    Once Playwright has also run in its own browser there, own_browser_bullet says this instead.
+    """
+    if top != "cc_playwright" or _own(summary):
         return ""
     files = pair["groups"]["files"]
     pages = summary["tasks"] - files["n"]
     name = setup_name(top)
-    text = (
-        f" On the {pages} shop, refusing and unreadable pages, {name} drove the same signed-out"
-        " Chrome profile for every page, while hearth used it only as a fallback"
-    )
-    own = summary.get("playwright_own_browser", {})
-    if own.get("status") == "measured":
-        return f"{text}. {_own_browser(own, name)}"
     return (
-        f"{text}; on the other {files['n']} questions, where {name} used its own browser,"
-        f" hearth (Chrome on) answered {files['left_correct']} and {name} {files['right_correct']}."
+        f" On the {pages} shop, refusing and unreadable pages, {name} drove the same signed-out"
+        " Chrome profile for every page, while hearth used it only as a fallback; on the"
+        f" other {files['n']} questions, where {name} used its own browser, hearth (Chrome on)"
+        f" answered {files['left_correct']} and {name} {files['right_correct']}."
     )
 
 
-def _own_browser(own: dict[str, Any], name: str) -> str:
-    """PROTOCOL-3 pass 3, against both hearth setups on all questions (b3_summary.own_browser)."""
+def _own(summary: dict[str, Any]) -> dict[str, Any] | None:
+    own = summary.get("playwright_own_browser", {})
+    return own if own.get("status") == "measured" else None
+
+
+def own_browser_bullet(summary: dict[str, Any]) -> str:
+    """PROTOCOL-3 pass 3: Playwright in its own browser on the W rows, beside its main run."""
+    own, pair = _own(summary), b3_words.comparison(summary, HEARTH_ONLY, "cc_playwright")
+    if own is None or pair is None:
+        return ""
+    name = setup_name("cc_playwright")
+    led = verdict(pair["groups"]["refused"]) == "behind"
+    leads_alone = verdict(own["against_hearth_only"]["w"]["groups"]["refused"]) == "behind"
+    lead = (
+        f"**{name}'s lead on shop and refusing pages came from the Chrome profile:**"
+        if led and not leads_alone
+        else f"**{name} in its own browser:**"
+    )
     words = {
         "ahead": "clearly behind",
         "none": "no measurable difference from",
@@ -163,17 +177,19 @@ def _own_browser(own: dict[str, Any], name: str) -> str:
         ("hearth_only", "hearth (Chrome on, {})"),
         ("hearth_public", "hearth with Chrome off ({})"),
     ):
-        pair = own[f"against_{key}"]["all"]
-        found.setdefault(verdict(pair), []).append(label.format(pair["left_correct"]))
+        both = own[f"against_{key}"]["all"]
+        found.setdefault(verdict(both), []).append(label.format(both["left_correct"]))
     results = [
         f"{words[result]} {'both ' if len(labels) == 2 else ''}{' and '.join(labels)}"
         for result, labels in found.items()
     ]
     total = own["against_hearth_only"]["all"]
     return (
-        f"Run again there in its own browser, its default, {name} answered {own['correct']} of"
-        f" {own['graded']} instead of {own['attached']['correct']}, and {total['right_correct']}"
-        f" of {total['n']} in all: {', and '.join(results)}."
+        f"{lead} on the {own['graded']} shop, refusing and unreadable pages, it drove the same"
+        " signed-out Chrome profile as hearth's Chrome-on setting for every page, while hearth"
+        f" used it only as a fallback. Run again in its own browser, its default, {name} answered"
+        f" {own['correct']} of the {own['graded']} instead of {own['attached']['correct']}, and"
+        f" {total['right_correct']} of {total['n']} in all: {', and '.join(results)}."
     )
 
 
@@ -246,6 +262,7 @@ def readme_block(summary: dict[str, Any]) -> str:
         own_tools_bullet(summary),
         gains_bullet(summary),
         readers_bullet(summary),
+        own_browser_bullet(summary),
         cost_rows_finding(summary),
     ]
     lines = [

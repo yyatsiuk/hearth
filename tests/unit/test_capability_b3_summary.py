@@ -515,14 +515,18 @@ def test_pass_three_grades_load_from_their_own_folders(tmp_path: Path) -> None:
 
 def test_the_readme_and_method_page_add_the_own_browser_run() -> None:
     summary = _own_browser_setups({"W1-01", "W1-02", "W1-03"})
-    text = b3_readme.readers_bullet(summary)
-    assert (
-        "while hearth used it only as a fallback. Run again there in its own browser, its"
-        " default, Playwright MCP answered 3 of 110 instead of 20, and 13 of 360 in all: no"
-        " measurable difference from both hearth (Chrome on, 15) and hearth with Chrome off"
-        " (10)." in text
+    assert "signed-out Chrome profile" not in b3_readme.readers_bullet(summary)
+    assert b3_readme.own_browser_bullet(summary) == (
+        "**Playwright MCP's lead on shop and refusing pages came from the Chrome profile:** on"
+        " the 110 shop, refusing and unreadable pages, it drove the same signed-out Chrome"
+        " profile as hearth's Chrome-on setting for every page, while hearth used it only as a"
+        " fallback. Run again in its own browser, its default, Playwright MCP answered 3 of the"
+        " 110 instead of 20, and 13 of 360 in all: no measurable difference from both hearth"
+        " (Chrome on, 15) and hearth with Chrome off (10)."
     )
-    assert "where Playwright MCP used its own browser" not in text
+    readme = b3_readme.readme_block(summary)
+    assert "- **Playwright MCP's lead on shop and refusing pages" in readme
+    assert len(readme.splitlines()) <= 40
     line = b3_words.reader_finding(summary, "cc_playwright")
     assert line.endswith(
         "Run again in its own browser, its default, on the 110 shop, refusing and unreadable"
