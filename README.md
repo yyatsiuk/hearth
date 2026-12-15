@@ -129,6 +129,10 @@ The CLI and every agent session share one local daemon. It sends each URL to the
 
 [Design](docs/DESIGN.md) · [Security](SECURITY.md) · [For site operators](docs/SITE_OPERATORS.md)
 
+## Contributing
+
+hearth is closed to contributions for now, so pull requests won't be reviewed or merged. You're welcome to fork it and change it however you like under the [Apache-2.0 licence](LICENSE); the [contributing guide](CONTRIBUTING.md) explains the setup and checks.
+
 ## Documentation
 
 [User guide](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) · [Benchmarks](docs/BENCHMARKS.md) · [All documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

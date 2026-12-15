@@ -1,5 +1,9 @@
 # Contributing
 
+**hearth is closed to contributions for now.** Pull requests opened here won't be reviewed or
+merged. You're welcome to fork hearth and change it however you like under the
+[Apache-2.0 licence](LICENSE). The rest of this guide is for working on your own fork.
+
 Everyone taking part in this project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Read [docs/DESIGN.md](docs/DESIGN.md) before changing behaviour: it says what is in scope,
