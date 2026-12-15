@@ -1,7 +1,7 @@
 [project]
 name = "hearth-reader"
 dynamic = ["version"]
-description = "A local web reader and search tool for coding and research agents: scrape, search, map and crawl."
+description = "A local web reader and search tool for any AI agent: scrape, search, map and crawl."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

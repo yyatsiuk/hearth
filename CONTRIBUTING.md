@@ -4,8 +4,6 @@
 merged. You're welcome to fork hearth and change it however you like under the
 [Apache-2.0 licence](LICENSE). The rest of this guide is for working on your own fork.
 
-Everyone taking part in this project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
-
 Read [docs/DESIGN.md](docs/DESIGN.md) before changing behaviour: it says what is in scope,
 what is out, and the evidence for each choice. [AGENTS.md](AGENTS.md) holds the rules every
 change follows, whether a person or a coding agent writes it. The most important ones:
