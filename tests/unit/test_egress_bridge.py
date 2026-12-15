@@ -5,7 +5,7 @@ import base64
 import json
 import ssl
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -51,6 +51,23 @@ async def origin(
 def proxy(bridge: ProxyBridge) -> httpx.Proxy:
     config = bridge.proxy
     return httpx.Proxy(config["server"], auth=(config["username"], config["password"]))
+
+
+async def tunnel_to(
+    bridge: ProxyBridge, site: asyncio.Server
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    server = urlsplit(bridge.proxy["server"])
+    reader, writer = await asyncio.open_connection(server.hostname, server.port)
+    token = base64.b64encode(
+        f"{bridge.proxy['username']}:{bridge.proxy['password']}".encode()
+    ).decode()
+    target = f"127.0.0.1:{site.sockets[0].getsockname()[1]}"
+    writer.write(
+        f"CONNECT {target} HTTP/1.1\r\nProxy-Authorization: Basic {token}\r\n\r\n".encode()
+    )
+    await writer.drain()
+    assert b"200" in await reader.readuntil(b"\r\n\r\n")
+    return reader, writer
 
 
 @pytest.fixture
@@ -221,18 +238,8 @@ async def test_close_does_not_wait_for_an_idle_tunnel_the_site_keeps_open() -> N
     gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
     site = await asyncio.start_server(keep_open, "127.0.0.1", 0)
     bridge = await ProxyBridge(gate).start()
-    server = urlsplit(bridge.proxy["server"])
-    reader, writer = await asyncio.open_connection(server.hostname, server.port)
+    reader, writer = await tunnel_to(bridge, site)
     try:
-        token = base64.b64encode(
-            f"{bridge.proxy['username']}:{bridge.proxy['password']}".encode()
-        ).decode()
-        target = f"127.0.0.1:{site.sockets[0].getsockname()[1]}"
-        writer.write(
-            f"CONNECT {target} HTTP/1.1\r\nProxy-Authorization: Basic {token}\r\n\r\n".encode()
-        )
-        await writer.drain()
-        assert b"200" in await reader.readuntil(b"\r\n\r\n")
         async with asyncio.timeout(1):
             await bridge.close()
             assert await reader.read() == b""
@@ -241,6 +248,54 @@ async def test_close_does_not_wait_for_an_idle_tunnel_the_site_keeps_open() -> N
         for stream in (writer, *held):
             stream.transport.abort()
         site.close()
+
+
+async def test_a_download_outlasts_the_idle_limit_while_the_client_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each direction had its own timer, so the browser's silence during a long download
+    # closed the tunnel after 60 s with bytes still arriving (benchmark 3's long PDFs).
+    monkeypatch.setattr(tunnel, "IDLE_S", 0.4)
+
+    async def send_slowly(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        with suppress(OSError):
+            for _ in range(16):
+                writer.write(b"x" * 100)
+                await writer.drain()
+                await asyncio.sleep(0.05)
+        writer.close()
+
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    async with await asyncio.start_server(send_slowly, "127.0.0.1", 0) as site:
+        bridge = await ProxyBridge(gate).start()
+        reader, writer = await tunnel_to(bridge, site)
+        try:
+            async with asyncio.timeout(5):
+                assert len(await reader.read()) == 1600
+        finally:
+            writer.transport.abort()
+            await bridge.close()
+
+
+async def test_a_tunnel_silent_in_both_directions_closes_at_the_idle_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tunnel, "IDLE_S", 0.2)
+
+    async def stay_silent(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read()
+        writer.close()
+
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    async with await asyncio.start_server(stay_silent, "127.0.0.1", 0) as site:
+        bridge = await ProxyBridge(gate).start()
+        reader, writer = await tunnel_to(bridge, site)
+        try:
+            async with asyncio.timeout(5):
+                assert await reader.read() == b""
+        finally:
+            writer.transport.abort()
+            await bridge.close()
 
 
 async def test_direct_browser_keeps_reading_when_one_origin_is_unreachable(monkeypatch) -> None:

@@ -13,6 +13,8 @@ from hearth.egress.errors import EgressUnavailable, origin_refusal
 from hearth.egress.selection import ResolvedRoute
 from hearth.ports import Gatekeeper
 
+IDLE_S = 60
+
 
 async def open_tunnel(
     route: ResolvedRoute, target_ip: str, target_port: int, gate: Gatekeeper
@@ -148,29 +150,43 @@ class DownstreamClosed(ConnectionError):
     """The requesting client disconnected; the configured route is still usable."""
 
 
+def idle_timeout() -> asyncio.Timeout:
+    """One idle limit for a whole connection; every `relay` on it moves the deadline."""
+    return asyncio.timeout(IDLE_S)
+
+
+def _carried(idle: asyncio.Timeout) -> None:
+    # A limit that has fired is already cancelling this relay and cannot be moved.
+    if not idle.expired():
+        idle.reschedule(asyncio.get_running_loop().time() + IDLE_S)
+
+
 async def relay(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
     *,
     downstream: Literal["reader", "writer"],
+    idle: asyncio.Timeout,
 ) -> None:
+    """Copy one direction, counting each chunk as activity on the shared idle limit."""
     while True:
-        async with asyncio.timeout(60):
-            try:
-                data = await reader.read(65536)
-            except OSError as exc:
-                if downstream == "reader":
-                    raise DownstreamClosed from exc
-                raise
-            if not data:
-                break
-            try:
-                writer.write(data)
-                await writer.drain()
-            except OSError as exc:
-                if downstream == "writer":
-                    raise DownstreamClosed from exc
-                raise
+        try:
+            data = await reader.read(65536)
+        except OSError as exc:
+            if downstream == "reader":
+                raise DownstreamClosed from exc
+            raise
+        if not data:
+            break
+        _carried(idle)
+        try:
+            writer.write(data)
+            await writer.drain()
+        except OSError as exc:
+            if downstream == "writer":
+                raise DownstreamClosed from exc
+            raise
+        _carried(idle)
     try:
         if writer.can_write_eof():
             writer.write_eof()

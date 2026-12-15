@@ -30,7 +30,7 @@ from hearth.egress.selection import (
     resolve_route,
     resolve_target,
 )
-from hearth.egress.tunnel import DownstreamClosed, open_tunnel, relay
+from hearth.egress.tunnel import DownstreamClosed, idle_timeout, open_tunnel, relay
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_context import Job, current_job, request_scope
@@ -406,19 +406,22 @@ class ProxyBridge:
         if request.method != "CONNECT":
             upstream.write(request.origin_head() + body)
             await upstream.drain()
-            await relay(remote, writer, downstream="writer")
+            async with idle_timeout() as idle:
+                await relay(remote, writer, downstream="writer", idle=idle)
             return
         await respond(writer, 200)
-        tasks = (
-            asyncio.create_task(relay(reader, upstream, downstream="reader")),
-            asyncio.create_task(relay(remote, writer, downstream="writer")),
-        )
-        try:
-            await asyncio.gather(*tasks)
-        finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+        # A long download leaves the browser's direction silent, so both share one limit.
+        async with idle_timeout() as idle:
+            tasks = (
+                asyncio.create_task(relay(reader, upstream, downstream="reader", idle=idle)),
+                asyncio.create_task(relay(remote, writer, downstream="writer", idle=idle)),
+            )
+            try:
+                await asyncio.gather(*tasks)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
     async def close(self) -> None:
         self._closed = True
