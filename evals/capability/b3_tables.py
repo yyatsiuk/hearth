@@ -260,7 +260,8 @@ def other_agents(summary: dict[str, Any]) -> list[str]:
 def results_block(summary: dict[str, Any]) -> str:
     if BASELINE not in _measured(summary):
         return "Claude Code alone is not measured yet, so no comparison is shown."
-    planned = planned_note(_measured(summary), AMENDMENTS)
+    own = summary.get("playwright_own_browser", {}).get("status") == "measured"
+    planned = planned_note(_measured(summary), AMENDMENTS, own)
     sections = [
         *detail_sections(summary),
         ("Every setup", [*arms_table(summary), "", planned, "", *per_question_table(summary)]),

@@ -446,3 +446,100 @@ def test_the_row_cost_sentence_follows_the_data_and_drops_empty_clauses() -> Non
     assert "The gap was under 2\u00d7 on every kind." in level
     table = b3_row_cost.row_cost_table(_row_costs({}, {"R2": 3.0}))
     assert "| long PDFs | $1.000 | $3.000 | 3.0\u00d7 | 1.0 s | 1.0 s |" in table
+
+
+def _own_browser_setups(own_correct: set[str], *, drop: str = "") -> dict[str, Any]:
+    """hearth (Chrome on) right on R1-01..10 and W1-01..05, hearth (Chrome off) on R1 only;
+    Playwright right on R1 and, attached to Chrome in pass 1, on W1-01..20."""
+    r1 = {f"R1-{i:02d}" for i in range(1, 11)}
+    grades = _full("cc_default", set()) + _full("cc_hearth_public", r1)
+    grades += _full("cc_hearth3", r1 | {f"W1-{i:02d}" for i in range(1, 6)})
+    grades += _full("cc_playwright", r1 | {f"W1-{i:02d}" for i in range(1, 21)})
+    third = [g for g in _full("cc_playwright", own_correct, run_pass=3) if g.row.startswith("W")]
+    return b3_summary.summarise([*grades, *(g for g in third if g.id != drop)], {}, flags=set())
+
+
+def test_playwright_in_its_own_browser_is_reported_beside_the_attached_pass() -> None:
+    own = _own_browser_setups({"W1-01", "W1-02", "W1-03"})["playwright_own_browser"]
+    assert (own["status"], own["graded"], own["correct"]) == ("measured", 110, 3)
+    assert (own["attached"]["graded"], own["attached"]["correct"]) == (110, 20)
+    assert (own["against_attached"]["left_only"], own["against_attached"]["right_only"]) == (0, 17)
+    assert (own["shipped"]["graded"], own["shipped"]["correct"]) == (360, 13)
+    everything = own["against_hearth_only"]["all"]
+    assert (everything["n"], everything["left_correct"], everything["right_correct"]) == (
+        360,
+        15,
+        13,
+    )
+    assert (everything["left_only"], everything["right_only"]) == (2, 0)
+    on_w = own["against_hearth_only"]["w"]
+    assert (on_w["n"], on_w["left_correct"], on_w["right_correct"]) == (110, 5, 3)
+    assert set(on_w["groups"]) == {"refused", "control"}
+    public = own["against_hearth_public"]["all"]
+    assert (public["left_correct"], public["right_correct"]) == (10, 13)
+
+
+def test_the_own_browser_pass_counts_only_when_every_w_question_is_graded() -> None:
+    summary = _own_browser_setups({"W1-01"}, drop="W3-20")
+    assert summary["playwright_own_browser"] == {"status": "not measured yet", "graded": 109}
+    assert summary["arms"]["cc_playwright"]["correct"] == 30  # pass 1 is untouched
+
+
+def test_pass_three_grades_load_from_their_own_folders(tmp_path: Path) -> None:
+    run = {
+        "id": "W1-01",
+        "row": "W1",
+        "arm": "cc_playwright",
+        "pass": 3,
+        "valid": True,
+        "outcome": "CORRECT",
+        "seconds": 9.0,
+        "cost_usd": 0.05,
+        "calls": [],
+    }
+    _jsonl(tmp_path / "lanes" / "batch3-W1" / "runs.jsonl", [run])
+    _jsonl(tmp_path / "grades3" / "W1" / "final.jsonl", [run])
+    usage = {"input_tokens": 7, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    transcript = (
+        tmp_path / "lanes" / "batch3-W1" / "transcripts" / "W1-01-cc_playwright-pass3.jsonl"
+    )
+    _jsonl(transcript, [{"type": "assistant", "message": {"usage": usage}}])
+    [loaded] = b3_summary.load_grades(tmp_path)
+    assert (loaded.id, loaded.arm, loaded.run_pass, loaded.context_tokens) == (
+        "W1-01",
+        "cc_playwright",
+        3,
+        7,
+    )
+
+
+def test_the_readme_and_method_page_add_the_own_browser_run() -> None:
+    summary = _own_browser_setups({"W1-01", "W1-02", "W1-03"})
+    assert "signed-out Chrome profile" not in b3_readme.readers_bullet(summary)
+    assert b3_readme.own_browser_bullet(summary) == (
+        "**Playwright MCP's lead on shop and refusing pages came from the Chrome profile:** on"
+        " the 110 shop, refusing and unreadable pages, it drove the same signed-out Chrome"
+        " profile as hearth's Chrome-on setting for every page, while hearth used it only as a"
+        " fallback. Run again in its own browser, its default, Playwright MCP answered 3 of the"
+        " 110 instead of 20, and 13 of 360 in all: no measurable difference from both hearth"
+        " (Chrome on, 15) and hearth with Chrome off (10)."
+    )
+    readme = b3_readme.readme_block(summary)
+    assert "- **Playwright MCP's lead on shop and refusing pages" in readme
+    assert len(readme.splitlines()) <= 40
+    line = b3_words.reader_finding(summary, "cc_playwright")
+    assert line.endswith(
+        "Run again in its own browser, its default, on the 110 shop, refusing and unreadable"
+        " pages after the results (2026-12-14), it answered 3 of 110 there instead of 20, and"
+        " 13 of 360 in all, against 15 for hearth only, Chrome on (only hearth right on 2, only"
+        " Playwright MCP on 0, p = 0.5) and 10 for hearth only (only hearth right on 0, only"
+        " Playwright MCP on 3, p = 0.25)."
+    )
+    assert "Run again" not in b3_words.reader_finding(summary, "cc_hearth_public")
+    history = b3_names.planned_note([], "#amendments", own_browser=True)
+    assert history.endswith(
+        "Later on 2026-12-14, Playwright MCP was also run in its own browser, its default, on the"
+        " 110 shop, refusing and unreadable pages, where it had driven the shared Chrome profile;"
+        " that run is reported beside the main one."
+    )
+    assert "Later on" not in b3_names.planned_note([], "#amendments")

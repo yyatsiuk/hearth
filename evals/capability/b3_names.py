@@ -66,7 +66,7 @@ def setup_name(arm: str) -> str:
     return ARMS[arm].label
 
 
-def planned_note(measured: list[str], link: str) -> str:
+def planned_note(measured: list[str], link: str, own_browser: bool = False) -> str:
     """What the protocol planned before the draw, and what changed later, in one paragraph.
 
     Dates from PROTOCOL-3's git history and the draw-time records: protocol committed
@@ -90,6 +90,12 @@ def planned_note(measured: list[str], link: str) -> str:
         " makers' default settings, Claude Code + hearth with Chrome off came back as its own"
         f" setup on all 360, and {ARMS['cc_tavily'].label} and {ARMS['cc_pagesift'].label}"
         f" were added ([amendments]({link}))."
+    ) + (
+        f" Later on 2026-12-14, {ARMS['cc_playwright'].label} was also run in its own browser, its"
+        " default, on the 110 shop, refusing and unreadable pages, where it had driven the"
+        " shared Chrome profile; that run is reported beside the main one."
+        if own_browser
+        else ""
     )
 
 

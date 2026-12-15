@@ -42,6 +42,11 @@ CLAUDE_ARMS = (
     "cc_pagesift",
 )
 STEALTH_ARM = "cc_crawl4ai"
+PLAYWRIGHT, HEARTH_PUBLIC = "cc_playwright", "cc_hearth_public"
+# PROTOCOL-3, "Playwright in its own browser on W (2026-12-14)": pass 3 ran and was graded in
+# folders of its own (lanes/batch3-<row>, grades3/<row>) beside the main ones.
+FOLDERS = (("grades", "batch"), ("grades3", "batch3"))
+OWN_BROWSER_ROWS = ("W1", "W2", "W3")
 DENIAL_PAIRS = ("cc_hearth3", "cc_hearth_added")
 OTHER_HARNESSES = {"grok": ("gk_default", "gk_hearth"), "codex": ("cx_default", "cx_hearth3")}
 GROUPS = {
@@ -124,11 +129,12 @@ def live_runs(root: Path) -> dict[RunKey, bool]:
     A quarantined run has moved to runs.quarantined.jsonl and is absent here.
     """
     keys: dict[RunKey, bool] = {}
-    for row in ROW_TASKS:
-        path = root / "lanes" / f"batch-{row}" / "runs.jsonl"
-        if path.exists():
-            for run in _jsonl(path):
-                keys[_run_key(run)] = run.get("crawl4ai_stealth") is True
+    for _, batch in FOLDERS:
+        for row in ROW_TASKS:
+            path = root / "lanes" / f"{batch}-{row}" / "runs.jsonl"
+            if path.exists():
+                for run in _jsonl(path):
+                    keys[_run_key(run)] = run.get("crawl4ai_stealth") is True
     return keys
 
 
@@ -141,8 +147,8 @@ def load_grades(root: Path) -> list[Grade]:
     runs = live_runs(root)
     grades: list[Grade] = []
     seen: set[tuple[str, str, int]] = set()
-    for row in ROW_TASKS:
-        path = root / "grades" / row / "final.jsonl"
+    for (folder, batch), row in ((f, r) for f in FOLDERS for r in ROW_TASKS):
+        path = root / folder / row / "final.jsonl"
         if not path.exists():
             continue
         for record in _jsonl(path):
@@ -150,7 +156,7 @@ def load_grades(root: Path) -> list[Grade]:
             run = _run_key(record)
             if kept is None or run not in runs:
                 continue
-            context = context_tokens(transcript_path(root, record))
+            context = context_tokens(transcript_path(root, record, batch))
             kept = replace(kept, stealth=runs[run], context_tokens=context)
             key = (kept.id, kept.arm, kept.run_pass)
             if key in seen:
@@ -341,6 +347,7 @@ def summarise(
     summary: dict[str, Any] = {"tasks": TASKS, "rows": ROW_TASKS, "groups": GROUPS}
     summary["arms"] = listing
     summary["other_harnesses"] = _other(grades, flags)
+    summary["playwright_own_browser"] = own_browser(grades, arms)
     if BASELINE not in arms:
         return summary
     measured = [a for a in arms if a != BASELINE]
@@ -357,6 +364,43 @@ def summarise(
             "cc_hearth_added": {"runs": len(runs), "called": sum(g.hearth_called for g in runs)}
         }
     return summary
+
+
+def _grouped(left: dict[str, Grade], right: dict[str, Grade]) -> dict[str, Any]:
+    """`paired` on the tasks both have, and in each question group among them."""
+    shared = left.keys() & right.keys()
+    groups = {
+        name: paired(left, right, lambda t, rows=rows: left[t].row in rows)  # type: ignore[misc]
+        for name, rows in GROUPS.items()
+        if any(left[t].row in rows for t in shared)
+    }
+    return {**paired(left, right), "groups": groups}
+
+
+def own_browser(grades: list[Grade], arms: dict[str, dict[str, Grade]]) -> dict[str, Any]:
+    """PROTOCOL-3 pass 3: Playwright MCP at its default launch (its own browser) on the W rows.
+
+    Pass 1 attached it to the shared Chrome profile there. `shipped` is Playwright in its own
+    browser on every question: pass 1 on the other rows, pass 3 on W. Reported beside pass 1.
+    """
+    own = by_task(grades, PLAYWRIGHT, 3)
+    expected = Counter({row: ROW_TASKS[row] for row in OWN_BROWSER_ROWS})
+    complete = Counter(g.row for g in own.values()) == expected
+    if not complete or any(a not in arms for a in (PLAYWRIGHT, HEARTH_ONLY, HEARTH_PUBLIC)):
+        return {"status": "not measured yet", "graded": len(own)}
+    attached = {t: g for t, g in arms[PLAYWRIGHT].items() if t in own}
+    shipped = arms[PLAYWRIGHT] | own
+    result: dict[str, Any] = {"status": "measured", **tally(own.values())}
+    result["per_question"] = per_question(own)
+    result["attached"] = {**tally(attached.values()), "per_question": per_question(attached)}
+    result["against_attached"] = _grouped(own, attached)
+    result["shipped"] = tally(shipped.values())
+    for key, arm in (("hearth_only", HEARTH_ONLY), ("hearth_public", HEARTH_PUBLIC)):
+        result[f"against_{key}"] = {
+            "w": _grouped(arms[arm], own),
+            "all": _grouped(arms[arm], shipped),
+        }
+    return result
 
 
 def _denials(denials: dict[str, Counter[str]], arms: dict[str, dict[str, Grade]]) -> dict[str, Any]:

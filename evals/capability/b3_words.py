@@ -270,8 +270,30 @@ def reader_finding(summary: dict[str, Any], arm: str) -> str:
         f" refuse automated readers: {refused['right_correct']} against {refused['left_correct']}"
         f" of {refused['n']}."
     )
-    stealth = stealth_sentence(summary, arm)
-    return f"{text} {stealth}" if stealth else text
+    extra = stealth_sentence(summary, arm) or own_browser_sentence(summary, arm)
+    return f"{text} {extra}" if extra else text
+
+
+def own_browser_sentence(summary: dict[str, Any], arm: str = "cc_playwright") -> str:
+    """PROTOCOL-3 pass 3: Playwright in its own browser on the shop, refusing, unreadable pages."""
+    own = summary.get("playwright_own_browser", {})
+    if arm != "cc_playwright" or own.get("status") != "measured":
+        return ""
+    name = setup_name(arm)
+    parts = []
+    for key, other in (("hearth_only", HEARTH_ONLY), ("hearth_public", "cc_hearth_public")):
+        pair = own[f"against_{key}"]["all"]
+        parts.append(
+            f"{pair['left_correct']} for {setup_name(other)} (only hearth right on"
+            f" {pair['left_only']}, only {name} on {pair['right_only']}, {p_text(pair['p'])})"
+        )
+    total = own["against_hearth_only"]["all"]
+    return (
+        f"Run again in its own browser, its default, on the {own['graded']} shop, refusing and"
+        f" unreadable pages after the results (2026-12-14), it answered {own['correct']} of"
+        f" {own['graded']} there instead of {own['attached']['correct']}, and"
+        f" {total['right_correct']} of {total['n']} in all, against {parts[0]} and {parts[1]}."
+    )
 
 
 def stealth_sentence(summary: dict[str, Any], arm: str = "cc_crawl4ai") -> str:

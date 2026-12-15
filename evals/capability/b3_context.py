@@ -11,12 +11,12 @@ from typing import Any
 INPUT_FIELDS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
-def transcript_path(root: Path, record: dict[str, Any]) -> Path:
+def transcript_path(root: Path, record: dict[str, Any], batch: str = "batch") -> Path:
     """Where the runner wrote this run's transcript (b3_runner: `<id>-<arm>[-passN].jsonl`)."""
     run_pass = int(record["pass"])
     suffix = "" if run_pass == 1 else f"-pass{run_pass}"
     name = f"{record['id']}-{record['arm']}{suffix}.jsonl"
-    return root / "lanes" / f"batch-{record['row']}" / "transcripts" / name
+    return root / "lanes" / f"{batch}-{record['row']}" / "transcripts" / name
 
 
 def _usage(line: str) -> tuple[str, dict[str, Any]] | None:
