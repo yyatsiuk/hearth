@@ -1,104 +1,105 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="390" height="1330" viewBox="0 0 390 1330" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="1402" viewBox="0 0 390 1402" role="img" aria-labelledby="title desc">
 <title id="title">How hearth answers an agent</title>
-<desc id="desc">An agent asks a question or gives a link. A question goes to four search engines at once; the lists are merged into one ranking and the best pages are read. Every page goes through the same steps. 1, before asking the site: the cache, site rules, no private addresses, and one pace per site for all agents. 2, pick the reader that fits: a site API, a file reader, video captions, plain HTTP, or Chrome hidden in the background. 3, check whether the page was really read: login wall, bot check, paywall, empty page, error page or rate limit. If it was not, try another way: your own Chrome if you turned it on, one retry in a separate Chrome, an open-access or archived copy with a label, or you pass the check once. 4, keep the content and drop menus and ads. 5, fit the reply to the question. The agent gets the text with a status, or a plain report of what blocked it.</desc>
+<desc id="desc">An agent asks a question or gives a link. For a question, four search engines are asked at once and merged into one ranking; reading starts early when two engines agree, and the answer quotes its sources and flags figures that conflict. Every page goes through the same steps. 1, before asking the site: site rules, no private addresses, the cache, and one pace per site for all agents. 2, pick the reader that fits: a site API, a file reader, video captions, plain HTTP once it has matched Chrome three times in a row, or Chrome hidden in the background. 3, check that the page was really read: login wall, bot check, consent wall, empty page, error page or rate limit. Menus do not count as content, and a partial article is marked PREVIEW ONLY. If the page was not read there are other ways: your own Chrome if you turned it on, one retry in a separate Chrome, an open or archived copy with a label, or you pass the check with unlock. If it is still unread, the agent gets the reason and the next step. 4, build Markdown. 5, fit the reply: the full text, or only what matches the query. In the example the agent gets about 129 of the 14,507 words of the Raft paper, from section 5.2.</desc>
 <defs><marker id="g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6e7b8a"/></marker><marker id="y" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3fb950"/></marker><marker id="n" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#d9a21b"/></marker></defs>
 <style>.f{fill:none;stroke-width:1.8;stroke-dasharray:5 5;animation:m 1.2s linear infinite}@keyframes m{to{stroke-dashoffset:-10}}@media (prefers-reduced-motion:reduce){.f{animation:none}}</style>
-<rect x=".5" y=".5" width="389" height="1329" rx="16" fill="#161b22" stroke="#30363d"/>
+<rect x=".5" y=".5" width="389" height="1401" rx="16" fill="#161b22" stroke="#30363d"/>
 <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
 <text x="16" y="42" font-size="22" fill="#f0f6fc" font-weight="700">How hearth answers an agent</text>
 <text x="16" y="66" font-size="15" fill="#9aa4af">Every agent you use shares one</text>
 <text x="16" y="86" font-size="15" fill="#9aa4af">background process on your computer.</text>
-<rect x="16" y="104" width="358" height="124" rx="10" fill="#1f262f" stroke="#30363d"/>
-<text x="30" y="131" font-size="17" fill="#f0f6fc" font-weight="650">An agent asks a question</text>
-<rect x="30" y="146" width="204" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="132.0" y="165.5" font-size="14" fill="#f0f6fc" text-anchor="middle">4 search engines at once</text>
-<path class="f" d="M132 176V188" stroke="#6e7b8a"/>
-<rect x="30" y="188" width="160" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="110.0" y="207.5" font-size="14" fill="#f0f6fc" text-anchor="middle">one merged ranking</text>
-<path class="f" d="M190 203H208" stroke="#6e7b8a" marker-end="url(#g)"/>
-<rect x="210" y="188" width="150" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="285.0" y="207.5" font-size="14" fill="#f0f6fc" text-anchor="middle">best pages first</text>
-<path class="f" d="M195 228V250" stroke="#6e7b8a" marker-end="url(#g)"/>
-<rect x="16" y="252" width="358" height="64" rx="10" fill="#1f262f" stroke="#30363d"/>
-<text x="30" y="279" font-size="17" fill="#f0f6fc" font-weight="650">or gives a link</text>
-<text x="30" y="302" font-size="14" fill="#9aa4af" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">raft.github.io/raft.pdf</text>
-<path class="f" d="M195 316V338" stroke="#6e7b8a" marker-end="url(#g)"/>
-<rect x="16" y="340" width="358" height="124" rx="10" fill="#1f262f" stroke="#30363d"/>
-<circle cx="41" cy="366" r="11" fill="#f0692a"/>
-<text x="41" y="370.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">1</text>
-<text x="60" y="372" font-size="17" fill="#f0f6fc" font-weight="650">Before asking the site</text>
-<rect x="30" y="388" width="136" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="98.0" y="407.5" font-size="14" fill="#f0f6fc" text-anchor="middle">already cached?</text>
-<rect x="174" y="388" width="186" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="267.0" y="407.5" font-size="14" fill="#f0f6fc" text-anchor="middle">site rules, no private IPs</text>
-<rect x="30" y="424" width="240" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="150.0" y="443.5" font-size="14" fill="#f0f6fc" text-anchor="middle">one pace per site for all agents</text>
-<path class="f" d="M195 464V486" stroke="#6e7b8a" marker-end="url(#g)"/>
-<rect x="16" y="488" width="358" height="262" rx="10" fill="#1f262f" stroke="#4493f8"/>
-<circle cx="41" cy="514" r="11" fill="#f0692a"/>
-<text x="41" y="518.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">2</text>
-<text x="60" y="520" font-size="17" fill="#f0f6fc" font-weight="650">Pick the reader that fits the page</text>
-<text x="30" y="554" font-size="15" fill="#f0f6fc" font-weight="650">Site API</text>
-<text x="154" y="554" font-size="14" fill="#9aa4af">GitHub, PyPI,</text>
-<text x="154" y="571" font-size="14" fill="#9aa4af">arXiv, SEC filings</text>
-<text x="30" y="595" font-size="15" fill="#f0f6fc" font-weight="650">File reader</text>
-<text x="154" y="595" font-size="14" fill="#9aa4af">PDF, scans, Word,</text>
-<text x="154" y="612" font-size="14" fill="#9aa4af">Excel, CSV</text>
-<text x="30" y="636" font-size="15" fill="#f0f6fc" font-weight="650">Video captions</text>
-<text x="154" y="636" font-size="14" fill="#9aa4af">YouTube, Vimeo,</text>
-<text x="154" y="653" font-size="14" fill="#9aa4af">TED, with times</text>
-<text x="30" y="677" font-size="15" fill="#f0f6fc" font-weight="650">Plain HTTP</text>
-<text x="154" y="677" font-size="14" fill="#9aa4af">sites where it has</text>
-<text x="154" y="694" font-size="14" fill="#9aa4af">matched Chrome</text>
-<text x="30" y="718" font-size="15" fill="#f0f6fc" font-weight="650">Hidden Chrome</text>
-<text x="154" y="718" font-size="14" fill="#9aa4af">pages built by</text>
-<text x="154" y="735" font-size="14" fill="#9aa4af">JavaScript</text>
-<path class="f" d="M195 750V772" stroke="#6e7b8a" marker-end="url(#g)"/>
-<rect x="16" y="774" width="358" height="144" rx="10" fill="#1f262f" stroke="#30363d"/>
-<circle cx="41" cy="800" r="11" fill="#f0692a"/>
-<text x="41" y="804.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">3</text>
-<text x="60" y="806" font-size="17" fill="#f0f6fc" font-weight="650">Was the page really read?</text>
-<rect x="30" y="826" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="82.0" y="845.5" font-size="14" fill="#f0f6fc" text-anchor="middle">login wall</text>
-<rect x="142" y="826" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="194.0" y="845.5" font-size="14" fill="#f0f6fc" text-anchor="middle">bot check</text>
-<rect x="254" y="826" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="306.0" y="845.5" font-size="14" fill="#f0f6fc" text-anchor="middle">paywall</text>
-<rect x="30" y="864" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="82.0" y="883.5" font-size="14" fill="#f0f6fc" text-anchor="middle">empty page</text>
-<rect x="142" y="864" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="194.0" y="883.5" font-size="14" fill="#f0f6fc" text-anchor="middle">error page</text>
-<rect x="254" y="864" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
-<text x="306.0" y="883.5" font-size="14" fill="#f0f6fc" text-anchor="middle">rate limit</text>
-<path class="f" d="M240 918V944" stroke="#d9a21b" marker-end="url(#n)"/>
-<text x="252" y="936" font-size="14" fill="#d9a21b" font-weight="650">no</text>
-<path class="f" d="M120 946V922" stroke="#d9a21b" marker-end="url(#n)"/>
-<text x="72" y="936" font-size="14" fill="#d9a21b" font-weight="650">check</text>
-<path class="f" d="M352 918V1106" stroke="#3fb950" marker-end="url(#y)"/>
-<text x="344" y="1099" font-size="14" fill="#3fb950" font-weight="650" text-anchor="end">yes</text>
-<rect x="16" y="946" width="318" height="138" rx="10" fill="#1f262f" stroke="#d9a21b"/>
-<text x="30" y="973" font-size="17" fill="#f0f6fc" font-weight="650">If not, try another way</text>
-<text x="30" y="1000" font-size="14.5" fill="#f0f6fc" font-weight="600">Your own Chrome</text>
-<text x="320" y="1000" font-size="13.5" fill="#9aa4af" text-anchor="end">if you turned it on</text>
-<text x="30" y="1024" font-size="14.5" fill="#f0f6fc" font-weight="600">A separate Chrome</text>
-<text x="320" y="1024" font-size="13.5" fill="#9aa4af" text-anchor="end">one retry</text>
-<text x="30" y="1048" font-size="14.5" fill="#f0f6fc" font-weight="600">Another copy</text>
-<text x="320" y="1048" font-size="13.5" fill="#9aa4af" text-anchor="end">open or archived, labelled</text>
-<text x="30" y="1072" font-size="14.5" fill="#f0f6fc" font-weight="600">You</text>
-<text x="320" y="1072" font-size="13.5" fill="#9aa4af" text-anchor="end">pass the check once</text>
-<rect x="16" y="1108" width="358" height="94" rx="10" fill="#1f262f" stroke="#30363d"/>
-<circle cx="41" cy="1132" r="11" fill="#f0692a"/>
-<text x="41" y="1136.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">4</text>
-<text x="60" y="1138" font-size="17" fill="#f0f6fc" font-weight="650">Keep the content</text>
-<text x="360" y="1138" font-size="14" fill="#9aa4af" text-anchor="end">no menus, no ads</text>
-<circle cx="41" cy="1174" r="11" fill="#f0692a"/>
-<text x="41" y="1178.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">5</text>
-<text x="60" y="1180" font-size="17" fill="#f0f6fc" font-weight="650">Fit it to the question</text>
-<text x="360" y="1180" font-size="14" fill="#9aa4af" text-anchor="end">only what matches</text>
-<path class="f" d="M195 1202V1224" stroke="#3fb950" marker-end="url(#y)"/>
-<rect x="16" y="1226" width="358" height="88" rx="10" fill="#0d1117" stroke="#3fb950"/>
-<text x="30" y="1252" font-size="17" fill="#f0f6fc" font-weight="650">The agent gets</text>
-<text x="30" y="1277" font-size="13.5" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Status: ok · 677 of 14,507 words</text>
-<text x="30" y="1300" font-size="13.5" fill="#d9a21b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">or BLOCKED, and what to do next</text>
+<rect x="16" y="104" width="358" height="198" rx="10" fill="#1f262f" stroke="#30363d"/>
+<text x="30" y="131" font-size="17" fill="#f0f6fc" font-weight="650">Ask a question</text>
+<text x="30" y="154" font-size="14.5" fill="#9aa4af">4 search engines, one ranking. Reading</text>
+<text x="30" y="174" font-size="14.5" fill="#9aa4af">starts early when two agree. Sources are</text>
+<text x="30" y="194" font-size="14.5" fill="#9aa4af">quoted, conflicting figures flagged.</text>
+<path d="M30 212H360" stroke="#30363d" stroke-width="1.5"/>
+<text x="30" y="239" font-size="17" fill="#f0f6fc" font-weight="650">Or give a link and a query</text>
+<text x="30" y="262" font-size="14" fill="#9aa4af" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">raft.github.io/raft.pdf</text>
+<text x="30" y="282" font-size="14" fill="#9aa4af" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">randomized election timeouts</text>
+<path class="f" d="M195 302V324" stroke="#6e7b8a" marker-end="url(#g)"/>
+<rect x="16" y="326" width="358" height="124" rx="10" fill="#1f262f" stroke="#30363d"/>
+<circle cx="41" cy="352" r="11" fill="#f0692a"/>
+<text x="41" y="356.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">1</text>
+<text x="60" y="358" font-size="17" fill="#f0f6fc" font-weight="650">Before asking the site</text>
+<rect x="30" y="374" width="186" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="123.0" y="393.5" font-size="14" fill="#f0f6fc" text-anchor="middle">site rules, no private IPs</text>
+<rect x="224" y="374" width="136" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="292.0" y="393.5" font-size="14" fill="#f0f6fc" text-anchor="middle">already cached?</text>
+<rect x="30" y="410" width="240" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="150.0" y="429.5" font-size="14" fill="#f0f6fc" text-anchor="middle">one pace per site for all agents</text>
+<path class="f" d="M195 450V472" stroke="#6e7b8a" marker-end="url(#g)"/>
+<rect x="16" y="474" width="358" height="262" rx="10" fill="#1f262f" stroke="#4493f8"/>
+<circle cx="41" cy="500" r="11" fill="#f0692a"/>
+<text x="41" y="504.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">2</text>
+<text x="60" y="506" font-size="17" fill="#f0f6fc" font-weight="650">Pick the reader that fits the page</text>
+<text x="30" y="540" font-size="15" fill="#f0f6fc" font-weight="650">Site API</text>
+<text x="154" y="540" font-size="14" fill="#9aa4af">GitHub, PyPI,</text>
+<text x="154" y="557" font-size="14" fill="#9aa4af">arXiv, SEC filings</text>
+<text x="30" y="581" font-size="15" fill="#f0f6fc" font-weight="650">File reader</text>
+<text x="154" y="581" font-size="14" fill="#9aa4af">PDF, scans, Word,</text>
+<text x="154" y="598" font-size="14" fill="#9aa4af">Excel, CSV</text>
+<text x="30" y="622" font-size="15" fill="#f0f6fc" font-weight="650">Video captions</text>
+<text x="154" y="622" font-size="14" fill="#9aa4af">YouTube, Vimeo,</text>
+<text x="154" y="639" font-size="14" fill="#9aa4af">TED, with times</text>
+<text x="30" y="663" font-size="15" fill="#f0f6fc" font-weight="650">Plain HTTP</text>
+<text x="154" y="663" font-size="14" fill="#9aa4af">after 3 matches in</text>
+<text x="154" y="680" font-size="14" fill="#9aa4af">a row with Chrome</text>
+<text x="30" y="704" font-size="15" fill="#f0f6fc" font-weight="650">Hidden Chrome</text>
+<text x="154" y="704" font-size="14" fill="#9aa4af">pages built by</text>
+<text x="154" y="721" font-size="14" fill="#9aa4af">JavaScript</text>
+<path class="f" d="M195 736V758" stroke="#6e7b8a" marker-end="url(#g)"/>
+<rect x="16" y="760" width="358" height="172" rx="10" fill="#1f262f" stroke="#30363d"/>
+<circle cx="41" cy="786" r="11" fill="#f0692a"/>
+<text x="41" y="790.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">3</text>
+<text x="60" y="792" font-size="17" fill="#f0f6fc" font-weight="650">Was the page really read?</text>
+<text x="30" y="816" font-size="14" fill="#9aa4af">Menus don&#x27;t count as content.</text>
+<text x="30" y="834" font-size="14" fill="#9aa4af">Partial articles say PREVIEW ONLY.</text>
+<rect x="30" y="848" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="82.0" y="867.5" font-size="14" fill="#f0f6fc" text-anchor="middle">login wall</text>
+<rect x="142" y="848" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="194.0" y="867.5" font-size="14" fill="#f0f6fc" text-anchor="middle">bot check</text>
+<rect x="254" y="848" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="306.0" y="867.5" font-size="14" fill="#f0f6fc" text-anchor="middle">consent wall</text>
+<rect x="30" y="885" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="82.0" y="904.5" font-size="14" fill="#f0f6fc" text-anchor="middle">empty page</text>
+<rect x="142" y="885" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="194.0" y="904.5" font-size="14" fill="#f0f6fc" text-anchor="middle">error page</text>
+<rect x="254" y="885" width="104" height="30" rx="15.0" fill="#161b22" stroke="#30363d"/>
+<text x="306.0" y="904.5" font-size="14" fill="#f0f6fc" text-anchor="middle">rate limit</text>
+<path class="f" d="M240 932V958" stroke="#d9a21b" marker-end="url(#n)"/>
+<text x="252" y="950" font-size="14" fill="#d9a21b" font-weight="650">no</text>
+<path class="f" d="M120 960V936" stroke="#d9a21b" marker-end="url(#n)"/>
+<text x="72" y="950" font-size="14" fill="#d9a21b" font-weight="650">check</text>
+<path class="f" d="M352 932V1144" stroke="#3fb950" marker-end="url(#y)"/>
+<text x="344" y="1137" font-size="14" fill="#3fb950" font-weight="650" text-anchor="end">yes</text>
+<rect x="16" y="960" width="318" height="162" rx="10" fill="#1f262f" stroke="#d9a21b"/>
+<text x="30" y="987" font-size="17" fill="#f0f6fc" font-weight="650">Other ways to read it</text>
+<text x="30" y="1013" font-size="14" fill="#f0f6fc" font-weight="600">Your own Chrome</text>
+<text x="320" y="1013" font-size="13.5" fill="#9aa4af" text-anchor="end">if you turned it on</text>
+<text x="30" y="1037" font-size="14" fill="#f0f6fc" font-weight="600">A separate Chrome</text>
+<text x="320" y="1037" font-size="13.5" fill="#9aa4af" text-anchor="end">one retry</text>
+<text x="30" y="1061" font-size="14" fill="#f0f6fc" font-weight="600">Another copy</text>
+<text x="320" y="1061" font-size="13.5" fill="#9aa4af" text-anchor="end">open or archived, labelled</text>
+<text x="30" y="1085" font-size="14" fill="#f0f6fc" font-weight="600">You</text>
+<text x="320" y="1085" font-size="13.5" fill="#9aa4af" text-anchor="end">pass it with unlock</text>
+<text x="30" y="1110" font-size="14" fill="#d9a21b" font-weight="650">Still unread? Reason + next step</text>
+<rect x="16" y="1146" width="358" height="50" rx="10" fill="#1f262f" stroke="#30363d"/>
+<circle cx="41" cy="1170" r="11" fill="#f0692a"/>
+<text x="41" y="1174.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">4</text>
+<text x="60" y="1176" font-size="17" fill="#f0f6fc" font-weight="650">Build Markdown</text>
+<text x="360" y="1176" font-size="14" fill="#9aa4af" text-anchor="end">tables, code, math</text>
+<path class="f" d="M195 1196V1210" stroke="#3fb950"/>
+<rect x="16" y="1210" width="358" height="50" rx="10" fill="#1f262f" stroke="#30363d"/>
+<circle cx="41" cy="1234" r="11" fill="#f0692a"/>
+<text x="41" y="1238.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">5</text>
+<text x="60" y="1240" font-size="17" fill="#f0f6fc" font-weight="650">Fit the reply</text>
+<text x="360" y="1240" font-size="14" fill="#9aa4af" text-anchor="end">full text or matches</text>
+<path class="f" d="M195 1260V1280" stroke="#3fb950" marker-end="url(#y)"/>
+<rect x="16" y="1282" width="358" height="104" rx="10" fill="#0d1117" stroke="#3fb950"/>
+<text x="30" y="1309" font-size="17" fill="#f0f6fc" font-weight="650">The agent gets</text>
+<text x="30" y="1333" font-size="14" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Status: ok</text>
+<text x="30" y="1352" font-size="14" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">about 129 of 14,507 words</text>
+<text x="30" y="1371" font-size="14" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">5.2 Leader election</text>
 </g>
 </svg>
