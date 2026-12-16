@@ -52,16 +52,16 @@ class Arguments(BaseModel):
 def launch_original(arguments: Arguments) -> int:
     home = Path(tempfile.mkdtemp(prefix="hearth-crawl-baseline-"))
     policy = home / "policy.toml"
-    policy.write_text("")
+    policy.write_text("", encoding="utf-8")
     repository = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(
-        ["git", "rev-parse", arguments.revision], cwd=repository, text=True
+        ["git", "rev-parse", arguments.revision], cwd=repository, text=True, encoding="utf-8"
     ).strip()
     archive = subprocess.check_output(
         ["git", "archive", "--format=tar", revision, "src/hearth"], cwd=repository
     )
     source = home / "original"
-    with tarfile.open(fileobj=io.BytesIO(archive)) as snapshot:
+    with tarfile.open(mode="r:", fileobj=io.BytesIO(archive)) as snapshot:
         snapshot.extractall(source, filter="data")
     # Child configuration is explicit; do not inspect or inherit credential environment variables.
     environment = {
@@ -150,10 +150,11 @@ async def original_run(home: Path, arguments: Arguments) -> dict[str, object]:
         if requests is not None:
             observations = requests.snapshot()
             (home / "requests.json").write_text(
-                json.dumps([asdict(sample) for sample in observations], indent=2) + "\n"
+                json.dumps([asdict(sample) for sample in observations], indent=2) + "\n",
+                encoding="utf-8",
             )
         (home / "memory.json").write_text(
-            json.dumps([asdict(sample) for sample in samples], indent=2) + "\n"
+            json.dumps([asdict(sample) for sample in samples], indent=2) + "\n", encoding="utf-8"
         )
     traffic = request_metrics(observations, interval_floor_s=1, concurrency_cap=2)
     traffic.pop("requests")
@@ -198,7 +199,9 @@ def main() -> None:
     if arguments.child_home is None:
         raise SystemExit(launch_original(arguments))
     report = asyncio.run(original_run(arguments.child_home, arguments))
-    (arguments.child_home / "result.json").write_text(json.dumps(report, indent=2) + "\n")
+    (arguments.child_home / "result.json").write_text(
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
+    )
     sys.stdout.write(json.dumps(report, indent=2) + "\n")
     if not report["passed"]:
         raise SystemExit(1)

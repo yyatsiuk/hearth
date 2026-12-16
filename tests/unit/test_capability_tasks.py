@@ -192,7 +192,7 @@ def test_blind_disagreement_decisions_are_complete_and_auditable(tmp_path: Path)
     task = make_task()
     run = run_record(task, answer="ANSWER: a birch tree")
     private = tmp_path / "transcript.jsonl"
-    private.write_text('{"type":"assistant","message":{"content":"HTTP 404"}}\n')
+    private.write_text('{"type":"assistant","message":{"content":"HTTP 404"}}\n', encoding="utf-8")
     run["transcript_path"] = str(private)
 
     def grade(vendor: str, prompt: str, runtime: Path) -> str:
@@ -377,7 +377,7 @@ def test_pinned_model_resolves_only_blind_queue_and_discloses_decision(
     out, queue_file, pending_file = [tmp_path / name for name in ("final", "queue", "pending")]
     write_jsonl(queue_file, queue)
     write_jsonl(pending_file, pending)
-    (tmp_path / "pin.json").write_text("{}")
+    (tmp_path / "pin.json").write_text("{}", encoding="utf-8")
     seen = []
 
     def isolated(vendor: str, prompt: str, runtime: Path) -> str:

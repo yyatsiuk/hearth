@@ -73,13 +73,17 @@ class AdapterCapture:
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
         manifest = _Manifest(name=self.name, url=self.url, count=len(self.resources))
-        (directory / "manifest.json").write_text(manifest.model_dump_json())
+        (directory / "manifest.json").write_text(
+            manifest.model_dump_json(), encoding="utf-8", newline="\n"
+        )
         for index, resource in enumerate(self.resources):
             resource.save(directory / str(index))
 
     @classmethod
     def load(cls, directory: Path) -> AdapterCapture:
-        manifest = _Manifest.model_validate_json((directory / "manifest.json").read_text())
+        manifest = _Manifest.model_validate_json(
+            (directory / "manifest.json").read_text(encoding="utf-8")
+        )
         return cls(
             manifest.name,
             manifest.url,

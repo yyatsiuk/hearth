@@ -314,9 +314,11 @@ def test_a_json_answer_saved_to_a_json_path_is_the_body_as_received(tmp_path: Pa
         update={"content_type": "json"}
     )
     saved = save_document(doc, tmp_path / "x.json", [tmp_path])
-    assert Path(saved).read_text() == body and json.loads(Path(saved).read_text())
+    assert Path(saved).read_text(encoding="utf-8") == body and json.loads(
+        Path(saved).read_text(encoding="utf-8")
+    )
     markdown = save_document(doc, tmp_path / "x.md", [tmp_path])
-    assert Path(markdown).read_text().startswith("---\n")
+    assert Path(markdown).read_text(encoding="utf-8").startswith("---\n")
     reply = render_document(doc.model_copy(update={"saved_path": saved}))
     assert f"Saved: {saved} ({len(body)} bytes, the JSON body as received)" in reply
 

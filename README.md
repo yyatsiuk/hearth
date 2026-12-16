@@ -9,7 +9,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a>
   <img alt="Python 3.12 and 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB">
-  <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-555555">
+  <img alt="Platform: macOS and Windows 11" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%2011-555555">
   <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-yellow">
 </p>
@@ -18,7 +18,7 @@
   <a href="#what-your-agent-gets">What your agent gets</a>&ensp;<a href="#benchmark">Benchmark</a>&ensp;<a href="#quick-start">Quick&nbsp;start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&ensp;<a href="docs/README.md">Docs</a>
 </p>
 
-Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources. It runs on your Mac, with no API key.
+Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources. It runs on your own computer, with no API key.
 
 **Works with any agent that supports MCP**, the standard way to give an agent tools: Claude Code, Codex, Cursor, Claude Desktop, Antigravity, Grok Build or one you built yourself.
 
@@ -79,7 +79,7 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 
 ## Quick start
 
-Requires macOS, Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Docker with Compose is optional and runs local web search.
+On a Mac you need Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Docker with Compose is optional and runs local web search. **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead; support there is new.
 
 ```bash
 uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
@@ -101,7 +101,7 @@ If your shell can't find `hearth`, run `uv tool update-shell` and open a new ter
 
 Open a new agent session and ask it to read a page with hearth.
 
-[Install, update and uninstall](docs/USAGE.md#install-and-update) · [Linux](docs/USAGE.md#linux-setup) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Install, update and uninstall](docs/USAGE.md#install-and-update) · [Windows](docs/WINDOWS.md) · [Linux](docs/USAGE.md#linux-setup) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 ## Tools
 

@@ -45,6 +45,7 @@ def test_a_fixture_page_reads_in_chrome_without_the_offer_kinds(fixture_server: 
         text=True,
         timeout=180,
         check=False,
+        encoding="utf-8",
     )
     assert done.returncode == 0, done.stderr
     seen = json.loads(done.stdout.strip().splitlines()[-1])

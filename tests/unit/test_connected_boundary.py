@@ -16,6 +16,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.platform import needs_connected_browser
 from tests.unit.test_batch_output_files import service_client
 
 
@@ -69,8 +70,11 @@ async def test_public_wall_does_not_try_connected(
 
 
 @pytest.mark.connected
+@needs_connected_browser
 async def test_stale_extension_gets_named_update_before_daemon_connection(tmp_path: Path) -> None:
-    (tmp_path / "json.py").write_text("raise RuntimeError('Untrusted working directory import')")
+    (tmp_path / "json.py").write_text(
+        "raise RuntimeError('Untrusted working directory import')", encoding="utf-8"
+    )
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-P",

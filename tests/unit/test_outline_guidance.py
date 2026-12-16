@@ -79,7 +79,7 @@ def test_pdf_address_that_returns_html_names_the_observed_url(final: str, tmp_pa
         assert "HTML page" in rendered
     path = tmp_path / "report.md"
     save_document(doc, path, (tmp_path,))
-    saved = path.read_text()
+    saved = path.read_text(encoding="utf-8")
     assert f'final_url: "{doc.final_url}"' in saved and 'content_type: "html"' in saved
     pdf = doc.model_copy(update={"content_type": "pdf"})
     assert "Final URL:" not in render_outline_document(pdf)

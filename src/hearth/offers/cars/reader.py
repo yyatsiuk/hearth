@@ -200,6 +200,11 @@ class PublicReader:
             cancelled.set()
 
 
+# The clock that stamps files moves in steps: 16 ms on Windows, up to 10 ms on Linux. A file
+# saved within one step looks older than a moment read from the precise clock before it.
+_FILE_CLOCK_S = 0.02
+
+
 def _current_archive(
     doc: Document, root: Path, started: datetime, *, url: str = ARCHIVE_URL
 ) -> bool:
@@ -220,7 +225,7 @@ def _current_archive(
         return False
     try:
         # The preparer independently checks ownership, regular file, digest and ZIP signature.
-        return path.lstat().st_mtime >= started.timestamp()
+        return path.lstat().st_mtime >= started.timestamp() - _FILE_CLOCK_S
     except OSError:
         return False
 

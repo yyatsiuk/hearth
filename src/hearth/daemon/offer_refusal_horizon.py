@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from hearth.system.files import replace
+
 log = logging.getLogger(__name__)
 
 STREAK = 3
@@ -93,6 +95,6 @@ class RefusalHorizon:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             partial.write_text(json.dumps(data), encoding="utf-8")
-            partial.replace(self._path)
+            replace(partial, self._path)
         except OSError as exc:
             log.warning("Car refusal record not saved (%s)", type(exc).__name__)

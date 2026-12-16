@@ -1,10 +1,13 @@
 """Validate requested output paths against the configured roots."""
 
+import os
+import sys
 import tempfile
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from hearth.config import Settings, paths
+from hearth.system.files import USER_TEMP
 
 
 class OutputPathError(ValueError):
@@ -15,11 +18,18 @@ def allowed_roots(cwd: str | Path, settings: Settings) -> tuple[Path, ...]:
     return (
         Path(cwd),
         Path(tempfile.gettempdir()),
-        Path("/tmp"),  # noqa: S108 - explicitly allowed system temporary root
+        *_system_temporary(),
         paths().out_dir,
         paths().library,
         *(Path(root).expanduser() for root in settings.output.extra_roots),
     )
+
+
+def _system_temporary() -> tuple[Path, ...]:
+    if sys.platform != "win32":
+        return (Path("/tmp"),)  # noqa: S108 - system temporary root
+    before = os.environ.get(USER_TEMP)  # in the daemon, TEMP names the daemon's own folder
+    return (Path(before),) if before else ()
 
 
 def resolve_output(path: str | Path, roots: Iterable[Path], *, follow_file: bool = True) -> Path:

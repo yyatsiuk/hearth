@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from typer.core import TyperGroup
 from typer.main import get_command
-from typer.testing import CliRunner
 
 from hearth.answers.data.reply import render_data
 from hearth.answers.evidence.reply_notes import _advice
@@ -33,6 +32,7 @@ from hearth.output.render import (
 )
 from hearth.reading.timing import timeout_step
 from hearth.tools.caller import Surface, arg, notice_budget, replying
+from tests.support.cli_help import help_text
 from tests.support.fake_engine import page
 from tests.unit.test_changes_render import _many
 
@@ -42,12 +42,8 @@ _FLAG = re.compile(r"(?<!\w)(--[a-z][a-z-]+|-o)\b")
 
 @cache
 def _help(command: str) -> set[str]:
-    result = CliRunner().invoke(
-        app, [*command.split(), "--help"], color=False, env={"COLUMNS": "240"}
-    )
-    assert result.exit_code == 0
     # Only the options table, as a command's description can refer to another command.
-    table = result.output.partition("─ Options ")[2]
+    table = help_text(app, *command.split()).partition("─ Options ")[2]
     assert table
     target = get_command(app)
     for name in command.split():
@@ -263,7 +259,7 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
         flags = set().union(*(_help(c.replace("/", " ")) for c in commands))
         params = set().union(*(schemas[c.split("/")[0].replace("-", "_")] for c in commands))
         for module in modules.split():
-            tree = ast.parse((package / (module + ".py")).read_text())
+            tree = ast.parse((package / (module + ".py")).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     assert set(_FLAG.findall(node.value)) <= flags, (module, node.value)

@@ -41,7 +41,9 @@ async def test_page_egress_failure_is_a_failed_crawl_even_without_robots(
     rendered = render_crawl(result)
     assert "Status: ERROR (egress_unavailable)" in rendered
     assert "Evidence:" in rendered and "Next step:" in rendered
-    saved = CrawlResult.model_validate_json((tmp_path / "output/index.json").read_text())
+    saved = CrawlResult.model_validate_json(
+        (tmp_path / "output/index.json").read_text(encoding="utf-8")
+    )
     assert saved == result
     report = CrawlReport(result=result)
 

@@ -90,7 +90,7 @@ async def test_cancelling_keychain_lookup_reaps_the_child(monkeypatch: pytest.Mo
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create)
     task = asyncio.create_task(credentials.load_proxy_credentials("keychain:synthetic-service"))
     # This bounded wait also makes a missing lookup implementation fail promptly.
-    await asyncio.wait_for(entered.wait(), 0.2)
+    await asyncio.wait_for(entered.wait(), 2)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

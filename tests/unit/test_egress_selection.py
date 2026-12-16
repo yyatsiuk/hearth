@@ -124,7 +124,9 @@ async def test_policy_change_during_credential_lookup_refuses_stale_route(
     policy = tmp_path / "machine-policy.toml"
 
     async def changing(reference: str):
-        policy.write_text('[[policy]]\nhost="example-forum.com"\negress="direct"\n')
+        policy.write_text(
+            '[[policy]]\nhost="example-forum.com"\negress="direct"\n', encoding="utf-8"
+        )
         return ProxyCredentials(
             username=SecretStr("synthetic-user"), password=SecretStr("synthetic-pass")
         )

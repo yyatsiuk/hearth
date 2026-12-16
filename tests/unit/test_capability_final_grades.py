@@ -59,7 +59,7 @@ def test_final_grades_recount_as_runs_and_grades(tmp_path: Path) -> None:
     ]
     by_id = {t.id: t for t in tasks}
     transcript = tmp_path / "private-transcript.jsonl"
-    transcript.write_text('{"type":"result","result":"invented private text"}\n')
+    transcript.write_text('{"type":"result","result":"invented private text"}\n', encoding="utf-8")
     keys = sorted(schedule(tasks, "none", True))
     runs = [measured(by_id[i], arm, n, transcript) for i, arm, n in keys]
     pending, queue = grade_runs(by_id, runs, graders, tmp_path)
@@ -78,13 +78,16 @@ def test_final_grades_recount_as_runs_and_grades(tmp_path: Path) -> None:
     final = adjudicate(bound, [decision], by_model=True)
     write_jsonl(final_path, final)
     out, pin = tmp_path / "results", tmp_path / "pin.json"
-    pin.write_text(json.dumps({"commit": "a" * 40, "codex_model": "m", "codex_effort": "low"}))
+    pin.write_text(
+        json.dumps({"commit": "a" * 40, "codex_model": "m", "codex_effort": "low"}),
+        encoding="utf-8",
+    )
     write_jsonl(tmp_path / "invalid-runs.jsonl", [])
     # The README recount passes the one adjudicated file as both --runs and --grades.
     analyze(
         task_path, final_path, final_path, out, pin, [tmp_path / "invalid-runs.jsonl"], fixture=True
     )
-    tables = json.loads((out / "summary.json").read_text())["tables"]
+    tables = json.loads((out / "summary.json").read_text(encoding="utf-8"))["tables"]
     (exhausted_pair,) = tables["Pairs that exhausted INVALID retries"]
     assert exhausted_pair == {
         "id": "A2-01",
@@ -112,7 +115,7 @@ def test_primary_pairs_use_only_the_first_pass(tmp_path: Path) -> None:
     out = tmp_path / "report"
     invalid = [tmp_path / "invalid-runs.jsonl"]
     analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
-    tables = json.loads((out / "summary.json").read_text())["tables"]
+    tables = json.loads((out / "summary.json").read_text(encoding="utf-8"))["tables"]
     (primary,) = tables["Primary (left is hearth)"]
     assert (primary["both"], primary["left_only"], primary["right_only"]) == (2, 0, 0)
     repeats = {row["arm"]: row for row in tables["Block A core across three passes"]}

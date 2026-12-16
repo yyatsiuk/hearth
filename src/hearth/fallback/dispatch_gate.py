@@ -1,7 +1,6 @@
 """Cross-process handoff from a paid-call queue to acknowledged HTTP dispatch."""
 
 import asyncio
-import fcntl
 import logging
 import os
 import sqlite3
@@ -9,6 +8,8 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+
+from hearth.system.locks import try_lock
 
 logger = logging.getLogger(__name__)
 _INTERVAL_S = 7.5
@@ -36,12 +37,10 @@ class DispatchGate:
         descriptor = os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
             while True:
-                try:
-                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if try_lock(descriptor):
                     self._descriptor = descriptor
                     return
-                except BlockingIOError:
-                    await asyncio.sleep(0.01)
+                await asyncio.sleep(0.01)
         except BaseException:
             os.close(descriptor)
             raise

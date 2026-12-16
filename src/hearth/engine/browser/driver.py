@@ -8,12 +8,11 @@ import json
 import logging
 import os
 import re
-import shutil
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Coroutine
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from collections.abc import AsyncIterator, Collection, Coroutine
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext, suppress
 from pathlib import Path
 
 import psutil
@@ -30,8 +29,17 @@ from playwright.async_api import (
 from hearth.cleanup import finish_cleanup
 from hearth.config import BrowserSettings, paths
 from hearth.egress.browser_errors import browser_error_label
-from hearth.engine.browser.chrome import chrome_executable, discover_chrome
+from hearth.engine.browser.chrome import BROWSER_NAMES, chrome_executable, discover_chrome
 from hearth.reading.request_budget import current_budget
+from hearth.system.files import remove_tree
+from hearth.system.processes import (
+    arguments,
+    descendants,
+    is_running,
+    matching,
+    orphaned,
+    plain_name,
+)
 
 log = logging.getLogger(__name__)
 _CLOSE_TIMEOUT_S = 2.0
@@ -86,8 +94,8 @@ def hidden_launch_args(
 def devtools_socket_url(profile: Path) -> str | None:
     """Read Chrome's browser WebSocket from its private profile during startup."""
     try:
-        lines = (profile / "DevToolsActivePort").read_text().splitlines()
-    except FileNotFoundError:
+        lines = (profile / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()
+    except (FileNotFoundError, PermissionError):  # Windows refuses a file Chrome is writing.
         return None
     if (
         len(lines) != 2
@@ -97,16 +105,6 @@ def devtools_socket_url(profile: Path) -> str | None:
     ):
         return None  # Chrome can still be writing the file.
     return f"ws://127.0.0.1:{lines[0]}{lines[1]}"
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 async def _bounded_close(cleanup: Coroutine[object, object, None], name: str) -> bool:
@@ -122,19 +120,19 @@ async def _bounded_close(cleanup: Coroutine[object, object, None], name: str) ->
     return False
 
 
+def _stop_helpers(helpers: tuple[psutil.Process, ...]) -> None:
+    for helper in helpers:
+        with suppress(psutil.Error):
+            helper.kill()  # psutil checks the process creation time again first
+
+
 def _process_profile(process: psutil.Process) -> Path | None:
     # ps flattens argv; kernel argument boundaries preserve profile paths containing spaces.
     try:
-        args = process.cmdline()[1:]
-    except psutil.AccessDenied:
-        # macOS can withdraw argv during exit, before the PID disappears from ps.
+        args = arguments(process)[1:]
+    except psutil.NoSuchProcess:
         # Only a confirmed exit is safe to ignore when deciding to remove a profile.
-        for attempt in range(3):
-            if not process.is_running() or process.status() == psutil.STATUS_ZOMBIE:
-                return None
-            if attempt < 2:
-                time.sleep(0.05)
-        raise
+        return None
     if any(arg.startswith("--type=") for arg in args):
         return None
     for arg in args:
@@ -143,24 +141,13 @@ def _process_profile(process: psutil.Process) -> Path | None:
     return None
 
 
-async def reap_orphans() -> None:
+async def reap_orphans(names: Collection[str] = BROWSER_NAMES) -> None:
     """Only a marked hearth profile with a dead owner may be reaped."""
-    proc = await asyncio.create_subprocess_exec(
-        "/bin/ps", "-axwwo", "pid=,ppid=,command=", stdout=asyncio.subprocess.PIPE
-    )
-    output, _ = await proc.communicate()
     prefix = paths().chrome_profiles.resolve()
-    for line in output.decode().splitlines():
-        parts = line.strip().split(None, 2)
-        if (
-            len(parts) != 3
-            or parts[1] != "1"
-            or "--user-data-dir=" not in parts[2]
-            or "hearth-" not in parts[2]
-        ):
-            continue
+    for process in await asyncio.to_thread(matching, "--user-data-dir=.*hearth-", names):
         try:
-            process = psutil.Process(int(parts[0]))
+            if not orphaned(process):
+                continue
             profile = await asyncio.to_thread(_process_profile, process)
             if (
                 profile is None
@@ -168,13 +155,35 @@ async def reap_orphans() -> None:
                 or not profile.name.startswith("hearth-")
             ):
                 continue
-            owner = json.loads((profile / "hearth-owner.json").read_text())
-            if _alive(int(owner["pid"])) or process.ppid() != 1:
+            owner = json.loads((profile / "hearth-owner.json").read_text(encoding="utf-8"))
+            if is_running(int(owner["pid"])) or not orphaned(process):
                 continue
             process.terminate()
             log.info("Reaped orphaned hearth Chrome pid=%s", process.pid)
         except (ValueError, OSError, KeyError, psutil.Error) as exc:
             log.debug("Could not inspect orphan candidate: %s", type(exc).__name__)
+
+
+def remove_dead_profiles(root: Path) -> None:
+    """Delete marked profiles whose owner is gone; Windows may have kept them in use at exit."""
+    for marker in root.glob("hearth*/hearth-owner.json"):
+        profile = marker.parent
+        # Kept recovery profiles carry the marker of their last owner and outlive it.
+        if profile.name.startswith("hearth-keep-"):
+            continue
+        try:
+            record = marker.read_text(encoding="utf-8")
+            pid = json.loads(record)["pid"]
+            if type(pid) is int and pid > 0 and not is_running(pid):
+                try:
+                    remove_tree(profile)
+                except OSError:
+                    # A half-deleted folder without its marker would never be found again.
+                    if profile.is_dir() and not marker.exists():
+                        marker.write_text(record, encoding="utf-8")
+                    raise
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            log.debug("Could not remove a leftover profile: %s", type(exc).__name__)
 
 
 class ChromeManager:
@@ -204,15 +213,13 @@ class ChromeManager:
 
     async def _launch(self) -> Browser:
         if self._playwright is None:
-            await reap_orphans()
-            self._playwright = await async_playwright().start()
+            await reap_orphans(self._browser_names())
+            if sys.platform == "win32":
+                await asyncio.to_thread(remove_dead_profiles, paths().chrome_profiles)
+            await self._start_playwright()
+        assert self._playwright is not None
         if sys.platform != "darwin" or self.settings.mode == "headless":
-            executable = None
-            if self.settings.chrome_app is not None:
-                selected = discover_chrome(self.settings.chrome_app, None)
-                assert selected is not None
-                executable = chrome_executable(selected)
-                assert executable is not None
+            executable = self._headless_executable()
             try:
                 return await self._playwright.chromium.launch(
                     headless=True,
@@ -235,12 +242,55 @@ class ChromeManager:
             await finish_cleanup(self._close_browser())
             raise
 
+    async def _start_playwright(self) -> None:
+        starting = asyncio.create_task(async_playwright().start())
+        try:
+            self._playwright = await asyncio.shield(starting)
+        except asyncio.CancelledError:
+            # The driver's process already runs, and only a driver that has started can be
+            # stopped. Keep it: the next read uses it, or closing this manager ends it.
+            await finish_cleanup(self._adopt(starting))
+            raise
+
+    async def _adopt(self, starting: asyncio.Task[Playwright]) -> None:
+        await asyncio.wait({starting}, timeout=_CLOSE_TIMEOUT_S)
+        if starting.done() and not starting.cancelled() and starting.exception() is None:
+            self._playwright = starting.result()
+        else:
+            starting.cancel()
+
+    def _browser_names(self) -> frozenset[str]:
+        """The program names this manager's Chrome can have, an override included."""
+        if self.settings.chrome_app is None:
+            return BROWSER_NAMES
+        return BROWSER_NAMES | {plain_name(self.settings.chrome_app)}
+
+    def _headless_executable(self) -> Path | None:
+        """The browser to hand Playwright, or None to let Playwright choose its own."""
+        assert self._playwright is not None
+        if sys.platform == "win32":
+            # Most Windows machines have Chrome or Edge, so no browser needs downloading.
+            bundled = Path(self._playwright.chromium.executable_path)
+            selected = discover_chrome(self.settings.chrome_app, bundled)
+            if selected is None or (self.settings.chrome_app is None and selected == bundled):
+                return None
+        elif self.settings.chrome_app is not None:
+            selected = discover_chrome(self.settings.chrome_app, None)
+            assert selected is not None
+        else:
+            return None
+        executable = chrome_executable(selected)
+        assert executable is not None
+        return executable
+
     async def _launch_hidden(self) -> Browser:
         assert self._playwright is not None
         root = paths().chrome_profiles
         root.mkdir(parents=True, exist_ok=True)
         self._profile = Path(tempfile.mkdtemp(prefix="hearth-", dir=root))
-        (self._profile / "hearth-owner.json").write_text(json.dumps({"pid": os.getpid()}))
+        (self._profile / "hearth-owner.json").write_text(
+            json.dumps({"pid": os.getpid()}), encoding="utf-8"
+        )
         app = await asyncio.to_thread(
             discover_chrome,
             self.settings.chrome_app,
@@ -294,20 +344,14 @@ class ChromeManager:
     async def _profile_process(self) -> psutil.Process | None:
         if self._profile is None:
             return None
-        proc = await asyncio.create_subprocess_exec(
-            "/bin/ps", "-axwwo", "pid=,command=", stdout=asyncio.subprocess.PIPE
-        )
-        output, _ = await proc.communicate()
         expected = self._profile.resolve()
-        for line in output.decode().splitlines():
-            if self._profile.name not in line or "--user-data-dir=" not in line:
-                continue
+        pattern = f"--user-data-dir=.*{re.escape(self._profile.name)}"
+        for process in await asyncio.to_thread(matching, pattern, self._browser_names()):
             try:
-                process = psutil.Process(int(line.split(maxsplit=1)[0]))
                 if await asyncio.to_thread(_process_profile, process) == expected:
                     return process
             except psutil.NoSuchProcess:
-                continue  # The candidate exited after ps listed it.
+                continue  # The candidate exited after it was listed.
         return None
 
     async def _profile_pid(self) -> int | None:
@@ -329,19 +373,25 @@ class ChromeManager:
             log.error("Owned Chrome process changed; cannot verify process termination")
             return False
         self._process = process
+        # Windows ends a browser's helper processes after the browser itself, and they hold
+        # its profile files meanwhile.
+        helpers = descendants(process.pid) if sys.platform == "win32" else ()
         try:
             # psutil checks the process creation time again before each signal.
             process.terminate()
             for _ in range(20):
                 if not process.is_running():
+                    _stop_helpers(helpers)
                     return True
                 await asyncio.sleep(0.05)
             process.kill()
             for _ in range(20):
                 if not process.is_running():
+                    _stop_helpers(helpers)
                     return True
                 await asyncio.sleep(0.05)
         except psutil.NoSuchProcess:
+            _stop_helpers(helpers)
             return True
         log.error("Owned Chrome did not exit after termination")
         return False
@@ -501,23 +551,27 @@ class ChromeManager:
         if self._profile is not None:
             stopped = await self._terminate_owned()
         if self._profile and stopped and not self._keep_profile:
-            # Browser.close acknowledges before Chrome finishes flushing its profile.
-            for attempt in range(30):
-                try:
-                    await asyncio.to_thread(shutil.rmtree, self._profile)
-                    break
-                except FileNotFoundError:
-                    break
-                except OSError as exc:
-                    if exc.errno != errno.ENOTEMPTY or attempt == 29:
-                        log.warning("Chrome profile cleanup failed: %s", type(exc).__name__)
-                        break
-                    await asyncio.sleep(0.1)
+            await self._remove_profile(self._profile)
         if stopped:
             self._process = None
             self._profile = None
         self._unsafe = not stopped
         return stopped
+
+    async def _remove_profile(self, profile: Path) -> None:
+        # Browser.close acknowledges before Chrome finishes flushing its profile. One that
+        # stays in use is left; the next start removes it (`remove_dead_profiles`).
+        for attempt in range(30):
+            try:
+                await asyncio.to_thread(remove_tree, profile)
+                return
+            except FileNotFoundError:
+                return
+            except OSError as exc:
+                if exc.errno != errno.ENOTEMPTY or attempt == 29:
+                    log.warning("Chrome profile cleanup failed: %s", type(exc).__name__)
+                    return
+                await asyncio.sleep(0.1)
 
     async def _close_over_cdp(self) -> None:
         assert self._browser is not None

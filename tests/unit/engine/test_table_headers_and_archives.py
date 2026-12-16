@@ -130,7 +130,8 @@ def test_a_csv_with_a_one_line_title(tmp_path: Path) -> None:
         '"Average annual hours worked, by country, 2023"\n'
         "country,code,year,hours,source\n"
         "Germany,DEU,2023,1338.8,survey\n"
-        "Korea,KOR,2023,1872,survey\n"
+        "Korea,KOR,2023,1872,survey\n",
+        encoding="utf-8",
     )
     text = scan(path, "Korea hours", 400)
     assert "1 matched" in text and "| country | code | year | hours |" in text
@@ -309,7 +310,8 @@ def test_only_an_unambiguous_series_metadata_unit_labels_the_value(
 ) -> None:
     path = tmp_path / "series.csv"
     path.write_text(
-        f"Title,Annual change\nSeries ID,X5\n{metadata}2022 NOV,3.4\n2022 DEC,6.5\nUnit,late\n"
+        f"Title,Annual change\nSeries ID,X5\n{metadata}2022 NOV,3.4\n2022 DEC,6.5\nUnit,late\n",
+        encoding="utf-8",
     )
     reply = scan(path, "2022 DEC Annual change", 500)
     assert f"| Title | {header} |" in reply and "| 2022 DEC | 6.5 |" in reply
@@ -317,16 +319,18 @@ def test_only_an_unambiguous_series_metadata_unit_labels_the_value(
 
 def test_a_unit_in_ordinary_data_is_not_metadata(tmp_path: Path) -> None:
     path = tmp_path / "marks.csv"
-    path.write_text("Team,Score\nUnit,15\nAmber,20\n")
+    path.write_text("Team,Score\nUnit,15\nAmber,20\n", encoding="utf-8")
     assert "| Team | Score |" in scan(path, "Amber Score", 500)
 
 
 def test_metadata_values_and_existing_column_units_are_preserved(tmp_path: Path) -> None:
     path = tmp_path / "readings.csv"
-    path.write_text("Title,Rate\nSeries ID,X7\nUnit,%\n2022 JAN,11\n")
+    path.write_text("Title,Rate\nSeries ID,X7\nUnit,%\n2022 JAN,11\n", encoding="utf-8")
     meta = scan(path, "X7 Rate", 600)
     assert "| Series ID | X7 |" in meta and "(%)" not in meta
-    path.write_text(path.read_text().replace("Title,Rate", "Title,Rate (%)"))
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("Title,Rate", "Title,Rate (%)"), encoding="utf-8"
+    )
     assert "| Title | Rate (%) |" in scan(path, "2022 JAN", 600)
 
 
@@ -340,6 +344,6 @@ def test_metadata_values_and_existing_column_units_are_preserved(tmp_path: Path)
 )
 def test_explicit_unit_above_the_period_header(tmp_path: Path, block: str, label: str) -> None:
     path = tmp_path / "levels.csv"
-    path.write_text(f"{block}\nDate,Level\n2022-03-01,13\n")
+    path.write_text(f"{block}\nDate,Level\n2022-03-01,13\n", encoding="utf-8")
     reply = scan(path, "2022-03-01 Level", 600)
     assert f"| Date | {label} |" in reply and "| 2022-03-01 | 13 |" in reply

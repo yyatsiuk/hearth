@@ -125,7 +125,7 @@ async def test_a_render_back_first_is_the_reading_and_its_plain_request_is_cance
         record = await engine.http_first.store.get(HOST)
         # Nothing of the read runs on after it returned: no comparison follows it.
         assert not engine.http_first._tasks
-    assert document.tier == "browser" and 0.2 <= took < 0.35
+    assert document.tier == "browser" and 0.2 <= took < 1.0  # the plain one would take 5 s
     assert site.events == ["render", "plain", "rendered", "plain cancelled"]
     assert cache.written == [] and record.streak == 0 and not slot.offers
 

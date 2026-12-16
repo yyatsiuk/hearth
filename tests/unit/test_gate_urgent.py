@@ -81,18 +81,21 @@ async def test_a_calls_better_ranked_render_starts_before_its_lower_ranked_plain
     # Result 1's plain request was refused, so its render is its only reading; result 6's
     # plain request, queued earlier, waits for it (host_order.py).
     policy, started, call = gate(1), [], object()
+    all_queued = asyncio.Event()
 
     async def request(name: str, place: Place | None, *, first: bool = False) -> None:
         urgent.set(first)
         host_place.set(place)
         async with policy.slot(URL):
             started.append(name)
-            await asyncio.sleep(0.02)
+            await all_queued.wait()
 
     holding = asyncio.create_task(request("other work", None))
     await asyncio.sleep(0.01)
     sixth = asyncio.create_task(request("plain 6", Place(call, 5), first=True))
     await asyncio.sleep(0.01)
     first_render = asyncio.create_task(request("render 1", Place(call, 0, only_render=True)))
+    await asyncio.sleep(0.01)
+    all_queued.set()
     await asyncio.gather(holding, sixth, first_render)
     assert started == ["other work", "render 1", "plain 6"]

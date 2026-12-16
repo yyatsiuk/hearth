@@ -11,6 +11,7 @@ pytestmark = pytest.mark.browser
 
 _VIRTUAL = """
 <title>Virtual fares</title><main><h1>Virtual fares</h1>
+<p>Public fares by route.</p>
 <div role="grid" aria-rowcount="31" aria-colcount="2">
   <div role="row" aria-rowindex="1">
     <span role="columnheader" aria-colindex="1">Route</span>
@@ -20,7 +21,6 @@ _VIRTUAL = """
     <div style="height:600px;position:relative" id="spacer"></div>
   </div>
 </div>
-<p>Public fares by route.</p>
 <script>
 const viewport = document.querySelector('#viewport'), spacer = document.querySelector('#spacer');
 function show() {

@@ -43,7 +43,7 @@ async def test_sitemaps_are_read_while_the_start_page_loads() -> None:
         async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
             document = await super().scrape(url, options)
             # Before, discovery waited for the page: this wait would never end.
-            await asyncio.wait_for(sitemap_read.wait(), 2)
+            await asyncio.wait_for(sitemap_read.wait(), 10)
             return document
 
     asked = ROOT + "docs/"
@@ -72,7 +72,7 @@ async def test_directory_sitemap_is_read_before_the_page_finishes() -> None:
         async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
             async with RequestBudget(10, exclude_queue=False):
                 document = await super().scrape(url, options)
-            await asyncio.wait_for(directory_read.wait(), 2)
+            await asyncio.wait_for(directory_read.wait(), 10)
             return document
 
     io = reader_for(handle)

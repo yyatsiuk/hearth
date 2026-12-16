@@ -135,7 +135,8 @@ def invented_files(tmp_path: Path) -> tuple[Path, Path, Path]:
     (tmp_path / "pin.json").write_text(
         json.dumps(
             {"commit": "a" * 40, "codex_model": "invented-model", "codex_effort": "invented-effort"}
-        )
+        ),
+        encoding="utf-8",
     )
     write_jsonl(tmp_path / "invalid-runs.jsonl", [])
     return task_path, run_path, grade_path
@@ -145,7 +146,7 @@ def test_frozen_matrix_recounts_costs_routes_charts_and_three_way_outcomes(tmp_p
     paths = invented_files(tmp_path)
     out = tmp_path / "invented"
     analyze(*paths, out, tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"], fixture=True)
-    result = json.loads((out / "summary.json").read_text())
+    result = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     tables = result["tables"]
     assert result["fixture"]
     cost = next(
@@ -163,7 +164,7 @@ def test_frozen_matrix_recounts_costs_routes_charts_and_three_way_outcomes(tmp_p
     )
     assert (adjusted["remaining_tasks"], adjusted["correct"]) == (10, 10)
     for theme in ("light", "dark"):
-        svg = (out / f"capability-{theme}.svg").read_text()
+        svg = (out / f"capability-{theme}.svg").read_text(encoding="utf-8")
         assert "Invented fixture" in svg and "Wrong answers" in svg and "Claude Code" in svg
         assert "Random pages: 2/2, 2/2, 2/2, 2/2, 2/2." in svg
     with pytest.raises(ValueError, match="task counts"):
@@ -233,9 +234,11 @@ def test_cli_reads_pins_journals_and_publishes_paired_adjudication_sensitivity(
         ],
     )
     main()
-    summary = json.loads((out / "summary.json").read_text())
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     assert summary["pin"]["commit"] == "a" * 40
-    assert "invented-model, invented-effort" in (out / "capability-light.svg").read_text()
+    assert "invented-model, invented-effort" in (out / "capability-light.svg").read_text(
+        encoding="utf-8"
+    )
     tables = summary["tables"]
     ledger = {row["arm"]: row for row in tables["Recorded usage across all passes"]}
     assert (
@@ -278,7 +281,7 @@ def test_reported_grader_agreement_counts_cause_disagreements(tmp_path: Path) ->
         [tmp_path / "invalid-runs.jsonl"],
         fixture=True,
     )
-    summary = json.loads((out / "summary.json").read_text())
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     (agreement,) = summary["tables"]["Grader agreement across all passes"]
     assert (agreement["model_pairs"], agreement["agreed"]) == (1, 0)
 
@@ -296,7 +299,7 @@ def test_human_adjudications_publish_their_reason(tmp_path: Path) -> None:
     out = tmp_path / "report"
     invalid = [tmp_path / "invalid-runs.jsonl"]
     analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
-    tables = json.loads((out / "summary.json").read_text())["tables"]
+    tables = json.loads((out / "summary.json").read_text(encoding="utf-8"))["tables"]
     (human,) = tables["Human adjudications"]
     assert human["reason"] == "The answer names the triangle."
     del reviewed["human_decision"]["reason"]
@@ -310,7 +313,7 @@ def test_level_primary_result_gives_page_type_prevalence(tmp_path: Path) -> None
     out = tmp_path / "report"
     invalid = [tmp_path / "invalid-runs.jsonl"]
     analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
-    primary = json.loads((out / "summary.json").read_text())["report_wording"][0]
+    primary = json.loads((out / "summary.json").read_text(encoding="utf-8"))["report_wording"][0]
     assert primary.startswith("On random pages the two were level (2 and 2 of 2, hearth first).")
     assert "plain HTML 2" in primary
 
@@ -345,7 +348,7 @@ def test_failed_heading_captures_are_counted_per_arm(tmp_path: Path) -> None:
     out = tmp_path / "report"
     invalid = [tmp_path / "invalid-runs.jsonl"]
     analyze(tasks, runs, grades, out, tmp_path / "pin.json", invalid, fixture=True)
-    usage = json.loads((out / "summary.json").read_text())["tables"][
+    usage = json.loads((out / "summary.json").read_text(encoding="utf-8"))["tables"][
         "Recorded usage across all passes"
     ]
     counts = {row["arm"]: row["failed_heading_captures"] for row in usage}
@@ -356,7 +359,7 @@ def test_failed_heading_captures_are_counted_per_arm(tmp_path: Path) -> None:
         "cx_hearth": 0,
         "cx_builtin": 1,
     }
-    assert "failed_heading_captures" in (out / "report.md").read_text()
+    assert "failed_heading_captures" in (out / "report.md").read_text(encoding="utf-8")
 
 
 def test_totals_can_leave_out_tasks_whose_gold_a_check_left_unverified(tmp_path: Path) -> None:
@@ -376,7 +379,7 @@ def test_totals_can_leave_out_tasks_whose_gold_a_check_left_unverified(tmp_path:
     out = tmp_path / "out"
     pin, journal = tmp_path / "pin.json", [tmp_path / "invalid-runs.jsonl"]
     analyze(*paths, out, pin, journal, fixture=True, gold_changes=changes)
-    rows = json.loads((out / "summary.json").read_text())["tables"][
+    rows = json.loads((out / "summary.json").read_text(encoding="utf-8"))["tables"][
         "Totals after excluding flagged tasks"
     ]
     left = {r["arm"]: r for r in rows if r["excluding"] == "unconfirmed gold"}
@@ -391,7 +394,7 @@ def test_totals_can_leave_out_tasks_whose_gold_a_check_left_unverified(tmp_path:
         total - len(b2),
     )
     analyze(*paths, out, pin, journal, fixture=True)
-    rows = json.loads((out / "summary.json").read_text())["tables"][
+    rows = json.loads((out / "summary.json").read_text(encoding="utf-8"))["tables"][
         "Totals after excluding flagged tasks"
     ]
     assert not [r for r in rows if r["excluding"] == "unconfirmed gold"]

@@ -45,9 +45,11 @@ def test_measurement_retires_a_blocked_engine_across_restarts(
     )
     journal = tmp_path / "answers.jsonl"
     # A previous collector stopped between reserving b and saving its answer.
-    journal.write_text(json.dumps({"id": "earlier", "requested": ["b"], "at": 0}) + "\n")
+    journal.write_text(
+        json.dumps({"id": "earlier", "requested": ["b"], "at": 0}) + "\n", encoding="utf-8"
+    )
     cases = [{"id": "one", "query": "降水"}, {"id": "two", "query": "風速"}]
     for _ in range(2):
         engine_measure.observe("http://localhost:9999", cases, ["a", "b"], journal)
     assert sent == [("a", "all")]
-    assert json.loads(journal.read_text().splitlines()[-1])["stop"] == ["a"]
+    assert json.loads(journal.read_text(encoding="utf-8").splitlines()[-1])["stop"] == ["a"]

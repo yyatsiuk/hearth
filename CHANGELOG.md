@@ -67,5 +67,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - `hearth setup`, `hearth doctor`, `hearth reads` and `hearth daemon stop`: install checks and
   agent registration for Claude Code, Codex, Cursor and Claude Desktop, health checks, a
   record of which sites agents read, and daemon control.
+- Windows 11 support: the reader, the docs library, search through Docker Desktop and agent
+  registration. It was tested on Windows Server 2025, not yet on a Windows 11 desktop. `unlock`,
+  the connected browser and OCR are not available there ([hearth on Windows](docs/WINDOWS.md)).
 - `hearth eval`: an extraction eval runner with stored captures and a recorded accepted run.
 - `hearth --version` prints the installed version.

@@ -17,10 +17,11 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output.document import render_header
 from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import page
+from tests.support.platform import needs_connected_browser
 
 SITE = "https://service.example"
 OTHER = "https://unrelated.example"
-ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())
+ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -116,6 +117,7 @@ def test_builtin_rules_cover_private_services_without_blocking_public_domains() 
     )
 
 
+@needs_connected_browser
 @pytest.mark.parametrize(
     "fields", [{"allow_protected": ["service.example"]}, {"protect_builtin": False}]
 )
@@ -123,7 +125,9 @@ async def test_protection_overrides_allow_one_read_but_never_override_machine_po
     fields: dict, registry: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     machine = tmp_path / "machine.toml"
-    machine.write_text('[[policy]]\nhost="example-forum.com"\nconnected_browser=false\n')
+    machine.write_text(
+        '[[policy]]\nhost="example-forum.com"\nconnected_browser=false\n', encoding="utf-8"
+    )
     monkeypatch.setenv("HEARTH_POLICY_FILE", str(machine))
     settings = Settings(connected_any_site={"enabled": True, **fields})
     assert settings.policy_hash == Settings().policy_hash

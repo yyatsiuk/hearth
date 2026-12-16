@@ -3,8 +3,6 @@
 import asyncio
 import json
 import secrets
-import sys
-import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import AsyncExitStack, ExitStack, aclosing, contextmanager, nullcontext, suppress
@@ -47,6 +45,8 @@ from hearth.reading.focus import (
     table_url,
 )
 from hearth.reading.request_budget import current_budget, request_deadline
+from hearth.system.spawn import python_executable
+from hearth.worker_process import scratch_directory
 
 __all__ = [
     "TRANSFER_LIMIT",
@@ -170,7 +170,7 @@ async def _worker(
         export = (str(target), export[1])
     # Pass the question over stdin. The only path the child receives is daemon-generated.
     process = await asyncio.create_subprocess_exec(
-        sys.executable,
+        python_executable(),
         "-P",
         "-m",
         "hearth.engine.table.scan",
@@ -342,8 +342,7 @@ async def fetch_table(
             budget = current_budget.get()
             with budget.reader_queue() if budget else nullcontext():
                 await stack.enter_async_context(slots)
-        directory = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
-        path = Path(directory) / "input"
+        path = stack.enter_context(scratch_directory(root)) / "input"
         reads_rows = focus is not None or export is not None
         downloader = _TableDownload(source, path, focused=reads_rows, whole=whole)
         entry = await _source_or_reply(store, downloader, url, options)

@@ -1,7 +1,6 @@
 """Durable monthly reservations for paid provider calls."""
 
 import asyncio
-import fcntl
 import logging
 import os
 import sqlite3
@@ -19,6 +18,8 @@ from hearth.config import paths
 from hearth.config.private_files import private_directory
 from hearth.fallback.dispatch_gate import DispatchGate, DispatchGateError
 from hearth.policy.throttle import retry_after_seconds
+from hearth.system.files import unlink
+from hearth.system.locks import try_lock
 
 logger = logging.getLogger(__name__)
 _START_INTERVAL_S = 7.5  # Provider allowance: at most eight request starts per minute.
@@ -80,7 +81,8 @@ class CreditLedger:
         private_directory(path.parent)
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if not try_lock(descriptor):
+                raise BlockingIOError(f"Reservation {identifier} is already owned")
             with _OWNERS_LOCK:
                 _OWNERS[path] = descriptor
         except BaseException:
@@ -96,7 +98,7 @@ class CreditLedger:
         if descriptor is not None:
             os.close(descriptor)
             try:
-                path.unlink(missing_ok=True)
+                unlink(path, missing_ok=True)
             except OSError:
                 # Closing the descriptor already released ownership; cleanup is best effort.
                 logger.warning("Fallback reservation lock cleanup failed")
@@ -113,11 +115,7 @@ class CreditLedger:
         except FileNotFoundError:
             return False
         try:
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return True
-            return False
+            return not try_lock(descriptor)
         finally:
             os.close(descriptor)
 

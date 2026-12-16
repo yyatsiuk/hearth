@@ -1,5 +1,6 @@
 """The report must only claim reads, sites and client sessions present in its files."""
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -10,11 +11,12 @@ from typer.testing import CliRunner
 
 from hearth.cli import app
 from hearth.config import paths
+from tests.support.platform import needs_symlinks
 
 
 def _write(path: Path, *rows: dict[str, Any]) -> None:
     path.parent.mkdir(exist_ok=True, parents=True)
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
 def _read(day: int, host: str, client: list[dict[str, object]]) -> dict[str, Any]:
@@ -147,6 +149,7 @@ def test_prejournal_history_only_and_no_fabricated_aggregate_reads() -> None:
     }
 
 
+@needs_symlinks
 def test_empty_history_and_symlinks_are_not_read(tmp_path: Path) -> None:
     file = paths().log_file
     _write(tmp_path / "private", _read(20, "private.example", []))
@@ -171,15 +174,21 @@ def test_timestamp_outside_utc_range_is_counted_as_invalid() -> None:
     assert coverage["reads"] == coverage["invalid_rows"] == 1
 
 
-def test_regular_file_replaced_by_directory_after_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("opening_a_folder_is_refused", [False, True])
+def test_regular_file_replaced_by_directory_after_listing(
+    monkeypatch: pytest.MonkeyPatch, opening_a_folder_is_refused: bool
+) -> None:
     path = paths().log_file.parent / "reads/reads-2026-11-20.jsonl"
     _write(path, _read(20, "b.example", []))
     real_open = os.open
 
-    def replace_at_open(name: object, *args: Any, **kwargs: Any) -> int:
-        if name == path.name:
+    def replace_at_open(name: Any, *args: Any, **kwargs: Any) -> int:
+        # POSIX opens the name inside a folder descriptor; Windows opens the whole path.
+        if Path(name).name == path.name and path.is_file():
             path.unlink()
             path.mkdir()
+            if opening_a_folder_is_refused:  # what Windows does
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
         return real_open(name, *args, **kwargs)
 
     monkeypatch.setattr(os, "open", replace_at_open)

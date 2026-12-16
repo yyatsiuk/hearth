@@ -11,6 +11,9 @@ import pytest
 from evals.capability import capture
 from evals.capability.capture_routes import Routes
 from evals.capability.network import Network, Page, Rules
+from tests.support.platform import WINDOWS
+
+from hearth.engine.browser.chrome import discover_chrome
 
 pytestmark = pytest.mark.browser
 
@@ -69,6 +72,8 @@ def test_main_and_popup_redirects_wait_while_scripts_load_together(
                 server.shutdown()
                 thread.join()
 
+    if WINDOWS:  # there hearth uses the installed browser and Playwright's own is not set up
+        monkeypatch.setenv("CAPABILITY_CHROMIUM", str(discover_chrome(None, None)))
     monkeypatch.setattr(capture, "browser_proxy", proxy)
     monkeypatch.setattr(capture, "SETTLE_MS", SETTLE_MS)
     monkeypatch.setattr(

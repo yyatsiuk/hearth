@@ -9,10 +9,10 @@ It never stops, starts or cleans up a daemon itself.
 
 import asyncio
 import json
-import sys
 from dataclasses import dataclass
 
 from hearth.config import Settings
+from hearth.system.spawn import python_executable
 from hearth.worker_process import worker_output
 
 # The child may wait for the startup lock, a draining daemon and a fresh start in turn.
@@ -66,7 +66,8 @@ def forget() -> None:
 async def ask_installed_code() -> Answer:
     try:
         _, output = await asyncio.wait_for(
-            worker_output(sys.executable, "-P", "-m", "hearth.daemon.verify"), timeout=ASK_TIMEOUT_S
+            worker_output(python_executable(), "-P", "-m", "hearth.daemon.verify"),
+            timeout=ASK_TIMEOUT_S,
         )
         answer = json.loads(output.decode().strip().splitlines()[-1])
         return Answer(build=str(answer["build"]), policy_hash=str(answer["policy_hash"]))

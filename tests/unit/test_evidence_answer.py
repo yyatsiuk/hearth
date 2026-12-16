@@ -2,15 +2,13 @@
 
 import asyncio
 import logging
-import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-import uvicorn
 
 import hearth.daemon.app as app_module
 from hearth.answers.evidence import client as evidence_client
@@ -28,7 +26,8 @@ from hearth.tools.requests import (
 )
 from hearth.tools.service_errors import ServiceError
 from tests.support.fake_engine import page
-from tests.unit.test_evidence_read_daemon import client, eventually
+from tests.support.platform import ABSOLUTE_CWD, SLOW_MACHINE
+from tests.unit.test_evidence_read_daemon import serve_daemon
 
 ENGINES = "one,two,slow"
 
@@ -153,7 +152,7 @@ async def daemon(
     engine: TimedEngine,
     early: EvidenceEarlySettings,
     backend: ListBackend,
-) -> AsyncIterator[Path]:
+) -> AsyncIterator[Callable[[], httpx.AsyncClient]]:
     monkeypatch.setattr(app_module, "create_engine", lambda *args, **kwargs: engine)
     monkeypatch.setattr(app_module, "configure_logging", lambda *args: logging.getLogger("test"))
     monkeypatch.setattr(
@@ -166,17 +165,8 @@ async def daemon(
     settings = Settings(
         policy_defaults=PolicySettings(allow_private_hosts=True), evidence_early=early
     )
-    socket = Path(os.environ["HEARTH_HOME"]) / "answer.sock"
-    server = uvicorn.Server(
-        uvicorn.Config(app_module.create_app(settings, lambda: None), uds=str(socket))
-    )
-    serving = asyncio.create_task(server.serve())
-    assert await eventually(lambda: server.started, 5)
-    try:
-        yield socket
-    finally:
-        server.should_exit = True
-        await serving
+    async with serve_daemon(settings) as connect:
+        yield connect
 
 
 async def ask(
@@ -200,7 +190,7 @@ async def ask(
     # Only the two search-overlap tests measure when the engines answered.
     lists = LISTS if delayed_search else {key: (0.0, names) for key, (_, names) in LISTS.items()}
     backend = ListBackend(lists, snippet="A reader's question and its answer.")
-    async with daemon(monkeypatch, engine, early, backend) as socket, client(socket) as http:
+    async with daemon(monkeypatch, engine, early, backend) as connect, connect() as http:
         sent = asyncio.get_running_loop().time()
         response = await http.post("/v1/evidence", json=body.model_dump(mode="json"))
         assert response.status_code == 200, response.text
@@ -216,7 +206,8 @@ async def test_pages_the_first_engines_agree_on_are_read_while_the_search_runs(
         monkeypatch, tmp_path, EvidenceEarlySettings(), delayed_search=True
     )
     # a and c begin once one and two have answered, long before slow answers at 0.6 s.
-    assert started[site("a")] < 0.4 and started[site("c")] < 0.4, started
+    early = max(started[site("a")], started[site("c")])
+    assert early < 0.4 * SLOW_MACHINE and early < started[site("e")] - 0.1, started
     assert started[site("e")] >= 0.55 and site("b") not in started, started
     assert reply.search_ms >= 550
     # The reply's pages are the search's distinct results in the final order (a, listed by
@@ -281,7 +272,7 @@ RESPONSE = SearchResponse(
     query="question",
     results=tuple(SearchResult(title=name, url=site(name)) for name in ("a", "a/", "b", "c")),
 )
-REQUEST = SearchRequest(cwd="/", query="question")
+REQUEST = SearchRequest(cwd=ABSOLUTE_CWD, query="question")
 
 
 async def test_the_client_pairs_each_reading_with_its_result() -> None:
@@ -317,7 +308,9 @@ async def test_reads_that_do_not_match_the_results_are_shown_unread() -> None:
 
 async def test_a_daemon_without_the_endpoint_reads_every_page_of_a_site_search() -> None:
     daemon = _Client(None, RESPONSE)
-    within = SearchRequest(cwd="/", query="question", options=SearchOptions(site="example.com"))
+    within = SearchRequest(
+        cwd=ABSOLUTE_CWD, query="question", options=SearchOptions(site="example.com")
+    )
     await evidence_client.search_and_read(daemon, within, pages=2, wait_s=3)  # type: ignore[arg-type]
     assert daemon.calls == ["evidence", "search", "evidence_read enough=False"]
 

@@ -8,7 +8,6 @@ so several hearth processes can share one home.
 
 from __future__ import annotations
 
-import fcntl
 import ipaddress
 import json
 import logging
@@ -25,6 +24,9 @@ from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 from hearth.config import paths
+from hearth.system.files import make_private, open_nofollow, sync_directory, unlink
+from hearth.system.files import replace as replace_file
+from hearth.system.locks import lock
 from hearth.text.urls import log_host, with_https
 
 log = logging.getLogger(__name__)
@@ -391,9 +393,9 @@ class PassStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = path.with_name(path.name + ".lock")
         with self._thread_lock:
-            descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            descriptor = open_nofollow(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
             try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX)
+                lock(descriptor)
                 yield _prune(self._read(), self._clock())
             finally:
                 os.close(descriptor)  # closing releases the flock
@@ -401,7 +403,7 @@ class PassStore:
     def _read(self) -> tuple[Pass, ...]:
         path = self.path
         try:
-            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            descriptor = open_nofollow(path, os.O_RDONLY)
         except FileNotFoundError:
             return ()
         except OSError as exc:
@@ -438,20 +440,16 @@ class PassStore:
         ).encode()
         descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".passes-", suffix=".tmp")
         try:
-            os.fchmod(descriptor, 0o600)
+            make_private(descriptor)
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
-            Path(temporary).replace(path)
+            replace_file(temporary, path)
         except BaseException:
-            Path(temporary).unlink(missing_ok=True)
+            unlink(temporary, missing_ok=True)
             raise
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        sync_directory(path.parent)
         self._memo = None
 
 

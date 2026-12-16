@@ -65,7 +65,10 @@ def test_a_pass_with_grok_stops_before_any_arm_when_rules_are_visible(tmp_path: 
     with pytest.raises(SystemExit, match="2 Cursor user rules"):
         b3_canary.guard(tmp_path, tasks, 1, "before", asker(DIRTY, DIRTY, DIRTY))
     assert b3_canary.contaminated(tmp_path)
-    logged = [json.loads(line) for line in (tmp_path / b3_canary.LOG).read_text().splitlines()]
+    logged = [
+        json.loads(line)
+        for line in (tmp_path / b3_canary.LOG).read_text(encoding="utf-8").splitlines()
+    ]
     assert [row["stage"] for row in logged] == ["before"]
 
 
@@ -100,7 +103,7 @@ def _accept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: str) -> None
     assert listed
     digest = hashlib.sha256("\n".join(listed).encode()).hexdigest()[:16]
     accepted = tmp_path / "accepted"
-    accepted.write_text(digest + "\n")
+    accepted.write_text(digest + "\n", encoding="utf-8")
     monkeypatch.setenv(b3_canary.ACCEPTED_ENV, str(accepted))
 
 
@@ -114,7 +117,7 @@ def test_an_accepted_rule_set_runs_the_pass_and_labels_it(
     record = b3_canary.guard(batch, tasks, 1, "before", asker(DIRTY, DIRTY, DIRTY))
     assert record is not None and record["accepted"] == "account rules"
     assert not b3_canary.contaminated(batch)
-    assert RULE not in (batch / b3_canary.LOG).read_text()
+    assert RULE not in (batch / b3_canary.LOG).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

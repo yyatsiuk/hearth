@@ -146,16 +146,18 @@ def scan(
 
 
 if __name__ == "__main__":
-    query, limit, encoding, budget, start, export, can_export = json.load(sys.stdin)
+    # Bytes, not text: through a pipe Windows would use the ANSI code page both ways.
+    query, limit, encoding, budget, start, export, can_export = json.loads(sys.stdin.buffer.read())
     if export:
         from hearth.engine.table.export import export_rows
 
-        sys.stdout.write(export_rows(Path(sys.argv[1]), query, encoding, budget, *export))
+        reply = export_rows(Path(sys.argv[1]), query, encoding, budget, *export)
     elif query:
-        sys.stdout.write(
-            scan(Path(sys.argv[1]), query, limit, encoding, budget, start, can_export=can_export)
+        reply = scan(
+            Path(sys.argv[1]), query, limit, encoding, budget, start, can_export=can_export
         )
     else:
         from hearth.engine.table.preview import preview
 
-        sys.stdout.write(preview(Path(sys.argv[1]), limit, encoding))
+        reply = preview(Path(sys.argv[1]), limit, encoding)
+    sys.stdout.buffer.write(reply.encode())

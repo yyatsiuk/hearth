@@ -2,12 +2,13 @@
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
 from hearth.config import ConnectedCheckFallbackSettings, Settings, hearth_home
-from hearth.connected_browser import quota
+from hearth.connected_browser import quota, status
 from hearth.connected_browser.after_check import (
     MET_LOGIN,
     READ,
@@ -24,6 +25,7 @@ from hearth.output.document import render_header
 from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget
 from tests.support.fake_engine import page
+from tests.support.platform import needs_connected_browser
 
 ORIGIN = "https://example-forum.com"
 OTHER = "https://other.example-forum.com"
@@ -177,10 +179,10 @@ def test_the_product_call_opt_in_leaves_the_fingerprint_as_older_code_computes_i
     # file (that entry refuses keys it does not know); its own table it ignores. With or
     # without the table, the fingerprint is the one older code computes (AGENTS.md traps).
     shop = '[[connected_shops]]\norigin = "https://www.amazon.com"\n'
-    (hearth_home() / "config.toml").write_text(shop)
+    (hearth_home() / "config.toml").write_text(shop, encoding="utf-8")
     without = Settings()
     table = '[connected_offers_search]\norigins = ["https://www.amazon.com"]\n'
-    (hearth_home() / "config.toml").write_text(shop + "\n" + table)
+    (hearth_home() / "config.toml").write_text(shop + "\n" + table, encoding="utf-8")
     opted = Settings()
     assert opted.connected_offers_search.origins == ("https://www.amazon.com",)
     assert without.policy_hash == opted.policy_hash == MAIN_POLICY_HASH
@@ -189,7 +191,7 @@ def test_the_product_call_opt_in_leaves_the_fingerprint_as_older_code_computes_i
 
 def test_the_list_loads_from_config_toml() -> None:
     (hearth_home() / "config.toml").write_text(
-        f'[connected_check_fallback]\norigins = ["{ORIGIN}"]\n'
+        f'[connected_check_fallback]\norigins = ["{ORIGIN}"]\n', encoding="utf-8"
     )
     config = Settings()
     assert config.connected_check_fallback.origins == (ORIGIN,)
@@ -249,6 +251,7 @@ async def test_removing_the_limit_stops_an_in_flight_check_read() -> None:
     assert decision["allow_filtered"] is False and result.status == "blocked"
 
 
+@needs_connected_browser
 async def test_no_connected_profile_names_how_to_connect() -> None:
     browser = ConnectedBrowser(PolicyGate(settings()))
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
@@ -258,6 +261,16 @@ async def test_no_connected_profile_names_how_to_connect() -> None:
     assert browser._commands.empty()
 
 
+async def test_windows_does_not_advise_a_retry_that_cannot_help(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(status, "sys", SimpleNamespace(platform="win32"))
+    browser = ConnectedBrowser(PolicyGate(settings()))
+    note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
+    assert note is not None and note.step == f"For {ORIGIN}: {status.UNSUPPORTED}"
+
+
+@needs_connected_browser
 async def test_a_connected_profile_without_this_site_granted_names_it_too() -> None:
     browser = connected(settings(), OTHER)
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())

@@ -79,7 +79,7 @@ async def test_h2_boundaries(tmp_path, mode):
                     await client.fetch(url, timeout=3, max_bytes=8192)
             elif mode == "cancel":
                 task = asyncio.create_task(client.fetch(url, timeout=3))
-                await asyncio.wait_for(started.wait(), 2)
+                await asyncio.wait_for(started.wait(), 10)
                 assert "127.0.0.1" not in gate._pending_dispatch
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
@@ -90,6 +90,6 @@ async def test_h2_boundaries(tmp_path, mode):
                     assert raw.status == 429 and raw.headers["retry-after"] == "0"
                 else:
                     assert raw.body == b"Requested content" and "retry-after" not in raw.headers
-            await asyncio.wait_for(disconnected.wait(), 2)
+            await asyncio.wait_for(disconnected.wait(), 10)
         assert len(hits) == 1
         assert "proxy-authorization" not in hits[0] and "proxy-hearth-dispatch" not in hits[0]

@@ -43,12 +43,13 @@ def fixture_environment(home: Path, endpoint: str) -> dict[str, str]:
     names = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
     env = {name: os.environ[name] for name in names if name in os.environ}
     policy = home / "machine-policy.toml"
-    policy.write_text("")
+    policy.write_text("", encoding="utf-8")
     (home / "config.toml").write_text(
         "[policy_defaults]\nallow_private_hosts = true\n"
         "[fallback.firecrawl]\nenabled = true\nmonthly_credit_cap = 2\n"
         'credentials = "env:HEARTH_TEST_FIRECRAWL_KEY"\n'
-        f"api_url = {json.dumps(endpoint)}\n"
+        f"api_url = {json.dumps(endpoint)}\n",
+        encoding="utf-8",
     )
     env.update(
         HEARTH_HOME=str(home),
@@ -82,7 +83,7 @@ async def _mcp_scrape(
     assert not result.is_error, result
     text = "\n".join(item.text for item in result.content if item.type == "text")
     assert KEY not in text, "Credential appeared in MCP output"
-    (home / "checks" / f"mcp-{name}.txt").write_text(text)
+    (home / "checks" / f"mcp-{name}.txt").write_text(text, encoding="utf-8")
     return text
 
 
@@ -166,7 +167,9 @@ def check_fallback(command: Command) -> None:
             report["daemon_cleaned"] = stopped.returncode == 0 and not list(
                 (home / "run").glob("*.sock")
             )
-            (home / "checks" / "fallback-result.json").write_text(json.dumps(report, indent=2))
+            (home / "checks" / "fallback-result.json").write_text(
+                json.dumps(report, indent=2), encoding="utf-8"
+            )
             assert report["daemon_cleaned"], stopped.stdout + stopped.stderr
             logger.info("PASS fallback cleanup: daemon stopped; socket removed")
             logger.info("Fallback product artifacts: %s", home / "checks")

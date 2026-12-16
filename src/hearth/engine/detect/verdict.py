@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -746,11 +747,26 @@ def detect(  # noqa: PLR0913 - public detector signature
     return _warnings(page)
 
 
+def browser_missing_step(platform: str) -> str:
+    """What to do when hearth finds no browser; each system has a different way to get one."""
+    if platform == "darwin":
+        return "Install Google Chrome in /Applications, then retry the read."
+    if platform == "win32":
+        return (
+            "Install Google Chrome or Microsoft Edge, or install Playwright Chromium with the "
+            "command shown by hearth doctor, then retry the read."
+        )
+    return (
+        "Install Playwright Chromium with the command shown by hearth doctor, or set "
+        "browser.chrome_app to an installed Chrome in Hearth config.toml, then retry the read."
+    )
+
+
 # A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
 # of an http fallback answered "Check the URL and network connection").
 REFUSAL_STEPS = {
     "browser_closed": "Retry the page in a new read.",
-    "browser_missing": "Install Google Chrome in /Applications, then retry the read.",
+    "browser_missing": browser_missing_step(sys.platform),
     "browser_config": "Set browser.chrome_app to an installed Chrome in Hearth config.toml.",
     "chromium_missing": "Install Playwright Chromium with the command shown by hearth doctor.",
     "script_error": (

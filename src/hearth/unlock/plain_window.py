@@ -112,6 +112,7 @@ def count_windows(pid: int) -> int | None:
             ["/usr/bin/osascript", "-l", "JavaScript", "-e", _WINDOWS, str(pid)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=True,
             timeout=10,
         )

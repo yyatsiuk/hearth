@@ -33,6 +33,7 @@ from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
 from hearth.reading.timing import ReadTiming, timing_scope
+from tests.support.platform import needs_connected_browser
 from tests.support.shop_page import FORM, PROMPT, URL
 
 
@@ -64,6 +65,7 @@ async def test_explicit_connected_read_obeys_veto_without_public_dns() -> None:
     assert not (await denied.allows_connected("https://example-forum.com/a")).allowed
 
 
+@needs_connected_browser
 async def test_connected_read_requires_grant_and_closes_on_revocation() -> None:
     browser = ConnectedBrowser(PolicyGate(Settings()))
     before = await browser.scrape("https://example-forum.com/a", ScrapeOptions())
@@ -125,7 +127,7 @@ async def test_native_capture_leaves_time_to_close_inside_single_deadline(
 
 
 def test_capture_reuses_shared_extraction_and_refuses_extra_documents() -> None:
-    raw = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())
+    raw = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text(encoding="utf-8"))
     capture = Capture(
         id="job",
         url="https://example-forum.com/a",
@@ -154,7 +156,9 @@ def test_reply_says_the_page_was_still_loading(incomplete: bool) -> None:
         final_url=url,
         http_status=200,
         incomplete=incomplete,
-        snapshot=json.loads(Path("tests/fixtures/own-article-cdp.json").read_text()),
+        snapshot=json.loads(
+            Path("tests/fixtures/own-article-cdp.json").read_text(encoding="utf-8")
+        ),
     )
     header = render_document(document_from_capture(capture, ScrapeOptions())).partition("---")[0]
     assert ("\nThe page was still loading when it was read" in header) is incomplete
@@ -248,7 +252,7 @@ async def test_revoke_then_regrant_during_extraction_cannot_release_old_capture(
     )
     try:
         await browser.event(session, capture)
-        await asyncio.wait_for(started.wait(), 2)
+        await asyncio.wait_for(started.wait(), 10)
         await browser.event(session, Hello(version=1, connected=True, origins=()))
         await browser.event(session, hello)
     finally:
@@ -366,7 +370,7 @@ async def test_connected_cannot_bypass_transport_pins(pin: str) -> None:
 
 async def test_overlapping_connected_veto_cannot_be_relaxed(tmp_path: Path) -> None:
     (tmp_path / "machine-policy.toml").write_text(
-        '[[policy]]\nhost="example-forum.com"\nconnected_browser=false\n'
+        '[[policy]]\nhost="example-forum.com"\nconnected_browser=false\n', encoding="utf-8"
     )
     gate = PolicyGate(
         Settings(policy=(HostPolicy(host="docs.example-forum.com", connected_browser=True),))
@@ -517,7 +521,7 @@ async def test_handoff_during_admission_does_not_dispatch_a_read(
     else:
         stage = stage_path(paths())
         stage.mkdir(parents=True)
-        (stage / "build").write_text("b" * 64)
+        (stage / "build").write_text("b" * 64, encoding="utf-8")
         assert (await browser.next_command(session))["type"] == "session"
         await browser.event(session, BuildReport(type="build", running="a" * 64, manifest="a" * 64))
         assert (await browser.next_command(session))["type"] == "reload"

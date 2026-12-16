@@ -31,7 +31,11 @@ MADE_UP = [
      "web framework on GitHub, and its version number?"},
 ]  # fmt: skip
 PANEL = [
-    *(json.loads(line) for line in EXAMPLE.read_text().splitlines() if line.strip()),
+    *(
+        json.loads(line)
+        for line in EXAMPLE.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ),
     *MADE_UP,
 ]
 # The panel questions a helper answers, each with its record: the ECB's reference rate and

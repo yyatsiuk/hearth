@@ -56,7 +56,7 @@ def test_export_interrupted_row_replays_only_the_copied_journal(
     full, partial = tmp_path / "full", tmp_path / "partial"
     panels = tmp_path / "evals" / "panels"
     panels.mkdir(parents=True)
-    (panels / "sources.json").write_text("[]")
+    (panels / "sources.json").write_text("[]", encoding="utf-8")
     monkeypatch.setitem(sample.B3, "R3", ("scanned",))
     monkeypatch.setitem(sample.B3, "R5", ("wikipedia",) * 3)
 

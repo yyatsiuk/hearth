@@ -1,5 +1,6 @@
 """Deciding that a daemon outlived its login session, and who may replace it."""
 
+import os
 import re
 import subprocess
 import sys
@@ -8,8 +9,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from hearth.daemon import lifecycle, login_session, processes
+from hearth.daemon import lifecycle, login_session
 from hearth.daemon.stopping import Presented, stop_reason
+from hearth.system import processes
+from hearth.system.spawn import python_environment, python_executable
 from hearth.tools.requests import Health
 
 # The shape scutil prints for `show State:/Users/ConsoleUser`, names left out.
@@ -122,7 +125,8 @@ def test_processes_are_found_when_pgrep_cannot_list_them(
     # daemon could not confirm its browsers stopped, so its replacement failed.
     home = tmp_path / "home"
     child = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(30)", "--home", str(home)]
+        [python_executable(), "-c", "import time; time.sleep(30)", "--home", str(home)],
+        env={**os.environ, **python_environment()},
     )
     real_run = subprocess.run
 
@@ -134,8 +138,10 @@ def test_processes_are_found_when_pgrep_cannot_list_them(
     monkeypatch.setattr(processes.subprocess, "run", no_sysmond)
     try:
         pattern = f"--home {re.escape(str(home))}$"
-        assert processes._matching(pattern) == [child.pid]
-        assert processes._pgrep(pattern) is None
+        names = {processes.plain_name(python_executable())}  # Windows reads only these programs
+        assert [p.pid for p in processes.matching(pattern, names)] == [child.pid]
+        if sys.platform != "win32":  # without pgrep, Windows always reads the list itself
+            assert processes._pgrep(pattern) is None
     finally:
         child.kill()
         child.wait(10)

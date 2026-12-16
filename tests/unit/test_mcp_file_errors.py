@@ -61,4 +61,4 @@ async def test_map_saves_a_document_in_the_project(
     installed_replies(monkeypatch, site_map_report=map_report)
     result = await mcp_server.server.call_tool("map", {"url": url, "save_to": "notes/urls.TXT"})
     assert isinstance(result, CallToolResult) and not result.is_error
-    assert (tmp_path / "notes/urls.TXT").read_text() == url + "\n"
+    assert (tmp_path / "notes/urls.TXT").read_text(encoding="utf-8") == url + "\n"

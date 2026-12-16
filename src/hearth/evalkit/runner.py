@@ -58,12 +58,16 @@ def _save_capture(case: Case, result: ScrapeResult, root: Path) -> None:
     if result.adapter:
         kind = "adapter"
         result.adapter.save(root / "raw" / case.id)
-    (snapshots / f"{case.id}.document.json").write_text(doc.model_dump_json(indent=2))
+    (snapshots / f"{case.id}.document.json").write_text(
+        doc.model_dump_json(indent=2), encoding="utf-8", newline="\n"
+    )
     manifest: dict[str, object] = {"kind": kind, "url": case.url, "fingerprint": case.fingerprint}
     if kind == "snapshot" and doc.meta.get("html_source") == SERVED:
         # The snapshot shows an error screen; the reply was the saved response (served_html).
         manifest["served"] = True
-    (snapshots / f"{case.id}.capture.json").write_text(json.dumps(manifest))
+    (snapshots / f"{case.id}.capture.json").write_text(
+        json.dumps(manifest), encoding="utf-8", newline="\n"
+    )
 
 
 def _live_options(case: Case, public_html: bool) -> ScrapeOptions:
@@ -98,10 +102,12 @@ async def capture_cases(
 
 def replay(case: Case, root: Path) -> Document:
     directory = root / "snapshots"
-    manifest = json.loads((directory / f"{case.id}.capture.json").read_text())
+    manifest = json.loads((directory / f"{case.id}.capture.json").read_text(encoding="utf-8"))
     if manifest["url"] != case.url:
         raise ValueError(f"Capture URL mismatch for {case.id}")
-    saved = Document.model_validate_json((directory / f"{case.id}.document.json").read_text())
+    saved = Document.model_validate_json(
+        (directory / f"{case.id}.document.json").read_text(encoding="utf-8")
+    )
     if manifest["kind"] == "snapshot":
         document = from_snapshot(
             PageSnapshot.load(directory / f"{case.id}.json.zst"), ScrapeOptions()
@@ -139,7 +145,7 @@ def _write_output(
     directory: Path, case: Case, doc: Document, failure: str | None = None
 ) -> CaseScore:
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{case.id}.md").write_text(doc.markdown)
+    (directory / f"{case.id}.md").write_text(doc.markdown, encoding="utf-8", newline="\n")
     (directory / f"{case.id}.json").write_text(
         OutputMetadata(
             status=doc.status,
@@ -148,7 +154,9 @@ def _write_output(
             error=doc.error,
             execution_failure=failure,
             timings=doc.diagnostics,
-        ).model_dump_json()
+        ).model_dump_json(),
+        encoding="utf-8",
+        newline="\n",
     )
     return score(
         case,
@@ -172,7 +180,7 @@ def _blocked_capture(case: Case, root: Path) -> Document | None:
     path = root / "snapshots" / f"{case.id}.document.json"
     if not path.exists():
         return None
-    document = Document.model_validate_json(path.read_text())
+    document = Document.model_validate_json(path.read_text(encoding="utf-8"))
     if document.url != case.url or document.status not in {"blocked", "login_wall", "consent_wall"}:
         return None
     return document
@@ -244,10 +252,10 @@ def score_outputs(cases: tuple[Case, ...], outputs: Path, label: str) -> Run:
     results = []
     for case in cases:
         try:
-            markdown = (outputs / f"{case.id}.md").read_text()
+            markdown = (outputs / f"{case.id}.md").read_text(encoding="utf-8")
             metadata_path = outputs / f"{case.id}.json"
             meta = (
-                OutputMetadata.model_validate_json(metadata_path.read_text())
+                OutputMetadata.model_validate_json(metadata_path.read_text(encoding="utf-8"))
                 if metadata_path.exists()
                 else OutputMetadata()
             )
@@ -280,7 +288,7 @@ def score_outputs(cases: tuple[Case, ...], outputs: Path, label: str) -> Run:
 def read_run(reference: Path, cases: tuple[Case, ...]) -> Run:
     path = reference / "results.json" if reference.is_dir() else reference
     if path.exists():
-        return Run.model_validate_json(path.read_text())
+        return Run.model_validate_json(path.read_text(encoding="utf-8"))
     if reference.is_dir():
         return score_outputs(cases, reference, reference.name)
     raise ValueError(f"Run or baseline not found: {reference}")

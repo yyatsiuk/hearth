@@ -97,7 +97,9 @@ async def test_lookup_at_either_size(
 
 def test_count_includes_matching_rows_beyond_the_reply_budget(tmp_path: Path) -> None:
     path = tmp_path / "inventory.csv"
-    path.write_text("label,year,units\n" + "Alpha,2020,99\n" * 25 + "Alpha,2019,13\n")
+    path.write_text(
+        "label,year,units\n" + "Alpha,2020,99\n" * 25 + "Alpha,2019,13\n", encoding="utf-8"
+    )
     text = scan(path, "Alpha 2020 units", 400)
     shown = text.count("| Alpha | 2020 | 99 |")
     assert 0 < shown < 25
@@ -111,7 +113,8 @@ def test_no_matching_rows_keeps_the_requested_header(tmp_path: Path) -> None:
         ",".join(["district", *[f"item_{i}" for i in range(20)], "net_cost"])
         + "\n"
         + ",".join(["West", *(["6"] * 20), "12.19"])
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
     text = scan(path, "East net_cost", 240)
     assert "0 matched" in text and "net_cost" in text and "12.19" not in text
@@ -120,7 +123,8 @@ def test_no_matching_rows_keeps_the_requested_header(tmp_path: Path) -> None:
 def test_long_series_identifies_the_first_and_last_matching_period(tmp_path: Path) -> None:
     path = tmp_path / "history.csv"
     path.write_text(
-        "label,period,reading\n" + "".join(f"South,{n},{n + 10}.12\n" for n in range(2000, 2030))
+        "label,period,reading\n" + "".join(f"South,{n},{n + 10}.12\n" for n in range(2000, 2030)),
+        encoding="utf-8",
     )
     text = scan(path, "South reading", 360)
     assert "period" in text and "| South | 2000 | 2010.12 |" in text
@@ -159,18 +163,18 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
     monkeypatch: pytest.MonkeyPatch, explicit: bool
 ) -> None:
     async def response(request: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.3)
         return httpx.Response(200, content=b"label,value\nWest,19\n")
 
     async def scan_worker(path: Path, focus: Focus, encoding: str, deadline: float) -> str:
         async with asyncio.timeout_at(deadline):
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(0.4)
         return "complete"
 
     monkeypatch.setattr("hearth.engine.direct.client.TEXT_CAP", 12)
     monkeypatch.setattr("hearth.engine.table.read._worker", scan_worker)
     async with DirectClient(SchemeGate(), transport=httpx.MockTransport(response)) as client:
-        budget = RequestBudget(0.32, exclude_queue=False, ceiling_s=0.32 if explicit else 1)
+        budget = RequestBudget(0.6, exclude_queue=False, ceiling_s=0.6 if explicit else 2)
 
         async def read() -> Document | None:
             async with budget:
@@ -178,7 +182,7 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
                     client,
                     "https://data.example/items.csv",
                     Focus("West", 100),
-                    ScrapeOptions(timeout_s=0.32),
+                    ScrapeOptions(timeout_s=0.6),
                     budget.deadline,
                 )
                 assert isinstance(doc, Document)

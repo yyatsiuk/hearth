@@ -23,7 +23,7 @@ ROWS = [
 
 def _source(tmp_path: Path) -> Path:
     path = tmp_path / "source.csv"
-    with path.open("w", newline="") as stream:
+    with path.open("w", newline="", encoding="utf-8") as stream:
         csv.writer(stream).writerows(ROWS)
     return path
 
@@ -31,7 +31,7 @@ def _source(tmp_path: Path) -> Path:
 def _saved(tmp_path: Path, fmt: str) -> str:
     target = tmp_path / f"saved.{fmt}"
     export_rows(_source(tmp_path), "", "utf-8", None, str(target), fmt)
-    return target.read_text()
+    return target.read_text(encoding="utf-8")
 
 
 def test_formula_cells_get_the_prefix_quote_in_csv(tmp_path: Path) -> None:

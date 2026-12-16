@@ -45,7 +45,7 @@ def test_tier_reaches_recipe_evidence_and_recheck(
     assert evidence["tier"] == "very hard" and evidence["start_second"] >= 1_800
     assert live.pending["recipe"] == {"tier": "very hard", "second": evidence["start_second"]}
     live.kept({"id": "B7-31"})
-    stored = json.loads((tmp_path / "recipes" / "B7-31.json").read_text())
+    stored = json.loads((tmp_path / "recipes" / "B7-31.json").read_text(encoding="utf-8"))
     assert stored["recipe"]["tier"] == "very hard"
     # The recheck reads the frozen second although the video no longer meets the dial.
     shorter = info(3_600) | {"events": info(3_700)["events"]}

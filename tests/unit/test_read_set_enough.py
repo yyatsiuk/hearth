@@ -1,7 +1,6 @@
 """An evidence call that holds enough readings returns (docs/DESIGN.md section 10)."""
 
 import asyncio
-import time
 
 import pytest
 
@@ -11,8 +10,11 @@ from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settin
 from hearth.daemon import evidence as daemon_evidence
 from hearth.models import SearchResponse, SearchResult
 from hearth.tools.requests import ENOUGH_HEADER, SPARES_HEADER
+from tests.support.jumping_clock import clock, elapsed, jumping_clock  # noqa: F401 - a fixture
 from tests.unit.test_read_set import Engine, Script, urls
 from tests.unit.test_read_set_spares import words
+
+pytestmark = pytest.mark.usefixtures("jumping_clock")
 
 # No spares beside slow pages: these tests are about when the call returns.
 KEEP_TWO = EvidenceSparesSettings(after_s=0, pending_after_s=0, keep_first=2)
@@ -39,9 +41,9 @@ async def test_the_call_returns_with_three_readings_once_the_first_two_have_ende
     engine = Engine(
         {**{name: Script(render_s=0.05) for name in names[:3]}, **dict.fromkeys(names[3:], slow)}
     )
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, enough=3).read()
-    took = time.monotonic() - began
+    took = elapsed(began)
     # Three readings at 0.05 s: the call does not wait for the two slow pages.
     assert took < 0.4, took
     assert words(pages) == ["Rendered", "Rendered", "Rendered", "enough_sources", "enough_sources"]
@@ -57,9 +59,9 @@ async def test_without_enough_the_call_waits_for_five_readings() -> None:
     names = urls(5)
     scripts = {name: Script(render_s=0.05) for name in names[:3]}
     engine = Engine({**scripts, **dict.fromkeys(names[3:], Script(render_s=0.3))})
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, enough=None).read()
-    assert time.monotonic() - began >= 0.3
+    assert elapsed(began) >= 0.3
     assert words(pages) == ["Rendered"] * 5
 
 
@@ -74,9 +76,9 @@ async def test_enough_readings_still_wait_for_the_first_two_results() -> None:
             names[4]: Script(render_s=None),
         }
     )
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, enough=3).read()
-    took = time.monotonic() - began
+    took = elapsed(began)
     assert 0.4 <= took < 0.8, took
     assert words(pages) == ["Rendered", "Rendered", "Rendered", "Rendered", "enough_sources"]
 
@@ -87,9 +89,9 @@ async def test_plain_readings_in_hand_after_the_window_count_toward_enough() -> 
     engine = Engine(
         {**dict.fromkeys(names[:3], plain), **dict.fromkeys(names[3:], Script(render_s=None))}
     )
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, enough=3).read()
-    assert time.monotonic() - began < 0.4
+    assert elapsed(began) < 0.4
     assert words(pages) == ["Plain", "Plain", "Plain", "enough_sources", "enough_sources"]
 
 
@@ -97,9 +99,9 @@ async def test_the_second_result_is_kept_only_for_later_kept_s_once_enough_are_r
     names = urls(5)
     scripts = {name: Script(render_s=0.05) for name in names[2:]}
     engine = Engine({names[0]: Script(render_s=0.05), names[1]: Script(render_s=1.0), **scripts})
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, enough=3, later_s=0.3).read()
-    took = time.monotonic() - began
+    took = elapsed(began)
     # Four readings at 0.05 s; the second result is given up 0.3 s into its read, not
     # waited for to 1 s.
     assert 0.3 <= took < 0.6, took
@@ -111,9 +113,9 @@ async def test_the_first_result_is_waited_for_until_the_deadline() -> None:
     names = urls(5)
     scripts = {name: Script(render_s=0.05) for name in names[1:]}
     engine = Engine({names[0]: Script(render_s=0.7), **scripts})
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, enough=3, later_s=0.1).read()
-    assert time.monotonic() - began >= 0.7
+    assert elapsed(began) >= 0.7
     assert words(pages)[0] == "Rendered"
 
 

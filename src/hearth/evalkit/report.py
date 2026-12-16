@@ -18,8 +18,10 @@ class Run(Frozen):
 
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "results.json").write_text(self.model_dump_json(indent=2))
-        (directory / "report.md").write_text(report(self))
+        (directory / "results.json").write_text(
+            self.model_dump_json(indent=2), encoding="utf-8", newline="\n"
+        )
+        (directory / "report.md").write_text(report(self), encoding="utf-8", newline="\n")
 
 
 def categories(run: Run) -> dict[str, tuple[CaseScore, ...]]:

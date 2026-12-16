@@ -27,7 +27,7 @@ def _normal(name: str) -> str:
 
 
 def _toml(path: Path) -> dict[str, Any]:
-    return tomllib.loads(path.read_text()) if path.is_file() else {}
+    return tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
 def _uv(project: Path) -> list[Dependency]:
@@ -52,7 +52,7 @@ def _uv(project: Path) -> list[Dependency]:
 def _requirements(project: Path) -> list[Dependency]:
     found = []
     for path in sorted(project.glob("requirements*.txt")):
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             if match := _REQUIREMENT.match(line):
                 found.append(Dependency("pypi", match.group(1), match.group(2)))
     return found
@@ -62,9 +62,9 @@ def _npm(project: Path) -> list[Dependency]:
     manifest, lock = project / "package.json", project / "package-lock.json"
     if not manifest.is_file() or not lock.is_file():
         return []
-    declared = json.loads(manifest.read_text())
+    declared = json.loads(manifest.read_text(encoding="utf-8"))
     names = [*declared.get("dependencies", {}), *declared.get("devDependencies", {})]
-    locked = json.loads(lock.read_text()).get("packages", {})
+    locked = json.loads(lock.read_text(encoding="utf-8")).get("packages", {})
     return [
         Dependency("npm", name, locked[f"node_modules/{name}"]["version"])
         for name in dict.fromkeys(names)
@@ -86,7 +86,7 @@ def _go(project: Path) -> list[Dependency]:
     if not path.is_file():
         return []
     found = []
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         match = _GO_REQUIRE.match(line)
         if match and "indirect" not in (match.group(3) or ""):
             found.append(Dependency("go", match.group(1), match.group(2)))

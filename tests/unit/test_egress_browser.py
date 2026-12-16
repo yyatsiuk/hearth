@@ -47,7 +47,9 @@ async def test_only_proxy_browser_disables_non_proxied_udp_and_keeps_automation_
     for proxied in (False, True):
         launch = AsyncMock()
         manager = ChromeManager(BrowserSettings(mode="headless"), proxied=proxied)
-        manager._playwright = SimpleNamespace(chromium=SimpleNamespace(launch=launch))
+        # Windows compares an installed Chrome with Playwright's own before the launch.
+        chromium = SimpleNamespace(launch=launch, executable_path="missing")
+        manager._playwright = SimpleNamespace(chromium=chromium)
         await manager._launch()
         args = launch.call_args.kwargs["args"]
         expected = "--webrtc-ip-handling-policy=disable_non_proxied_udp"

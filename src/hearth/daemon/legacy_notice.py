@@ -17,9 +17,12 @@ _NOTICE = "This session started before the last hearth update; restart for the n
 
 
 def _peer_pid(transport: asyncio.Transport) -> int | None:
+    if sys.platform == "win32":
+        return None  # A loopback connection does not say which process opened it.
     peer = transport.get_extra_info("socket")
     if peer is None or peer.family != socket.AF_UNIX:
         return None
+    pid = 0
     try:
         if sys.platform == "darwin":
             # sys/un.h: SOL_LOCAL=0, LOCAL_PEERPID=2. Python 3.12 does not export them.
@@ -27,8 +30,6 @@ def _peer_pid(transport: asyncio.Transport) -> int | None:
         elif sys.platform == "linux":
             credentials = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
             pid, _, _ = struct.unpack("=iII", credentials)
-        else:
-            return None
     except OSError:
         return None
     return pid if pid > 0 else None

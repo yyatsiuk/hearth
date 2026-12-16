@@ -15,6 +15,11 @@ import pytest
 from hearth.config import Settings
 from hearth.engine.ladder import outcomes
 from hearth.policy.gate import PolicyGate
+from tests.support.platform import needs_fcntl, posix_modes, posix_processes
+
+# evals/walls is a maintainer's benchmark tool that locks with fcntl and kills process groups;
+# it runs on macOS and Linux only, and nothing here reaches product code in src/.
+pytestmark = [needs_fcntl, posix_processes]
 
 
 def test_wall_reader_makes_one_attempt_and_keeps_missing_answers(tmp_path: Path) -> None:
@@ -27,7 +32,7 @@ def test_wall_reader_makes_one_attempt_and_keeps_missing_answers(tmp_path: Path)
     )
     command = shlex.join([sys.executable, "-c", script, str(counter), "{url}"])
     result = runner.read(command, "https://example.org/page", timeout=5)
-    assert counter.read_text() == "x"
+    assert counter.read_text(encoding="utf-8") == "x"
     assert result["status"] == "no_answer"
 
 
@@ -88,7 +93,7 @@ def test_selection_caps_each_host_and_excludes_its_subdomains(tmp_path: Path) ->
         for i in range(12)
     ]
     source = tmp_path / "cases.jsonl"
-    source.write_text("\n".join(json.dumps(case) for case in cases))
+    source.write_text("\n".join(json.dumps(case) for case in cases), encoding="utf-8")
     selected = runner.select_cases(
         source, split="all", max_per_host=3, exclude_hosts=("example.org",)
     )
@@ -278,7 +283,8 @@ def _write_cases(path: Path, hosts: list[str]) -> None:
                 }
             )
             for i, host in enumerate(hosts)
-        )
+        ),
+        encoding="utf-8",
     )
 
 
@@ -292,6 +298,7 @@ def _gate() -> PolicyGate:
     )
 
 
+@posix_modes
 async def test_interleaving_resume_spacing_permissions_and_policy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -303,7 +310,8 @@ async def test_interleaving_resume_spacing_permissions_and_policy(
     policy = gate.settings._policy_paths[0]
     policy.write_text(
         '[[policy]]\nhost="deny.example.org"\ndeny=true\n'
-        '[[policy]]\nhost="no-retry.example.org"\nretry_on_block=false\n'
+        '[[policy]]\nhost="no-retry.example.org"\nretry_on_block=false\n',
+        encoding="utf-8",
     )
     args = runner.parser().parse_args(
         [
@@ -334,7 +342,7 @@ async def test_interleaving_resume_spacing_permissions_and_policy(
     for first, second in zip(starts[::2], starts[1::2], strict=True):
         assert first[0] == second[0]
         assert first[1] != second[1]
-    manifest = json.loads((output / "manifest.json").read_text())
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
     assert set(manifest["selected_case_ids"]) == {"0", "1", "2"}
     assert {r["source"] for r in manifest["provenance"]} == {"public"}
     for name in ("manifest.json", "results.a.jsonl", "results.b.jsonl"):
@@ -343,7 +351,7 @@ async def test_interleaving_resume_spacing_permissions_and_policy(
     # An intent without its result is tested separately and must never dispatch again.
     for name in ("results.b.jsonl", "attempts.b.jsonl"):
         path = output / name
-        path.write_text(path.read_text().splitlines()[0] + "\n")
+        path.write_text(path.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
     starts.clear()
     resume_at = time.monotonic()
     await runner.run_experiment(args, gate)
@@ -351,7 +359,8 @@ async def test_interleaving_resume_spacing_permissions_and_policy(
     assert starts[0][2] - resume_at >= 0.035
     assert starts[1][2] - starts[0][2] >= 0.035
     assert (
-        json.loads((output / "manifest.json").read_text())["started_at"] == manifest["started_at"]
+        json.loads((output / "manifest.json").read_text(encoding="utf-8"))["started_at"]
+        == manifest["started_at"]
     )
     args.seed = 2
     with pytest.raises(ValueError, match="configuration"):
@@ -460,7 +469,9 @@ def test_selection_is_stable_after_source_reordering_and_preserves_split(tmp_pat
     path = tmp_path / "cases.jsonl"
     _write_cases(path, ["example.org"] * 10 + ["example.com"] * 10)
     selected = data.select_cases(path, split="all")
-    path.write_text("\n".join(reversed(path.read_text().splitlines())))
+    path.write_text(
+        "\n".join(reversed(path.read_text(encoding="utf-8").splitlines())), encoding="utf-8"
+    )
     assert data.select_cases(path, split="all") == selected
     assert len(selected) == 10
     dev = data.select_cases(path, split="dev")
@@ -496,7 +507,7 @@ async def test_policy_change_after_selection_stops_later_reader_calls(
     async def fake_read(command: str, url: str, deadline_s: float) -> dict:
         calls.append(url)
         gate.settings._policy_paths[0].write_text(
-            '[[policy]]\nhost="example.org"\nretry_on_block=false\n'
+            '[[policy]]\nhost="example.org"\nretry_on_block=false\n', encoding="utf-8"
         )
         return {"status": "blocked", "markdown": "", "ms": 1}
 
@@ -515,7 +526,9 @@ def test_scorer_reports_sample_denominators_and_group_latency(
     scorer = importlib.import_module("evals.walls.score")
     source, results = tmp_path / "cases.jsonl", tmp_path / "results.jsonl"
     _write_cases(source, ["example.org"] * 10)
-    results.write_text(json.dumps({"id": "0", "status": "blocked", "ms": 400}) + "\n")
+    results.write_text(
+        json.dumps({"id": "0", "status": "blocked", "ms": 400}) + "\n", encoding="utf-8"
+    )
     monkeypatch.setattr(
         sys, "argv", ["score", str(results), "--cases", str(source), "--split", "all"]
     )
@@ -581,7 +594,9 @@ async def test_admission_accepts_one_www_prefix_without_rewriting_case_host(
     assert excluded == []
     assert checked == [case["url"]]
     # A deny against the actual www host still excludes the unprefixed case label.
-    gate.settings._policy_paths[0].write_text(f'[[policy]]\nhost="{url_host}"\ndeny=true\n')
+    gate.settings._policy_paths[0].write_text(
+        f'[[policy]]\nhost="{url_host}"\ndeny=true\n', encoding="utf-8"
+    )
     assert await runner.admitted_cases([case], gate) == ([], ["one"])
 
 
@@ -627,6 +642,7 @@ def test_missing_success_content_is_not_an_answer_or_a_paired_failure() -> None:
     assert scorer.judge({"group": "refusal"}, {"status": "ok", "markdown": ""}) == "false page"
 
 
+@posix_modes
 @pytest.mark.parametrize("interruption", ["cancel", "crash"])
 async def test_interrupted_attempt_is_fsynced_then_resumed_without_redispatch(
     tmp_path: Path,
@@ -727,11 +743,13 @@ async def test_selected_content_mutation_is_rejected_by_resume_and_scoring(
 
     monkeypatch.setattr(runner, "read_async", fake_read)
     await runner.run_experiment(args, _gate())
-    source.write_text("\n".join(reversed(source.read_text().splitlines())))
+    source.write_text(
+        "\n".join(reversed(source.read_text(encoding="utf-8").splitlines())), encoding="utf-8"
+    )
     await runner.run_experiment(args, _gate())  # Row ordering must not change identity.
     cases = list(runner.load(source).values())
     cases[0][field] = "https://example.com/replacement" if field == "url" else ["Changed evidence"]
-    source.write_text("\n".join(json.dumps(case) for case in cases))
+    source.write_text("\n".join(json.dumps(case) for case in cases), encoding="utf-8")
     with pytest.raises(ValueError, match="case content"):
         await runner.run_experiment(args, _gate())
     monkeypatch.setattr(
@@ -771,14 +789,15 @@ def test_legacy_manifest_scoring_requires_explicit_unverified_opt_in(
     scorer = importlib.import_module("evals.walls.score")
     source, results = tmp_path / "cases.jsonl", tmp_path / "results.a.jsonl"
     _write_cases(source, ["example.org"])
-    case = json.loads(source.read_text())
-    source.write_text(json.dumps({**case, "group": "refusal"}) + "\n")
+    case = json.loads(source.read_text(encoding="utf-8"))
+    source.write_text(json.dumps({**case, "group": "refusal"}) + "\n", encoding="utf-8")
     results.write_text(
-        json.dumps({"id": "0", "status": "error", "kind": "timeout", "ms": 500}) + "\n"
+        json.dumps({"id": "0", "status": "error", "kind": "timeout", "ms": 500}) + "\n",
+        encoding="utf-8",
     )
     manifest = tmp_path / "manifest.json"
     legacy = {"version": 1, "selected_case_ids": ["0"]}
-    manifest.write_text(json.dumps(legacy))
+    manifest.write_text(json.dumps(legacy), encoding="utf-8")
     argv = ["score", str(results), "--cases", str(source), "--split", "all"]
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(ValueError, match="allow-unverified-legacy"):
@@ -789,7 +808,7 @@ def test_legacy_manifest_scoring_requires_explicit_unverified_opt_in(
     assert "legacy manifest" in report
     assert "refusal: 0/1 correct" in report
     assert "timeout" in report
-    assert json.loads(manifest.read_text()) == legacy
+    assert json.loads(manifest.read_text(encoding="utf-8")) == legacy
 
 
 def test_unverified_legacy_opt_in_never_bypasses_new_manifest_fingerprints(tmp_path: Path) -> None:
@@ -801,7 +820,8 @@ def test_unverified_legacy_opt_in_never_bypasses_new_manifest_fingerprints(tmp_p
     hashes = data.case_hashes(list(cases.values()))
     manifest = tmp_path / "manifest.json"
     manifest.write_text(
-        json.dumps({"version": 2, "selected_case_ids": ["0"], "case_hashes": hashes})
+        json.dumps({"version": 2, "selected_case_ids": ["0"], "case_hashes": hashes}),
+        encoding="utf-8",
     )
     changed = {"0": {**cases["0"], "url": "https://example.org/changed"}}
     with pytest.raises(ValueError, match="case content"):
@@ -814,10 +834,10 @@ def test_legacy_run_cannot_be_resumed_or_rewritten(tmp_path: Path) -> None:
     data = importlib.import_module("evals.walls.data")
     path = tmp_path / "manifest.json"
     legacy = {"version": 1, "selected_case_ids": []}
-    path.write_text(json.dumps(legacy))
+    path.write_text(json.dumps(legacy), encoding="utf-8")
     with pytest.raises(ValueError, match="Legacy runs"):
         data.prepare_manifest(tmp_path, {"version": 2, "selected_case_ids": [], "case_hashes": {}})
-    assert json.loads(path.read_text()) == legacy
+    assert json.loads(path.read_text(encoding="utf-8")) == legacy
 
 
 def test_baseline_command_disables_configured_browser_recovery():

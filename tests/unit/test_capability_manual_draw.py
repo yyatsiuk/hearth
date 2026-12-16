@@ -83,7 +83,7 @@ def test_no_manual_cli_logs_reason_and_continues(
     args = [command, "--no-manual", "--as-of", "2030-01-01T00:00:00Z", "--private", str(tmp_path)]
     panels = tmp_path / "evals" / "panels"
     panels.mkdir(parents=True)
-    (panels / "sources.json").write_text("[]")
+    (panels / "sources.json").write_text("[]", encoding="utf-8")
     args += ["--private-evals", str(panels.parent)]
     expected = "manual observation unavailable: " + DIAGNOSTIC
     if command == "sample":
@@ -94,14 +94,14 @@ def test_no_manual_cli_logs_reason_and_continues(
         )
         monkeypatch.setattr(sys, "argv", args)
         sample.main()
-        events = (tmp_path / "out/draw.jsonl").read_text().splitlines()
+        events = (tmp_path / "out/draw.jsonl").read_text(encoding="utf-8").splitlines()
         assert json.loads(capsys.readouterr().out)["manual_unavailable_by_row"] == {"C1": 1}
     else:
         monkeypatch.setattr(trial, "SOURCES", {"C1": ("first",), "A2": ("second",)})
         monkeypatch.setattr(sys, "argv", args)
         with pytest.raises(SystemExit, match="trial incomplete"):
             trial.main()
-        events = (tmp_path / "trial-journal.jsonl").read_text().splitlines()
+        events = (tmp_path / "trial-journal.jsonl").read_text(encoding="utf-8").splitlines()
         assert json.loads(capsys.readouterr().out)["manual_unavailable_by_row"] == {
             "C1": 1,
             "A2": 0,

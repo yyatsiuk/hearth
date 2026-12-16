@@ -12,6 +12,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.models import BlockInfo, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import page
+from tests.support.platform import needs_connected_browser
 
 ORIGIN = "https://example-forum.com"
 OTHER = "https://other.example-forum.com"
@@ -117,7 +118,7 @@ async def test_failed_read_counts_across_reconnect_and_daemon_restart() -> None:
 
 def test_limits_are_separate_from_login_permission() -> None:
     (hearth_home() / "config.toml").write_text(
-        '[[connected_read_limits]]\norigin="https://example-forum.com"\n'
+        '[[connected_read_limits]]\norigin="https://example-forum.com"\n', encoding="utf-8"
     )
     config = Settings()
     assert config.connected_read_limits[0].automatic_reads_per_hour == 30
@@ -141,6 +142,7 @@ async def test_two_daemons_share_the_last_slot(tmp_path: Path) -> None:
     assert sorted(results) == [False, True]
 
 
+@needs_connected_browser
 async def test_expired_connection_cannot_dispatch_while_native_poll_is_waiting() -> None:
     browser = ConnectedBrowser(PolicyGate(settings()))
     session = browser.connect(Hello(version=1, connected=True, origins=(ORIGIN,)))

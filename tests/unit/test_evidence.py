@@ -39,6 +39,7 @@ from hearth.tools.requests import (
 )
 from hearth.tools.service_errors import ServiceError
 from tests.support.fake_engine import page
+from tests.support.platform import SLOW_MACHINE
 from tests.support.reply_service import installed_replies
 
 URL = "https://example.com/"
@@ -268,7 +269,7 @@ async def test_a_daemon_that_never_answers_leaves_every_page_unread_on_time(
     daemon.hang = True
     began = time.monotonic()
     text = await _evidence(daemon, monkeypatch)
-    assert time.monotonic() - began < 1 + evidence_client.GRACE_S + 0.3
+    assert time.monotonic() - began < 1 + evidence_client.GRACE_S + 0.3 * SLOW_MACHINE
     assert "0 pages read" in text and "[1] example.com, [2] example.com timeout" in text
 
 

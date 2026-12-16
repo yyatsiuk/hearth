@@ -65,7 +65,8 @@ async def test_policy_save_during_proxied_body(
                         identity = gate.settings.policy_hash
                         try:
                             (tmp_path / "machine-policy.toml").write_text(
-                                '[[policy]]\nhost="unrelated.example"\ndeny=true\n'
+                                '[[policy]]\nhost="unrelated.example"\ndeny=true\n',
+                                encoding="utf-8",
                             )
                             assert await gate.refresh_policy()
                             assert identity != gate.settings.policy_hash

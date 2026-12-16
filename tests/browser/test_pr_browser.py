@@ -17,6 +17,7 @@ from hearth.ports import Admission
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from support.site_server import Handler, fixture_site
+from support.warm_read import read_warm
 
 pytestmark = pytest.mark.browser
 
@@ -113,7 +114,7 @@ async def test_visible_loader_waits_for_report_after_populated_shell() -> None:
 async def test_hidden_loader_preserves_short_static_fast_path() -> None:
     with fixture_site() as root:
         async with Engine() as engine:
-            doc = await engine.scrape(root + "static-hidden-loader")
+            doc = await read_warm(engine, root + "static-hidden-loader")
     assert doc.status == "ok", doc.error
     assert "Already readable without waiting for hidden UI." in doc.markdown
     assert doc.diagnostics.settle_ms < 500
@@ -130,7 +131,7 @@ async def test_empty_main_waits_through_unlabelled_second_loading_stage() -> Non
 async def test_visible_text_in_contents_wrapper_preserves_fast_path() -> None:
     with fixture_site() as root:
         async with Engine() as engine:
-            doc = await engine.scrape(root + "static-contents-wrapper")
+            doc = await read_warm(engine, root + "static-contents-wrapper")
     assert doc.status == "ok", doc.error
     assert "Static prose can render through a wrapper" in doc.markdown
     assert doc.diagnostics.settle_ms < 500
@@ -139,7 +140,7 @@ async def test_visible_text_in_contents_wrapper_preserves_fast_path() -> None:
 async def test_hidden_main_does_not_delay_visible_static_content() -> None:
     with fixture_site() as root:
         async with Engine() as engine:
-            doc = await engine.scrape(root + "static-hidden-main")
+            doc = await read_warm(engine, root + "static-hidden-main")
     assert doc.status == "ok", doc.error
     assert "The hidden responsive container is not a pending article." in doc.markdown
     assert doc.diagnostics.settle_ms < 500

@@ -9,6 +9,8 @@ import hashlib
 import re
 import subprocess
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from importlib import metadata
 from pathlib import Path
 
@@ -43,12 +45,12 @@ def _normal(name: str) -> str:
 
 
 def test_no_forbidden_package_is_declared_or_locked() -> None:
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     declared = [*project["project"]["dependencies"]]
     for group in project.get("dependency-groups", {}).values():
         declared += [item for item in group if isinstance(item, str)]
     names = {_normal(re.split(r"[\s<>=!~\[;]", item, maxsplit=1)[0]) for item in declared}
-    locked = tomllib.loads((ROOT / "uv.lock").read_text())
+    locked = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     names |= {_normal(package["name"]) for package in locked.get("package", [])}
     found = {name: FORBIDDEN_PACKAGES[name] for name in names & FORBIDDEN_PACKAGES.keys()}
     assert not found, f"Forbidden dependencies (see AGENTS.md hard rule 6): {found}"
@@ -56,7 +58,7 @@ def test_no_forbidden_package_is_declared_or_locked() -> None:
 
 def _runtime_packages() -> dict[str, metadata.Distribution]:
     """Follow installed requirements, including platform markers and requested extras."""
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     installed = {_normal(dist.name): dist for dist in metadata.distributions()}
     roots = [Requirement(raw) for raw in project["dependencies"]]
     for group in project.get("optional-dependencies", {}).values():
@@ -121,7 +123,19 @@ def _declared_license(dist: metadata.Distribution) -> str:
         .endswith("`2-Clause BSD <http://opensource.org/licenses/BSD-2-Clause>`_")
     ):
         return "BSD-2-Clause"
+    # Colorama (installed on Windows only) has the classifier alone. Its licence file is the
+    # three-clause BSD text: it names no endorsement without permission. Reject any change.
+    if name == "colorama" and classifiers == ["License :: OSI Approved :: BSD License"]:
+        for file in dist.files or []:
+            if file.name == "LICENSE.txt":
+                text = " ".join(file.read_text(encoding="utf-8").split())
+                if hashlib.sha256(text.encode()).hexdigest() == _COLORAMA_LICENSE_SHA256:
+                    return "BSD-3-Clause"
     return ", ".join(classifiers)
+
+
+# The text in colorama 0.4.6's source tree and in its wheel (sha256 4f1d9991...), whitespace folded.
+_COLORAMA_LICENSE_SHA256 = "9384ef020bec4dca54f36ac8b293a41d0ff2ec0df4140b649d90edaa7bc242a5"
 
 
 def test_installed_runtime_dependency_licenses_are_allowed() -> None:
@@ -160,6 +174,189 @@ def test_no_forbidden_module_is_imported() -> None:
                     if module.split(".")[0] in FORBIDDEN_MODULES
                 ]
     assert not offenders, f"Forbidden imports (see AGENTS.md hard rule 6): {offenders}"
+
+
+# Libraries that exist on some operating systems only. `hearth.system` is the one package
+# that may import them, so everything else runs on macOS, Linux and Windows alike.
+_PLATFORM_ONLY_MODULES = {
+    "fcntl",
+    "pwd",
+    "grp",
+    "resource",
+    "termios",
+    "msvcrt",
+    "winreg",
+    "_winapi",
+}
+_SOURCE = ROOT / "src" / "hearth"
+
+
+def _platform_imports(source: str) -> list[int]:
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            modules = [node.module or ""]
+        else:
+            continue
+        if any(module.split(".")[0] in _PLATFORM_ONLY_MODULES for module in modules):
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+def _production_files() -> list[Path]:
+    return sorted(
+        path for path in _SOURCE.rglob("*.py") if path.relative_to(_SOURCE).parts[0] != "system"
+    )
+
+
+def test_only_the_system_package_imports_platform_only_libraries() -> None:
+    offenders = [
+        f"{path.relative_to(ROOT)}:{line}"
+        for path in _production_files()
+        for line in _platform_imports(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, (
+        f"Move these into hearth/system (it is the only home of them): {offenders}"
+    )
+
+
+def test_the_platform_import_rule_catches_a_planted_import() -> None:
+    planted = (
+        "import os\n\ndef f():\n    import fcntl\n\nfrom msvcrt import locking\nimport os.path\n"
+    )
+    assert _platform_imports(planted) == [4, 6]
+    assert _platform_imports("from . import pwd\nimport hashlib\n") == []
+
+
+_MODE = re.compile(r"[rwaxbt+]+")
+
+
+def _literal(node: ast.expr | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _keyword(call: ast.Call, name: str) -> ast.expr | None:
+    return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
+
+
+def _is_text_open(call: ast.Call, *, mode_at: int) -> bool:
+    """`open`, or `Path.open`, in text mode. A call that can't be a file open is not one."""
+    mode = _keyword(call, "mode")
+    if mode is None and len(call.args) > mode_at:
+        mode = call.args[mode_at]
+    if mode is None:
+        # Path.open() takes no position for a file name; the builtin always has one.
+        return mode_at == 0 or bool(call.args)
+    text = _literal(mode)
+    # A mode held in a variable can't be judged here, so it is not flagged.
+    return text is not None and "b" not in text and _MODE.fullmatch(text) is not None
+
+
+def _unnamed_encodings(source: str) -> list[int]:
+    """Lines where text is read or written without saying how it is encoded.
+
+    Without `encoding`, Windows uses the ANSI code page (cp1252 on most machines), so the
+    same file reads differently there. `zipfile`, `tarfile` and `Directory.open` take no
+    such argument and are not matched: an `.open` call counts only when its first argument
+    is a mode string or it has none.
+    """
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        if (
+            not isinstance(node, ast.Call)
+            or any(k.arg is None for k in node.keywords)
+            or any(isinstance(a, ast.Starred) for a in node.args)
+        ):
+            continue
+        if _keyword(node, "encoding") is not None:
+            continue
+        function = node.func
+        if isinstance(function, ast.Name) and function.id == "open":
+            unnamed = len(node.args) < 4 and _is_text_open(node, mode_at=1)
+        elif isinstance(function, ast.Attribute) and function.attr == "open":
+            first = node.args[0] if node.args else None
+            plausible = first is None or (
+                _literal(first) is not None and _MODE.fullmatch(_literal(first) or "") is not None
+            )
+            unnamed = len(node.args) < 3 and plausible and _is_text_open(node, mode_at=0)
+        elif isinstance(function, ast.Attribute) and function.attr == "read_text":
+            unnamed = not node.args
+        elif isinstance(function, ast.Attribute) and function.attr == "write_text":
+            unnamed = len(node.args) < 2
+        else:
+            text = _keyword(node, "text") or _keyword(node, "universal_newlines")
+            unnamed = isinstance(text, ast.Constant) and text.value is True
+        if unnamed:
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+def test_every_text_read_and_write_names_its_encoding() -> None:
+    offenders = [
+        f"{path.relative_to(ROOT)}:{line}"
+        for folder in (_SOURCE, ROOT / "scripts", ROOT / "tests")
+        for path in sorted(folder.rglob("*.py"))
+        for line in _unnamed_encodings(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, (
+        f'Add encoding="utf-8" (Windows defaults to its ANSI code page): {offenders}'
+    )
+
+
+def test_private_folders_take_their_mode_from_the_system_package() -> None:
+    # The connected browser does not run on Windows.
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in _production_files()
+        if path.relative_to(_SOURCE).parts[0] not in {"system", "connected_browser"}
+        and "mode=0o700" in path.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"Use hearth.system.files.private_mode: {offenders}"
+
+
+def test_the_encoding_rule_catches_planted_text_access_and_spares_the_rest() -> None:
+    planted = "\n".join(
+        [
+            "from pathlib import Path",  # 1
+            "p = Path('x')",  # 2
+            "p.read_text()",  # 3
+            "p.write_text('a')",  # 4
+            "open('f')",  # 5
+            "open('f', 'w')",  # 6
+            "p.open()",  # 7
+            "p.open('r')",  # 8
+            "subprocess.run(['x'], text=True)",  # 9
+            "subprocess.Popen(['x'], universal_newlines=True)",  # 10
+            "p.read_text(errors='replace')",  # 11
+            "open('f', mode='a')",  # 12
+        ]
+    )
+    assert _unnamed_encodings(planted) == [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    spared = "\n".join(
+        [
+            "p.read_text(encoding='utf-8')",
+            "p.read_text('utf-8')",
+            "p.write_text('a', 'utf-8')",
+            "p.write_text('a', encoding='utf-8', newline='\\n')",
+            "open('f', 'rb')",
+            "open('f', 'w', encoding='utf-8')",
+            "open('f', 'w', -1, 'utf-8')",
+            "p.open('rb')",
+            "p.open('w', encoding='utf-8')",
+            "archive.open('member.txt')",
+            "archive.open(name)",
+            "directory.open(name, flags, 0o600)",
+            "tarfile.open(path, 'r:gz')",
+            "subprocess.run(['x'], capture_output=True)",
+            "subprocess.run(['x'], text=True, encoding='utf-8')",
+            "os.open(path, flags)",
+            "open(path, mode)",
+            "p.write_text(*args)",
+        ]
+    )
+    assert _unnamed_encodings(spared) == []
 
 
 _HEX_TOKEN = re.compile(r"(?<![0-9a-zA-Z])[0-9a-fA-F]{7,40}(?![0-9a-zA-Z])")
@@ -218,12 +415,21 @@ def _tracked_files(*, include_locks: bool = False) -> list[tuple[str, Path]] | N
         path = ROOT / name
         if path.is_file():
             files.append((name, path))
+    # Six tests read every tracked file. A file read is slow on Windows (virus scanning), so
+    # read each once, many at a time, and keep it.
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(_bytes, (path for _, path in files)))
     return files
+
+
+@cache
+def _bytes(path: Path) -> bytes:
+    return path.read_bytes()
 
 
 def _read_tracked_text(path: Path) -> str | None:
     """UTF-8 text of a tracked file, or None for binary files."""
-    data = path.read_bytes()
+    data = _bytes(path)
     if b"\x00" in data[:8192]:
         return None
     try:
@@ -240,7 +446,7 @@ def test_no_personal_paths_in_tracked_files() -> None:
     home = re.compile(rb"/(?:Users|home)/(?!runner/|me/|you/|user/|example/)[A-Za-z0-9._-]+/")
     offenders = []
     for name, path in tracked:
-        match = home.search(path.read_bytes())
+        match = home.search(_bytes(path))
         if match:
             offenders.append(f"{name}: {match.group(0).decode(errors='replace')}")
     assert not offenders, f"Personal paths in tracked files (AGENTS.md hard rule 5): {offenders}"
@@ -285,7 +491,7 @@ def test_only_invented_vins_in_tracked_files() -> None:
         if _private_vin_offsets(name.encode()):
             findings.append("VIN in a tracked pathname (redacted)")
             continue
-        data = path.read_bytes()
+        data = _bytes(path)
         for offset in _private_vin_offsets(data):
             line = data.count(b"\n", 0, offset) + 1
             findings.append(f"{name}:{line}")
@@ -330,10 +536,16 @@ def test_no_private_paths_or_inside_wording_in_tracked_files() -> None:
     tracked = _tracked_files()
     if tracked is None:
         pytest.skip("not a git checkout")
-    self_path = Path(__file__).resolve()
+    # Compare names, not resolved paths: resolving thousands of files is slow on Windows.
+    self_name = Path(__file__).resolve().relative_to(ROOT.resolve()).as_posix()
+    # Every pattern matches within one line, so a match in the whole text must precede any
+    # line that matches: files without one skip the line-by-line scan.
+    any_phrase = re.compile(
+        "|".join(f"(?:{pattern.pattern})" for _, pattern in FORBIDDEN_PHRASES), re.IGNORECASE
+    )
     offenders = []
     for name, path in tracked:
-        if path.resolve() == self_path:
+        if name == self_name:
             continue
         text = _read_tracked_text(path)
         if text is None:
@@ -344,11 +556,14 @@ def test_no_private_paths_or_inside_wording_in_tracked_files() -> None:
             for match in _PUBLIC_WORDING.finditer(prose):
                 line = prose.count("\n", 0, match.start()) + 1
                 offenders.append(f"{name}:{line}: {' '.join(match.group().split())}")
+        worktree = name.startswith(("docs/evals/", "evals/cars/"))
+        if not any_phrase.search(text) and not (worktree and _WORKTREE.search(text)):
+            continue
         for lineno, line in enumerate(text.splitlines(), 1):
             for label, pattern in FORBIDDEN_PHRASES:
                 if pattern.search(line):
                     offenders.append(f"{name}:{lineno}: {label}")
-            if name.startswith(("docs/evals/", "evals/cars/")) and _WORKTREE.search(line):
+            if worktree and _WORKTREE.search(line):
                 offenders.append(f"{name}:{lineno}: worktree")
     assert not offenders, f"Private paths or internal wording in tracked files: {offenders}"
 
@@ -374,8 +589,8 @@ def test_no_repo_pr_or_issue_refs_in_tracked_files() -> None:
 
 
 def test_ci_runs_the_frozen_install_on_a_supported_platform() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     runner = workflow["jobs"]["check"]["runs-on"]
     platform = {"macos": "darwin", "ubuntu": "linux", "windows": "win32"}[runner.split("-", 1)[0]]
     required = project["tool"]["uv"]["required-environments"]

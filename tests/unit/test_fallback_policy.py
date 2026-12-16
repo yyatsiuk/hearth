@@ -73,7 +73,8 @@ async def test_machine_policy_cannot_be_relaxed_for_fallback(
 ) -> None:
     machine = tmp_path / "machine.toml"
     machine.write_text(
-        f'[[policy]]\nhost="example-forum.com"\n{field}={str(field == "deny").lower()}\n'
+        f'[[policy]]\nhost="example-forum.com"\n{field}={str(field == "deny").lower()}\n',
+        encoding="utf-8",
     )
     monkeypatch.setenv("HEARTH_POLICY_FILE", str(machine))
     gate = PolicyGate(
@@ -116,12 +117,13 @@ async def test_fallback_policy_is_rechecked_after_dns(
 ) -> None:
     config = tmp_path / "config.toml"
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
-    config.write_text("[policy_defaults]\nallow_private_hosts=true\n")
+    config.write_text("[policy_defaults]\nallow_private_hosts=true\n", encoding="utf-8")
 
     async def changing_dns(host: str) -> tuple[str, ...]:
         config.write_text(
             "[policy_defaults]\nallow_private_hosts=true\n"
-            '[[policy]]\nhost="example-forum.com"\nfallback=false\n'
+            '[[policy]]\nhost="example-forum.com"\nfallback=false\n',
+            encoding="utf-8",
         )
         return ("93.184.216.34",)
 

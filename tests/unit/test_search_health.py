@@ -16,6 +16,7 @@ from hearth.search.client import SearxngClient
 from hearth.search.output import render_search, render_search_json
 from hearth.tools.caller import replying
 from hearth.tools.requests import SearchRequest
+from tests.support.platform import ABSOLUTE_CWD
 from tests.unit.test_search_stragglers import STALLED, TimedBackend
 from tests.unit.test_search_topic import _mock_client
 
@@ -149,7 +150,9 @@ async def _check_report(
     reads = Reads(Mock(search=client), logging.getLogger(__name__))
     request = Request({"type": "http"})
     try:
-        response = await reads.search(SearchRequest(cwd="/", query=query, options=options), request)
+        response = await reads.search(
+            SearchRequest(cwd=ABSOLUTE_CWD, query=query, options=options), request
+        )
     finally:
         await client.close()
 

@@ -191,13 +191,13 @@ async def test_policy_change_cancels_inflight_upstream_setup(
     ):
         pending = asyncio.create_task(client.get(url))
         try:
-            await asyncio.wait_for(entering.wait(), 1)
+            await asyncio.wait_for(entering.wait(), 10)
             gate.settings = gate.settings.model_copy(
                 update={"policy": (HostPolicy(host="127.0.0.1", deny=True),)}
             )
             with pytest.raises(EgressUnavailable):
                 bridge.check()
-            await asyncio.wait_for(cancelled.wait(), 1)
+            await asyncio.wait_for(cancelled.wait(), 10)
         finally:
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)

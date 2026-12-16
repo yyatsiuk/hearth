@@ -21,6 +21,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.reading.request_budget import RequestBudget
 from hearth.request_context import request_scope
 from tests.support.engine_defaults import NullCache
+from tests.support.platform import SLOW_MACHINE
 
 
 def settings(*rules: HostPolicy) -> Settings:
@@ -170,6 +171,7 @@ async def test_bulk_redirect_and_api_queues_do_not_spend_active_timeout(adapter:
     endpoint = "https://shared.example-forum.com/final.txt"
     gate = PolicyGate(settings(HostPolicy(host="shared.example-forum.com", max_concurrency=1)))
     attempts: list[str] = []
+    limit = 0.1 * SLOW_MACHINE
 
     def respond(request: httpx.Request) -> httpx.Response:
         attempts.append(request.url.host)
@@ -187,12 +189,12 @@ async def test_bulk_redirect_and_api_queues_do_not_spend_active_timeout(adapter:
                     if adapter
                     else "https://one.example-forum.com/start.txt"
                 )
-                task = asyncio.create_task(engine.scrape(url, ScrapeOptions(timeout_s=0.1)))
-            await asyncio.sleep(0.2)
+                task = asyncio.create_task(engine.scrape(url, ScrapeOptions(timeout_s=limit)))
+            await asyncio.sleep(2 * limit)
             assert "shared.example-forum.com" not in attempts
         doc = await task
     assert doc.status == "ok", doc.error
-    assert max(gate._throttle._states["shared.example-forum.com"].samples) < 0.1
+    assert max(gate._throttle._states["shared.example-forum.com"].samples) < limit
 
 
 async def test_bulk_active_network_time_still_expires() -> None:

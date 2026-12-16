@@ -88,7 +88,9 @@ class FakeYouTube:
             return subprocess.CompletedProcess(argv, 7, stdout="", stderr="")
         status, kind, body = self._answer(method, url)
         Path(argv[argv.index("-o") + 1]).write_bytes(body.encode())
-        Path(argv[argv.index("-D") + 1]).write_text(f"HTTP/2 {status}\r\ncontent-type: {kind}\r\n")
+        Path(argv[argv.index("-D") + 1]).write_text(
+            f"HTTP/2 {status}\r\ncontent-type: {kind}\r\n", encoding="utf-8"
+        )
         return subprocess.CompletedProcess(argv, 0, stdout=str(status), stderr="")
 
     def _answer(self, method: str, url: str) -> tuple[int, str, str]:

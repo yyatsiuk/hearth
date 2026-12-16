@@ -131,7 +131,7 @@ async def test_missing_record_or_quota(status: int) -> None:
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("case", json.loads((DATA / "requests.json").read_text()))
+@pytest.mark.parametrize("case", json.loads((DATA / "requests.json").read_text(encoding="utf-8")))
 async def test_publisher_requests_and_results(case: dict[str, Any]) -> None:
     expected = iter(case["requests"])
 
@@ -177,7 +177,7 @@ async def test_contact_from_file_only_and_no_redirect(monkeypatch: pytest.Monkey
     assert official._contact() is None
     p = hearth_home() / "config.toml"
     fingerprint = Settings().policy_hash
-    p.write_text('[official_sources]\ncontact = "operator@example.org"\n')
+    p.write_text('[official_sources]\ncontact = "operator@example.org"\n', encoding="utf-8")
     assert Settings().policy_hash == fingerprint
 
     def respond(request: httpx.Request) -> httpx.Response:

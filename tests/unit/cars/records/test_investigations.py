@@ -9,6 +9,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
+from tests.support.platform import needs_symlinks
 
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.offers.cars.contracts import CarQuery, ReadTarget
@@ -215,6 +216,7 @@ def test_investigation_metadata_must_describe_the_original_read(
     assert prepare_investigations(QUERY, raw, out_root=root).ok
 
 
+@needs_symlinks
 def test_saved_file_and_read_must_belong_to_this_response(tmp_path: Path) -> None:
     root = tmp_path / "out"
     raw = binary(root, zipped(record()))
@@ -275,6 +277,7 @@ def test_partial_build_cancelled_after_streaming_keeps_previous_release(
     assert cached_investigations(QUERY, catalog(), out_root=root)
 
 
+@needs_symlinks
 def test_rejects_understated_expanded_size_and_unsafe_runtime(tmp_path: Path) -> None:
     root = tmp_path / "out"
     first = record()
@@ -293,6 +296,7 @@ def test_rejects_understated_expanded_size_and_unsafe_runtime(tmp_path: Path) ->
     assert not list((tmp_path / "outside").iterdir())
 
 
+@needs_symlinks
 def test_url_selector_and_noncanonical_saved_original(tmp_path: Path) -> None:
     root = tmp_path / "out"
     raw = binary(root, zipped(record() + record(model="FIT", closed="invalid")))
@@ -334,7 +338,9 @@ def test_refresh_recovers_from_truncated_cache_files(tmp_path: Path, broken: str
     assert prepare_investigations(QUERY, raw, out_root=root, catalog=catalog()).ok
     directory = tmp_path / "cars" / "investigations"
     pointer = directory / "current"
-    (pointer if broken == "current" else directory / pointer.read_text()).write_bytes(b"")
+    (
+        pointer if broken == "current" else directory / pointer.read_text(encoding="utf-8")
+    ).write_bytes(b"")
     assert cached_investigations(QUERY, catalog(), out_root=root) is None
     assert prepare_investigations(QUERY, raw, out_root=root, catalog=catalog()).ok
     assert cached_investigations(QUERY, catalog(), out_root=root)

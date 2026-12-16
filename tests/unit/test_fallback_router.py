@@ -104,7 +104,7 @@ async def test_fallback_cache_is_separate_and_revalidates_final_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = tmp_path / "config.toml"
-    config.write_text("[fallback.firecrawl]\nenabled=true\n")
+    config.write_text("[fallback.firecrawl]\nenabled=true\n", encoding="utf-8")
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     settings, provider = Settings(), Provider()
     async with Reader(
@@ -122,11 +122,12 @@ async def test_fallback_cache_is_separate_and_revalidates_final_host(
         assert ordinary.status == "blocked" and not ordinary.cached
         config.write_text(
             "[fallback.firecrawl]\nenabled=true\n[[policy]]\n"
-            'host="sub.example-forum.com"\nfallback=false\n'
+            'host="sub.example-forum.com"\nfallback=false\n',
+            encoding="utf-8",
         )
         denied = await engine.scrape("https://example-forum.com/article")
         assert denied.status == "blocked" and not denied.cached and provider.calls == 1
-        config.write_text("[fallback.firecrawl]\nenabled=false\n")
+        config.write_text("[fallback.firecrawl]\nenabled=false\n", encoding="utf-8")
         disabled = await engine.scrape(
             "https://example-forum.com/article", ScrapeOptions(fresh=True)
         )
@@ -149,7 +150,7 @@ async def test_queued_recovery_rechecks_config_without_overriding_explicit_opt_i
     allowed: bool,
 ) -> None:
     config = tmp_path / "config.toml"
-    config.write_text("[fallback.firecrawl]\nenabled=true\n")
+    config.write_text("[fallback.firecrawl]\nenabled=true\n", encoding="utf-8")
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     verdicts: list[bool] = []
 
@@ -161,7 +162,7 @@ async def test_queued_recovery_rechecks_config_without_overriding_explicit_opt_i
             timeout_s: float = 30,
             admit: Callable[[], Awaitable[bool]] | None = None,
         ) -> Document:
-            config.write_text("[fallback.firecrawl]\n" + replacement + "\n")
+            config.write_text("[fallback.firecrawl]\n" + replacement + "\n", encoding="utf-8")
             assert admit is not None
             verdicts.append(await admit())
             return document

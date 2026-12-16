@@ -47,9 +47,9 @@ def daemon_stop() -> None:
 
 @daemon_app.command("status")
 def daemon_status() -> None:
-    from hearth.daemon.lifecycle import probe_health  # noqa: PLC0415
+    from hearth.daemon import lifecycle  # noqa: PLC0415
 
-    health = _guard(lambda: asyncio.run(probe_health()))
+    health = _guard(lambda: asyncio.run(lifecycle.daemon_status()))
     if health is None:
         typer.echo("Daemon is not running.")
         raise typer.Exit(1)

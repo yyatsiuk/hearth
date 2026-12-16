@@ -71,7 +71,9 @@ def load_cases(directory: Path = Path("evals/cases")) -> tuple[Case, ...]:
     result: list[Case] = []
     seen: set[str] = set()
     for path in sorted(directory.glob("*.yaml")):
-        for case in TypeAdapter(tuple[Case, ...]).validate_python(yaml.safe_load(path.read_text())):
+        for case in TypeAdapter(tuple[Case, ...]).validate_python(
+            yaml.safe_load(path.read_text(encoding="utf-8"))
+        ):
             if case.id in seen:
                 raise ValueError(f"Duplicate case id: {case.id}")
             seen.add(case.id)

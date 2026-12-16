@@ -48,7 +48,9 @@ def archive(commit: str, root: Path) -> None:
     (archive_repo / "objects/info/alternates").write_bytes(
         git("rev-parse", "--path-format=absolute", "--git-path", "objects")
     )
-    (archive_repo / "info/attributes").write_text("* -export-ignore -export-subst\n")
+    (archive_repo / "info/attributes").write_text(
+        "* -export-ignore -export-subst\n", encoding="utf-8"
+    )
     git(f"--git-dir={archive_repo}", "archive", "--format=tar", "-o", str(archive_path), commit)
     with tarfile.open(archive_path) as tree:
         tree.extractall(root, filter="data")

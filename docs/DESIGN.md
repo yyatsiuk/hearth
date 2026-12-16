@@ -99,7 +99,7 @@ in seconds.
 | Automatic login or unrestricted use of a personal session | The user connects an existing profile and grants origins. A single read may retry a login wall or a visitor check only for origins configured for that fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these with its own tools. |
 | A Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; another product's schema would tie it down. |
-| OCR off macOS | The engine is Apple's Vision framework. The permissive alternatives each failed a rule: Tesseract is a system package, and RapidOCR needs `opencv-python`, whose wheels carry LGPL FFmpeg. On Linux scanned pages come back without text and `hearth doctor` says so. |
+| OCR off macOS | The engine is Apple's Vision framework. The permissive alternatives each failed a rule: Tesseract is a system package, and RapidOCR needs `opencv-python`, whose wheels carry LGPL FFmpeg. On Linux and Windows scanned pages come back without text and `hearth doctor` says so. |
 | Speech-to-text for videos without captions | A video without captions has no transcript. |
 | A second search backend | Paid APIs need keys and spend; the interface allows one, none is implemented. |
 
@@ -110,7 +110,7 @@ Each row is a decision with the alternative it beat and the reason.
 | # | Decision | Over | Why |
 |---|---|---|---|
 | 1 | Python 3.12 and 3.13, `uv`, `src/` layout | Node/TypeScript | The best libraries for the hard parts (Playwright, PDFium bindings). |
-| 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once; one process shares browser capacity, cache and pacing. A socket with mode 0600 cannot be reached from the network or from a web page, unlike a localhost port. |
+| 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once; one process shares browser capacity, cache and pacing. A socket with mode 0600 cannot be reached from the network or from a web page, unlike a localhost port. Python has no such sockets on Windows, so there it is a loopback port that refuses every request without a per-start token (section 9). |
 | 3 | Real Google Chrome, headed and hidden in the background; ordinary reads announce automation | Headless Chromium | On a set of 24 protected or script-heavy pages, headless Chrome was refused on 22 and headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true; only the recovery tier changes automation markers (section 5, Browser recovery). |
 | 4 | Capture a `PageSnapshot` with CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node and covers shadow DOM and iframes. Layout is what separates content from page furniture on sites with no semantic class names. |
 | 5 | Own distiller and Markdown emitter over the snapshot | trafilatura or readability plus an HTML-to-Markdown library | Article extractors are precision-first and drop forum comments and reference lists; selector lists miss utility-class sites. Owning both steps lets the eval drive quality. |
@@ -475,8 +475,8 @@ Chrome is launched hidden (`open -g -j`) with a throwaway profile, `--enable-aut
 unit test asserts it and the absence of any flag that hides automation) and its balanced
 HTTPS-first mode off, which otherwise blocked http addresses after upgrading them itself.
 Pages are opened as background targets so Chrome never takes focus. Chromium or headless mode
-is used where Chrome is missing or on Linux. Chrome quits after `browser.idle_close_s` (120)
-idle; `browser.max_tabs` is 8.
+is used where Chrome is missing or on Linux. Windows uses headless Chrome, then Edge, then
+Chromium. Chrome quits after `browser.idle_close_s` (120) idle; `browser.max_tabs` is 8.
 
 ### Ad hosts
 
@@ -1167,6 +1167,12 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 
 - `hearthd` serves FastAPI over the shared `~/.hearth/run/hearthd.sock` (mode 0600). A home too
   deep for a Unix socket path keeps only the socket in a user-owned `/tmp/hearth-<uid>/`.
+- On Windows the daemon binds a random port of `127.0.0.1` exclusively and publishes the port and a
+  256-bit token in `run/hearthd.endpoint`. Requests without the token get 401 before routing. A
+  client trusts the file only while a daemon holds the home lock, and the daemon marks it closing
+  before it drains. Windows locks are not inherited, so the starter keeps the startup lock until the
+  daemon answers. The daemon is started through a helper that exits, because Claude Code ends the
+  process tree below a stdio server. `_HEARTH_LOOPBACK=1` runs this form on macOS and Linux.
 - A starter takes the home lock and passes it to the detached daemon through exit. It waits for
   `/v1/health`, which carries the code version, build and policy identity (section 7, Daemon
   identity). It drains on socket loss or after 30 idle minutes, never while a crawl runs or an
@@ -1570,7 +1576,9 @@ It picks an unused loopback port when 8081 is taken, waits for `/healthz` there,
 one search. A configured SearXNG elsewhere can serve search without Docker; without a backend,
 setup says how to add one. Interactive setup shows each detected agent client's hearth entry
 and path before writing it. On Linux reader-only setup works with headless Chromium; OCR,
-hidden windows and unlock need macOS ([Linux results](evals/linux-2026-11-20.md)).
+hidden windows and unlock need macOS ([Linux results](evals/linux-2026-11-20.md)). Windows 11 has the
+same limits and no connected browser ([Windows](WINDOWS.md)). `hearth.system` holds every difference
+between operating systems.
 
 #### Development checkout
 
@@ -1589,7 +1597,7 @@ paging, adapter parsers on recorded payloads. CLI plumbing, daemon wiring, Playw
 trivial models are not unit-tested; the fixture-server tests and the evals exercise them.
 Coverage is reported, not gated.
 
-`scripts/check.sh` runs ruff, mypy and the unit tests with no browser and no network; `AGENTS.md`
+`scripts/check.sh` runs ruff, mypy (also for Windows) and the unit tests with no browser and no network; `AGENTS.md`
 says how it is used as the gate. `tests/unit/test_repo_rules.py` turns written rules into
 failures: no copyleft package and no import of one, no home-directory path in a tracked file,
 no core import of an offer kind, and every `DESIGN.md section N, Title` cited from the code

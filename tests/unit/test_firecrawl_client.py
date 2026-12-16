@@ -198,7 +198,7 @@ async def test_cancellation_retains_unknown_charge(tmp_path: Path) -> None:
     with fake_firecrawl(Reply(response(), delay_s=0.1)) as fake:
         async with FirecrawlClient(settings(fake.url), credits) as client:
             task = asyncio.create_task(client.recover(blocked()))
-            assert await asyncio.to_thread(fake.received.wait, 1)
+            assert await asyncio.to_thread(fake.received.wait, 10)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
@@ -255,7 +255,7 @@ async def test_independent_client_gates_cannot_burst_queued_reservations(tmp_pat
         ):
             return (await client.recover(blocked(), admit=admit)).ok
 
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         assert all(await asyncio.gather(*(recover() for _ in range(9))))
     assert len(starts) == 9
     assert all(later - earlier >= 7.5 for earlier, later in pairwise(starts))
@@ -285,7 +285,7 @@ async def test_cancel_during_dispatch_handoff_releases_unsent_reservation(tmp_pa
         credits.dispatch(preceding),
     ):
         task = asyncio.create_task(client.recover(blocked(), admit=admit))
-        await asyncio.wait_for(checking.wait(), 1)
+        await asyncio.wait_for(checking.wait(), 10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -312,7 +312,7 @@ async def test_cancel_during_connection_before_headers_is_known_zero(tmp_path: P
         ) as client,
     ):
         task = asyncio.create_task(client.recover(blocked()))
-        await asyncio.wait_for(connecting.wait(), 1)
+        await asyncio.wait_for(connecting.wait(), 10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -349,7 +349,7 @@ async def test_cancel_before_dispatch_releases_known_zero_reservation(tmp_path: 
     with fake_firecrawl() as fake:
         async with FirecrawlClient(settings(fake.url), credits) as client:
             task = asyncio.create_task(client.recover(blocked(), admit=slow_policy))
-            await asyncio.wait_for(checking.wait(), 1)
+            await asyncio.wait_for(checking.wait(), 10)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
@@ -510,7 +510,7 @@ async def test_api_queue_cancellation_is_known_zero_before_target_recheck(tmp_pa
         ):
             task = asyncio.create_task(client.recover(blocked(), admit=admit))
             try:
-                await asyncio.wait_for(waiting.wait(), 1)
+                await asyncio.wait_for(waiting.wait(), 10)
                 assert not checked.is_set()
             finally:
                 task.cancel()

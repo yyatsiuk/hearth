@@ -12,6 +12,9 @@ from datetime import date
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
+from hearth.system.directories import open_directory
+from hearth.system.files import owned_by_user
+
 MAX_COMPRESSED = 8 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
 MAX_RECORDS = 250_000
@@ -33,7 +36,7 @@ def read_original(saved_path: str, root: Path) -> tuple[str, bytes]:
         info = os.fstat(file.fileno())
         if (
             not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
+            or not owned_by_user(info)
             or info.st_nlink != 1
             or not 0 < info.st_size <= MAX_COMPRESSED
         ):
@@ -51,16 +54,8 @@ def read_original(saved_path: str, root: Path) -> tuple[str, bytes]:
 
 
 def _open_file(root: Path, parts: tuple[str, ...]) -> int:
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    directory = os.open(root, flags)
-    try:
-        for part in parts[:-1]:
-            next_directory = os.open(part, flags, dir_fd=directory)
-            os.close(directory)
-            directory = next_directory
-        return os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
-    finally:
-        os.close(directory)
+    with open_directory(root, *parts[:-1]) as directory:
+        return directory.open(parts[-1], os.O_RDONLY, wait=False)
 
 
 def _compressed_member(data: bytes) -> tuple[ZipInfo, memoryview]:

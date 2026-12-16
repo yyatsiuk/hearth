@@ -5,9 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.platform import needs_symlinks
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
+@needs_symlinks
 def test_destination_rejects_existing_names_and_a_link_into_the_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -35,9 +38,11 @@ def test_whole_tree_preserves_files_marked_export_ignore_or_subst(
     for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
         monkeypatch.delenv(name, raising=False)
     snapshot.git("init", "--quiet")
-    (repo / ".gitattributes").write_text("offers.py export-ignore\nREADME.md export-subst\n")
-    (repo / "offers.py").write_text("# public")
-    (repo / "README.md").write_text("$Format:%H$")
+    (repo / ".gitattributes").write_text(
+        "offers.py export-ignore\nREADME.md export-subst\n", encoding="utf-8"
+    )
+    (repo / "offers.py").write_text("# public", encoding="utf-8")
+    (repo / "README.md").write_text("$Format:%H$", encoding="utf-8")
     snapshot.git("add", "--", ".gitattributes", "offers.py", "README.md")
     snapshot.git(
         "-c",
@@ -54,8 +59,8 @@ def test_whole_tree_preserves_files_marked_export_ignore_or_subst(
     tree = tmp_path / "export"
     snapshot.archive(commit, tree)
     snapshot.describe(tree, commit)
-    assert (tree / "README.md").read_text() == "$Format:%H$"
-    assert (tree / "offers.py").read_text() == "# public"
+    assert (tree / "README.md").read_text(encoding="utf-8") == "$Format:%H$"
+    assert (tree / "offers.py").read_text(encoding="utf-8") == "# public"
     (tree / "offers.py").unlink()
     with pytest.raises(ValueError, match=r"offers\.py"):
         snapshot.describe(tree, commit)

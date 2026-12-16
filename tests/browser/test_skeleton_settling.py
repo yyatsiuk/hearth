@@ -14,7 +14,7 @@ async def test_headings_and_skeleton_children_wait_for_delayed_notes(
     fixture_server: str, monkeypatch: pytest.MonkeyPatch, delay_ms: int
 ) -> None:
     fixture = Path(__file__).parent / "fixtures" / "skeleton-chapters.html"
-    monkeypatch.setitem(PAGES, "/skeleton-chapters", fixture.read_text())
+    monkeypatch.setitem(PAGES, "/skeleton-chapters", fixture.read_text(encoding="utf-8"))
     async with Engine() as engine:
         doc = await engine.scrape(f"{fixture_server}/skeleton-chapters?delay={delay_ms}")
     chapters = [i for i in range(1, 7) if f"WORKSHOPCHAPTER{i}" in doc.markdown]

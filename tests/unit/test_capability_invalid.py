@@ -19,6 +19,8 @@ from evals.capability.runtime import validate_no_tools
 from evals.capability.steps import request_steps
 from evals.capability.tasks import Task, read_jsonl, write_jsonl
 
+from tests.support.platform import posix_modes, posix_processes
+
 
 @pytest.mark.parametrize("cut,n", [("none", 50), ("codex-50", 50), ("a-80", 40)])
 def test_each_member_of_every_arm_pair_goes_first_equally(cut, n):
@@ -62,13 +64,14 @@ def test_pure_catalog_lookup_exempt_once_mixed_call_charged(tmp_path):
             (tmp_path / path).write_text(
                 json.dumps(
                     {"output_items": [{"type": "custom_tool_call", "name": "exec", "input": cell}]}
-                )
+                ),
+                encoding="utf-8",
             )
             events += [
                 {"payload": {"type": "inference_started"}},
                 {"payload": {"type": "inference_completed", "response_payload": {"path": path}}},
             ]
-        trace.write_text("".join(json.dumps(e) + "\n" for e in events))
+        trace.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
         return request_steps(trace)
 
     assert count([pure, pure]) == (2, 1)
@@ -135,6 +138,7 @@ def test_no_tool_retries_logs_each_invalid_and_stops_on_three(tmp_path, monkeypa
     )
 
 
+@posix_modes
 def test_refreshed_login_survives_retry_and_new_owner_login_wins(tmp_path):
 
     owner = tmp_path / ".codex/auth.json"
@@ -157,7 +161,7 @@ def test_refreshed_login_survives_retry_and_new_owner_login_wins(tmp_path):
     interrupted = login_state(tmp_path) / "active"
     interrupted.mkdir()
     (interrupted / "auth.json").write_bytes(token(4))
-    (interrupted / "config.toml").write_text("discarded prior configuration")
+    (interrupted / "config.toml").write_text("discarded prior configuration", encoding="utf-8")
     with codex_login(tmp_path, tmp_path / "recovered"):
         assert (tmp_path / "recovered/auth.json").read_bytes() == token(4)
         assert not (tmp_path / "recovered/config.toml").exists()
@@ -173,7 +177,7 @@ def test_scored_interrupt_invalid_restore_and_resume(tmp_path, monkeypatch):
     arm = "cc_hearth"
     home = batch / arm
     home.mkdir()
-    (home / "cache").write_text("cold")
+    (home / "cache").write_text("cold", encoding="utf-8")
     write_jsonl(batch / "runs.jsonl", [])
     write_jsonl(batch / "invalid-runs.jsonl", [])
     monkeypatch.setattr(runner, "BENCH", tmp_path)
@@ -182,16 +186,16 @@ def test_scored_interrupt_invalid_restore_and_resume(tmp_path, monkeypatch):
     task = Task.model_construct(id="A1-01", row="A1", question="Which?")
     other = task.model_copy(update={"id": "A1-02"})
     checkpoint.begin(batch, task.id, arm)
-    (home / "cache").write_text("partial")
+    (home / "cache").write_text("partial", encoding="utf-8")
     assert checkpoint.recover(batch, [], lambda _: None)
-    assert (home / "cache").read_text() == "cold"
+    assert (home / "cache").read_text(encoding="utf-8") == "cold"
     calls = []
 
     def attempt(*args):
         calls.append(args[0])
         if args[0] == arm:
-            assert (home / "cache").read_text() == "cold"
-            (home / "cache").write_text("warmed")
+            assert (home / "cache").read_text(encoding="utf-8") == "cold"
+            (home / "cache").write_text("warmed", encoding="utf-8")
         raise invalid.InvalidRun("inventory", "missing tool")
 
     monkeypatch.setattr(runner, "measure", attempt)
@@ -266,7 +270,8 @@ def test_runner_resume_keeps_valid_results_cold_retries_and_audit(tmp_path, monk
     )
     write_jsonl(task_file, [task.model_dump(mode="json")])
     (runtime / "pin.json").write_text(
-        json.dumps({"codex_model": "test", "codex_effort": "low", "image": "sha256:" + "f" * 64})
+        json.dumps({"codex_model": "test", "codex_effort": "low", "image": "sha256:" + "f" * 64}),
+        encoding="utf-8",
     )
     monkeypatch.setattr(isolation, "BENCH", bench)
     monkeypatch.setattr(runner, "BENCH", bench)
@@ -307,6 +312,7 @@ def test_runner_resume_keeps_valid_results_cold_retries_and_audit(tmp_path, monk
     assert read_jsonl(batch / "runs.jsonl")[:1] == first
 
 
+@posix_processes
 def test_killed_driver_releases_attempt_and_terminates_its_client(tmp_path):
     # The stand-in is our own process; it never starts an agent or opens a network connection.
     driver = """
@@ -327,6 +333,7 @@ with guarded([sys.executable, "-c", program], batch) as (args, fds):
         capture_output=True,
         text=True,
         timeout=10,
+        encoding="utf-8",
     )
     assert child.returncode == 55
     await_client_exit(tmp_path)

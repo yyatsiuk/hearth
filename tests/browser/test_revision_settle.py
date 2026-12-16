@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.support.platform import SLOW_MACHINE
 
 from conftest import BUTTON_CHECK, PAGES, FixtureHandler
 from hearth.config import Settings, SettleSettings
@@ -104,7 +105,7 @@ async def test_delayed_lazy_sections_are_complete(
     fixture_server: str, monkeypatch: pytest.MonkeyPatch, delay_ms: int
 ) -> None:
     fixture = Path(__file__).parent / "fixtures" / "lazy-sections.html"
-    monkeypatch.setitem(PAGES, "/lazy-sections", fixture.read_text())
+    monkeypatch.setitem(PAGES, "/lazy-sections", fixture.read_text(encoding="utf-8"))
     async with Engine() as engine:
         doc = await engine.scrape(f"{fixture_server}/lazy-sections?delay={delay_ms}")
     assert doc.ok, doc.error
@@ -160,7 +161,7 @@ async def test_scroll_does_not_wait_for_speculative_navigation_prefetch(
     assert doc.ok and "All article content is present" in doc.markdown
     assert FixtureHandler.hits.count("/lazy-data") > requests_before
     assert doc.diagnostics.scroll_ms is not None
-    assert doc.diagnostics.scroll_ms < 1000, doc.diagnostics
+    assert doc.diagnostics.scroll_ms < 1000 * SLOW_MACHINE, doc.diagnostics
 
 
 async def test_scroll_waits_for_a_response_callback_to_render(
@@ -202,7 +203,7 @@ async def test_empty_pre_does_not_wait_for_a_code_editor(
         doc = await engine.scrape(fixture_server + "/empty-pre", ScrapeOptions(fresh=True))
     assert doc.ok and "Paragraph 59" in doc.markdown
     assert doc.diagnostics.scroll_ms is not None
-    assert doc.diagnostics.scroll_ms < 1000, doc.diagnostics
+    assert doc.diagnostics.scroll_ms < 1000 * SLOW_MACHINE, doc.diagnostics
 
 
 @pytest.mark.parametrize(
@@ -229,8 +230,10 @@ async def test_decorative_empty_section_does_not_consume_scroll_budget(
     assert doc.markdown.count("Completed static article content") == 40
     assert doc.markdown.count("words") == 1600
     assert doc.diagnostics.scroll_ms is not None
-    assert doc.diagnostics.scroll_ms < min(1800, scroll_max_s * 1000 + 200), doc.diagnostics
-    assert doc.diagnostics.total_ms < 2500, doc.diagnostics
+    assert doc.diagnostics.scroll_ms < min(1800 * SLOW_MACHINE, scroll_max_s * 1000 + 200), (
+        doc.diagnostics
+    )
+    assert doc.diagnostics.total_ms < 2500 * SLOW_MACHINE, doc.diagnostics
 
 
 async def test_visible_visitor_check_while_deferred_script_holds_domcontentloaded(

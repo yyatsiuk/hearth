@@ -13,6 +13,7 @@ from pathlib import Path
 from hearth.models import Document
 from hearth.offers.cars.contracts import CarQuery, Claim, ReadTarget
 from hearth.offers.cars.official.common import matches_model
+from hearth.system.files import open_nofollow
 
 CATALOG = "https://www.fueleconomy.gov/feg/epadata/vehicles.csv.zip"
 _MAX_BYTES = 64 * 1024 * 1024
@@ -108,7 +109,7 @@ def prepare_catalog(doc: Document, q: CarQuery) -> Document:
     if not doc.saved_path:
         raise ValueError("EPA catalog file unavailable.")
     with (
-        os.fdopen(os.open(Path(doc.saved_path), os.O_RDONLY | os.O_NOFOLLOW), "rb") as body,
+        os.fdopen(open_nofollow(Path(doc.saved_path), os.O_RDONLY), "rb") as body,
         zipfile.ZipFile(body) as archive,
     ):
         infos = archive.infolist()

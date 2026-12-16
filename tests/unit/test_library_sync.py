@@ -29,16 +29,22 @@ source = { registry = "https://pypi.org/simple" }
 name = "anyio"
 version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
-"""
+""",
+        encoding="utf-8",
     )
-    (tmp_path / "package.json").write_text(json.dumps({"dependencies": {"react": "^19"}}))
+    (tmp_path / "package.json").write_text(
+        json.dumps({"dependencies": {"react": "^19"}}), encoding="utf-8"
+    )
     (tmp_path / "package-lock.json").write_text(
-        json.dumps({"packages": {"node_modules/react": {"version": "19.3.0"}}})
+        json.dumps({"packages": {"node_modules/react": {"version": "19.3.0"}}}), encoding="utf-8"
     )
-    (tmp_path / "Cargo.toml").write_text('[dependencies]\ntokio = "1"\n')
-    (tmp_path / "Cargo.lock").write_text('[[package]]\nname = "tokio"\nversion = "1.48.0"\n')
+    (tmp_path / "Cargo.toml").write_text('[dependencies]\ntokio = "1"\n', encoding="utf-8")
+    (tmp_path / "Cargo.lock").write_text(
+        '[[package]]\nname = "tokio"\nversion = "1.48.0"\n', encoding="utf-8"
+    )
     (tmp_path / "go.mod").write_text(
-        "module x\nrequire (\n\tgithub.com/a/b v1.2.3\n\tgithub.com/c/d v0.1.0 // indirect\n)\n"
+        "module x\nrequire (\n\tgithub.com/a/b v1.2.3\n\tgithub.com/c/d v0.1.0 // indirect\n)\n",
+        encoding="utf-8",
     )
     assert project_dependencies(tmp_path) == [
         Dependency("pypi", "httpx", "0.28.1"),

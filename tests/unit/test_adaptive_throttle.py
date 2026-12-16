@@ -22,6 +22,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.policy.throttle import AdaptiveThrottle, retry_after_seconds
 from hearth.request_context import request_scope
 from hearth.tools.requests import BatchRequest
+from tests.support.platform import SLOW_MACHINE
 
 
 def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:
@@ -163,7 +164,7 @@ async def test_bulk_spacing_and_robots_floor_are_shared_with_other_jobs() -> Non
 async def test_explicit_home_and_machine_caps_survive_adaptive_ramp(tmp_path: Path) -> None:
 
     (tmp_path / "machine-policy.toml").write_text(
-        '[[policy]]\nhost="127.0.0.1"\nmax_concurrency=1\nmin_interval_s=0.03\n'
+        '[[policy]]\nhost="127.0.0.1"\nmax_concurrency=1\nmin_interval_s=0.03\n', encoding="utf-8"
     )
     gate = PolicyGate(
         Settings(
@@ -272,7 +273,10 @@ async def test_timeout_feedback_slows_next_batch_start(
 
 @pytest.mark.slow
 async def test_bulk_queue_wait_does_not_exhaust_page_timeout(tmp_path: Path) -> None:
-    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    settings = Settings(
+        policy_defaults=PolicySettings(allow_private_hosts=True),
+        policy=(HostPolicy(host="127.0.0.1", min_interval_s=0.5 * SLOW_MACHINE),),
+    )
     gate = PolicyGate(settings, random=lambda: 0)
     async with Engine(
         settings,
@@ -291,7 +295,7 @@ async def test_bulk_queue_wait_does_not_exhaust_page_timeout(tmp_path: Path) -> 
         request = BatchRequest(
             urls=("http://127.0.0.1/a.txt", "http://127.0.0.1/b.txt"),
             cwd=str(tmp_path),
-            options={"timeout_s": 0.4},
+            options={"timeout_s": 0.4 * SLOW_MACHINE},
         )
         documents = await batch_scrape(engine, request, settings)
     assert [doc.status for doc in documents] == ["ok", "ok"]
@@ -357,7 +361,7 @@ async def test_live_bulk_caps_reload_without_discarding_backoff(
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     config = tmp_path / "config.toml"
-    config.write_text("[policy_defaults]\nallow_private_hosts=true\n")
+    config.write_text("[policy_defaults]\nallow_private_hosts=true\n", encoding="utf-8")
     gate = PolicyGate(Settings())
     with request_scope("crawl"):
         for _ in range(20):
@@ -365,12 +369,13 @@ async def test_live_bulk_caps_reload_without_discarding_backoff(
         assert gate._limits("127.0.0.1") == (4, 0.25)
         config.write_text(
             "[policy_defaults]\nallow_private_hosts=true\n"
-            "[crawl]\nmax_host_concurrency=1\nmin_host_interval_s=2\n"
+            "[crawl]\nmax_host_concurrency=1\nmin_host_interval_s=2\n",
+            encoding="utf-8",
         )
         assert (await gate.allows("http://127.0.0.1/a")).allowed
         assert gate._limits("127.0.0.1") == (1, 2)
         gate.record_response("http://127.0.0.1/a", status="blocked", latency_s=1)
-        config.write_text("[policy_defaults]\nallow_private_hosts=true\n")
+        config.write_text("[policy_defaults]\nallow_private_hosts=true\n", encoding="utf-8")
         assert (await gate.allows("http://127.0.0.1/a")).allowed
         assert gate._limits("127.0.0.1") == (1, 4)
 

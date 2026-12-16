@@ -7,6 +7,7 @@ import subprocess
 from hearth.config import SearchSettings, hearth_home
 from hearth.setup.check import Check
 from hearth.setup.files import search_project, search_settings_content, settings_stamp
+from hearth.system.spawn import NO_WINDOW
 
 # Read only the running state, published endpoint and stamp; inspect also holds secrets.
 _FORMAT = (
@@ -38,9 +39,11 @@ def search_settings_check(search: SearchSettings) -> Check:
             ["docker", "container", "inspect", "--format", _FORMAT, container],  # noqa: S607
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             timeout=2,
             check=False,
+            creationflags=NO_WINDOW,
         )
     except FileNotFoundError:
         return _unchecked("Docker is not installed.")
@@ -66,6 +69,8 @@ def _inspect_error(error: str) -> Check:
             "cannot connect to the docker daemon",
             "is the docker daemon running",
             "check if the path is correct and if the daemon is running",
+            # Docker on Windows reaches its engine through a named pipe.
+            "/./pipe/",
         )
     ):
         return _unchecked("Docker is not running.")

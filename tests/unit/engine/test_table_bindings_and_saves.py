@@ -44,7 +44,7 @@ _ROWS = [
 def _truck_csv(path: Path) -> Path:
     stream = io.StringIO()
     csv.writer(stream).writerows([_HEADER, *_ROWS])
-    path.write_text(stream.getvalue())
+    path.write_text(stream.getvalue(), encoding="utf-8")
     return path
 
 
@@ -84,7 +84,8 @@ def test_a_word_that_is_a_column_name_and_a_value(tmp_path: Path) -> None:
         "Area,Item,Element,Year,Value\n"
         "India,Wheat,Production,2022,107742070\n"
         "India,Wheat,Area harvested,2022,31125000\n"
-        "India,Rice,Area harvested,2022,47832000\n"
+        "India,Rice,Area harvested,2022,47832000\n",
+        encoding="utf-8",
     )
     text = scan(path, "India Wheat Area harvested 2022 Value", 2400)
     assert "Rows: 1 matched" in text and "| 31125000 |" in text and "107742070" not in text
@@ -243,7 +244,7 @@ async def test_a_save_with_a_query_writes_every_matched_row_as_csv(
     target = tmp_path / "rows.csv"
     text = await _tool(url=url, query="QZ TOT_TRK_AADT", save_to=str(target))
     assert "75 rows of 1 sheet" in text and "the query matched 75 rows" in text
-    rows = list(csv.reader(target.read_text().splitlines()))
+    rows = list(csv.reader(target.read_text(encoding="utf-8").splitlines()))
     assert rows[0] == _HEADER and len(rows) == 76 and all(row[1] == "QZ" for row in rows[1:])
     # Paging the same query in the reply.
     page = await _tool(url=url, query="QZ TOT_TRK_AADT", max_chars=2400, offset=40)
@@ -267,11 +268,11 @@ async def test_a_save_of_a_workbook_writes_every_row_of_every_sheet(
     daemon_with[url] = (book.read_bytes(), "application/octet-stream")
     text = await _tool(url=url, save_to=str(tmp_path / "counts.md"))
     assert "451 rows of 2 sheets" in text and "PARTIAL" not in text
-    saved = (tmp_path / "counts.md").read_text()
+    saved = (tmp_path / "counts.md").read_text(encoding="utf-8")
     assert "## Sheet: Counts" in saved and "## Sheet: Notes" in saved
     assert "| Place 449 | 449 | 4490 |" in saved and saved.count("| Place ") == 450
     text = await _tool(url=url, save_to=str(tmp_path / "counts.csv"))
-    lines = list(csv.reader((tmp_path / "counts.csv").read_text().splitlines()))
+    lines = list(csv.reader((tmp_path / "counts.csv").read_text(encoding="utf-8").splitlines()))
     assert lines[0] == ["Sheet", "place", "id", "count"] and len(lines) == 453
     assert ["Counts", "Place 449", "449", "4490"] in lines and ["Notes", "x"] in lines
 
@@ -283,7 +284,7 @@ async def test_a_save_of_a_page_keeps_its_markdown(
     daemon_with[url] = (b"Counts are published each spring.", "text/plain")
     text = await _tool(url=url, save_to=str(tmp_path / "notes.md"))
     assert "characters)" in text and "rows of" not in text
-    assert "published each spring" in (tmp_path / "notes.md").read_text()
+    assert "published each spring" in (tmp_path / "notes.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.slow
@@ -330,6 +331,6 @@ async def test_workbook_discovered_in_a_download_can_page_query_and_save_all_row
     target = tmp_path / "all.csv"
     reply = await _tool(url=url, save_to=str(target))
     assert "230 rows of 1 sheet" in reply
-    assert list(csv.reader(target.read_text().splitlines())) == [
+    assert list(csv.reader(target.read_text(encoding="utf-8").splitlines())) == [
         [str(value) for value in row] for row in rows
     ]

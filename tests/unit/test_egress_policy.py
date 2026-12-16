@@ -35,20 +35,23 @@ async def test_job_defaults_and_host_overrides_select_the_actual_destination() -
 
 async def test_machine_pin_wins_over_home_and_tracks_file_reloads(tmp_path: Path) -> None:
     path = tmp_path / "machine-policy.toml"
-    path.write_text('[[policy]]\nhost="example-forum.com"\negress="machine"\n')
+    path.write_text('[[policy]]\nhost="example-forum.com"\negress="machine"\n', encoding="utf-8")
     gate = PolicyGate(
         Settings(policy=(HostPolicy(host="api.example-forum.com", egress="direct"),)),
         resolver=public_dns,
     )
     assert (await gate.allows("https://api.example-forum.com/")).egress == "machine"
-    path.write_text('[[policy]]\nhost="example-forum.com"\negress="replacement"\n')
+    path.write_text(
+        '[[policy]]\nhost="example-forum.com"\negress="replacement"\n', encoding="utf-8"
+    )
     assert (await gate.allows("https://api.example-forum.com/")).egress == "replacement"
 
 
 async def test_conflicting_matching_machine_pins_refuse_the_host(tmp_path: Path) -> None:
     (tmp_path / "machine-policy.toml").write_text(
         '[[policy]]\nhost="example-forum.com"\negress="fixed"\n'
-        '[[policy]]\nhost="api.example-forum.com"\negress="direct"\n'
+        '[[policy]]\nhost="api.example-forum.com"\negress="direct"\n',
+        encoding="utf-8",
     )
     gate = PolicyGate(Settings(), resolver=public_dns)
     admission = await gate.allows("https://api.example-forum.com/")

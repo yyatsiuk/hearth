@@ -121,7 +121,7 @@ async def test_subresource_machine_pin_failure_fails_the_whole_document(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     policy = tmp_path / "pins.toml"
-    policy.write_text('[[policy]]\nhost="localhost"\negress="office"\n')
+    policy.write_text('[[policy]]\nhost="localhost"\negress="office"\n', encoding="utf-8")
     monkeypatch.setenv("HEARTH_POLICY_FILE", str(policy))
     with egress_site() as site:
         async with (

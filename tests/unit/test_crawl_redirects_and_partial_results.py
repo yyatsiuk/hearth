@@ -119,13 +119,16 @@ async def test_crawl_keeps_progress_after_page_exception(tmp_path: Path) -> None
         )
         assert [p.status for p in result.pages] == ["ok", "error", "ok"]
         assert result.pages[1].file is None
-        assert json.loads((tmp_path / "index.json").read_text())["pages"][1]["status"] == "error"
+        assert (
+            json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))["pages"][1]["status"]
+            == "error"
+        )
     finally:
         await io.close()
 
 
 async def test_crawl_continues_links_after_page_write_failure(tmp_path: Path) -> None:
-    (tmp_path / "001-index.md").write_text("preserve existing page")
+    (tmp_path / "001-index.md").write_text("preserve existing page", encoding="utf-8")
     engine = FakeEngine(
         {ROOT: page(ROOT, links=(ROOT + "child",)), ROOT + "child": page(ROOT + "child")}
     )
@@ -136,6 +139,6 @@ async def test_crawl_continues_links_after_page_write_failure(tmp_path: Path) ->
         )
         assert [p.status for p in result.pages] == ["error", "ok"]
         assert engine.visited == [ROOT, ROOT + "child"]
-        assert (tmp_path / "001-index.md").read_text() == "preserve existing page"
+        assert (tmp_path / "001-index.md").read_text(encoding="utf-8") == "preserve existing page"
     finally:
         await io.close()

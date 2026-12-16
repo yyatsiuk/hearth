@@ -17,6 +17,8 @@ from evals.capability.steps import REQUEST_CAP
 from evals.capability.tasks import Task
 from evals.capability.telemetry import claude
 
+from tests.support.platform import posix_only
+
 PINS = Pins("example-model", "low", "sha256:" + "f" * 64)
 
 
@@ -35,7 +37,10 @@ def test_baseline_session_paths_are_neutral(tmp_path, monkeypatch, arm, vendor, 
     monkeypatch.setattr(isolated, "OWNER", tmp_path)
     auth = tmp_path / ".codex/auth.json"
     auth.parent.mkdir()
-    auth.write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {"refresh_token": "fixture"}}))
+    auth.write_text(
+        json.dumps({"auth_mode": "chatgpt", "tokens": {"refresh_token": "fixture"}}),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture")
     monkeypatch.setattr(
         runtime.subprocess, "check_output", lambda *a, **kw: "unix:///tmp/test.sock"
@@ -58,7 +63,7 @@ def test_baseline_session_paths_are_neutral(tmp_path, monkeypatch, arm, vendor, 
 
 @pytest.mark.parametrize("arm", ARMS)
 def test_catalog_rejects_missing_extra_and_contaminated_tools(arm):
-    actual = json.loads(MANIFEST.read_text())[arm]
+    actual = json.loads(MANIFEST.read_text(encoding="utf-8"))[arm]
     model = SONNET if arm.startswith("cc") else PINS.model
     assert_catalog(arm, actual, "neutral", model=model, expected=model)
     for inventory in ([*actual["tools"], "extra"], actual["tools"][1:]):
@@ -114,7 +119,7 @@ def test_argv_keeps_question_single_and_docker_secret_out_of_command(tmp_path):
 
 
 def test_run_requires_empty_directory(tmp_path):
-    (tmp_path / "gold").write_text("invented")
+    (tmp_path / "gold").write_text("invented", encoding="utf-8")
     with pytest.raises(ValueError, match="empty"):
         guarded_cwd(tmp_path)
 
@@ -125,7 +130,7 @@ def test_fresh_reservation_rejects_reuse_and_config_drift(tmp_path, monkeypatch)
     reserve(batch, {"seed": "fixture"}, False)
     with pytest.raises(FileExistsError):
         reserve(batch, {"seed": "fixture"}, False)
-    (batch / "cc_hearth/config.toml").write_text("")
+    (batch / "cc_hearth/config.toml").write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="configuration changed"):
         reserve(batch, {"seed": "fixture"}, True)
 
@@ -208,6 +213,7 @@ def test_every_arm_has_the_protocol_wall_turn_and_request_budgets(tmp_path):
             assert "--max-turns" not in argv
 
 
+@posix_only
 @pytest.mark.parametrize("arm", [arm for arm in ARMS if arm != "cc_shell"])
 def test_every_host_arm_is_stopped_at_the_wall_budget(tmp_path, monkeypatch, arm):
     monkeypatch.setattr(runtime, "WALL_SECONDS", 0.5)

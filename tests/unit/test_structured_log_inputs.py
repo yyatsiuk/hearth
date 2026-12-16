@@ -60,7 +60,9 @@ def test_tuning_log_omits_the_unknown_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
-    (tmp_path / "config.toml").write_text('[settle]\n"/private/owner/input" = 3\n')
+    (tmp_path / "config.toml").write_text(
+        '[settle]\n"/private/owner/input" = 3\n', encoding="utf-8"
+    )
     assert "/private/owner/input" in Settings().tuning_warnings()[0]
     assert caplog.records[-1].msg["detail"] == "Unknown tuning option"
 

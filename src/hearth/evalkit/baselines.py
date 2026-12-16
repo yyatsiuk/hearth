@@ -32,6 +32,7 @@ def firecrawl(cases: tuple[Case, ...], directory: Path, max_credits: int) -> Non
             capture_output=True,
             text=True,
             timeout=120,
+            encoding="utf-8",
             check=False,
         )
         status = "error"
@@ -41,7 +42,7 @@ def firecrawl(cases: tuple[Case, ...], directory: Path, max_credits: int) -> Non
             data = payload.get("data", payload)
             markdown = data.get("markdown", "")
             status = "ok" if markdown else "error"
-        (directory / f"{case.id}.md").write_text(markdown)
+        (directory / f"{case.id}.md").write_text(markdown, encoding="utf-8", newline="\n")
         (directory / f"{case.id}.json").write_text(
             json.dumps(
                 {
@@ -51,5 +52,7 @@ def firecrawl(cases: tuple[Case, ...], directory: Path, max_credits: int) -> Non
                     if status == "ok"
                     else f"Firecrawl failed (exit {proc.returncode})",
                 }
-            )
+            ),
+            encoding="utf-8",
+            newline="\n",
         )

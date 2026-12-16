@@ -1,7 +1,5 @@
 """Remove expired cache entries and yield to foreground writers sharing the file."""
 
-import fcntl
-import os
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -10,6 +8,8 @@ from pathlib import Path
 from typing import IO
 
 from hearth.config.private_database import database_opener
+from hearth.system.files import make_private
+from hearth.system.locks import lock, try_lock, unlock
 
 
 def _lock_file(path: Path, suffix: str) -> IO[bytes]:
@@ -19,16 +19,12 @@ def _lock_file(path: Path, suffix: str) -> IO[bytes]:
     except FileNotFoundError:
         # Set the owner bits even under a restrictive umask, only on first use.
         with open(name, "ab", opener=database_opener) as new:
-            os.fchmod(new.fileno(), 0o600)
+            make_private(new.fileno())
         return open(name, "r+b", opener=database_opener)
 
 
 def _exclusive(file: IO[bytes]) -> bool:
-    try:
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return False
-    return True
+    return try_lock(file)
 
 
 @contextmanager
@@ -36,7 +32,7 @@ def writing(path: Path) -> Iterator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with _lock_file(path, ".writers") as file:
         # Writers share this lock. The compactor takes it only for a nonblocking probe.
-        fcntl.flock(file, fcntl.LOCK_SH)
+        lock(file, shared=True)
         yield
 
 
@@ -53,7 +49,7 @@ def writer_probe(path: Path, local_busy: Callable[[], bool]) -> Iterator[Callabl
         def busy() -> bool:
             if local_busy() or not _exclusive(file):
                 return True
-            fcntl.flock(file, fcntl.LOCK_UN)
+            unlock(file)
             return False
 
         yield busy

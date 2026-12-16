@@ -15,7 +15,7 @@ async def test_mcp_existing_file_is_refused_before_any_read(
     tool: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "article.md"
-    target.write_text("User content")
+    target.write_text("User content", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     installed_replies(monkeypatch)
     payload: dict[str, object] = {"url": "https://example-forum.com/"}
@@ -30,7 +30,7 @@ async def test_mcp_existing_file_is_refused_before_any_read(
     text = "\n".join(item.text for item in result.content if item.type == "text")
     assert "MCP cannot overwrite" in text and "new" in text
     assert "[Errno" not in text
-    assert target.read_text() == "User content"
+    assert target.read_text(encoding="utf-8") == "User content"
 
 
 @pytest.mark.parametrize("kind", ["existing", "directory", "parent_file"])
@@ -41,7 +41,7 @@ async def test_daemon_rejects_unwritable_target_before_scraping(
     if kind == "directory":
         target.mkdir()
     else:
-        target.write_text("User content")
+        target.write_text("User content", encoding="utf-8")
     destination = target / "child.md" if kind == "parent_file" else target
     url = "https://example.com/"
     engine = FakeEngine({url: page(url)})

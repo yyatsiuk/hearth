@@ -49,7 +49,9 @@ def test_unknown_tuning_option_warns_once_and_keeps_values_private(
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     expected_hash = Settings().policy_hash
-    (tmp_path / "config.toml").write_text('[settle]\nsampel_ms = "value-must-stay-private"\n')
+    (tmp_path / "config.toml").write_text(
+        '[settle]\nsampel_ms = "value-must-stay-private"\n', encoding="utf-8"
+    )
     for _ in range(2):
         settings = Settings()
         assert settings.tuning_warnings() == ("Ignored unknown key 'sampel_ms' in [settle]",)
@@ -74,7 +76,9 @@ def test_keepalive_requires_an_explicit_boolean_and_preserves_policy_identity(
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     original = Settings()
     assert not original.connected_keepalive.enabled
-    (tmp_path / "config.toml").write_text("[connected_keepalive]\nenabled = true\n")
+    (tmp_path / "config.toml").write_text(
+        "[connected_keepalive]\nenabled = true\n", encoding="utf-8"
+    )
     updated = Settings()
     assert updated.connected_keepalive.enabled and updated.policy_hash == original.policy_hash
     with pytest.raises(ValidationError):

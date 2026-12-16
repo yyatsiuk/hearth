@@ -24,11 +24,13 @@ def test_comparison_keeps_recorded_errors_and_shares_denominators(tmp_path: Path
     second.mkdir()
     good, gap, failure = (sample(n) for n in ("good", "gap", "failure"))
     for case in (good, gap, failure):
-        (first / f"{case.id}.md").write_text("known passage")
-        (first / f"{case.id}.json").write_text('{"status":"ok","ms":12}')
-    (second / f"{good.id}.md").write_text("known passage")
-    (second / f"{good.id}.json").write_text('{"status":"ok"}')
-    (second / f"{failure.id}.json").write_text('{"status":"error","error":"timeout","ms":1000}')
+        (first / f"{case.id}.md").write_text("known passage", encoding="utf-8")
+        (first / f"{case.id}.json").write_text('{"status":"ok","ms":12}', encoding="utf-8")
+    (second / f"{good.id}.md").write_text("known passage", encoding="utf-8")
+    (second / f"{good.id}.json").write_text('{"status":"ok"}', encoding="utf-8")
+    (second / f"{failure.id}.json").write_text(
+        '{"status":"error","error":"timeout","ms":1000}', encoding="utf-8"
+    )
     cases = (good, gap, failure)
     records = [observe(c, d.name, d) for d in (first, second) for c in cases]
     stream = io.StringIO()
@@ -53,21 +55,23 @@ def test_comparison_rejects_incomplete_or_mismatched_success(
 ) -> None:
     case = sample("good")
     if metadata is not None:
-        (tmp_path / f"{case.id}.json").write_text(json.dumps(metadata))
+        (tmp_path / f"{case.id}.json").write_text(json.dumps(metadata), encoding="utf-8")
     if metadata is None or "url" in metadata:
-        (tmp_path / f"{case.id}.md").write_text("known passage")
+        (tmp_path / f"{case.id}.md").write_text("known passage", encoding="utf-8")
     with pytest.raises(ValueError):
         observe(case, "Reader", tmp_path)
 
 
 def test_renamed_capture_requires_matching_recorded_url(tmp_path: Path) -> None:
     case = sample("renamed")
-    (tmp_path / f"{case.id}.md").write_text("known passage")
+    (tmp_path / f"{case.id}.md").write_text("known passage", encoding="utf-8")
     path = tmp_path / f"{case.id}.json"
-    path.write_text(json.dumps({"id": "docs-old", "status": "ok"}))
+    path.write_text(json.dumps({"id": "docs-old", "status": "ok"}), encoding="utf-8")
     with pytest.raises(ValueError, match="identity"):
         observe(case, "Reader", tmp_path)
-    path.write_text(json.dumps({"id": "docs-old", "url": case.url, "status": "ok"}))
+    path.write_text(
+        json.dumps({"id": "docs-old", "url": case.url, "status": "ok"}), encoding="utf-8"
+    )
     assert observe(case, "Reader", tmp_path).full_pass
 
 
@@ -80,12 +84,15 @@ def test_refusal_label_and_subtype_are_scored_separately(tmp_path: Path) -> None
         expect="blocked",
         block_kind="cloudflare_challenge",
     )
-    (tmp_path / f"{good.id}.md").write_text("known passage")
-    (tmp_path / f"{good.id}.json").write_text('{"status":"ok"}')
+    (tmp_path / f"{good.id}.md").write_text("known passage", encoding="utf-8")
+    (tmp_path / f"{good.id}.json").write_text('{"status":"ok"}', encoding="utf-8")
     path = tmp_path / f"{refused.id}.json"
-    path.write_text('{"status":"blocked","error":"refused","block_kind":"cloudflare_challenge"}')
+    path.write_text(
+        '{"status":"blocked","error":"refused","block_kind":"cloudflare_challenge"}',
+        encoding="utf-8",
+    )
     first = [observe(case, "A", tmp_path) for case in (good, refused)]
-    path.write_text('{"status":"blocked","error":"refused"}')
+    path.write_text('{"status":"blocked","error":"refused"}', encoding="utf-8")
     second = [observe(case, "B", tmp_path) for case in (good, refused)]
     assert second[-1].full_pass is None
     output = report((good, refused), first + second, set())

@@ -22,11 +22,11 @@ async def test_a_running_reader_uses_the_current_ad_hosts(
 ) -> None:
     monkeypatch.setattr(ad_hosts, "files", lambda package: tmp_path)
     path = tmp_path / "ad_hosts.txt"
-    path.write_text("ads-a.example\n")
+    path.write_text("ads-a.example\n", encoding="utf-8")
     async with Engine(Settings(), cache=NullCache(), gate=SchemeGate()) as engine:
         reader = engine.browser_reader
         assert reader.ad_hosts == {"ads-a.example"}
-        path.write_text("ads-b.example\n")
+        path.write_text("ads-b.example\n", encoding="utf-8")
         assert reader.ad_hosts == {"ads-b.example"}
 
 
@@ -63,7 +63,9 @@ def test_a_running_daemon_reranks_with_the_replaced_model(
         for first, score in (("orbit", 1.0), ("moss", 0.0)):
             tree = stump(0, 0.5, left=1.0 - score, right=score, missing_left=True)
             replacement = path.with_suffix(".new")
-            replacement.write_text(model(tree, features=("lex:title",)).payload.model_dump_json())
+            replacement.write_text(
+                model(tree, features=("lex:title",)).payload.model_dump_json(), encoding="utf-8"
+            )
             replacement.replace(path)
             reply = client.post("/v1/search", json=body)
             assert reply.status_code == 200, reply.text

@@ -116,7 +116,7 @@ def _html_snapshot(body: bytes) -> PageSnapshot:
 
 
 def snapshots() -> Iterator[tuple[str, PageSnapshot]]:
-    raw = json.loads((FIXTURES / "own-article-cdp.json").read_text())
+    raw = json.loads((FIXTURES / "own-article-cdp.json").read_text(encoding="utf-8"))
     yield "own-article-cdp", decode_snapshot(raw, url="https://fixture.invalid/article")
     for path in sorted(Path("tests/browser/fixtures").glob("*.html")):
         yield path.stem, _html_snapshot(path.read_bytes())
@@ -159,7 +159,7 @@ def fields(verdict: Verdict) -> dict[str, object]:
 
 
 def test_detect_rule_chain() -> None:
-    pin = json.loads(PIN.read_text())
+    pin = json.loads(PIN.read_text(encoding="utf-8"))
     assert SAMPLES.keys() == pin["grid"].keys()
     for name, sample in SAMPLES.items():
         for (dimensions, verdict), index in zip(grid(sample), pin["grid"][name], strict=True):

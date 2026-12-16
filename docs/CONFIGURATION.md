@@ -803,9 +803,11 @@ A checkout from before the home lock can start at a previously unseen install ad
 the updated daemon then drains its requests and exits.
 When `HEARTH_HOME` is too deep for a Unix socket path
 (104 bytes on macOS), only the socket moves to `/tmp/hearth-<uid>/`, a directory hearth
-refuses to use unless the current user owns it. Clients coordinate startup with `flock`,
-and wait for the previous owner to finish shutdown before a new build starts. The daemon exits
-after `idle_exit_s` without requests, once active requests and crawl jobs finish.
+refuses to use unless the current user owns it. On Windows the daemon listens on a random
+port of `127.0.0.1` instead, and `run/hearthd.endpoint` holds the port and the token each
+request needs. Clients coordinate startup with a file lock, and wait for the previous owner
+to finish shutdown before a new build starts. The daemon exits after `idle_exit_s` without
+requests, once active requests and crawl jobs finish.
 
 Logs rotate at `$HEARTH_HOME/logs/hearthd.jsonl`. Request rows hold operation, host, tier,
 outcome, block kind, elapsed time, word count and cache state; never page content or URL

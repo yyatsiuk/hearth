@@ -91,7 +91,7 @@ async def test_decode_deadline_returns_while_public_reader_cancels() -> None:
         collect((Part("Decode", query),), execute, budget_s=0.1, unwinding=set())
     )
     try:
-        await asyncio.wait_for(cleaning.wait(), timeout=2)
+        await asyncio.wait_for(cleaning.wait(), timeout=10)
         done, _ = await asyncio.wait((call,), timeout=0.25)
         assert call in done, "car check still waiting for the blocked cleanup"
         outcome = call.result()["Decode"]
@@ -100,7 +100,7 @@ async def test_decode_deadline_returns_while_public_reader_cancels() -> None:
     finally:
         release.set()
         await call
-        await asyncio.wait_for(cancelled.wait(), timeout=2)
+        await asyncio.wait_for(cancelled.wait(), timeout=10)
 
 
 async def test_disconnect_at_deadline_leaves_reader_unwinding() -> None:

@@ -1,23 +1,28 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from typer.testing import CliRunner
 
 from hearth.config import Settings
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import presence, quota
+from hearth.connected_browser.cli import app
 from hearth.connected_browser.install import install, installation_state, stage_path
 from hearth.connected_browser.protocol import BuildReport, Hello, Profile, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.connected_browser.status import details, render
+from hearth.connected_browser.status import UNSUPPORTED, details, render
 from hearth.daemon.client import ServiceClient
 from hearth.models import ScrapeOptions
 from hearth.output.document import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.setup import doctor
+from tests.support.platform import needs_connected_browser
 
 SITE = "https://example-forum.com"
 
 
+@needs_connected_browser
 def test_status_tracks_native_installation_without_assuming_chrome_loaded_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -51,6 +56,7 @@ def test_status_tracks_native_installation_without_assuming_chrome_loaded_it(
     assert installation_state(layout) == "incomplete"
 
 
+@needs_connected_browser
 async def test_doctor_only_warns_for_listed_sites_without_a_profile() -> None:
     assert await doctor._connected_warning(Settings(), False) is None
     settings = Settings(
@@ -117,6 +123,7 @@ async def test_native_suggestions_combine_all_config_lists_without_granting_a_si
     assert not browser.status()["origins"]
 
 
+@needs_connected_browser
 async def test_connected_without_a_grant_names_same_action_in_status_and_refused_read(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -134,6 +141,7 @@ async def test_connected_without_a_grant_names_same_action_in_status_and_refused
     assert state["next_step"] in refused.error and SITE in refused.error
 
 
+@needs_connected_browser
 def test_keepalive_status_uses_current_browser_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -162,6 +170,7 @@ def test_keepalive_status_uses_current_browser_evidence(
     assert "owner disconnected" not in line()
 
 
+@needs_connected_browser
 async def test_doctor_and_status_report_kept_profile_without_fallback_sites(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -191,6 +200,7 @@ async def test_doctor_and_status_report_kept_profile_without_fallback_sites(
     assert note.detail in render(state) and state["idle_expires_at"] is None
 
 
+@needs_connected_browser
 def test_disconnected_any_site_status_names_the_selected_mode_and_remedy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -203,6 +213,7 @@ def test_disconnected_any_site_status_names_the_selected_mode_and_remedy(
     assert "Any-site mode is on. Chrome is not running" in line and "Start Chrome" in line
 
 
+@needs_connected_browser
 def test_access_toggle_preserves_other_settings_and_fingerprint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -216,7 +227,9 @@ def test_access_toggle_preserves_other_settings_and_fingerprint(
     chrome.mkdir()
     monkeypatch.setenv("HEARTH_HOME", str(home))
     config = home / "config.toml"
-    config.write_text("# keep this\n[connected_any_site]\nper_origin_per_hour = 12 # my cap\n")
+    config.write_text(
+        "# keep this\n[connected_any_site]\nper_origin_per_hour = 12 # my cap\n", encoding="utf-8"
+    )
     original_hash = Settings().policy_hash
 
     async def no_daemon() -> None:
@@ -233,17 +246,22 @@ def test_access_toggle_preserves_other_settings_and_fingerprint(
     assert Settings().connected_any_site.enabled
     assert Settings().policy_hash == original_hash
     assert installation_state(paths()) == "staged"
-    assert "host_permissions" in (stage_path(paths()) / "extension/manifest.json").read_text()
+    assert "host_permissions" in (stage_path(paths()) / "extension/manifest.json").read_text(
+        encoding="utf-8"
+    )
 
     disabled = runner.invoke(browser_cli.app, ["access", "off"])
     assert disabled.exit_code == 0, disabled.output
     assert not Settings().connected_any_site.enabled
     assert installation_state(paths()) == "missing"
     assert Settings().connected_any_site.per_origin_per_hour == 12
-    assert "# keep this" in config.read_text() and "# my cap" in config.read_text()
+    assert "# keep this" in config.read_text(encoding="utf-8") and "# my cap" in config.read_text(
+        encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize("any_site", [False, True])
+@needs_connected_browser
 async def test_running_extension_without_resource_filter_explains_the_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, any_site: bool
 ) -> None:
@@ -289,3 +307,25 @@ async def test_running_extension_without_resource_filter_explains_the_upgrade(
     browser.connect(Hello(version=1, connected=True))
     denied = await browser.scrape(SITE, ScrapeOptions(timeout_s=1))
     assert denied.status == "blocked" and "Do not retry with this tool" in render_document(denied)
+
+
+async def test_windows_says_plainly_that_reads_through_chrome_are_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for module in ("connected_browser.status", "connected_browser.install", "setup.doctor"):
+        monkeypatch.setattr(f"hearth.{module}.sys", SimpleNamespace(platform="win32"))
+    # A config.toml copied from a Mac can list sites and turn any-site mode on.
+    settings = Settings(
+        connected_check_fallback={"origins": [SITE]}, connected_any_site={"enabled": True}
+    )
+    note = await doctor._connected_warning(settings, False)
+    assert note and note.warning and UNSUPPORTED in note.detail
+    state = details(settings, ConnectedBrowser(PolicyGate(settings)).status())
+    assert UNSUPPORTED in render(state) and "hearth browser" not in render(state)
+    result = CliRunner().invoke(app, ["access", "on"])
+    assert result.exit_code == 2 and "browser needs macOS or Linux" in result.output
+    assert isinstance(result.exception, SystemExit)
+    read = await ConnectedBrowser(PolicyGate(settings)).scrape(
+        SITE, ScrapeOptions(), automatic=False
+    )
+    assert read.error and UNSUPPORTED in read.error

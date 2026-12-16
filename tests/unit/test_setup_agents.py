@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.platform import WINDOWS, needs_symlinks
+
 
 def test_preview_and_confirmation_are_required_for_agent_file_edits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -13,9 +15,12 @@ def test_preview_and_confirmation_are_required_for_agent_file_edits(
     monkeypatch.setattr(setup_agents.Agent, "detected", property(lambda agent: agent.path.exists()))
     codex = tmp_path / ".codex/config.toml"
     codex.parent.mkdir()
-    codex.write_text('# keep this\n[mcp_servers.other]\ncommand = "other"\n')
+    codex.write_text('# keep this\n[mcp_servers.other]\ncommand = "other"\n', encoding="utf-8")
     claude = tmp_path / ".claude.json"
-    claude.write_text('{"mcpServers":{"hearth":{"command":"private-existing"}},"name":"existing"}')
+    claude.write_text(
+        '{"mcpServers":{"hearth":{"command":"private-existing"}},"name":"existing"}',
+        encoding="utf-8",
+    )
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home with spaces"))
 
     lines: list[str] = []
@@ -29,18 +34,24 @@ def test_preview_and_confirmation_are_required_for_agent_file_edits(
     setup_agents.offer_registration(tmp_path, lines.append, decline)
     assert codex.read_bytes() == before
     setup_agents.offer_registration(tmp_path, lines.append, lambda _: "y")
-    doc = tomllib.loads(codex.read_text())
+    doc = tomllib.loads(codex.read_text(encoding="utf-8"))
     assert doc["mcp_servers"]["other"] == {"command": "other"}
     assert doc["mcp_servers"]["hearth"]["args"] == ["mcp"]
     assert doc["mcp_servers"]["hearth"]["env"]["HEARTH_HOME"] == str(tmp_path / "home with spaces")
-    assert "# keep this" in codex.read_text()
+    assert "# keep this" in codex.read_text(encoding="utf-8")
     assert "private-existing" not in "\n".join(lines)
-    assert json.loads(claude.read_text())["mcpServers"]["hearth"]["command"] == "private-existing"
+    assert (
+        json.loads(claude.read_text(encoding="utf-8"))["mcpServers"]["hearth"]["command"]
+        == "private-existing"
+    )
     described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
     assert described == [("Claude Code", "core"), ("Codex", "core")]
     # A person selects another set by adding the argument to the entry.
     codex.write_text(
-        codex.read_text().replace('args = ["mcp"]', 'args = ["mcp", "--tools", "all"]')
+        codex.read_text(encoding="utf-8").replace(
+            'args = ["mcp"]', 'args = ["mcp", "--tools", "all"]'
+        ),
+        encoding="utf-8",
     )
     described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
     assert described == [("Claude Code", "core"), ("Codex", "all")]
@@ -56,9 +67,9 @@ def test_doctor_names_a_set_the_home_pins_only_when_it_is_not_the_default(
     monkeypatch.delenv("HEARTH_MCP__TOOLS", raising=False)
     assert setup_agents.pinned_set(Settings().mcp) is None
     config = tmp_path / "config.toml"
-    config.write_text('[mcp]\ntools = "core"\n')
+    config.write_text('[mcp]\ntools = "core"\n', encoding="utf-8")
     assert setup_agents.pinned_set(Settings().mcp) is None
-    config.write_text('[mcp]\ntools = "all"\n')
+    config.write_text('[mcp]\ntools = "all"\n', encoding="utf-8")
     assert setup_agents.pinned_set(Settings().mcp) == (
         f"[mcp] tools in {config} pins the all tool set; the default is core"
     )
@@ -72,6 +83,7 @@ def _symlinked_home(tmp_path: Path) -> Path:
     return alias / "hearth"
 
 
+@needs_symlinks
 def test_agent_entries_keep_the_symlinked_home_spelling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -97,7 +109,7 @@ def test_antigravity_is_offered_an_entry_that_shows_the_page_reader(
 
     setup_agents.offer_registration(tmp_path, lambda _: None, lambda _: "y")
 
-    entry = json.loads(config.read_text())["mcpServers"]["hearth"]
+    entry = json.loads(config.read_text(encoding="utf-8"))["mcpServers"]["hearth"]
     assert entry["args"] == ["mcp"]
     # It tells the model only the names of other tools, so scrape has to be loaded up front.
     assert entry["tools"] == {"scrape": {"eager": True}}
@@ -117,8 +129,10 @@ def test_setup_gives_any_other_agent_the_command_to_run(
     if known:
         cursor = tmp_path / ".cursor/mcp.json"
         cursor.parent.mkdir()
-        cursor.write_text("{}")
+        cursor.write_text("{}", encoding="utf-8")
     lines: list[str] = []
     setup_agents.offer_registration(tmp_path, lines.append, lambda _: "")
-    assert lines[-1] == "'/a person/bin/hearth' mcp"
+    quote = '"' if WINDOWS else "'"  # PowerShell and a POSIX shell
+    program = Path("/a person/bin/hearth").absolute()  # with a drive on Windows
+    assert lines[-1] == f"{quote}{program}{quote} mcp"
     assert "any other agent" in lines[-2].lower()

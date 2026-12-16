@@ -8,7 +8,6 @@ the site set there as a pass. Whether the check was passed shows in the read tha
 from __future__ import annotations
 
 import asyncio
-import fcntl
 import os
 import subprocess
 import sys
@@ -24,6 +23,8 @@ from hearth.engine.browser.passes import Pass, PassStore, site_cookies, site_of
 from hearth.models import Document
 from hearth.output.render import render_header
 from hearth.ports import Gatekeeper
+from hearth.system.files import open_nofollow
+from hearth.system.locks import try_lock
 
 # What a fresh read must show before a window opens: a page a person could pass. A login is
 # an account, not a check; a missing page, an error or a rate limit has nothing to pass.
@@ -67,6 +68,7 @@ def display_problem(settings: Settings) -> str | None:
             check=False,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=5,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
@@ -82,14 +84,9 @@ def single_unlock() -> Iterator[bool]:
     """True while this process holds the one unlock slot of this hearth home."""
     path = paths().home / "unlock.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    descriptor = open_nofollow(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-            return
-        yield True
+        yield try_lock(descriptor)
     finally:
         os.close(descriptor)
 

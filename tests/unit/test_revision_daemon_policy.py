@@ -19,14 +19,14 @@ async def test_daemon_replaced_when_client_policy_differs(
     path = tmp_path / "machine-policy.toml"
     old = Settings()
     if change == "content":
-        path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n')
+        path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8")
     elif change == "path":
         other = tmp_path / "other-policy.toml"
-        other.write_text("")
+        other.write_text("", encoding="utf-8")
         monkeypatch.setenv("HEARTH_POLICY_FILE", str(other))
     else:
         monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
-        (tmp_path / "config.toml").write_text("")
+        (tmp_path / "config.toml").write_text("", encoding="utf-8")
     wanted = Settings()
     current = Health(version=__version__, build_id="b", pid=1).model_copy(
         update={"policy_identity": old.policy_identity, "policy_hash": old.policy_hash}
@@ -65,7 +65,7 @@ async def test_health_reports_loaded_files_and_invalid_reload(
         assert health.get("policy_identity") == [
             identity.model_dump(mode="json") for identity in settings.policy_identity
         ]
-        (tmp_path / "machine-policy.toml").write_text("[broken")
+        (tmp_path / "machine-policy.toml").write_text("[broken", encoding="utf-8")
         broken = (await client.get("/v1/health")).json()
         assert broken.get("policy_error")
         assert broken["policy_identity"] == health["policy_identity"]

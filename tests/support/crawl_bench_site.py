@@ -262,7 +262,9 @@ def request_trace(home: Path, enabled: bool) -> Iterator[None]:
                 patches.enter_context(patch.object(owner, name, replacement))
             yield
     finally:
-        (home / "request-trace.json").write_text(json.dumps(events, indent=2) + "\n")
+        (home / "request-trace.json").write_text(
+            json.dumps(events, indent=2) + "\n", encoding="utf-8"
+        )
 
 
 @dataclass(frozen=True)
@@ -314,7 +316,8 @@ def check_documents(result: CrawlResult, pages: int) -> dict[str, object]:
         index = int(urlsplit(page.url).path.rsplit("/", 1)[1])
         if index % 5 == 0 and (
             not page.file
-            or delayed_marker(index) not in (Path(result.out_dir) / page.file).read_text()
+            or delayed_marker(index)
+            not in (Path(result.out_dir) / page.file).read_text(encoding="utf-8")
         ):
             delayed_missing.append(page.url)
     return {

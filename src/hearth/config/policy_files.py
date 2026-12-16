@@ -14,6 +14,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 
 from hearth.config.egress import RouteName
+from hearth.system.files import open_nofollow
 
 
 class PolicyError(ValueError):
@@ -176,9 +177,9 @@ def _read_policy(path: Path, prefix: str, *, required: bool) -> tuple[bytes, Fil
             return b"", before
         if len(before) != 1:
             _check_regular(before[6], before[3], prefix)
-        # O_NONBLOCK also closes the lstat/open race with a FIFO replacement; O_NOFOLLOW
+        # Not waiting also closes the lstat/open race with a FIFO replacement; refusing a link
         # prevents a final-component symlink swap. Validate the opened descriptor too.
-        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        descriptor = open_nofollow(path, os.O_RDONLY, wait=False)
         with os.fdopen(descriptor, "rb") as stream:
             opened = os.fstat(stream.fileno())
             _check_regular(opened.st_mode, opened.st_size, prefix)

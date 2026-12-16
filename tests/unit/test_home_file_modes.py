@@ -13,6 +13,9 @@ from hearth.daemon import __main__ as daemon_main
 from hearth.engine.adapters import package_stats
 from hearth.library.layout import write_meta
 from hearth.offers.cars import inventory_hints
+from tests.support.platform import posix_modes
+
+pytestmark = posix_modes
 
 
 def _mode(path: Path) -> int:
@@ -68,10 +71,10 @@ def test_private_helpers_leave_existing_folders_and_modes_alone(tmp_path: Path) 
     private_directory(existing / "inner")
     assert _mode(existing) == 0o755 and _mode(existing / "inner") == 0o700
     target = existing / "f.txt"
-    target.write_text("old")
+    target.write_text("old", encoding="utf-8")
     target.chmod(0o644)
     write_private_text(target, "new")
-    assert target.read_text() == "new" and _mode(target) == 0o644
+    assert target.read_text(encoding="utf-8") == "new" and _mode(target) == 0o644
     fresh = existing / "g.txt"
     write_private_text(fresh, "x")
     assert _mode(fresh) == 0o600
@@ -83,7 +86,7 @@ def test_the_daemon_leaves_the_umask_and_an_existing_home_alone(home: Path) -> N
     before = os.umask(0o022)
     daemon_main.prepare_home(home)
     assert os.umask(before) == 0o022 and _mode(home) == 0o755
-    (home / "made-later.txt").write_text("x")
+    (home / "made-later.txt").write_text("x", encoding="utf-8")
     assert _mode(home / "made-later.txt") == 0o644  # a user's umask still decides ordinary files
 
 

@@ -31,6 +31,7 @@ from hearth.tools.caller import Surface, replying
 from hearth.tools.sets import ToolSet
 from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
+from tests.support.platform import needs_connected_browser
 from tests.support.shop_page import reading
 from tests.unit.engine.test_recovery_router import (
     BODY,
@@ -52,6 +53,7 @@ CHECK = BlockInfo(
     evidence="Press the button to proceed.",
     suggestion="This site requires a human-operated browser.",
 )
+
 SIGNED_IN_TEXT = "The signed-in page, read in the person's own Chrome."
 
 
@@ -233,6 +235,7 @@ async def test_recovery_still_answers_when_no_profile_is_connected(
     assert UNAVAILABLE not in result.diagnostics.warnings
 
 
+@needs_connected_browser
 async def test_without_a_connection_the_ladder_is_main_plus_one_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

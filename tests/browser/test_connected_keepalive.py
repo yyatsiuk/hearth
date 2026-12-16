@@ -17,13 +17,14 @@ import pytest
 from tests.browser.test_connected_read import Driver, browser_driver, cli_read
 from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414 - fixture
 from tests.support.connected_update import stage_variant, stop_fixture_daemon
+from tests.support.platform import needs_connected_browser
 
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import install as staging
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
 
-pytestmark = [pytest.mark.browser, pytest.mark.connected]
+pytestmark = [pytest.mark.browser, pytest.mark.connected, needs_connected_browser]
 
 
 def configure(enabled: bool, *, startup: bool = True) -> None:
@@ -33,7 +34,8 @@ def configure(enabled: bool, *, startup: bool = True) -> None:
     (paths().home / "config.toml").write_text(
         f"[connected_keepalive]\nenabled = {flag(enabled)}\n"
         f"[connected_startup]\nenabled = {flag(startup)}\n"
-        "[connected_session]\nidle_minutes = 1\n"
+        "[connected_session]\nidle_minutes = 1\n",
+        encoding="utf-8",
     )
 
 
@@ -66,7 +68,7 @@ async def profile(
         chrome.mkdir(mode=0o700)
         configure(enabled, startup=startup)
         if any_site:
-            with (paths().home / "config.toml").open("a") as config:
+            with (paths().home / "config.toml").open("a", encoding="utf-8") as config:
                 config.write(
                     '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'
                 )
@@ -74,12 +76,13 @@ async def profile(
         if count_starts:
             # Record each real native launch and exec it with the same PID in this fixture.
             launcher = extension.parent / "native-host"
-            original = launcher.read_text()
+            original = launcher.read_text(encoding="utf-8")
             launcher.write_text(
                 original.replace(
                     "#!/bin/sh\n",
                     "#!/bin/sh\n" + 'echo "$$" >> ' + shlex.quote(str(root / "starts")) + "\n",
-                )
+                ),
+                encoding="utf-8",
             )
         await ensure_running()
         try:
@@ -95,9 +98,9 @@ async def test_no_idle_expiry_and_grant_removal(
     async with profile(monkeypatch, signed_in_site, count_starts=True) as (driver, root):
         await wait_state(connected=True, kept=True)
         await driver.command("grant")
-        starts = (root / "starts").read_text()
+        starts = (root / "starts").read_text(encoding="utf-8")
         await asyncio.sleep(76)  # One full idle minute plus a daemon long poll.
-        assert (root / "starts").read_text() == starts
+        assert (root / "starts").read_text(encoding="utf-8") == starts
         state = await wait_state(connected=True, kept=True)
         assert state["idle_expires_at"] is None
         page = await cli_read(signed_in_site + "/frames", connected=True)
@@ -132,17 +135,17 @@ async def test_reconnect_after_daemon_restart_without_launching_a_daemon(
         await driver.command("grant")
         starts = root / "starts"
         await _kept_host(driver, starts)
-        before = len(starts.read_text().splitlines())
+        before = len(starts.read_text(encoding="utf-8").splitlines())
         await stop_daemon()
         started = time.monotonic()
         async with asyncio.timeout(8):
-            while len(starts.read_text().splitlines()) == before:  # noqa: ASYNC110 - external process
+            while len(starts.read_text(encoding="utf-8").splitlines()) == before:  # noqa: ASYNC110 - external process
                 await asyncio.sleep(0.05)
         delay = await driver.command("alarm")
         assert 165 <= delay <= 180
         await driver.command("alarm", fire=True)  # Wake during the socket wait.
         await asyncio.sleep(4)
-        added = len(starts.read_text().splitlines()) - before
+        added = len(starts.read_text(encoding="utf-8").splitlines()) - before
         print(f"Offline {time.monotonic() - started:.1f}s, {added} host start(s), alarm {delay}s.")
         assert added == 1 and not paths().socket.exists()
         await ensure_running()
@@ -177,7 +180,7 @@ async def _kept_host(driver: Driver, starts: Path, *, after: int = 0) -> psutil.
     socket = paths().socket
 
     def connected_host() -> psutil.Process | None:
-        for line in reversed(starts.read_text().splitlines()[after:]):
+        for line in reversed(starts.read_text(encoding="utf-8").splitlines()[after:]):
             if host := _native_host(int(line), socket, connected=True):
                 return host
         return None
@@ -200,7 +203,7 @@ async def test_reconnect_when_restart_leaves_a_stale_socket(
         await wait_state(connected=True, kept=True, any_site_active=True)
         starts = root / "starts"
         await _kept_host(driver, starts)
-        before = len(starts.read_text().splitlines())
+        before = len(starts.read_text(encoding="utf-8").splitlines())
         health = await probe_health()
         assert health
         daemon = psutil.Process(health.pid)
@@ -209,11 +212,11 @@ async def test_reconnect_when_restart_leaves_a_stale_socket(
         await asyncio.to_thread(daemon.wait, timeout=5)
         assert paths().socket.is_socket() and await probe_health() is None
         async with asyncio.timeout(8):
-            while len(starts.read_text().splitlines()) == before:  # noqa: ASYNC110
+            while len(starts.read_text(encoding="utf-8").splitlines()) == before:  # noqa: ASYNC110
                 await asyncio.sleep(0.05)
         # Leave the stale socket present while the replacement host tries to connect.
         await asyncio.sleep(2)
-        launched = starts.read_text().splitlines()[before:]
+        launched = starts.read_text(encoding="utf-8").splitlines()[before:]
         assert len(launched) == 1
         waiting = _native_host(int(launched[0]), paths().socket)
         print(
@@ -228,7 +231,7 @@ async def test_reconnect_when_restart_leaves_a_stale_socket(
         gap = time.monotonic() - ready
         print(f"Any-site connected {gap:.2f}s after daemon ready.", flush=True)
         assert gap < 10
-        assert starts.read_text().splitlines()[before:] == launched
+        assert starts.read_text(encoding="utf-8").splitlines()[before:] == launched
         assert (await cli_read(signed_in_site + "/frames", connected=True)).ok
 
 
@@ -248,7 +251,7 @@ async def test_reconnect_after_native_host_kill_with_profile_checkbox_only(
         await _kept_host(driver, starts)
         await driver.command("grant")
         proc = await _kept_host(driver, starts)
-        before = len(starts.read_text().splitlines())
+        before = len(starts.read_text(encoding="utf-8").splitlines())
         proc.kill()
         async with asyncio.timeout(12):
             replacement = await _kept_host(driver, starts, after=before)
@@ -289,9 +292,11 @@ async def test_later_installs_resume_keepalive_and_grants(
         shutil.copytree(staging.EXTENSION_ASSETS, assets)
         manifest = assets / "manifest.json"
         contents = json.loads(manifest.read_bytes())
-        manifest.write_text(json.dumps(contents | {"description": "Fixture update"}))
+        manifest.write_text(
+            json.dumps(contents | {"description": "Fixture update"}), encoding="utf-8"
+        )
         await stage_variant(assets)
-        expected = (staging.stage_path(paths()) / "build").read_text()
+        expected = (staging.stage_path(paths()) / "build").read_text(encoding="utf-8")
         state = await wait_state(worker_build=expected, manifest_build=expected, kept=True)
         assert state["origins"] == [signed_in_site]
         assert (await cli_read(signed_in_site + "/frames", connected=True)).ok

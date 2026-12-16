@@ -1,7 +1,7 @@
 """Kept cookies survive real Chrome, while cached pages and workers do not."""
 
 import asyncio
-import sys
+import os
 
 import pytest
 from tests.support.probe_site import serve
@@ -13,6 +13,7 @@ from hearth.engine.challenge.profiles import acquire_profile
 from hearth.engine.challenge.reader import read_with_artifact
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
+from hearth.system.spawn import python_environment, python_executable
 
 pytestmark = pytest.mark.browser
 ARTICLE = (
@@ -62,7 +63,9 @@ async def test_warm_cookie_and_fresh_network_content(mode):
 
         async with await asyncio.start_server(decoy, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
-            (profile / "DevToolsActivePort").write_text(f"{port}\n/devtools/browser/decoy\n")
+            (profile / "DevToolsActivePort").write_text(
+                f"{port}\n/devtools/browser/decoy\n", encoding="utf-8"
+            )
             site.html["/article"] = ARTICLE.replace("Persistent fixture", "Changed network content")
             second = await read(url, mode)
             assert second.ok and "Changed network content" in second.markdown, second.model_dump()
@@ -166,11 +169,16 @@ async def main():
 asyncio.run(main())
 """
     child = await asyncio.create_subprocess_exec(
-        sys.executable, "-c", code, key, stdout=asyncio.subprocess.PIPE
+        python_executable(),
+        "-c",
+        code,
+        key,
+        stdout=asyncio.subprocess.PIPE,
+        env={**os.environ, **python_environment()},
     )
     try:
         assert child.stdout is not None
-        assert await asyncio.wait_for(child.stdout.readline(), 20) == b"ready\n"
+        assert (await asyncio.wait_for(child.stdout.readline(), 20)).rstrip() == b"ready"
         with acquire_profile(paths().chrome_profiles, key) as busy:
             assert busy.kind == "fresh_busy"
         child.kill()

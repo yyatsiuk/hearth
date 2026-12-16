@@ -122,6 +122,7 @@ def cli(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         timeout=150,
         check=False,
+        encoding="utf-8",
     )
 
 
@@ -148,6 +149,7 @@ asyncio.run(run())
         text=True,
         timeout=150,
         check=False,
+        encoding="utf-8",
     )
 
 
@@ -218,10 +220,11 @@ def main() -> None:
                 f'[search]\nsearxng_url = "http://127.0.0.1:{server.server_port}"\n'
                 "min_interval_s = 0.05\n"
                 "[policy_defaults]\nallow_private_hosts = true\n"
-                "default_min_interval_s = 0\ndefault_jitter_s = 0\n"
+                "default_min_interval_s = 0\ndefault_jitter_s = 0\n",
+                encoding="utf-8",
             )
             policy = home / "policy.toml"
-            policy.write_text("")
+            policy.write_text("", encoding="utf-8")
             env = {key: value for key, value in os.environ.items() if not key.startswith("HEARTH_")}
             env.update(
                 HEARTH_HOME=str(home),

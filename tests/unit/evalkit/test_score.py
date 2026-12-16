@@ -68,15 +68,15 @@ def test_case_loader_rejects_unknown_fields_duplicates_and_path_ids(tmp_path: Pa
   expect: ok
   needles: [hello]
 """
-    (tmp_path / "cases.yaml").write_text(data)
+    (tmp_path / "cases.yaml").write_text(data, encoding="utf-8")
     assert len(load_cases(tmp_path)) == 1
-    (tmp_path / "cases.yaml").write_text(data + "  typo: true\n")
+    (tmp_path / "cases.yaml").write_text(data + "  typo: true\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_cases(tmp_path)
-    (tmp_path / "cases.yaml").write_text(data + data)
+    (tmp_path / "cases.yaml").write_text(data + data, encoding="utf-8")
     with pytest.raises(ValueError, match="Duplicate"):
         load_cases(tmp_path)
-    (tmp_path / "cases.yaml").write_text(data.replace("docs-test", "../escape"))
+    (tmp_path / "cases.yaml").write_text(data.replace("docs-test", "../escape"), encoding="utf-8")
     with pytest.raises(ValueError):
         load_cases(tmp_path)
 

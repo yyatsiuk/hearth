@@ -1,9 +1,12 @@
+import ast
 import asyncio
 import os
 import subprocess
 import sys
 from collections.abc import Sequence
+from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import psutil
 import pytest
@@ -20,7 +23,9 @@ from hearth.engine.table.read import _worker
 from hearth.engine.video.reader import _extract_document
 from hearth.mcp.generate_catalog import _definitions
 from hearth.reading.focus import Focus
+from hearth.system.spawn import python_environment, python_executable
 from tests.support.pdf_builder import PdfBuilder
+from tests.support.platform import posix_shell
 from tests.unit.engine.test_pdf import resource
 
 
@@ -32,7 +37,8 @@ def test_nested_children_preserve_relative_config_paths(
     caller.mkdir()
     monkeypatch.chdir(caller)
     (home / "config.toml").write_text(
-        '[browser]\nchrome_app = "bin/chrome"\n[output]\nextra_roots = ["exports"]\n'
+        '[browser]\nchrome_app = "bin/chrome"\n[output]\nextra_roots = ["exports"]\n',
+        encoding="utf-8",
     )
     for _ in range(2):
         context = child_context()
@@ -63,10 +69,37 @@ def caller(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> P
     return directory
 
 
-def _check_python(args: Sequence[str], cwd: Path, home: Path) -> None:
-    assert list(args[:2]) == [sys.executable, "-P"], "child missing Python safe-path flag"
-    assert Path(cwd).samefile(home)
+def _command(args: Sequence[str]) -> list[str]:
+    """The child's own command, also where the isolated start helper runs it (Windows)."""
+    return list(args[6:] if list(args[1:3]) == ["-I", "-S"] else args)
+
+
+def _check_python(args: Sequence[str], kwargs: dict[str, Any], home: Path) -> None:
+    assert _command(args)[:2] == [python_executable(), "-P"], "child missing Python safe-path flag"
+    assert kwargs["env"].items() >= python_environment().items()
+    assert Path(kwargs["cwd"]).samefile(home)
     assert (home / "json.py").is_file()
+
+
+def _seen_from(caller: Path, path: Path) -> Path:
+    """`path` relative to the caller; no relative path leads to another Windows drive."""
+    return path.relative_to(caller, walk_up=True) if path.drive == caller.drive else path
+
+
+def test_every_python_child_is_started_without_its_directory_on_the_import_path() -> None:
+    # -P leaves the working directory out of sys.path; -I does that and ignores the environment.
+    flags = {}
+    for path in package_directory().rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            words = node.args if isinstance(node, ast.Call) else getattr(node, "elts", [])
+            for program, flag in pairwise(words):
+                if ast.unparse(program) == "python_executable()":
+                    flags[f"{path.name}:{program.lineno}"] = ast.unparse(flag)
+    assert len(flags) >= 9 and set(flags.values()) <= {"'-P'", "'-I'"}, flags
+    for flag in ("-P", "-I"):
+        code = "import sys; print(sys.flags.safe_path, '' in sys.path)"
+        shown = subprocess.check_output([sys.executable, flag, "-c", code], encoding="utf-8")
+        assert shown.split() == ["True", "False"]
 
 
 @pytest.mark.slow
@@ -76,28 +109,27 @@ async def test_children_run_outside_the_callers_directory(
     home = hearth_home()
     # Relative machine policy and file arguments still belong to the caller.
     policy = Path(os.environ["HEARTH_POLICY_FILE"])
-    monkeypatch.setenv("HEARTH_POLICY_FILE", str(policy.relative_to(caller, walk_up=True)))
-    popen = subprocess.Popen
+    monkeypatch.setenv("HEARTH_POLICY_FILE", str(_seen_from(caller, policy)))
     spawn = asyncio.create_subprocess_exec
     sync_calls: set[str] = set()
     async_calls: set[str] = set()
     daemons: list[subprocess.Popen[bytes]] = []
 
-    def checked_popen(args, **kwargs):
-        if args[0] == sys.executable:
-            _check_python(args, kwargs["cwd"], home)
-            sync_calls.add(args[3])
-        process = popen(args, **kwargs)
-        if list(args[1:4]) == ["-P", "-m", "hearth.daemon"]:
-            daemons.append(process)
-        return process
+    class CheckedPopen(subprocess.Popen):  # a class, as `Popen[bytes]` in an annotation needs
+        def __init__(self, args, **kwargs):
+            if args[0] == python_executable():
+                _check_python(args, kwargs, home)
+                sync_calls.add(_command(args)[3])
+            super().__init__(args, **kwargs)
+            if list(args[1:4]) == ["-P", "-m", "hearth.daemon"]:
+                daemons.append(self)
 
     async def checked_spawn(*args, **kwargs):
-        _check_python(args, kwargs["cwd"], home)
+        _check_python(args, kwargs, home)
         async_calls.add(args[3])
         return await spawn(*args, **kwargs)
 
-    monkeypatch.setattr(subprocess, "Popen", checked_popen)
+    monkeypatch.setattr(subprocess, "Popen", CheckedPopen)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", checked_spawn)
     try:
         health = await lifecycle.ensure_running()
@@ -109,9 +141,9 @@ async def test_children_run_outside_the_callers_directory(
         for process in daemons:
             await asyncio.to_thread(process.wait, timeout=10)
     table = tmp_path / "input.csv"
-    table.write_text("name,value\nfixture,13\n")
+    table.write_text("name,value\nfixture,13\n", encoding="utf-8")
     deadline = asyncio.get_running_loop().time() + 10
-    body = await _worker(table.relative_to(caller, walk_up=True), Focus("", 500), "utf-8", deadline)
+    body = await _worker(_seen_from(caller, table), Focus("", 500), "utf-8", deadline)
     assert "fixture" in body
     pdf = PdfBuilder().page().text(50, 50, "Working directory check").build()
     assert "Working directory check" in read_pdf(resource(pdf)).markdown
@@ -137,10 +169,14 @@ async def test_optional_workers_set_safe_path_before_launch(
             (child_home / "json.py").touch()
         else:
             assert child_home.samefile(hearth_home())
-        _check_python(args, kwargs["cwd"], child_home)
+        _check_python(args, kwargs, child_home)
         raise LaunchChecked
 
+    async def checked_spawn(*args, **kwargs):  # the video worker's start on Windows
+        checked_popen(args, **kwargs)
+
     monkeypatch.setattr(subprocess, "Popen", checked_popen)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", checked_spawn)
     with pytest.raises(LaunchChecked):
         ocr.sample_check(0)
     with pytest.raises(LaunchChecked):
@@ -151,6 +187,7 @@ async def test_optional_workers_set_safe_path_before_launch(
         _definitions()
 
 
+@posix_shell
 @pytest.mark.connected
 def test_native_launcher_imports_from_its_installed_environment(
     caller: Path, tmp_path: Path
@@ -160,7 +197,7 @@ def test_native_launcher_imports_from_its_installed_environment(
     chrome = tmp_path / "chrome"
     chrome.mkdir(mode=0o700)
     launcher = install(layout, chrome).parent / "native-host"
-    script = launcher.read_text()
+    script = launcher.read_text(encoding="utf-8")
     assert 'cd "$HEARTH_HOME" || exit 1' in script
     assert " -P -m hearth.connected_browser.native " in script
     result = subprocess.run([str(launcher), "--help"], cwd=caller, capture_output=True, check=True)

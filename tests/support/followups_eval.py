@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import fcntl
 import json
 import logging
 import os
@@ -39,6 +38,7 @@ from hearth.fallback.firecrawl import FirecrawlClient
 from hearth.models import Document, Frozen, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.request_context import request_scope
+from hearth.system.locks import try_lock
 
 LIMIT, MARGIN, CALL_LIMIT = 15, 5, 7
 RECORD = Path.home() / ".hearth/evals/followups-2/development.json"
@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 
 def protected_urls() -> frozenset[str]:
     cases = TypeAdapter(tuple[Case, ...]).validate_python(
-        yaml.safe_load(Path("evals/cases/protected.yaml").read_text())
+        yaml.safe_load(Path("evals/cases/protected.yaml").read_text(encoding="utf-8"))
     )
     return frozenset(case.url for case in cases)
 
@@ -109,7 +109,7 @@ class DevelopmentBudget:
     def _save(self, state: Resume) -> None:
         self.record.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.record.with_suffix(".tmp")
-        temporary.write_text(state.model_dump_json(indent=2) + "\n")
+        temporary.write_text(state.model_dump_json(indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.record)
         self.state = state
 
@@ -265,7 +265,7 @@ def login_refusals(cases: tuple[Case, ...], source: Path) -> dict[str, Document]
     for case in cases:
         if case.expect == "login_wall":
             document = Document.model_validate_json(
-                (source / "snapshots" / f"{case.id}.document.json").read_text()
+                (source / "snapshots" / f"{case.id}.document.json").read_text(encoding="utf-8")
             )
             if document.url != case.url or document.status != "login_wall":
                 raise ValueError(f"Missing matching saved login refusal for {case.id}")
@@ -280,8 +280,9 @@ def options_for(case: Case, mode: str) -> ScrapeOptions:
 @contextmanager
 def run_lock() -> Iterator[None]:
     RECORD.parent.mkdir(parents=True, exist_ok=True)
-    with RECORD.with_suffix(".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with RECORD.with_suffix(".lock").open("a", encoding="utf-8") as lock:
+        if not try_lock(lock):
+            raise BlockingIOError("another followups run holds the lock")
         yield
 
 
@@ -294,10 +295,11 @@ def configure(home: Path) -> Settings:
         elif required:
             raise ValueError("Required machine policy is missing")
         else:
-            policy.write_text("")
+            policy.write_text("", encoding="utf-8")
     (home / "config.toml").write_text(
         "[policy_defaults]\ndefault_max_concurrency=2\ndefault_min_interval_s=1.0\n"
-        '[fallback.firecrawl]\nenabled=false\ncredentials="firecrawl-cli"\nmonthly_credit_cap=15\n'
+        '[fallback.firecrawl]\nenabled=false\ncredentials="firecrawl-cli"\nmonthly_credit_cap=15\n',
+        encoding="utf-8",
     )
     os.environ.update(HEARTH_HOME=str(home), HEARTH_POLICY_FILE=str(policy))
     return Settings(
@@ -347,12 +349,16 @@ async def run(mode: Literal["direct", "fallback"], source: Path) -> Path:
                     }
                 )
             log.info("%s %s/%s %s %s", mode, index, len(cases), case.id, result.document.status)
-            (directory / "credits.json").write_text(json.dumps(after, indent=2) + "\n")
+            (directory / "credits.json").write_text(
+                json.dumps(after, indent=2) + "\n", encoding="utf-8"
+            )
     await asyncio.to_thread(Run(label="followups-2-" + mode, results=tuple(scores)).save, directory)
     finish_run(
         directory, cases, offline=False, label="followups-2-" + mode, reused_blocked=tuple(reused)
     )
-    (directory / "protected.json").write_text(json.dumps(protected, indent=2) + "\n")
+    (directory / "protected.json").write_text(
+        json.dumps(protected, indent=2) + "\n", encoding="utf-8"
+    )
     return directory
 
 

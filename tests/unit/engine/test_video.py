@@ -15,12 +15,14 @@ from unittest.mock import Mock
 
 import psutil
 import pytest
+import yt_dlp
 
 from hearth.engine.video import reader as video
 from hearth.engine.video.reader import choose_track, failure, handles
 from hearth.engine.video.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
 from hearth.worker_process import worker_output
 from tests.support.engine_defaults import SchemeGate
+from tests.support.platform import posix_processes, unix_sockets
 from tests.support.video_workers import fixture_command, stub_watcher
 
 
@@ -40,6 +42,21 @@ from tests.support.video_workers import fixture_command, stub_watcher
 )
 def test_only_video_first_pages_use_the_video_tier(url: str, expected: bool) -> None:
     assert handles(url) is expected
+
+
+def test_an_error_carries_no_terminal_colours(monkeypatch: pytest.MonkeyPatch) -> None:
+    # yt-dlp colours its errors for a terminal, and the daemon's hidden console on Windows
+    # passes for one: the codes reached the reply.
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr(sys, "stderr", Terminal())
+    with yt_dlp.YoutubeDL(video._params(1)) as ydl, pytest.raises(yt_dlp.DownloadError) as error:
+        ydl.report_error("Sign in to confirm you are not a bot")
+    assert str(error.value) == "ERROR: Sign in to confirm you are not a bot"
 
 
 def _track(ext: str = "json3") -> list[dict[str, str]]:
@@ -114,6 +131,8 @@ def test_caption_byte_limit_is_shared_by_playlist_and_segments(
         video._read_captions(reader, track)
 
 
+@posix_processes
+@unix_sockets
 async def test_group_signals_only_an_owned_pid_when_watcher_publication_is_late(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -165,6 +184,7 @@ async def test_group_signals_only_an_owned_pid_when_watcher_publication_is_late(
             peer.close()
 
 
+@posix_processes
 @pytest.mark.parametrize("crash", [False, True], ids=["cancel-held-stdout", "crash-separate-stdio"])
 async def test_group_ends_surviving_helper_after_leader_exits(
     monkeypatch: pytest.MonkeyPatch, *, crash: bool
@@ -215,6 +235,14 @@ async def test_group_ends_surviving_helper_after_leader_exits(
             await asyncio.gather(task, return_exceptions=True)
 
 
+def _closed(peer: socket.socket) -> bool:
+    """Whether the other end is gone: Windows resets the connection of a process it ended."""
+    try:
+        return peer.recv(1) == b""
+    except ConnectionResetError:
+        return True
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("finish", ["timeout", "cancel", "complete", "socket_timeout"])
 async def test_unfinished_extractor_stops_before_video_read_returns(
@@ -234,7 +262,8 @@ async def test_unfinished_extractor_stops_before_video_read_returns(
         "    return {'title': 'Fixture'}\n\n"
         "@contextmanager\n"
         "def YoutubeDL(params):\n"
-        "    yield SimpleNamespace(extract_info=extract)\n"
+        "    yield SimpleNamespace(extract_info=extract)\n",
+        encoding="utf-8",
     )
     monkeypatch.setenv("PYTHONPATH", str(tmp_path), prepend=os.pathsep)
     monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(**runpy.run_path(str(extractor))))
@@ -265,7 +294,7 @@ async def test_unfinished_extractor_stops_before_video_read_returns(
                 now = loop.time
                 monkeypatch.setattr(loop, "time", lambda: now() + 70)
                 assert (await read).error == "Video read timed out"
-            assert peer.recv(1) == b"", "the extractor kept the fixture connection open"
+            assert _closed(peer), "the extractor kept the fixture connection open"
 
 
 def test_transcript_follows_chapters_with_linked_moments() -> None:

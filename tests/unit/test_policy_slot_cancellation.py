@@ -172,7 +172,9 @@ async def test_policy_change_while_acquiring_host_lock_refuses_slot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def deny_host() -> None:
-        (tmp_path / "machine-policy.toml").write_text(f'[[policy]]\nhost="{HOST}"\ndeny=true\n')
+        (tmp_path / "machine-policy.toml").write_text(
+            f'[[policy]]\nhost="{HOST}"\ndeny=true\n', encoding="utf-8"
+        )
 
     admission, checks = await _slot_across_change(
         PolicyGate(), monkeypatch, deny_host, connected=True

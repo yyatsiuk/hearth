@@ -8,6 +8,8 @@ from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
+from hearth.system.files import open_nofollow
+
 CEILING = "connected_browser_hourly_limit: automatic read ceiling reached for this origin"
 TOTAL_CEILING = "connected_browser_total_limit: automatic read ceiling reached across all origins"
 UNAVAILABLE = "connected_browser_limit_unavailable: cannot verify the automatic read ceiling"
@@ -25,7 +27,7 @@ def reserve_attempt(
     if total == 0:
         return TOTAL_CEILING
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+    os.close(open_nofollow(path, os.O_RDWR | os.O_CREAT, 0o600))
     key = origin_key(origin)
     with closing(sqlite3.connect(path, timeout=1)) as db, db:
         db.execute("BEGIN IMMEDIATE")

@@ -184,6 +184,6 @@ async def observe(name: str) -> tuple[dict[str, object], str]:
 
 @pytest.mark.parametrize("name", SCENARIOS)
 async def test_window_matches_main(name: str) -> None:
-    expected = json.loads(FIXTURE.read_text())[name]
+    expected = json.loads(FIXTURE.read_text(encoding="utf-8"))[name]
     actual, _ = await observe(name)
     assert actual == expected

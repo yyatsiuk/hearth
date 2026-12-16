@@ -15,7 +15,7 @@ from hearth.tools.sets import CORE_TOOLS
 
 def test_home_disables_fallback_and_leaves_policy_outside(tmp_path: Path) -> None:
     write_home(tmp_path / "home")
-    text = (tmp_path / "home" / "config.toml").read_text()
+    text = (tmp_path / "home" / "config.toml").read_text(encoding="utf-8")
     assert "enabled = false" in text
     assert "fallback" in text
     assert "min_interval_s = 21" in text
@@ -43,7 +43,7 @@ def test_the_bench_home_keeps_unlock_listed_with_no_alert(tmp_path: Path) -> Non
     # run's daemon stop closes the window. The alert's sound stays off on the owner's Mac.
     write_home(tmp_path / "home")
     settings = Settings.model_validate(
-        tomllib.loads((tmp_path / "home" / "config.toml").read_text())
+        tomllib.loads((tmp_path / "home" / "config.toml").read_text(encoding="utf-8"))
     )
     assert settings.mcp.tools == "core" and "unlock" in CORE_TOOLS
     assert settings.unlock.notify is False
@@ -67,7 +67,7 @@ def test_browser_images_are_pinned_by_id_and_reach_the_runner(
     monkeypatch.setattr(container_lease, "local_docker", lambda: None)
     monkeypatch.setattr(container_lease, "docker", inspect)
     pin = {"codex_model": "model", "codex_effort": "low", "image": "sha256:" + "c" * 64}
-    (tmp_path / "pin.json").write_text(json.dumps(pin))
+    (tmp_path / "pin.json").write_text(json.dumps(pin), encoding="utf-8")
     b3_setup.pin_images(tmp_path)
     pins = load_pins(tmp_path)
     assert pins.image == pin["image"]

@@ -42,14 +42,16 @@ def finish_run(
         outputs=outputs,
         reused_blocked=reused_blocked,
     )
-    (directory / "run.json").write_text(manifest.model_dump_json(indent=2) + "\n")
+    (directory / "run.json").write_text(
+        manifest.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def verify_run(directory: Path, cases: tuple[Case, ...]) -> RunManifest:
     path = directory / "run.json"
     if not directory.is_dir() or not path.is_file():
         raise ValueError("Acceptance requires a completed directory produced by hearth eval run")
-    manifest = RunManifest.model_validate_json(path.read_text())
+    manifest = RunManifest.model_validate_json(path.read_text(encoding="utf-8"))
     captured = {case.id: case.url for case in manifest.cases}
     if len(captured) != len(manifest.cases) or captured != {case.id: case.url for case in cases}:
         raise ValueError("Run provenance does not cover every current case and URL")

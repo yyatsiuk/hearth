@@ -42,7 +42,9 @@ async def admitted_body(
 ) -> AsyncIterator[Stream]:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     config = tmp_path / "config.toml"
-    config.write_text(f"[policy_defaults]\nallow_private_hosts = {str(private).lower()}\n")
+    config.write_text(
+        f"[policy_defaults]\nallow_private_hosts = {str(private).lower()}\n", encoding="utf-8"
+    )
     gate = PolicyGate(
         Settings(routing={"scrape": "fixed"}, egress={"fixed": {"proxy": "http://127.0.0.1"}}),
         resolver=AsyncMock(return_value=(pinned,)),
@@ -88,7 +90,9 @@ async def admitted_body(
 
 
 def deny(tmp_path: Path, host: str) -> None:
-    (tmp_path / "machine-policy.toml").write_text(f'[[policy]]\nhost="{host}"\ndeny=true\n')
+    (tmp_path / "machine-policy.toml").write_text(
+        f'[[policy]]\nhost="{host}"\ndeny=true\n', encoding="utf-8"
+    )
 
 
 async def test_sibling_denied_during_proxy_setup_preserves_admitted_body(
@@ -125,7 +129,9 @@ async def test_watcher_disconnects_stalled_body_when_pinned_address_is_revoked(
         assert await anext(stream.body) == b"b"
         assert not stream.disconnected.is_set()
         monkeypatch.setattr(stream.gate, "_resolver", AsyncMock(return_value=(PUBLIC_IP,)))
-        (tmp_path / "config.toml").write_text("[policy_defaults]\nallow_private_hosts=false\n")
+        (tmp_path / "config.toml").write_text(
+            "[policy_defaults]\nallow_private_hosts=false\n", encoding="utf-8"
+        )
         assert await stream.gate.refresh_policy()
         assert (await stream.gate.allows(stream.url)).allowed  # A new connection is still allowed.
         assert not stream.gate.address_allowed("127.0.0.1")
@@ -158,7 +164,9 @@ async def test_chunk_checks_actual_pinned_address_before_watcher(
     monkeypatch.setattr(ProxyBridge, "_watch_policy", AsyncMock())
     async with admitted_body(tmp_path, monkeypatch, pinned=pinned) as stream:
         monkeypatch.setattr(stream.gate, "_resolver", AsyncMock(return_value=(PUBLIC_IP,)))
-        (tmp_path / "config.toml").write_text("[policy_defaults]\nallow_private_hosts=false\n")
+        (tmp_path / "config.toml").write_text(
+            "[policy_defaults]\nallow_private_hosts=false\n", encoding="utf-8"
+        )
         assert await stream.gate.refresh_policy()
         assert (await stream.gate.allows(stream.url)).allowed
         stream.next_chunk.set()

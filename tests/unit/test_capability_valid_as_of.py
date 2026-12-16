@@ -90,8 +90,8 @@ def test_a_cache_entry_without_a_recorded_fetch_time_uses_its_file_time(
     serve(_pypi)
     _capture_b6(_source(tmp_path))
     (meta,) = (tmp_path / "http").glob("*.json")
-    status, headers, *_ = json.loads(meta.read_text())
-    meta.write_text(json.dumps([status, headers]))
+    status, headers, *_ = json.loads(meta.read_text(encoding="utf-8"))
+    meta.write_text(json.dumps([status, headers]), encoding="utf-8")
     written = datetime(2023, 7, 1, 18, 30, tzinfo=UTC).timestamp()
     os.utime(meta, (written, written))
     assert _capture_b6(_source(tmp_path))["valid_as_of"] == "2023-07-01"
@@ -137,11 +137,13 @@ def test_a_manual_observation_is_valid_as_of_its_capture(
     manual.mkdir()
     name = key(ARTICLE).hex()
     request = {"url": ARTICLE, "requested_at": "2024-01-31T20:00:00+00:00"}
-    (manual / f"{name}.pending.json").write_text(json.dumps(request | {"reason": "HTTP 503"}))
+    (manual / f"{name}.pending.json").write_text(
+        json.dumps(request | {"reason": "HTTP 503"}), encoding="utf-8"
+    )
     text = "The invented bridge opened in 1931 and carries four lanes of traffic."
     observation = {"url": ARTICLE, "captured_at": "2024-02-01T09:00:00+00:00"}
     observation |= {"outcome": "readable", "text": text, "title": "Bridge"}
-    (manual / f"{name}.json").write_text(json.dumps(observation))
+    (manual / f"{name}.json").write_text(json.dumps(observation), encoding="utf-8")
     source = _source(tmp_path, _at("2024-03-08"))
     _, evidence = source.capture("A2", 1, Candidate(ARTICLE), random.Random(1))
     assert evidence["manual_gold"] and evidence["valid_as_of"] == "2024-02-01"

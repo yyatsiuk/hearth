@@ -13,6 +13,7 @@ from hearth.models import CrawlPage, CrawlResult, Document
 from hearth.output.render import write_index
 from hearth.ports import ScrapeEngine
 from hearth.reading.pages import save_page, scrape_page
+from hearth.text.file_names import fit
 
 if TYPE_CHECKING:
     from hearth.crawl.run import CrawlContext
@@ -24,9 +25,14 @@ _LINK_TARGET = re.compile(r"\]\([^)]*\)")
 _BARE_URL = re.compile(r"https?://\S+")
 
 
-def page_filename(index: int, url: str) -> str:
+def page_filename(index: int, url: str, folder: Path | None = None) -> str:
+    """`NNN-<path words>.md`; with `folder`, Windows cuts the name to keep the path in its limit."""
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", urlsplit(url).path.strip("/")).strip("-")[:80]
-    return f"{index:03d}-{slug or 'index'}.md"
+    prefix = f"{index:03d}-"
+    slug = slug or "index"
+    if folder is not None:
+        slug = fit(slug, folder, len(prefix) + len(".md"))
+    return f"{prefix}{slug}.md"
 
 
 def route_failure(documents: Sequence[Document]) -> Document | None:
@@ -68,7 +74,7 @@ async def store_page(
     saved = await asyncio.to_thread(
         save_page,
         document,
-        Path(result.out_dir) / page_filename(index, url),
+        Path(result.out_dir) / page_filename(index, url, Path(result.out_dir)),
         roots,
         overwrite=overwrite,
     )

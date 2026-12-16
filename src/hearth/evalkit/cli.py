@@ -19,6 +19,7 @@ from hearth.evalkit.report import (
 )
 from hearth.evalkit.report import compare as compare_runs
 from hearth.evalkit.runner import capture_cases, new_run_dir, read_run, run_cases, score_outputs
+from hearth.system.files import replace
 
 eval_app = typer.Typer(help="Capture, score and compare extraction quality.", no_args_is_help=True)
 Only = Annotated[list[str] | None, typer.Option("--only")]
@@ -168,8 +169,8 @@ def accept_command(
         if failures:
             raise typer.BadParameter("\n".join(failures))
     temporary = accepted.with_suffix(".json.tmp")
-    temporary.write_text(current.model_dump_json(indent=2) + "\n")
-    temporary.replace(accepted)
+    temporary.write_text(current.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
+    replace(temporary, accepted)
     typer.echo(f"Accepted {current.label}: {accepted}")
 
 

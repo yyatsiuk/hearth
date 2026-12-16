@@ -35,7 +35,7 @@ from hearth.connected_browser.protocol import (
     SiteAccess,
 )
 from hearth.connected_browser.reader import document_from_capture
-from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
+from hearth.connected_browser.status import ALLOW, configured_origins, connect_step
 from hearth.connected_browser.updates import (
     FILTER_UPDATE,
     FILTER_UPDATE_BLOCK,
@@ -514,7 +514,7 @@ class ConnectedBrowser:
                 "unsupported",
             )
         if not self._available():
-            return _failure(url, CONNECT)
+            return _failure(url, connect_step())
         if refused := self._access_error(url):
             return refused
         admission = await self.gate.allows_connected(url)

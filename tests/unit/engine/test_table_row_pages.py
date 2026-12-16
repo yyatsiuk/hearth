@@ -15,7 +15,8 @@ def test_question_words_do_not_turn_place_fragments_into_row_keys(tmp_path: Path
         "A,Ridge,quake,automatic,9\n"
         "B,Elm,quake,reviewed,4\n"
         "C,Sample Is.,quake,reviewed,2\n"
-        "D,File Order Park,quake,reviewed,5\n"
+        "D,File Order Park,quake,reviewed,5\n",
+        encoding="utf-8",
     )
     text = scan(path, "What is mag for the first reviewed quake in file order?", 600)
     assert "Rows: 3 matched" in text and "file order" in text
@@ -34,7 +35,8 @@ def test_question_words_do_not_turn_place_fragments_into_row_keys(tmp_path: Path
 def test_every_advertised_page_is_a_consecutive_slice(tmp_path: Path, count: int) -> None:
     path = tmp_path / "counts.csv"
     path.write_text(
-        "id,kind,score\n" + "".join(f"A{i:02},amber,{100000 + i}\n" for i in range(count))
+        "id,kind,score\n" + "".join(f"A{i:02},amber,{100000 + i}\n" for i in range(count)),
+        encoding="utf-8",
     )
     start = 0
     while start < count:
@@ -56,7 +58,8 @@ def test_every_advertised_page_is_a_consecutive_slice(tmp_path: Path, count: int
 def test_interior_question_word_and_ordered_alternatives(tmp_path: Path) -> None:
     path = tmp_path / "names.csv"
     path.write_text(
-        "site,group,score\nPlain,Blue,1\nDelta Is.,Blue,2\nElm,Red,3\nVale,Blue,4\nFir,Red,5\n"
+        "site,group,score\nPlain,Blue,1\nDelta Is.,Blue,2\nElm,Red,3\nVale,Blue,4\nFir,Red,5\n",
+        encoding="utf-8",
     )
     text = scan(path, "Which Blue score is recorded in file order?", 600)
     assert "Rows: 3 matched" in text
@@ -75,7 +78,8 @@ def test_interior_question_word_and_ordered_alternatives(tmp_path: Path) -> None
 def test_removing_a_question_phrase_does_not_create_a_column_binding(tmp_path: Path) -> None:
     path = tmp_path / "tasks.csv"
     path.write_text(
-        "id,status,comment\nA,reviewed,done\nB,reviewed,reviewed again\nC,pending,open\n"
+        "id,status,comment\nA,reviewed,done\nB,reviewed,reviewed again\nC,pending,open\n",
+        encoding="utf-8",
     )
     text = scan(path, "What is comment for the first reviewed in file order?", 600)
     assert "Rows: 2 matched" in text and text.index("| A |") < text.index("| B |")
@@ -84,7 +88,7 @@ def test_removing_a_question_phrase_does_not_create_a_column_binding(tmp_path: P
 def test_optional_last_record_does_not_displace_a_page_of_short_rows(tmp_path: Path) -> None:
     path = tmp_path / "counts.csv"
     rows = [f"A{i},blue,{i}" for i in range(39)] + ["A39,blue," + "x" * 2000]
-    path.write_text("id,group,score\n" + "\n".join(rows))
+    path.write_text("id,group,score\n" + "\n".join(rows), encoding="utf-8")
     reply = scan(path, "blue score", 600)
     assert "offset=12 " in reply and "Last matching row" not in reply
     partial = scan(path, "score", 600, start=12)

@@ -12,6 +12,7 @@ import pytest
 
 from hearth.reading import journal
 from tests.support.fake_engine import page
+from tests.support.platform import needs_symlinks, posix_modes
 
 
 def test_retention_on_start_and_next_day(tmp_path: Path) -> None:
@@ -32,6 +33,8 @@ def test_retention_on_start_and_next_day(tmp_path: Path) -> None:
     assert unrelated.exists()
 
 
+@posix_modes
+@needs_symlinks
 def test_append_is_private_and_write_failure_logged_once(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -43,13 +46,13 @@ def test_append_is_private_and_write_failure_logged_once(
     path = folder / f"reads-{start.date()}.jsonl"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     secret = tmp_path / "elsewhere"
-    secret.write_text("unchanged")
+    secret.write_text("unchanged", encoding="utf-8")
     path.unlink()
     path.symlink_to(secret)
     with caplog.at_level(logging.WARNING):
         for _ in range(2):
             caller.append(start, 1, {"results": 0, "status": "empty"})
-    assert secret.read_text() == "unchanged"
+    assert secret.read_text(encoding="utf-8") == "unchanged"
     assert sum("read_journal_unavailable" in str(r.msg) for r in caplog.records) == 1
 
 
@@ -89,7 +92,7 @@ async def test_read_finishes_while_the_disk_write_is_blocked(
         release.set()
         await writer.drain()
         journal._caller.reset(token)
-    assert len(next(writer.folder.glob("*.jsonl")).read_text().splitlines()) == 1
+    assert len(next(writer.folder.glob("*.jsonl")).read_text(encoding="utf-8").splitlines()) == 1
 
 
 def test_first_daily_file_can_be_created_by_parallel_writers(tmp_path: Path) -> None:
@@ -105,5 +108,5 @@ def test_first_daily_file_can_be_created_by_parallel_writers(tmp_path: Path) -> 
 
     with ThreadPoolExecutor(writers) as pool:
         list(pool.map(append, range(writers)))
-    lines = (folder / f"reads-{today}.jsonl").read_text().splitlines()
+    lines = (folder / f"reads-{today}.jsonl").read_text(encoding="utf-8").splitlines()
     assert sorted(json.loads(line)["sequence"] for line in lines) == list(range(writers))

@@ -3,13 +3,14 @@
 import time
 
 import pytest
+from tests.support.platform import SLOW_MACHINE
 
 from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.models import ScrapeOptions
 
 pytestmark = pytest.mark.browser
-LIMIT = 4.0
+LIMIT = 4.0 * SLOW_MACHINE
 
 
 async def test_a_page_chrome_cannot_finish_is_read_over_plain_http(fixture_server: str) -> None:

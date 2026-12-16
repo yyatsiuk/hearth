@@ -15,6 +15,7 @@ from hearth.output.render import render_batch_search
 from hearth.search.budget import bound_batch_response
 from hearth.search.client import SearxngClient
 from hearth.tools.requests import BatchSearchRequest
+from tests.support.platform import ABSOLUTE_CWD
 from tests.support.reply_service import installed_replies
 
 
@@ -90,14 +91,14 @@ async def test_shared_search_limit_spacing_and_cancellation_release(
     options = SearchOptions(engines="a")
     tasks = [asyncio.create_task(client.search(str(i), options)) for i in range(3)]
     try:
-        await asyncio.wait_for(two_started.wait(), 1)
+        await asyncio.wait_for(two_started.wait(), 10)
         assert maximum == 2
         assert starts[:2] == [0, 0]
         assert len(starts) == 2
         tasks[0].cancel()
         with pytest.raises(asyncio.CancelledError):
             await tasks[0]
-        await asyncio.wait_for(third_started.wait(), 1)
+        await asyncio.wait_for(third_started.wait(), 10)
         assert starts[2] - starts[1] >= 0.03
         release.set()
         await asyncio.gather(*tasks[1:])
@@ -155,7 +156,7 @@ async def test_engine_inventory_shares_backend_capacity_with_searches() -> None:
         asyncio.create_task(client.enabled_engines()),
     ]
     try:
-        await asyncio.wait_for(two_started.wait(), 1)
+        await asyncio.wait_for(two_started.wait(), 10)
         await asyncio.sleep(0.01)
         assert maximum == 2
     finally:
@@ -189,7 +190,7 @@ async def test_batch_deadline_keeps_completed_results_and_releases_capacity(
 def test_batch_query_validation_and_bounded_output() -> None:
     for queries in ((), ("ok", ""), ("x" * 4097,), ("x",) * 11):
         with pytest.raises(ValidationError):
-            BatchSearchRequest(cwd="/tmp", queries=queries)
+            BatchSearchRequest(cwd=ABSOLUTE_CWD, queries=queries)
     responses = tuple(
         SearchResponse(
             query=f"q{i}", results=(SearchResult(title="x" * 50000, url="https://example.com"),)

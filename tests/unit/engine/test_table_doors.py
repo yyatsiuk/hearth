@@ -175,7 +175,10 @@ async def test_explicit_full_batch_save_keeps_full_text_and_names_the_conflictin
         "batch_scrape", urls=[_PAGE, _CSV], out_dir=str(tmp_path / "saved"), query=_QUERY
     )
     assert "omit out_dir" in reply and "Pass query" not in reply
-    assert any("published each spring" in p.read_text() for p in (tmp_path / "saved").glob("*.md"))
+    assert any(
+        "published each spring" in p.read_text(encoding="utf-8")
+        for p in (tmp_path / "saved").glob("*.md")
+    )
 
 
 @pytest.mark.slow

@@ -1,11 +1,10 @@
 import asyncio
-import fcntl
 import os
 import socket
 import subprocess
 import tempfile
 import threading
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
 import httpx
@@ -13,13 +12,17 @@ import pytest
 from fastapi import FastAPI
 
 from hearth import __version__
+from hearth.config.daemon_paths import uses_loopback
 from hearth.daemon import __main__ as daemon_main
 from hearth.daemon import client as client_module
 from hearth.daemon import lifecycle, shutdown_receipt
 from hearth.daemon.sockets import Binding, socket_identity
 from hearth.tools.requests import Health
+from tests.support.home_owner import loopback_address, running_daemon
+from tests.support.platform import fcntl, needs_fcntl, unix_sockets
 
 
+@unix_sockets
 async def test_exiting_daemon_preserves_replacement_socket(monkeypatch: pytest.MonkeyPatch) -> None:
     with (
         tempfile.TemporaryDirectory(dir=os.environ.get("HEARTH_HOME"), prefix="s-") as home,
@@ -43,6 +46,7 @@ async def test_exiting_daemon_preserves_replacement_socket(monkeypatch: pytest.M
         assert layout.socket.exists(), "old daemon removed the replacement listener"
 
 
+@needs_fcntl
 async def test_bind_and_unlink_hold_startup_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     with tempfile.TemporaryDirectory(dir=os.environ.get("HEARTH_HOME"), prefix="s-") as home:
         monkeypatch.setenv("HEARTH_HOME", home)
@@ -51,7 +55,7 @@ async def test_bind_and_unlink_hold_startup_lock(monkeypatch: pytest.MonkeyPatch
         original_bind, original_unlink = socket.socket.bind, Path.unlink
 
         def locked(event: str) -> None:
-            with layout.lock.open("a") as stream, pytest.raises(BlockingIOError):
+            with layout.lock.open("a", encoding="utf-8") as stream, pytest.raises(BlockingIOError):
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             events.append(event)
 
@@ -98,12 +102,18 @@ async def test_stop_waits_past_drain_and_engine_close(
         now[0] += 1
         if now[0] >= 25:
             layout.socket.unlink(missing_ok=True)
+            daemon.close()
 
     monkeypatch.setattr(lifecycle, "probe_health", health)
     monkeypatch.setattr(httpx.AsyncClient, "post", shutdown)
     monkeypatch.setattr(lifecycle.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(lifecycle.asyncio, "sleep", sleep)
-    assert await lifecycle.stop_daemon()
+    with ExitStack() as daemon:
+        if uses_loopback():
+            # A daemon behind a Unix socket can be older than the home's lock and the receipt.
+            daemon.enter_context(running_daemon())
+        assert await lifecycle.stop_daemon()
+    assert now[0] >= 25
 
 
 async def test_busy_listener_refuses_unverified_request_without_spawning(
@@ -122,9 +132,10 @@ async def test_busy_listener_refuses_unverified_request_without_spawning(
         await lifecycle.ensure_running()
 
 
+@pytest.mark.parametrize("ask", ["ensure_running", "daemon_status"])
 @pytest.mark.parametrize("late_answers", [2, 1000])
 async def test_client_waits_for_a_busy_daemon_before_it_gives_up(
-    monkeypatch: pytest.MonkeyPatch, late_answers: int
+    monkeypatch: pytest.MonkeyPatch, late_answers: int, ask: str
 ) -> None:
     # A daemon under heavy use answered health after up to 17 s (2026-11-18); a client that
     # stops at the first late answer reports a live daemon as unavailable.
@@ -154,10 +165,10 @@ async def test_client_waits_for_a_busy_daemon_before_it_gives_up(
     for name in ("_spawn", "replace_daemon", "stop_daemon"):
         monkeypatch.setattr(lifecycle, name, forbidden)
     if late_answers == 2:
-        assert (await lifecycle.ensure_running()).pid == 5
+        assert (await getattr(lifecycle, ask)()).pid == 5
     else:
         with pytest.raises(lifecycle.DaemonBusy):
-            await lifecycle.ensure_running()
+            await getattr(lifecycle, ask)()
         assert lifecycle.BUSY_PATIENCE_S <= now[0] < lifecycle.BUSY_PATIENCE_S + 1
 
 
@@ -237,6 +248,7 @@ def test_spawn_reaps_exited_child(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     assert reaped.wait(1), "long-lived client must reap the exited daemon child"
 
 
+@unix_sockets
 async def test_failed_start_kills_reaps_and_cleans_socket_without_masking_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -293,10 +305,15 @@ async def test_one_shot_request_checks_the_daemon_once_and_presents_policy(
     monkeypatch.setattr(client_module, "ensure_running", ensure)
     monkeypatch.setattr(client_module, "presented_policy_hash", policy)
     monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **kwargs: httpx.MockTransport(handle))
-    assert await client_module._request_once("GET", "/v1/stats", None) == {"ok": True}
+    with loopback_address() if uses_loopback() else nullcontext():
+        assert await client_module._request_once("GET", "/v1/stats", None) == {"ok": True}
     assert checks == ["health"]
 
 
+# On Windows a second daemon waits until the first one's process is gone
+# (test_one_daemon_per_home.py), and a stop reads its receipt by the daemon's identity
+# (test_loopback_daemon.py).
+@unix_sockets
 async def test_stop_waits_for_old_browser_after_socket_replacement(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     layout = lifecycle.paths()
@@ -324,7 +341,7 @@ async def test_stop_waits_for_old_browser_after_socket_replacement(tmp_path, mon
         monkeypatch.setattr(httpx.AsyncClient, "post", replace)
         task = asyncio.create_task(lifecycle.stop_daemon())
         try:
-            await asyncio.wait_for(posted.wait(), 2)
+            await asyncio.wait_for(posted.wait(), 10)
             with shutdown_receipt.publish(receipt, socket_identity(layout.socket)):
                 await asyncio.sleep(0.15)
                 assert not task.done()

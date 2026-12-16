@@ -1,6 +1,5 @@
 """The unlock flow on fakes: when it refuses, what it stores, and what it says."""
 
-import fcntl
 import os
 import time
 from collections.abc import AsyncIterator
@@ -19,6 +18,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.tools.requests import ScrapeRequest
 from hearth.unlock import cli as cli_unlock
 from hearth.unlock.session import Outcome, UnlockDeps, Window, pass_line, unlock
+from tests.support.platform import fcntl, needs_fcntl
 
 URL = "https://www.example-forum.com/thread/1"
 SECRET = "unlock-secret"
@@ -157,6 +157,7 @@ async def test_nothing_to_pass_opens_no_window(first: Document) -> None:
     assert run.text.startswith("Nothing to unlock") and run.opened == 0
 
 
+@needs_fcntl
 async def test_a_second_unlock_is_refused_while_one_runs() -> None:
     path = paths().home / "unlock.lock"
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -2,6 +2,7 @@
 
 import pytest
 from tests.support.site_server import fixture_site
+from tests.support.warm_read import read_warm
 
 from hearth.config import Settings, SettleSettings
 from hearth.engine import Engine
@@ -37,7 +38,7 @@ async def test_breadcrumb_shell_still_obeys_maximum_wait() -> None:
 async def test_static_main_keeps_short_fast_path(path: str, needle: str | None) -> None:
     with fixture_site() as root:
         async with Engine() as engine:
-            document = await engine.scrape(root + path)
+            document = await read_warm(engine, root + path)
     if needle is None:
         assert (
             document.status == "error" and document.block and document.block.kind == "not_rendered"

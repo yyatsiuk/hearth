@@ -297,7 +297,7 @@ async def test_map_lists_the_asked_path_first_and_counts_it() -> None:
 def test_large_map_is_saved_to_a_named_file() -> None:
     urls = [f"{ROOT}guide/{i}" for i in range(150)]
     saved = save_map(urls, ROOT)
-    assert Path(saved).read_text().split() == urls and "map-docs.example-" in saved
+    assert Path(saved).read_text(encoding="utf-8").split() == urls and "map-docs.example-" in saved
     assert f"all saved to {saved}" in render_map(urls, saved)
 
 

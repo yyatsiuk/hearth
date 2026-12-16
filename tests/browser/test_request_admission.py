@@ -4,12 +4,13 @@ import asyncio
 import contextlib
 import time
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
 import pytest
 from tests.support.engine_defaults import NullCache
+from tests.support.loopback_site import serve_loopback
+from tests.support.platform import SLOW_MACHINE
 
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.engine import Engine
@@ -48,13 +49,8 @@ def admission_site() -> Iterator[tuple[str, list[tuple[str, float]]]]:
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://localhost:{server.server_port}", starts
-    server.shutdown()
-    server.server_close()
-    thread.join()
+    with serve_loopback(Handler) as port:
+        yield f"http://localhost:{port}", starts
 
 
 async def test_browser_redirects_serialize_destination_through_context_shutdown(
@@ -102,9 +98,11 @@ async def test_browser_bulk_redirect_wait_preserves_budget_and_cancellation_rele
         async with gate.slot(target):
             with request_scope("batch"):
                 queued = asyncio.create_task(
-                    engine.scrape(origin + "/redirect/queued", ScrapeOptions(timeout_s=1.5))
+                    engine.scrape(
+                        origin + "/redirect/queued", ScrapeOptions(timeout_s=1.5 * SLOW_MACHINE)
+                    )
                 )
-            await asyncio.sleep(1.8)
+            await asyncio.sleep(1.5 * SLOW_MACHINE + 0.3)
             assert "/final" not in [path for path, _ in starts]
             assert not queued.done()
         result = await queued

@@ -21,7 +21,7 @@ def test_text_identity_uses_the_pair_audits_normalized_markdown(
         "c": "## Diagram mermaid-7 [memo](other) Text",
         "empty": "  \n",
     }.items():
-        pool.page_path(url).write_text(json.dumps({"markdown": text}))
+        pool.page_path(url).write_text(json.dumps({"markdown": text}), encoding="utf-8")
     assert stored_text_key("a") == stored_text_key("b") != stored_text_key("c")
     assert stored_text_key("empty") is stored_text_key("missing") is None
 

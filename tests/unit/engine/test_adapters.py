@@ -11,7 +11,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.output.sections import sections
 from hearth.temporal import document_dates
 
-DATA = json.loads(Path("tests/fixtures/adapters.json").read_text())
+DATA = json.loads(Path("tests/fixtures/adapters.json").read_text(encoding="utf-8"))
 
 
 def test_hackernews_preserves_the_nested_last_reply_and_code() -> None:

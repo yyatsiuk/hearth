@@ -3,6 +3,7 @@
 import json
 import logging
 import multiprocessing
+import os
 import stat
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from hearth.engine.browser.passes import (
     site_cookies,
     site_of,
 )
+from tests.support.platform import posix_modes
 
 SECRET = "s3cr3t-clearance-value"
 NOW = 1_800_000_000.0
@@ -55,6 +57,7 @@ def store_at(tmp_path: Path, clock: Clock | None = None) -> PassStore:
     return PassStore(tmp_path / "passes.json", clock=clock or Clock())
 
 
+@posix_modes
 def test_save_writes_a_private_file_and_lists_the_pass(tmp_path: Path) -> None:
     store = store_at(tmp_path)
     made = store.save("www.example.com", ["www.example.com"], [stored()])
@@ -73,7 +76,9 @@ def test_cookie_values_are_never_in_a_repr_or_a_log(
     store = store_at(tmp_path)
     made = store.save("example.com", [], [stored()])
     store.refresh(made, [browser_cookie(value=SECRET + "-rotated")])
-    (tmp_path / "passes.json").write_text('{"version": 1, "passes": [{"site": "' + SECRET + '"}]}')
+    (tmp_path / "passes.json").write_text(
+        '{"version": 1, "passes": [{"site": "' + SECRET + '"}]}', encoding="utf-8"
+    )
     assert store.list() == ()  # invalid, so nothing is used
     text = caplog.text + repr(made) + repr(made.cookies) + repr(store)
     assert SECRET not in text
@@ -162,10 +167,10 @@ def test_a_failed_write_leaves_the_previous_file_whole(
     store.save("example.com", [], [stored()])
     before = (tmp_path / "passes.json").read_bytes()
 
-    def broken(self: Path, target: Path) -> Path:
+    def broken(source: object, target: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(Path, "replace", broken)
+    monkeypatch.setattr(os, "replace", broken)
     with pytest.raises(OSError, match="disk full"):
         store.save("other.org", [], [stored(domain="other.org")])
     assert (tmp_path / "passes.json").read_bytes() == before
@@ -190,7 +195,7 @@ def test_two_processes_saving_at_once_lose_nothing(tmp_path: Path) -> None:
         worker.join(60)
         assert worker.exitcode == 0
     assert len(PassStore(Path(path)).list()) == 30
-    assert json.loads(Path(path).read_text())["version"] == 1
+    assert json.loads(Path(path).read_text(encoding="utf-8"))["version"] == 1
 
 
 def test_site_matching_follows_cookie_domain_rules() -> None:

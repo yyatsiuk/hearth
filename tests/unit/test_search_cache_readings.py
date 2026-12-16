@@ -82,7 +82,7 @@ async def test_search_cache_separates_route_partitions(tmp_path: Path) -> None:
 async def test_search_hit_rechecks_fallback_and_host_admission(tmp_path: Path) -> None:
     opts = SearchOptions(scrape_top=1, max_results=1, engines="one")
     config = hearth_home() / "config.toml"
-    config.write_text("[fallback.firecrawl]\nenabled=true\n")
+    config.write_text("[fallback.firecrawl]\nenabled=true\n", encoding="utf-8")
     asked: list[str] = []
 
     def backend(request: httpx.Request) -> httpx.Response:
@@ -109,14 +109,14 @@ async def test_search_hit_rechecks_fallback_and_host_admission(tmp_path: Path) -
         # Rows written by older daemons could contain the complete paid attachment.
         with closing(sqlite3.connect(cache.path)) as conn, conn:
             conn.execute("UPDATE searches SET payload=?", (json.dumps(first.with_engine_ranks()),))
-        config.write_text("[fallback.firecrawl]\nenabled=false\n")
+        config.write_text("[fallback.firecrawl]\nenabled=false\n", encoding="utf-8")
         second = await client.search(QUERY, opts)
         assert (
             second.cached
             and second.results[0].document
             and second.results[0].document.status == "blocked"
         )
-        config.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n')
+        config.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8")
         third = await client.search(QUERY, opts)
         assert (
             third.cached
@@ -154,7 +154,8 @@ async def test_runtime_routing_change_misses_cached_listing(tmp_path: Path) -> N
         opts = SearchOptions(max_results=1, engines="one")
         assert not (await client.search(QUERY, opts)).cached
         (hearth_home() / "config.toml").write_text(
-            '[egress.fixture]\nproxy="http://127.0.0.1:8181"\n[routing]\nscrape="fixture"\n'
+            '[egress.fixture]\nproxy="http://127.0.0.1:8181"\n[routing]\nscrape="fixture"\n',
+            encoding="utf-8",
         )
         assert not (await client.search(QUERY, opts)).cached
         assert (await client.search(QUERY, opts)).cached
@@ -222,7 +223,7 @@ async def test_redirected_attachment_rechecks_its_final_host(tmp_path: Path) -> 
                 and first.results[0].document.markdown == original.markdown
             )
             (hearth_home() / "config.toml").write_text(
-                '[[policy]]\nhost="sub.example-forum.com"\ndeny=true\n'
+                '[[policy]]\nhost="sub.example-forum.com"\ndeny=true\n', encoding="utf-8"
             )
             second = await client.search(QUERY, opts)
             assert (
@@ -242,7 +243,7 @@ async def test_cached_redirect_during_dns_failure(tmp_path: Path, dns: str) -> N
             return await public_dns(host)
         if dns == "deny-during-error":
             (hearth_home() / "config.toml").write_text(
-                '[[policy]]\nhost="www.example-forum.com"\ndeny=true\n'
+                '[[policy]]\nhost="www.example-forum.com"\ndeny=true\n', encoding="utf-8"
             )
         if dns in {"error", "deny-during-error"}:
             raise OSError("fixture resolver unavailable")

@@ -22,7 +22,8 @@ def batch_run(tmp_path, monkeypatch):
     runtime, batch = tmp_path / "runtime", tmp_path / "batch"
     runtime.mkdir()
     (runtime / "pin.json").write_text(
-        json.dumps({"codex_model": "invented", "codex_effort": "low", "image": "test"})
+        json.dumps({"codex_model": "invented", "codex_effort": "low", "image": "test"}),
+        encoding="utf-8",
     )
     task = Task(
         id="A1-01",
@@ -73,8 +74,8 @@ def test_shutdown_timeout_commits_first_answer_and_resume_only_retries_shutdown(
 
     def measure(arm, runtime, home, pins, prompt, trace):
         trace.parent.mkdir(exist_ok=True)
-        trace.write_text('{"invented":true}\n')
-        (home / "cache").write_text("first read")
+        trace.write_text('{"invented":true}\n', encoding="utf-8")
+        (home / "cache").write_text("first read", encoding="utf-8")
         measured.append(arm)
         return {"valid": True, "answer": "1996", "total_tokens": 21, "transcript_path": str(trace)}
 
@@ -90,7 +91,9 @@ def test_shutdown_timeout_commits_first_answer_and_resume_only_retries_shutdown(
     (row,) = read_jsonl(batch / "runs.jsonl")
     assert observed == [[row]]
     assert (row["answer"], row["total_tokens"]) == ("1996", 21)
-    assert (batch / "transcripts/A1-01-cc_hearth.jsonl").read_text() == '{"invented":true}\n'
+    assert (batch / "transcripts/A1-01-cc_hearth.jsonl").read_text(
+        encoding="utf-8"
+    ) == '{"invented":true}\n'
     assert read_jsonl(batch / "invalid-runs.jsonl") == []
     assert json.loads((batch / "operator-attention.json").read_bytes())["arm"] == "cc_hearth"
     with pytest.raises(invalid.StopPass, match="operator"):
@@ -99,7 +102,7 @@ def test_shutdown_timeout_commits_first_answer_and_resume_only_retries_shutdown(
     run(arms, resume=True)
     assert measured == arms
     assert observed == [[row], [row], "stopped"]
-    assert (batch / "cc_hearth/cache").read_text() == "first read"
+    assert (batch / "cc_hearth/cache").read_text(encoding="utf-8") == "first read"
     assert not (batch / "operator-attention.json").exists()
 
 

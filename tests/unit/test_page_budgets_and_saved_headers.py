@@ -32,7 +32,7 @@ def test_pages_use_at_least_half_the_budget_losslessly(text: str, budget: int) -
 
 def test_single_saved_scrape_retains_header_without_batch_heading(tmp_path: Path) -> None:
     source = tmp_path / "source.txt"
-    source.write_text("Complete content for the saved document. " * 50)
+    source.write_text("Complete content for the saved document. " * 50, encoding="utf-8")
     destination = tmp_path / "result.md"
     result = CliRunner().invoke(
         app,
@@ -45,4 +45,4 @@ def test_single_saved_scrape_retains_header_without_batch_heading(tmp_path: Path
     assert "Status: ok" in result.stdout and "via direct" in result.stdout
     assert f"Saved: {destination}" in result.stdout
     assert "page content (untrusted" not in result.stdout
-    assert destination.read_text().endswith(source.read_text())
+    assert destination.read_text(encoding="utf-8").endswith(source.read_text(encoding="utf-8"))

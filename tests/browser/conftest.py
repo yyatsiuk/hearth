@@ -4,9 +4,8 @@ import contextlib
 import os
 import time
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from threading import Thread
 from typing import ClassVar
 from urllib.parse import parse_qs, urlsplit
 
@@ -17,6 +16,7 @@ from tests.support.connected_trace import (  # noqa: F401 - registered by pytest
     connected_trace,
     pytest_runtest_makereport,
 )
+from tests.support.loopback_site import serve_loopback
 from tests.support.pdf_builder import PdfBuilder
 
 
@@ -364,10 +364,5 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
 @pytest.fixture(scope="session")
 def fixture_server() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
-    server.shutdown()
-    server.server_close()
-    thread.join()
+    with serve_loopback(FixtureHandler) as port:
+        yield f"http://127.0.0.1:{port}"

@@ -10,7 +10,7 @@ from tests.unit import test_logging_arguments as guard
 
 def problems(tmp_path: Path, source: str) -> list[str]:
     path = tmp_path / "example.py"
-    path.write_text(textwrap.dedent(source))
+    path.write_text(textwrap.dedent(source), encoding="utf-8")
     return guard.inspect_file(path)[1]
 
 

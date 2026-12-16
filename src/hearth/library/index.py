@@ -7,6 +7,7 @@ about new pages: every search first re-reads only files whose size or mtime chan
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import time
@@ -123,7 +124,7 @@ class LibraryIndex:
                 stamp = f"{info.st_size}:{info.st_mtime_ns}"
                 if known.get(name) == stamp:
                     continue
-                url, _, pieces = chunks(path.read_text(errors="replace"))
+                url, _, pieces = chunks(path.read_text(encoding="utf-8", errors="replace"))
                 mirror = str(path.parent)
                 db.execute("DELETE FROM chunks WHERE path = ?", (name,))
                 db.executemany(
@@ -142,7 +143,7 @@ class LibraryIndex:
             return SearchHits()
         self.refresh(directories)
         quoted = [f'"{word}"' for word in words]
-        pattern = f"%/docs/{site}/%" if site else None
+        pattern = f"%{os.sep}docs{os.sep}{site}{os.sep}%" if site else None
         matching = " FROM chunks WHERE chunks MATCH ? AND (? IS NULL OR path LIKE ?)"
         ranked = (
             "SELECT heading, path, url, first, last, "

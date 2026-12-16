@@ -31,12 +31,12 @@ BRIDGE_ERROR = json.dumps({"error": 501, "detail": STOCK})
 
 def _env(tmp_path: Path) -> dict[str, str]:
     env = tmp_path / "crawl4ai.env"
-    env.write_text("CRAWL4AI_API_TOKEN=x\n")
+    env.write_text("CRAWL4AI_API_TOKEN=x\n", encoding="utf-8")
     env.chmod(0o600)
     config = tmp_path / "config.yml"
-    config.write_text("x: 1\n")
+    config.write_text("x: 1\n", encoding="utf-8")
     dns = tmp_path / "sitecustomize.py"
-    dns.write_text("# fixture\n")
+    dns.write_text("# fixture\n", encoding="utf-8")
     argv = server_plan(LEASE, env, config, f"capbench-shell-{LEASE}", dns)
     found: dict[str, str] = {}
     for index, arg in enumerate(argv):
@@ -203,7 +203,8 @@ def test_patch_loads_from_the_server_folder(
     (tmp_path / "egress_broker.py").write_text(
         "class EgressBlocked(Exception):\n    pass\n"
         "def PinnedTarget(*parts):\n    return parts\n"
-        "def resolve_and_pin(url):\n    raise EgressBlocked()\n"
+        "def resolve_and_pin(url):\n    raise EgressBlocked()\n",
+        encoding="utf-8",
     )
     monkeypatch.delitem(sys.modules, "egress_broker", raising=False)
     monkeypatch.delenv("NO_PROXY", raising=False)

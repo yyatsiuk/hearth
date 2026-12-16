@@ -5,7 +5,6 @@ import os
 import secrets
 import shutil
 from collections.abc import Callable, Sequence
-from contextlib import suppress
 from pathlib import Path
 from typing import TextIO
 
@@ -13,6 +12,7 @@ from hearth.models import Document
 from hearth.output.paths import resolve_output
 from hearth.output.saved_body import html_at_pdf_address, writes_body
 from hearth.output.sections import section_document
+from hearth.system.directories import open_directory
 
 
 def write_confined(
@@ -56,31 +56,21 @@ def _confined(
         if target.is_relative_to(root.expanduser().resolve())
     )
     root.mkdir(parents=True, exist_ok=True)
-    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     temporary: str | None = None
-    try:
-        for part in target.relative_to(root).parts[:-1]:
-            # Opening with NOFOLLOW below validates existing directories.
-            with suppress(FileExistsError):
-                os.mkdir(part, dir_fd=directory)
-            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
-            os.close(directory)
-            directory = child
-        name = ".hearth-" + secrets.token_hex(12) if overwrite else target.name
-        descriptor = os.open(
-            name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory
-        )
-        if overwrite:
-            temporary = name
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
-            write(stream)
-        if temporary:
-            os.replace(temporary, target.name, src_dir_fd=directory, dst_dir_fd=directory)
-            temporary = None
-    finally:
-        if temporary:
-            os.unlink(temporary, dir_fd=directory)
-        os.close(directory)
+    with open_directory(root, *target.relative_to(root).parts[:-1], create=True) as directory:
+        try:
+            name = ".hearth-" + secrets.token_hex(12) if overwrite else target.name
+            descriptor = directory.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            if overwrite:
+                temporary = name
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+                write(stream)
+            if temporary:
+                directory.replace(temporary, target.name)
+                temporary = None
+        finally:
+            if temporary:
+                directory.unlink(temporary)
     return str(target)
 
 

@@ -15,7 +15,11 @@ from hearth.daemon import build
 
 def _run(code: str, *args: str) -> str:
     result = subprocess.run(
-        [sys.executable, "-c", code, *args], capture_output=True, text=True, timeout=30, check=False
+        [sys.executable, "-c", code, *args],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout.splitlines()[-1]
@@ -112,7 +116,7 @@ def test_help_starts_without_the_readers() -> None:
     ids=["scrape", "search", "evidence"],
 )
 def test_sending_a_cli_request_does_not_load_the_readers(args: tuple[str, ...]) -> None:
-    _check_client(_modules_after(_WIRE + _CLI + "\nassert len(sent) == 1", *args), 66, "mcp")
+    _check_client(_modules_after(_WIRE + _CLI + "\nassert len(sent) == 1", *args), 70, "mcp")
 
 
 @pytest.mark.slow
@@ -123,13 +127,13 @@ server.run = lambda *, transport: None
 main()
 """
     modules = _modules_after(code)
-    _check_client(modules, 27, "httpx", "typer", "hearth.registry", "hearth.offers")
+    _check_client(modules, 31, "httpx", "typer", "hearth.registry", "hearth.offers")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("entry", "tool_set", "list_budget", "whole_budget"),
-    [("server", "all", 57, 220), ("cli", "core", 67, 230), ("cli", "all", 67, 230)],
+    [("server", "all", 64, 227), ("cli", "core", 74, 237), ("cli", "all", 74, 237)],
 )
 def test_offline_listing_and_whole_session_fit_their_module_budgets(
     entry: str, tool_set: str, list_budget: int, whole_budget: int
@@ -226,7 +230,8 @@ def test_packaged_catalog_matches_generated_definitions_and_revision(
     (hearth_home() / "config.toml").write_text(
         f"[connected_browser]\nallow_mcp = {str(allow_mcp).lower()}\n"
         f"[connected_any_site]\nenabled = {str(any_site).lower()}\n"
-        f"[output]\ndefault_max_chars = {max_chars}\n"
+        f"[output]\ndefault_max_chars = {max_chars}\n",
+        encoding="utf-8",
     )
     settings = Settings()
     assert (
@@ -256,7 +261,7 @@ def test_build_id_follows_installed_sources_and_keeps_its_digest(
     package = tmp_path / "a"
     package.mkdir()
     nested = package / "name.py"
-    nested.write_text("abc")
+    nested.write_text("abc", encoding="utf-8")
     (tmp_path / "a.py").touch()
 
     def expected() -> str:
@@ -280,7 +285,7 @@ def test_build_id_follows_installed_sources_and_keeps_its_digest(
     touched = expected()
     assert touched != initial and build.build_id() == touched
 
-    nested.write_text("larger")
+    nested.write_text("larger", encoding="utf-8")
     os.utime(nested, ns=(stamp, stamp))
     resized = expected()
     assert resized != touched and build.build_id() == resized

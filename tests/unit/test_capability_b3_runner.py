@@ -29,6 +29,8 @@ from evals.capability.mcp_bridge import Endpoint, StdioSpec
 from evals.capability.playwright_arm import profile_directory
 from evals.capability.tasks import read_jsonl, write_jsonl
 
+from tests.support.platform import posix_modes
+
 # The three Claude arms every first-pass task runs, before any arm with a narrower scope.
 CLAUDE_CORE = ("cc_default", "cc_hearth3", "cc_hearth_added")
 
@@ -52,21 +54,21 @@ def isolated_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CAPBENCH_CHROME_HOME", raising=False)
     monkeypatch.setattr(b3_locks, "PAUSE", 0)
     key = tmp_path / "tavily.key"
-    key.write_text("tvly-fixture-not-a-key\n")
+    key.write_text("tvly-fixture-not-a-key\n", encoding="utf-8")
     monkeypatch.setenv("CAPBENCH_TAVILY_KEY_FILE", str(key))
 
 
 def test_restore_removes_a_cache_written_between_hearth_runs(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    (home / "config.toml").write_text("clean")
+    (home / "config.toml").write_text("clean", encoding="utf-8")
     snap = tmp_path / "snap"
     snapshot_clean(home, snap)
-    (home / "cache.db").write_text("run-1")
+    (home / "cache.db").write_text("run-1", encoding="utf-8")
     restore_clean(home, snap, lambda path: None)
     assert not (home / "cache.db").exists()
-    assert (home / "config.toml").read_text() == "clean"
-    (home / "cache.db").write_text("run-2")
+    assert (home / "config.toml").read_text(encoding="utf-8") == "clean"
+    (home / "cache.db").write_text("run-2", encoding="utf-8")
     restore_clean(home, snap, lambda path: None)
     assert not (home / "cache.db").exists()
 
@@ -123,10 +125,10 @@ def test_dry_run_prints_every_arm_and_masks_the_secret() -> None:
 def test_hearth_service_restores_the_home_and_starts_the_relay(tmp_path: Path, arm: str) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    (home / "config.toml").write_text("clean")
+    (home / "config.toml").write_text("clean", encoding="utf-8")
     snap = tmp_path / "snap"
     snapshot_clean(home, snap)
-    (home / "cache.db").write_text("stale")
+    (home / "cache.db").write_text("stale", encoding="utf-8")
     stopped: list[Path] = []
     calls: list[tuple[str, ...]] = []
 
@@ -153,10 +155,10 @@ def test_public_hearth_service_restores_the_home_with_the_connected_browser_off(
 ) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    (home / "config.toml").write_text("clean")
+    (home / "config.toml").write_text("clean", encoding="utf-8")
     snap = tmp_path / "snap"
     snapshot_clean(home, snap)
-    (home / "cache.db").write_text("stale")
+    (home / "cache.db").write_text("stale", encoding="utf-8")
     stopped: list[Path] = []
 
     def public_bridge(spec: StdioSpec) -> AbstractContextManager[Endpoint]:
@@ -177,7 +179,7 @@ def test_public_hearth_service_restores_the_home_with_the_connected_browser_off(
 
 def test_probe_sends_container_browsers_through_the_egress_proxy(tmp_path: Path) -> None:
     env = tmp_path / "crawl4ai.env"
-    env.write_text("CRAWL4AI_API_TOKEN=not-in-argv\n")
+    env.write_text("CRAWL4AI_API_TOKEN=not-in-argv\n", encoding="utf-8")
     commands = probe_commands("sha256:" + "ab" * 32, "capbench-shell-" + "cd" * 16, str(env))
     assert commands["cc_hearth_added"] == commands["cc_hearth3"]
     assert commands["cc_hearth_installed"] == commands["cc_hearth_public"]
@@ -204,7 +206,8 @@ def test_grok_run_stops_after_the_tool_cap(tmp_path: Path) -> None:
         "import json, time\n"
         "for i in range(40):\n"
         "    print(json.dumps({'type': 'tool_call', 'subtype': 'completed', 'n': i}), flush=True)\n"
-        "time.sleep(30)\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
     )
     cwd = tmp_path / "work"
     cwd.mkdir()
@@ -226,7 +229,7 @@ def _bridge(_spec: object) -> Iterator[Endpoint]:
 def test_invalid_run_is_journaled_and_a_third_failure_is_exhausted(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    (home / "config.toml").write_text("clean")
+    (home / "config.toml").write_text("clean", encoding="utf-8")
     snap = tmp_path / "snap"
     snapshot_clean(home, snap)
     batch = tmp_path / "batch"
@@ -241,13 +244,15 @@ def test_invalid_run_is_journaled_and_a_third_failure_is_exhausted(tmp_path: Pat
     run_task(
         job, arms=core, run=lambda *_a: "", measure_fn=fail, stop=lambda _p: None, bridge=_bridge
     )
-    journal = (batch / "invalid-runs.jsonl").read_text()
+    journal = (batch / "invalid-runs.jsonl").read_text(encoding="utf-8")
     assert journal.count("inventory") == 6
     assert not (batch / "runs.jsonl").exists()
     run_task(
         job, arms=core, run=lambda *_a: "", measure_fn=fail, stop=lambda _p: None, bridge=_bridge
     )
-    saved = [json.loads(line) for line in (batch / "runs.jsonl").read_text().splitlines()]
+    saved = [
+        json.loads(line) for line in (batch / "runs.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
     assert {row["arm"] for row in saved} == {"cc_default", "cc_hearth3", "cc_hearth_added"}
     assert all(row["failure_cause"] == "invalid_exhausted" for row in saved)
 
@@ -264,7 +269,8 @@ def test_profile_directory_is_the_cache_key_not_the_display_name(tmp_path: Path)
                     }
                 }
             }
-        )
+        ),
+        encoding="utf-8",
     )
     assert profile_directory(state) == "Profile 1"
     with pytest.raises(ValueError, match="capbench-gold"):
@@ -275,8 +281,8 @@ def test_profile_directory_is_the_cache_key_not_the_display_name(tmp_path: Path)
 def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     batch = tmp_path / "batch"
     (tmp_path / "snapshot").mkdir()
-    (tmp_path / "snapshot/config.toml").write_text(SEARCH_CONFIG)
-    (tmp_path / "tasks").write_text('{"id":"R1-01","row":"R1","question":"q"}\n')
+    (tmp_path / "snapshot/config.toml").write_text(SEARCH_CONFIG, encoding="utf-8")
+    (tmp_path / "tasks").write_text('{"id":"R1-01","row":"R1","question":"q"}\n', encoding="utf-8")
     pin = {
         "codex_model": PINS.model,
         "codex_effort": PINS.effort,
@@ -284,9 +290,9 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "wigolo_image": PINS.wigolo_image,
         "playwright_image": PINS.playwright_image,
     }
-    (tmp_path / "pin.json").write_text(json.dumps(pin))
+    (tmp_path / "pin.json").write_text(json.dumps(pin), encoding="utf-8")
     rivals = {"tavily_image": PINS.tavily_image, "pagesift_image": PINS.pagesift_image}
-    (tmp_path / "pin-rivals.json").write_text(json.dumps(rivals))
+    (tmp_path / "pin-rivals.json").write_text(json.dumps(rivals), encoding="utf-8")
     argv = ["runner", "--runtime", str(tmp_path)]
     for key in ("home", "tasks", "batch", "snapshot"):
         argv.extend([f"--{key}", str(tmp_path / key)])
@@ -305,10 +311,10 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         argv = command(arm, runtime, home, pins, "q", tmp_path)
         assert pins.network == PINS.network
         if "hearth" in arm:
-            config = tomllib.loads((home / "config.toml").read_text())
+            config = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
             assert config["search"]["searxng_url"] == "http://127.0.0.1:49123"
             assert config["search"]["min_interval_s"] == 21
-            assert (tmp_path / "snapshot/config.toml").read_text() == SEARCH_CONFIG
+            assert (tmp_path / "snapshot/config.toml").read_text(encoding="utf-8") == SEARCH_CONFIG
         if arm in {"cc_wigolo", "cc_playwright", "cc_tavily", "cc_pagesift"}:
             assert getattr(PINS, arm[3:] + "_image") in argv
         return {"valid": True}
@@ -362,7 +368,9 @@ def test_failed_preflight_names_only_missing_grok_runs(
     bench: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     bench.mkdir()
-    (bench / "runs.jsonl").write_text('{"id":"R1-01","arm":"gk_default","pass":1,"valid":true}\n')
+    (bench / "runs.jsonl").write_text(
+        '{"id":"R1-01","arm":"gk_default","pass":1,"valid":true}\n', encoding="utf-8"
+    )
     monkeypatch.setattr(b3_canary, "check", lambda *_: {"clean": False, "counts": [None] * 3})
     sys.argv.extend(["--arms", "gk_default", "gk_hearth"])
     with pytest.raises(SystemExit) as caught:
@@ -480,7 +488,7 @@ def test_clean_pass_uses_lease_and_checks_grok_before_and_after(
 def _job(tmp_path: Path, task: BenchTask) -> Job:
     home = tmp_path / "home"
     home.mkdir()
-    (home / "config.toml").write_text("clean")
+    (home / "config.toml").write_text("clean", encoding="utf-8")
     snap = tmp_path / "snap"
     snapshot_clean(home, snap)
     batch = tmp_path / "batch"
@@ -564,7 +572,8 @@ def test_weekly_limit_pauses_only_claude_and_reports_all_skipped_tasks(
         "".join(
             json.dumps({"id": task, "row": "R8", "question": ""}) + "\n"
             for task in ("R8-01", "R8-02")
-        )
+        ),
+        encoding="utf-8",
     )
     sys.argv.extend(["--arms", "cc_default", "cc_hearth3", "cx_default"])
 
@@ -629,7 +638,7 @@ def test_resume_refuses_to_count_an_old_unclassified_score_as_done(
         "failure_cause": "arm",
     }
     saved = bench / "runs.jsonl"
-    saved.write_text(json.dumps(bad))
+    saved.write_text(json.dumps(bad), encoding="utf-8")
     with pytest.raises(SystemExit) as caught:
         b3_runner.main()
     assert caught.value.code != 0
@@ -660,6 +669,7 @@ def test_requeue_only_quarantines_rejected_runs_and_keeps_prior_rows(
         ]
 
 
+@posix_modes
 def test_review_transcripts_survive_retries_separately_from_scores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -731,7 +741,7 @@ def test_repeat_cannot_overwrite_first_pass_evidence(tmp_path: Path) -> None:
     ) -> dict[str, object]:
         path = paths.scored
         path.parent.mkdir(exist_ok=True)
-        path.write_text(str(number))
+        path.write_text(str(number), encoding="utf-8")
         return {"valid": True, "transcript_path": str(path)}
 
     for number in (1, 2):
@@ -742,4 +752,4 @@ def test_repeat_cannot_overwrite_first_pass_evidence(tmp_path: Path) -> None:
             run=lambda *_: "",
         )
     runs = read_jsonl(job.batch / "runs.jsonl")
-    assert [Path(row["transcript_path"]).read_text() for row in runs] == ["1", "2"]
+    assert [Path(row["transcript_path"]).read_text(encoding="utf-8") for row in runs] == ["1", "2"]

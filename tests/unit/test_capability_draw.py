@@ -69,7 +69,10 @@ def test_quota_sizes_and_privacy(tmp_path: Path) -> None:
     assert sum(map(len, sample.PILOT.values())) == 12
     assert sample.FULL["B2"].count("arxiv") == 2 and sample.FULL["B4"].count("rfc") == 4
     fixture = tmp_path / "questions.jsonl"
-    fixture.write_text('{"question":"Read https://invented.example/paper and report the figure"}\n')
+    fixture.write_text(
+        '{"question":"Read https://invented.example/paper and report the figure"}\n',
+        encoding="utf-8",
+    )
     block = exclusions([fixture])
     rules = Rules(("example-forum.com",), block)
     for url in ("https://invented.example/paper#x", "https://auth.example-forum.com/path"):
@@ -81,10 +84,14 @@ def test_quota_sizes_and_privacy(tmp_path: Path) -> None:
 def test_structured_overlap_preserves_legal_url_punctuation(tmp_path: Path) -> None:
     url = "https://draw.example/wiki/Node_(language)"
     source = tmp_path / "sources.json"
-    source.write_text(json.dumps({"node": {"url": url}, "tail": {"url": url + "."}}))
+    source.write_text(
+        json.dumps({"node": {"url": url}, "tail": {"url": url + "."}}), encoding="utf-8"
+    )
     assert exclusions([source]) == frozenset({key(url), key(url + ".")})
     questions = tmp_path / "questions.jsonl"
-    questions.write_text(json.dumps({"question": f"See [the page]({url}). What year?"}))
+    questions.write_text(
+        json.dumps({"question": f"See [the page]({url}). What year?"}), encoding="utf-8"
+    )
     assert key(url) in exclusions([questions])
 
 
@@ -264,7 +271,8 @@ def test_manual_refresh_consumes_a_new_observation(tmp_path: Path) -> None:
                 "text": "Subscribe",
                 "captured_at": datetime.now(UTC).isoformat(),
             }
-        )
+        ),
+        encoding="utf-8",
     )
     assert capture_manual.observe(tmp_path, url, True)["manual_outcome"] == "walled"
     with pytest.raises(PoolError, match="observation"):
@@ -312,7 +320,8 @@ def test_machine_and_per_host_concurrency_and_deny(
     file.write_text(
         "[policy_defaults]\ndefault_max_concurrency=2\ndefault_min_interval_s=3.0\n"
         '[[policy]]\nhost="draw.example"\nmax_concurrency=1\n'
-        'deny_subdomains=["account"]\nmin_interval_s=4.0\n'
+        'deny_subdomains=["account"]\nmin_interval_s=4.0\n',
+        encoding="utf-8",
     )
     monkeypatch.setenv("HEARTH_POLICY_FILE", str(file))
     rules = Rules.read(frozenset())

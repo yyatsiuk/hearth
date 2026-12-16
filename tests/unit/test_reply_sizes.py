@@ -1,5 +1,6 @@
 """Inline replies stay small and say what they are."""
 
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,10 @@ from hearth.mcp import server as mcp_server
 from hearth.models import CrawlPage, CrawlResult, DocStats, SearchResponse, SearchResult
 from hearth.output.render import render_crawl, render_document, render_search
 from tests.support.fake_engine import page
+from tests.support.platform import ABSOLUTE_CWD
 from tests.support.reply_service import installed_replies
+
+OUT_DIR = Path(ABSOLUTE_CWD, "out")
 
 
 def _crawl(count: int) -> CrawlResult:
@@ -24,7 +28,7 @@ def _crawl(count: int) -> CrawlResult:
         for i in range(1, count + 1)
     )
     return CrawlResult(
-        job_id="j1", done=True, root="https://docs.example.org/", out_dir="/tmp/out", pages=pages
+        job_id="j1", done=True, root="https://docs.example.org/", out_dir=str(OUT_DIR), pages=pages
     )
 
 
@@ -36,7 +40,7 @@ def test_a_long_crawl_index_is_summarised_inline_and_points_to_the_file() -> Non
     assert "83 ok, 1 not_found" in short
     # The page that failed is listed even though it sits past the first 30.
     assert "https://docs.example.org/p70 " in short
-    assert "54 more pages are listed in /tmp/out/index.md" in short
+    assert f"54 more pages are listed in {OUT_DIR / 'index.md'}" in short
     assert render_crawl(_crawl(5), inline=30).count("https://docs.example.org/p") == 5
 
 
@@ -72,7 +76,7 @@ async def test_mcp_search_passes_the_per_page_cap(monkeypatch: pytest.MonkeyPatc
         return _response()
 
     installed_replies(monkeypatch, search=search)
-    monkeypatch.chdir(Path("/tmp"))
+    monkeypatch.chdir(Path(tempfile.gettempdir()))
     result = await mcp_server.server.call_tool(
         "search", {"query": "q", "scrape_top": 1, "max_chars_each": 1000}
     )

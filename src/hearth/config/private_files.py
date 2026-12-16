@@ -4,13 +4,22 @@ Folders are made 0700 and files 0600 by explicit mode, not by a process umask, s
 user names (`save_to`, a crawl output folder) keeps the modes the user's own umask gives it.
 Existing directories keep their modes. The creation helpers leave existing files alone;
 the file opener also secures existing logs and saved artifacts when they are reopened.
+On Windows the folder's access list does this work (hearth.system.files).
 """
 
 import os
 import stat
 from pathlib import Path
 
-__all__ = ["private_directory", "private_file_opener", "write_private_bytes", "write_private_text"]
+from hearth.system.files import make_private, open_nofollow, private_mode
+
+__all__ = [
+    "private_directory",
+    "private_file_opener",
+    "secure_artifact",
+    "write_private_bytes",
+    "write_private_text",
+]
 
 
 def private_directory(path: Path) -> Path:
@@ -24,20 +33,24 @@ def private_directory(path: Path) -> Path:
         current = current.parent
     for folder in reversed(missing):
         try:
-            folder.mkdir(mode=0o700)
+            folder.mkdir(mode=private_mode(folder))
         except FileExistsError:  # another thread or process made it first
             continue
         folder.chmod(0o700)  # a restrictive umask can only narrow the mode; this pins it
     return path
 
 
-def private_file_opener(path: str, flags: int, *, dir_fd: int | None = None) -> int:
+def private_file_opener(path: str, flags: int) -> int:
     """Open a regular artifact privately, tightening older copies before writing to them."""
-    descriptor = os.open(path, flags | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    return secure_artifact(open_nofollow(path, flags))
+
+
+def secure_artifact(descriptor: int) -> int:
+    """Refuse anything but a regular file and make it private; closes what it refuses."""
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise OSError("Expected a regular file")
-        os.fchmod(descriptor, 0o600)
+        make_private(descriptor)
     except OSError:
         os.close(descriptor)
         raise
@@ -47,7 +60,7 @@ def private_file_opener(path: str, flags: int, *, dir_fd: int | None = None) -> 
 def write_private_bytes(path: Path, data: bytes) -> None:
     """Write a file that is 0600 when this call creates it; an existing file keeps its mode."""
     private_directory(path.parent)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    descriptor = open_nofollow(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     with os.fdopen(descriptor, "wb") as stream:
         stream.write(data)
 

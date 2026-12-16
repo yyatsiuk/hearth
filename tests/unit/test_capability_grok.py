@@ -6,6 +6,8 @@ from evals.capability import grok
 from evals.capability.invalid import InvalidRun
 from evals.capability.runtime import no_tools
 
+from tests.support.platform import posix_shell
+
 
 def stream(*events: dict[str, object]) -> str:
     return "\n".join(json.dumps(e) for e in events) + "\n"
@@ -61,6 +63,7 @@ def test_a_reply_counts_only_from_the_pinned_model_with_no_tool_call(
     assert caught.value.step == step and caught.value.cause == cause
 
 
+@posix_shell
 def test_no_tools_runs_grok_in_ask_mode_in_an_empty_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -73,17 +76,19 @@ def test_no_tools_runs_grok_in_ask_mode_in_an_empty_workspace(
         f"json.dump({{'argv': sys.argv[1:], 'prompt': prompt, 'cwd': os.listdir('.'),"
         f" 'home': os.environ['HOME']}}, open({str(seen)!r}, 'w'))\n"
         f"print({json.dumps(json.dumps(INIT))})\n"
-        f"print({json.dumps(json.dumps(DONE))})\n"
+        f"print({json.dumps(json.dumps(DONE))})\n",
+        encoding="utf-8",
     )
     fake.chmod(0o755)
     monkeypatch.setattr(grok, "GROK", fake)
     assert no_tools("grok", "Which tree?", tmp_path) == '{"gold": "birch"}'
-    call = json.loads(seen.read_text())
+    call = json.loads(seen.read_text(encoding="utf-8"))
     assert call["argv"][:5] == ["agent", "--print", "--output-format", "stream-json", "--mode"]
     assert call["argv"][5] == "ask" and call["argv"][-2:] == ["--model", grok.MODEL]
     assert call["prompt"] == grok.PREFIX + "Which tree?" and call["cwd"] == []
     assert call["home"] != str(Path.home()) and call["home"].endswith("/home")
     usage = [
-        json.loads(line) for line in (tmp_path / "no-tool-usage.jsonl").read_text().splitlines()
+        json.loads(line)
+        for line in (tmp_path / "no-tool-usage.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     assert usage[-1]["vendor"] == "grok" and usage[-1]["disposition"] == "accepted"

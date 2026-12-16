@@ -36,7 +36,10 @@ async def test_stack_key_is_removed_from_capture_urls(tmp_path: Path) -> None:
     assert "synthetic-key" not in resource.url and "synthetic-key" not in resource.final_url
     capture = AdapterCapture("stackexchange", "https://stackoverflow.com/questions/1", (resource,))
     capture.save(tmp_path / "capture")
-    assert all("synthetic-key" not in file.read_text() for file in (tmp_path / "capture").iterdir())
+    assert all(
+        "synthetic-key" not in file.read_text(encoding="utf-8")
+        for file in (tmp_path / "capture").iterdir()
+    )
 
 
 async def test_github_uses_only_named_token_and_does_not_save_request_headers(

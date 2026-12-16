@@ -1,5 +1,6 @@
 """Count the visible text of a Markdown passage the way the reader counts page text."""
 
+import re
 from collections.abc import Iterator
 
 from lxml import html
@@ -10,6 +11,9 @@ from hearth.engine.content import HIDDEN_STYLE, content_units
 
 _MARKDOWN = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 # An inline edit (ins/del) keeps a word together. Table cells and line breaks divide words.
+# Python splits words on these controls, but an HTML parser may drop them, as lxml's does on
+# Windows. Replacing them first gives the same count on every system.
+_SPLITTING_CONTROLS = re.compile("[\x0b\x0c\x1c-\x1f]")
 _BOUNDARIES = (block_tags - {"ins", "del"}) | {"br", "article", "section", "main"}
 
 
@@ -33,7 +37,7 @@ def _visible(node: html.HtmlElement) -> Iterator[str]:
 
 def visible_text(markdown: str) -> str:
     """Discard markup and link destinations, preserving labels, code and cell boundaries."""
-    rendered = _MARKDOWN.render(markdown)
+    rendered = _MARKDOWN.render(_SPLITTING_CONTROLS.sub(" ", markdown))
     root = html.document_fromstring(f"<html><body>{rendered}</body></html>")
     return "".join(_visible(root))
 

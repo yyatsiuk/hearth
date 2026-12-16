@@ -1,7 +1,11 @@
 """Render address tokens in diagnostics as origins and abbreviate the owner's home."""
 
 import re
+import sys
+from functools import lru_cache
 from urllib.parse import unquote
+
+from hearth.system.files import short_path
 
 _ADDRESS = re.compile(
     r"(?:(?<![\w.+-])(?P<scheme>[a-z][a-z0-9+.-]*)(?::|%3a)|(?<![\w/%\\.-]))"
@@ -9,6 +13,9 @@ _ADDRESS = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 _AUTHORITY = re.compile(r"(?:[\w.-]+|\[[a-f\d:.]+\])(?::\d{1,5})?", re.ASCII | re.I)
+_SLASHES = r"[\\/]+"
+# Keep sibling folder names intact, including suffixes such as "-copy" and ".backup".
+_NAME_ENDS = r"(?![\w-]|\.\w)"
 
 
 def _origin(match: re.Match[str], rest: str) -> str:
@@ -40,7 +47,23 @@ def address_argument(value: str) -> str:
 
 
 def abbreviate_home(text: str, home: str) -> str:
+    if sys.platform == "win32":
+        return _windows_home(home).sub("~", text)
     if home not in text:
         return text
-    # Keep sibling folder names intact, including suffixes such as "-copy" and ".backup".
-    return re.sub(re.escape(home) + r"(?![\w-]|\.\w)", "~", text)
+    return re.sub(re.escape(home) + _NAME_ENDS, "~", text)
+
+
+@lru_cache(maxsize=4)
+def _windows_home(home: str) -> re.Pattern[str]:
+    """The home folder in every spelling that reaches a log on Windows.
+
+    A path there ignores letter case and takes either slash, `repr` and JSON double its
+    backslashes, and programs also name a folder by its short form (`C:\\Users\\RUNNER~1`).
+    """
+    names = re.split(_SLASHES, home)
+    short = re.split(_SLASHES, short_path("\\".join(names)))
+    if len(short) != len(names):
+        short = names
+    folders = (f"(?:{re.escape(a)}|{re.escape(b)})" for a, b in zip(names, short, strict=True))
+    return re.compile(_SLASHES.join(folders) + _NAME_ENDS, re.IGNORECASE)

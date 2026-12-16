@@ -12,7 +12,7 @@ from hearth.models import ScrapeOptions
 
 
 def test_real_recorded_fixture_decodes_without_losing_hidden_content() -> None:
-    raw = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())
+    raw = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text(encoding="utf-8"))
     snapshot = decode_snapshot(raw, url="https://fixture.invalid/article")
     doc = from_snapshot(snapshot, ScrapeOptions())
     assert "| alpha | 42 |" in doc.markdown

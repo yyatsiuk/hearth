@@ -36,6 +36,7 @@ from hearth.models import BlockInfo, Document, Status
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import current_budget, network_slot, request_deadline
 from hearth.reading.request_feedback import RequestFeedback
+from hearth.system.spawn import python_executable
 from hearth.worker_process import worker_output
 
 log = logging.getLogger(__name__)
@@ -141,6 +142,7 @@ def _params(timeout: float) -> dict[str, Any]:
     params: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
+        "color": "never",  # its errors go into a reply, not to a terminal
         "skip_download": True,
         "noplaylist": True,
         "socket_timeout": max(1.0, timeout),
@@ -282,7 +284,7 @@ def document(url: str, meta: VideoMeta, cues: tuple[Cue, ...], track: Track | No
 
 async def _extract_document(url: str, socket_timeout: float) -> Document:
     status, output = await worker_output(
-        sys.executable,
+        python_executable(),
         "-P",
         "-m",
         "hearth.engine.video.reader",
@@ -334,11 +336,12 @@ async def read(url: str, gate: Gatekeeper, deadline: float) -> Document:
 
 
 if __name__ == "__main__":
-    url, timeout = json.load(sys.stdin)
+    # Bytes, not text: through a pipe Windows would use the ANSI code page both ways.
+    url, timeout = json.loads(sys.stdin.buffer.read())
     try:
         result = document(url, *extract(url, timeout))
     except TimeoutError:
         sys.exit(_WORKER_TIMED_OUT)
     except Exception as exc:  # yt-dlp's own error types all become documents
         result = failure(url, str(exc))
-    sys.stdout.write(result.model_dump_json())
+    sys.stdout.buffer.write(result.model_dump_json().encode())

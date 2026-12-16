@@ -1,4 +1,4 @@
-"""Private Unix-socket daemon entry point."""
+"""Entry point of the private local daemon."""
 
 import argparse
 import asyncio
@@ -7,23 +7,29 @@ import logging
 import os
 import sys
 import tempfile
-from collections.abc import Sequence
-from contextlib import ExitStack
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import AsyncExitStack, ExitStack, contextmanager, suppress
 from pathlib import Path
 
 import psutil
 import uvicorn
 
 from hearth.config import Settings
-from hearth.config.daemon_paths import paths
+from hearth.config.daemon_paths import paths, uses_loopback
 from hearth.config.private_files import private_directory
-from hearth.daemon import shutdown_receipt, sockets
+from hearth.daemon import loopback, shutdown_receipt, sockets
 from hearth.daemon.app import create_app
 from hearth.daemon.browser_shutdown import BrowserShutdown
 from hearth.daemon.legacy_notice import LocalHTTP
 from hearth.daemon.lifecycle import _startup_lock
 from hearth.daemon.logging import configure_logging
+from hearth.daemon.orphan_start import Pending
 from hearth.daemon.sockets import Binding, bind_listener, inherited_listener
+from hearth.daemon.token_guard import TokenGuard
+from hearth.system.files import TEMP_VARIABLES, USER_TEMP
+
+_CLAIM_S = 5
 
 
 def prepare_home(home: Path) -> None:
@@ -33,6 +39,12 @@ def prepare_home(home: Path) -> None:
 
 async def serve(*, process_lifetime: bool = False) -> None:
     with ExitStack() as files:
+        if uses_loopback():
+            owner, own = await _own_loopback(files)
+            if process_lifetime:
+                os.dup(owner)
+            await _serve_listener(own)
+            return
         binding = inherited_listener()
         if binding is not None:
             inherited = os.environ.pop("HEARTH_OWNER_FDS", None)
@@ -62,17 +74,41 @@ async def serve(*, process_lifetime: bool = False) -> None:
         await _serve_listener(binding)
 
 
+async def _own_loopback(files: ExitStack) -> tuple[int, Binding]:
+    start = os.environ.pop(loopback.START_ID, None)
+    async with AsyncExitStack() as starting:
+        if start is None:
+            await starting.enter_async_context(_startup_lock())
+        # else the launcher holds the startup lock until this daemon answers.
+        deadline = time.monotonic() + _CLAIM_S
+        while True:
+            try:
+                owner = files.enter_context(sockets.claim_home())
+                break
+            except sockets.HomeOccupied:
+                # A client that asks whether a daemon runs holds the lock for that moment.
+                if time.monotonic() >= deadline:
+                    raise
+                await asyncio.sleep(0.02)
+        return owner, sockets.bind_loopback(start or Pending().start)
+
+
 async def _watch_listener(binding: Binding, server: uvicorn.Server) -> None:
     path = paths().socket
     while not server.should_exit:
         try:
-            lost = not await asyncio.to_thread(sockets.still_serving, path, binding.identity)
+            # On Windows asyncio closes the listening socket after one failed accept.
+            lost = binding.listener.fileno() == -1 or not await asyncio.to_thread(
+                sockets.still_serving, path, binding.identity
+            )
         except (OSError, psutil.Error) as exc:
             logging.getLogger(__name__).debug("Listener ownership unknown: %s", type(exc).__name__)
             lost = False
         if lost:
             logging.getLogger(__name__).warning({"operation": "shutdown", "reason": "socket lost"})
             server.should_exit = True
+            if binding.endpoint is not None:
+                await asyncio.to_thread(loopback.close, path, binding.endpoint)
             return
         await asyncio.sleep(0.5)
 
@@ -85,6 +121,8 @@ async def _serve_listener(binding: Binding) -> None:
     def shutdown() -> None:
         if server:
             server.should_exit = True
+        if binding.endpoint is not None:
+            loopback.close(layout.socket, binding.endpoint)
 
     browsers = BrowserShutdown(layout.chrome_profiles, settings.browser.chrome_app)
     with shutdown_receipt.publish(layout.lock.with_suffix(".shutdown"), binding.identity):
@@ -92,7 +130,11 @@ async def _serve_listener(binding: Binding) -> None:
             app = create_app(settings, shutdown)
             browsers.watch(app)
             config = uvicorn.Config(
-                app, http=LocalHTTP, log_config=None, access_log=False, timeout_graceful_shutdown=10
+                TokenGuard(app, binding.endpoint.token) if binding.endpoint else app,
+                http=LocalHTTP,
+                log_config=None,
+                access_log=False,
+                timeout_graceful_shutdown=10,
             )
             server = uvicorn.Server(config)
             watcher = asyncio.create_task(_watch_listener(binding, server))
@@ -105,8 +147,32 @@ async def _serve_listener(binding: Binding) -> None:
             binding.listener.close()
             # The browser may outlive the driver. Verify its exit before acknowledging stop.
             await asyncio.to_thread(browsers.finish)
-            async with _startup_lock():
+            if binding.endpoint is not None:
+                # The home's lock keeps every successor out until this process is gone, and
+                # a launcher that waits for this start holds the startup lock.
                 sockets.release_listener(binding.identity)
+            else:
+                async with _startup_lock():
+                    sockets.release_listener(binding.identity)
+
+
+@contextmanager
+def _temporary_folder(root: Path) -> Iterator[Path]:
+    """Playwright chooses its own --user-data-dir beneath the driver's temporary folder."""
+    record = json.dumps({"pid": os.getpid()})
+    owner: Path | None = None
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="hearthd-", dir=root, ignore_cleanup_errors=sys.platform == "win32"
+        ) as directory:
+            owner = Path(directory) / "hearth-owner.json"
+            owner.write_text(record, encoding="utf-8")
+            yield owner.parent
+    finally:
+        if sys.platform == "win32" and owner is not None and owner.parent.is_dir():
+            # Windows kept what was still open. The next start finds the folder by this file.
+            with suppress(OSError):
+                owner.write_text(record, encoding="utf-8")
 
 
 def main(argv: Sequence[str] = ()) -> None:
@@ -126,10 +192,10 @@ def main(argv: Sequence[str] = ()) -> None:
     try:
         prepare_home(paths().home)
         root = private_directory(paths().chrome_profiles.resolve())
-        # Playwright chooses its own --user-data-dir beneath the driver's TMPDIR.
-        with tempfile.TemporaryDirectory(prefix="hearthd-", dir=root) as directory:
-            (Path(directory) / "hearth-owner.json").write_text(json.dumps({"pid": os.getpid()}))
-            os.environ["TMPDIR"] = directory
+        with _temporary_folder(root) as directory:
+            os.environ[USER_TEMP] = next(filter(None, map(os.environ.get, TEMP_VARIABLES)), "")
+            for name in TEMP_VARIABLES:
+                os.environ[name] = str(directory)
             asyncio.run(serve(process_lifetime=True))
     except (RuntimeError, OSError, ValueError) as exc:
         logging.getLogger(__name__).error(

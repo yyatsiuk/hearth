@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from tests.support.cli_help import help_text
 from tests.support.reply_service import installed_replies
 from typer.testing import CliRunner
 
@@ -124,11 +125,10 @@ async def test_existing_session_keeps_using_its_old_tool(installed: None) -> Non
 
 
 def test_old_travel_cli_keeps_its_own_arguments() -> None:
-    result = CliRunner().invoke(app, ["availability", "--help"])
-    assert result.exit_code == 0
-    assert "--start" in result.stdout
-    assert "--pickup-hour" in result.stdout
-    assert "--vin" not in result.stdout
+    text = help_text(app, "availability")
+    assert "--start" in text
+    assert "--pickup-hour" in text
+    assert "--vin" not in text
 
 
 async def test_car_tool_table_documents_actual_default_limits(
@@ -148,7 +148,7 @@ async def test_car_tool_table_documents_actual_default_limits(
     await server.call_tool("offers", {"kind": "facts", "vin": _QUERY.vin})
     assert limits == {"listings": 10, "facts": 5}
     design = Path(__file__).parents[4] / "docs" / "DESIGN.md"
-    content = await asyncio.to_thread(design.read_text)
+    content = await asyncio.to_thread(design.read_text, encoding="utf-8")
     entry = next(line for line in content.splitlines() if line.startswith("| `offers` |"))
     assert re.search(
         rf"`limit` \({limits['listings']} for listings, {limits['facts']} otherwise\)", entry

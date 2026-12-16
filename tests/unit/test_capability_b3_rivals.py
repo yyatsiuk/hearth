@@ -24,6 +24,8 @@ from evals.capability.runtime import load_pins
 from evals.capability.tasks import read_jsonl
 from evals.capability.tasks_progress import file_digest
 
+from tests.support.platform import posix_modes
+
 KEY = "tvly-fixture-0123456789abcdef"
 PINS = Pins(
     "example-model",
@@ -98,17 +100,18 @@ def test_pagesift_runs_the_quick_start_server_through_the_proxy() -> None:
     assert PINS.pagesift_image in argv and argv[argv.index("--tools") + 1] == "Read"
 
 
+@posix_modes
 def test_key_reaches_only_a_private_env_file_that_is_deleted_after(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     key = tmp_path / "tavily.key"
-    key.write_text(KEY + "\n")
+    key.write_text(KEY + "\n", encoding="utf-8")
     monkeypatch.setenv("CAPBENCH_TAVILY_KEY_FILE", str(key))
     with tavily_files(tmp_path / "work") as (env, config):
-        assert env.read_text() == f"{KEY}\n"
+        assert env.read_text(encoding="utf-8") == f"{KEY}\n"
         assert stat.S_IMODE(env.stat().st_mode) == 0o600
-        assert KEY not in config.read_text()
-        server = json.loads(config.read_text())["mcpServers"]["tavily"]
+        assert KEY not in config.read_text(encoding="utf-8")
+        server = json.loads(config.read_text(encoding="utf-8"))["mcpServers"]["tavily"]
         # It refuses to start keyless: tavily-mcp with no key uses the anonymous quota.
         assert server["command"] == "sh" and "test -s /run/secrets/tavily.key" in server["args"][1]
         assert server["args"][1].endswith("exec tavily-mcp")
@@ -120,7 +123,7 @@ def test_empty_or_odd_key_file_is_a_setup_failure_that_never_echoes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     key = tmp_path / "tavily.key"
-    key.write_text(value)
+    key.write_text(value, encoding="utf-8")
     monkeypatch.setenv("CAPBENCH_TAVILY_KEY_FILE", str(key))
     with pytest.raises(InvalidRun) as raised, tavily_files(tmp_path / "work"):
         pass
@@ -248,7 +251,7 @@ def test_tavily_limit_pauses_only_tavily_and_a_claude_limit_pauses_it_too(
     monkeypatch.setattr(b3_runner, "require_effort", lambda *_: None)
     monkeypatch.setattr("evals.capability.b3_locks.PAUSE", 0)
     key = tmp_path / "tavily.key"
-    key.write_text(KEY)
+    key.write_text(KEY, encoding="utf-8")
     monkeypatch.setenv("CAPBENCH_TAVILY_KEY_FILE", str(key))
     task = BenchTask("R1-90", "R1", "q", 90, 90)
     job = Job(task, tmp_path, tmp_path / "home", PINS, tmp_path / "batch", tmp_path, 1)
@@ -306,6 +309,7 @@ def test_harness_reason_names_the_error_code_and_no_page_text() -> None:
 # --- pin-rivals.json: the rival image IDs never touch pin.json --------------------------------
 
 
+@posix_modes
 def test_rival_pin_leaves_the_grading_digest_and_pin_json_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -317,7 +321,7 @@ def test_rival_pin_leaves_the_grading_digest_and_pin_json_alone(
         "playwright_image": "sha256:" + "b" * 64,
     }
     path = tmp_path / "pin.json"
-    path.write_text(json.dumps(pin))  # not pin_images' own formatting, on purpose
+    path.write_text(json.dumps(pin), encoding="utf-8")  # not pin_images' own formatting, on purpose
     before, digest = path.read_bytes(), file_digest(path)
     tags = {
         "capbench-claude-wigolo:0.3.6": pin["wigolo_image"],
@@ -331,24 +335,28 @@ def test_rival_pin_leaves_the_grading_digest_and_pin_json_alone(
     b3_setup.pin_images(tmp_path)
     # grade.py keys saved votes and grader identities by this digest.
     assert path.read_bytes() == before and file_digest(path) == digest
-    assert "pin-rivals" not in Path(grade.__file__).read_text()
+    assert "pin-rivals" not in Path(grade.__file__).read_text(encoding="utf-8")
     rivals = tmp_path / "pin-rivals.json"
     assert stat.S_IMODE(rivals.stat().st_mode) == 0o600
-    assert json.loads(rivals.read_text()) == {
+    assert json.loads(rivals.read_text(encoding="utf-8")) == {
         "tavily_image": tags["capbench-claude-tavily:0.2.22"],
         "pagesift_image": tags["capbench-claude-pagesift:1.8.1"],
     }
     pins = load_pins(tmp_path)
     assert (pins.tavily_image, pins.pagesift_image) == tuple(
-        json.loads(rivals.read_text()).values()
+        json.loads(rivals.read_text(encoding="utf-8")).values()
     )
     assert pins.wigolo_image == pin["wigolo_image"]
 
 
 def test_rival_images_come_only_from_their_own_file(tmp_path: Path) -> None:
     pin = {"codex_model": "m", "codex_effort": "low", "image": "sha256:" + "c" * 64}
-    (tmp_path / "pin.json").write_text(json.dumps(pin | {"tavily_image": "sha256:" + "d" * 64}))
+    (tmp_path / "pin.json").write_text(
+        json.dumps(pin | {"tavily_image": "sha256:" + "d" * 64}), encoding="utf-8"
+    )
     assert load_pins(tmp_path).tavily_image == ""
-    (tmp_path / "pin-rivals.json").write_text(json.dumps({"other_image": "sha256:" + "d" * 64}))
+    (tmp_path / "pin-rivals.json").write_text(
+        json.dumps({"other_image": "sha256:" + "d" * 64}), encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="holds only"):
         load_pins(tmp_path)

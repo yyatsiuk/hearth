@@ -127,7 +127,7 @@ def _unsafe(call: ast.Call, bindings: set[str]) -> bool:
 
 
 def inspect_file(path: Path) -> tuple[int, list[str]]:
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     aliases = {
         t.id
         for n in _nodes(tree)

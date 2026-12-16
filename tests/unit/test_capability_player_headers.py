@@ -44,7 +44,7 @@ def _curl(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         calls.append(argv)
         out = Path(argv[argv.index("-o") + 1])
         out.write_bytes(b"{}")
-        Path(argv[argv.index("-D") + 1]).write_text("HTTP/2 200\r\n")
+        Path(argv[argv.index("-D") + 1]).write_text("HTTP/2 200\r\n", encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, stdout="200", stderr="")
 
     monkeypatch.setattr(network.subprocess, "run", run)

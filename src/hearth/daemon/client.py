@@ -1,4 +1,4 @@
-"""Thin HTTP-over-UDS clients; no engine, browser or server imports."""
+"""Thin HTTP clients of the local daemon; no engine, browser or server imports."""
 
 import asyncio
 import sys
@@ -20,6 +20,7 @@ from hearth.daemon.batch_protocol import (
     batch_lines,
 )
 from hearth.daemon.lifecycle import ensure_running, presented_policy_hash
+from hearth.daemon.loopback import transport
 from hearth.daemon.sockets import paths
 from hearth.egress.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
@@ -58,9 +59,7 @@ CATALOG_WAIT_S = 0.15
 class ServiceClient:
     def __init__(self) -> None:
         self._http = httpx.AsyncClient(
-            transport=BoundedTransport(
-                httpx.AsyncHTTPTransport(uds=str(paths().socket), verify=False), MAX_SERVICE_BYTES
-            ),
+            transport=BoundedTransport(transport(paths().socket), MAX_SERVICE_BYTES),
             base_url="http://hearth",
             timeout=BATCH_REPLY_TIMEOUT_S,
         )

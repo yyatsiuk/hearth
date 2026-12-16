@@ -49,9 +49,9 @@ def fake_curl(monkeypatch: pytest.MonkeyPatch, answer: Any = reply) -> list[list
         calls.append(argv)
         query = dict(parse_qsl(urlsplit(argv[-1]).query))
         number = int(query.get("qpoffset", 0)) // 3
-        Path(argv[argv.index("-o") + 1]).write_text(json.dumps(answer(number)))
+        Path(argv[argv.index("-o") + 1]).write_text(json.dumps(answer(number)), encoding="utf-8")
         Path(argv[argv.index("-D") + 1]).write_text(
-            "HTTP/2 200\r\ncontent-type: application/json\r\n"
+            "HTTP/2 200\r\ncontent-type: application/json\r\n", encoding="utf-8"
         )
         return subprocess.CompletedProcess(argv, 0, stdout="200", stderr="")
 

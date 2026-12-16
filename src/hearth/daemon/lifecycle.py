@@ -1,8 +1,7 @@
-"""Cross-process daemon startup and replacement under an exclusive flock."""
+"""Cross-process daemon startup and replacement under an exclusive lock."""
 
 import asyncio
 import errno
-import fcntl
 import json
 import logging
 import os
@@ -12,24 +11,29 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import AsyncIterator
-from contextlib import ExitStack, asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import ExitStack, asynccontextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
-from typing import BinaryIO, Literal
+from typing import Literal
 
 import httpx
 from pydantic import ValidationError
 
 from hearth import __version__
+from hearth.cleanup import finish_cleanup
 from hearth.config import PolicyIdentity, Settings
 from hearth.config.child import child_context
+from hearth.config.daemon_paths import uses_loopback
 from hearth.config.private_files import private_file_opener
-from hearth.daemon import login_session, shutdown_receipt, sockets, stale
+from hearth.daemon import login_session, loopback, orphan_start, shutdown_receipt, sockets, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
+from hearth.daemon.orphan_start import Pending, Process
 from hearth.daemon.sockets import Binding, bind_listener, paths, socket_identity
 from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
 from hearth.egress.http import BoundedTransport
+from hearth.system.files import open_nofollow, owned_by_user, private_mode
+from hearth.system.locks import try_lock, unlock
 from hearth.tools.error_text import SESSION_OUTDATED
 from hearth.tools.requests import Health
 from hearth.tools.service_errors import DaemonUnavailable as DaemonUnavailable  # noqa: PLC0414
@@ -75,6 +79,11 @@ def lifecycle_action(
     return "remove_stale" if socket_exists else "start"
 
 
+# Windows resets the connections of a process that was ended a moment before it frees its
+# locks, and until then the process still looks like the owner of the home.
+_ENDING_S = 2.0
+
+
 async def probe_health(socket: Path | None = None) -> Health | None:
     if socket is None:
         health = await probe_health(paths().socket)
@@ -83,8 +92,22 @@ async def probe_health(socket: Path | None = None) -> Health | None:
                 if health := await probe_health(address):
                     return health
         return health
+    deadline = time.monotonic() + _ENDING_S
+    while True:
+        try:
+            return await _ask_health(socket)
+        except DaemonUnavailable as exc:
+            broken = isinstance(
+                exc.__cause__, (httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)
+            )
+            if not (broken and uses_loopback()) or time.monotonic() >= deadline:
+                raise
+        await asyncio.sleep(0.05)
+
+
+async def _ask_health(socket: Path) -> Health | None:
     _daemon_session_ended.set(False)
-    transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(socket), verify=False))
+    transport = BoundedTransport(loopback.transport(socket))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://hearth", timeout=1
     ) as client:
@@ -120,17 +143,20 @@ async def _outlived(health: Health | None) -> bool:
 def _no_listener(error: BaseException) -> bool:
     cause: BaseException | None = error
     while cause is not None:
-        if isinstance(cause, OSError) and cause.errno in (errno.ENOENT, errno.ECONNREFUSED):
+        # By class too: asyncio on Windows can refuse with another number (WinError 1225).
+        if isinstance(cause, (FileNotFoundError, ConnectionRefusedError)) or (
+            isinstance(cause, OSError) and cause.errno in (errno.ENOENT, errno.ECONNREFUSED)
+        ):
             return True
         cause = cause.__cause__ or cause.__context__
     return False
 
 
 def _private_directory(path: Path) -> None:
-    path.mkdir(parents=True, mode=0o700, exist_ok=True)
+    path.mkdir(parents=True, mode=private_mode(path), exist_ok=True)
     # A deep home puts the socket under shared /tmp; refuse a directory someone planted.
     info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+    if not stat.S_ISDIR(info.st_mode) or not owned_by_user(info):
         raise DaemonUnavailable(f"{path} is not a directory owned by this user")
     path.chmod(0o700)
 
@@ -141,27 +167,22 @@ def _prepare_lock(lock: Path | None = None) -> int:
         (layout.lock.parent, layout.socket.parent, layout.install_socket.parent)
     ):
         _private_directory(directory)
-    return os.open(lock or layout.lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    return open_nofollow(lock or layout.lock, os.O_CREAT | os.O_RDWR)
 
 
 @asynccontextmanager
 async def _startup_lock(lock: Path | None = None) -> AsyncIterator[None]:
     descriptor = _prepare_lock(lock)
-    deadline = time.monotonic() + 15
+    # On loopback the holder keeps the lock until its daemon answers.
+    deadline = time.monotonic() + (_start_limit() + 5 if uses_loopback() else 15)
     try:
-        while True:
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise DaemonUnavailable(
-                        "Timed out waiting for the daemon startup lock"
-                    ) from None
-                await asyncio.sleep(0.05)
+        while not try_lock(descriptor):
+            if time.monotonic() >= deadline:
+                raise DaemonUnavailable("Timed out waiting for the daemon startup lock")
+            await asyncio.sleep(0.05)
         yield
     finally:
-        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        unlock(descriptor)
         os.close(descriptor)
 
 
@@ -216,7 +237,7 @@ def _startup_error() -> str:
     return f"Daemon failed to start. Check {paths().log_file}"
 
 
-type _StopReceipt = tuple[Path, sockets.Identity | None, BinaryIO | None]
+type _StopReceipt = tuple[Path, sockets.Identity | None, shutdown_receipt.Receipt | None]
 
 
 async def _request_shutdown(
@@ -256,7 +277,7 @@ async def _shutdown_at(
         if expected_pid is not None:
             return None  # Another starter may have replaced the old owner already.
     receipt = shutdown_receipt.follow(files, lock.with_suffix(".shutdown"), identity)
-    transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(address), verify=False))
+    transport = BoundedTransport(loopback.transport(address))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://hearth", timeout=10
     ) as client:
@@ -292,26 +313,39 @@ async def _stop(expected_pid: int | None, headers: dict[str, str]) -> bool:
         finished = receipt is None
         while time.monotonic() < deadline:
             if receipt and not finished:
-                status = receipt.read(1)
+                status = receipt.status()
                 if status == b"!":
                     raise DaemonUnavailable("Daemon could not verify browser shutdown")
                 finished = status == b"+"
-            if finished and (
-                identity is None or await asyncio.to_thread(socket_identity, address) != identity
-            ):
+            if finished and await asyncio.to_thread(_gone, address, identity):
                 return True
             await asyncio.sleep(0.05)
         raise DaemonUnavailable("Daemon did not finish shutdown within 45 seconds")
 
 
+def _gone(address: Path, identity: sockets.Identity | None) -> bool:
+    current = socket_identity(address)
+    if uses_loopback() and current is None:
+        # The process still exits, and Windows keeps its program files locked until then:
+        # an update right after `hearth daemon stop` would fail.
+        return not sockets.owner_active()
+    return identity is None or current != identity
+
+
+def _start_limit() -> int:
+    # A virus scanner reads every module the first time a new install runs on Windows.
+    return 45 if uses_loopback() else 15
+
+
 async def _await_started(
-    process: subprocess.Popen[bytes],
+    process: Process,
     expected: str,
-    binding: Binding,
+    binding: Binding | Pending,
     expected_policy: tuple[PolicyIdentity, ...] | None = None,
     expected_policy_hash: str = "",
 ) -> Health:
-    deadline = time.monotonic() + 15
+    limit = _start_limit()
+    deadline = time.monotonic() + limit
     try:
         while time.monotonic() < deadline:
             try:
@@ -319,7 +353,7 @@ async def _await_started(
             except DaemonBusy:
                 health = None
             if health is not None:
-                if health.pid != process.pid:
+                if not _started(health, process, binding):
                     raise DaemonUnavailable("Another daemon answered during startup")
                 if (health.build_id, health.version) != (expected, __version__):
                     raise DaemonUnavailable("Package changed during startup; retry the request")
@@ -333,13 +367,25 @@ async def _await_started(
             if process.poll() is not None:
                 raise DaemonUnavailable(await asyncio.to_thread(_startup_error))
             await asyncio.sleep(0.1)
-        raise DaemonUnavailable("Daemon did not become healthy within 15 seconds")
+        raise DaemonUnavailable(f"Daemon did not become healthy within {limit} seconds")
     except BaseException:
         await _cleanup_failed_start(process, binding)
         raise
 
 
-async def _cleanup_failed_start(process: subprocess.Popen[bytes], binding: Binding) -> None:
+def _started(health: Health, process: Process, binding: Binding | Pending) -> bool:
+    """Whether the daemon that answered is the child this client started."""
+    if isinstance(binding, Pending):
+        return binding.answered()
+    return health.pid == process.pid
+
+
+async def _abandon(spawning: asyncio.Task[Process], binding: Pending) -> None:
+    with suppress(OSError):  # it never started
+        await _cleanup_failed_start(await spawning, binding)
+
+
+async def _cleanup_failed_start(process: Process, binding: Binding | Pending) -> None:
     try:
         if process.poll() is None:
             process.terminate()
@@ -357,8 +403,12 @@ async def _cleanup_failed_start(process: subprocess.Popen[bytes], binding: Bindi
             }
         )
     finally:
-        async with _startup_lock():
-            await asyncio.to_thread(sockets.release_listener, binding.identity)
+        if isinstance(binding, Pending):
+            # The caller still holds the startup lock.
+            await asyncio.to_thread(orphan_start.unlink_stale)
+        else:
+            async with _startup_lock():
+                await asyncio.to_thread(sockets.release_listener, binding.identity)
 
 
 # A daemon that accepts the health request and answers late is alive and busy. Under heavy
@@ -367,15 +417,24 @@ async def _cleanup_failed_start(process: subprocess.Popen[bytes], binding: Bindi
 BUSY_PATIENCE_S = 12.0
 
 
-async def ensure_running() -> Health:
+async def _patient[T](ask: Callable[[], Awaitable[T]]) -> T:
     deadline = time.monotonic() + BUSY_PATIENCE_S
     while True:
         try:
-            return await _ensure_once()
+            return await ask()
         except DaemonBusy:
             if time.monotonic() >= deadline:
                 raise
             await asyncio.sleep(0.5)
+
+
+async def ensure_running() -> Health:
+    return await _patient(_ensure_once)
+
+
+async def daemon_status() -> Health | None:
+    """The health of the daemon that runs now, or None. Never starts or replaces one."""
+    return await _patient(probe_health)
 
 
 async def _ensure_once() -> Health:
@@ -423,6 +482,10 @@ async def _ensure_running(
                 return health
             if action != "replace":
                 try:
+                    if uses_loopback():
+                        return await _start_on_loopback(
+                            expected, expected_policy, expected_policy_hash
+                        )
                     process, binding = await _start_in_home(remove_stale=action == "remove_stale")
                 except sockets.HomeOccupied:
                     if time.monotonic() >= drain_deadline:
@@ -466,6 +529,29 @@ async def _start_in_home(*, remove_stale: bool) -> tuple[subprocess.Popen[bytes]
             raise
         finally:
             binding.listener.close()
+
+
+async def _start_on_loopback(
+    expected: str, expected_policy: tuple[PolicyIdentity, ...], expected_policy_hash: str
+) -> Health:
+    """Start a daemon that binds its own address; the caller holds the startup lock.
+
+    The lock stays held until the daemon answers. Otherwise a second client could start
+    another one before the first has taken the home.
+    """
+    if sockets.owner_active():
+        raise sockets.HomeOccupied("The previous daemon still owns this home")
+    orphan_start.unlink_stale()
+    binding = Pending()
+    spawning = asyncio.create_task(asyncio.to_thread(orphan_start.spawn, binding))
+    try:
+        process = await asyncio.shield(spawning)
+    except asyncio.CancelledError:
+        # The thread goes on. Left alone, its daemon would come up after the lock is free and
+        # meet the one the next client starts.
+        await finish_cleanup(_abandon(spawning, binding))
+        raise
+    return await _await_started(process, expected, binding, expected_policy, expected_policy_hash)
 
 
 async def _ensure_through_installed_code(installed: str) -> Health:

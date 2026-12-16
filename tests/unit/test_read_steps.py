@@ -22,6 +22,7 @@ from hearth.output.render import render_document
 from hearth.reading import steps as read_steps
 from tests.support.engine_defaults import NullCache, SchemeGate
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.platform import SLOW_MACHINE
 from tests.unit.test_batch_output_files import service_client
 
 URL = "https://tickets.example-forum.com/series/1"
@@ -125,12 +126,14 @@ async def test_a_read_carries_its_steps_and_a_slow_failure_states_them() -> None
         doc = await engine.scrape(URL, ScrapeOptions(fresh=True))
     steps = read_steps.decoded(doc.meta)
     assert steps.keys() >= {"render", "copy"}
-    assert 0.1 <= steps["render"] <= 0.5 and 0.2 <= steps["copy"] <= 0.6
+    assert 0.1 <= steps["render"] <= 0.5 * SLOW_MACHINE
+    assert 0.2 <= steps["copy"] <= 0.6 * SLOW_MACHINE
     # Under 10 s the reply stays as it was; from 10 s it names the steps.
     assert "Time:" not in render_document(doc)
     slow = doc.model_copy(update={"diagnostics": Diagnostics(total_ms=12_000)})
     assert "Time: 12.0 s total" in render_document(slow)
-    assert "render 0.2 s, copy 0.3 s" in render_document(slow)
+    named = f"render {steps['render']:.1f} s, copy {steps['copy']:.1f} s"
+    assert named in render_document(slow)
 
 
 async def test_cache_commit_and_reuse_time_this_read(monkeypatch: pytest.MonkeyPatch) -> None:

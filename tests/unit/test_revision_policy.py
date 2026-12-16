@@ -9,6 +9,7 @@ import pytest
 from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon import __main__ as daemon_main
 from hearth.policy.gate import PolicyGate
+from tests.support.platform import posix_modes
 
 
 async def public_dns(host: str) -> tuple[str, ...]:
@@ -17,17 +18,17 @@ async def public_dns(host: str) -> tuple[str, ...]:
 
 async def test_running_gate_reloads_denial_and_fails_closed_until_repaired(tmp_path: Path) -> None:
     path = tmp_path / "machine-policy.toml"
-    path.write_text("")
+    path.write_text("", encoding="utf-8")
     gate = PolicyGate(Settings(), resolver=public_dns)
     url = "https://example-forum.com/"
     assert (await gate.allows(url)).allowed
-    path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n')
+    path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8")
     assert not (await gate.allows(url)).allowed
-    path.write_text('[[policy]]\nhost="example-forum.com"\ndeny="bad"\n')
+    path.write_text('[[policy]]\nhost="example-forum.com"\ndeny="bad"\n', encoding="utf-8")
     refused = await gate.allows(url)
     assert not refused.allowed and "policy" in (refused.reason or "").lower()
     assert "bad" not in (refused.reason or "")
-    path.write_text("")
+    path.write_text("", encoding="utf-8")
     assert (await gate.allows(url)).allowed
     path.unlink()
     assert not (await gate.allows(url)).allowed
@@ -40,7 +41,9 @@ async def test_running_gate_reloads_home_rules(
     gate = PolicyGate(Settings(), resolver=public_dns)
     url = "https://example-forum.com/"
     assert (await gate.allows(url)).allowed
-    (tmp_path / "config.toml").write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n')
+    (tmp_path / "config.toml").write_text(
+        '[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8"
+    )
     assert not (await gate.allows(url)).allowed
 
 
@@ -49,10 +52,12 @@ def test_policy_errors_do_not_include_merged_settings_or_values(
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     (tmp_path / "config.toml").write_text(
-        '[adapters.reddit]\nclient_secret="synthetic-private-value"\n'
+        '[adapters.reddit]\nclient_secret="synthetic-private-value"\n', encoding="utf-8"
     )
     path = tmp_path / "machine-policy.toml"
-    path.write_text('[[policy]]\nhost="example-forum.com"\ndeny="synthetic-policy-value"\n')
+    path.write_text(
+        '[[policy]]\nhost="example-forum.com"\ndeny="synthetic-policy-value"\n', encoding="utf-8"
+    )
     with pytest.raises(SystemExit):
         daemon_main.main()
     error = capsys.readouterr().err
@@ -69,7 +74,8 @@ def test_home_policy_validated_without_other_settings(
     path = tmp_path / "config.toml"
     path.write_text(
         '[[policy]]\nhost="example-forum.com"\ndeny="synthetic-policy-value"\n'
-        '[adapters.reddit]\nclient_secret="synthetic-private-value"\n'
+        '[adapters.reddit]\nclient_secret="synthetic-private-value"\n',
+        encoding="utf-8",
     )
     with pytest.raises(ValueError) as error:
         Settings()
@@ -105,7 +111,8 @@ async def test_machine_cannot_relax_effective_home_defaults(
     tmp_path: Path, home_rule: tuple[HostPolicy, ...]
 ) -> None:
     (tmp_path / "machine-policy.toml").write_text(
-        '[[policy]]\nhost="example-forum.com"\nmin_interval_s=0.1\nmax_concurrency=8\n'
+        '[[policy]]\nhost="example-forum.com"\nmin_interval_s=0.1\nmax_concurrency=8\n',
+        encoding="utf-8",
     )
     now = [0.0]
 
@@ -142,10 +149,10 @@ async def test_machine_cannot_relax_effective_home_defaults(
 
 async def test_queued_admission_rechecks_policy_after_pacing(tmp_path: Path) -> None:
     path = tmp_path / "machine-policy.toml"
-    path.write_text("")
+    path.write_text("", encoding="utf-8")
 
     async def sleep(delay: float) -> None:
-        path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n')
+        path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8")
 
     gate = PolicyGate(Settings(), resolver=public_dns, sleep=sleep)
     async with gate.slot("https://example-forum.com/"):
@@ -154,9 +161,10 @@ async def test_queued_admission_rechecks_policy_after_pacing(tmp_path: Path) -> 
         assert not admission.allowed
 
 
+@posix_modes
 async def test_unreadable_policy_fails_closed(tmp_path: Path) -> None:
     path = tmp_path / "machine-policy.toml"
-    path.write_text("")
+    path.write_text("", encoding="utf-8")
     gate = PolicyGate(Settings(), resolver=public_dns)
     path.chmod(0)
     try:
@@ -167,11 +175,11 @@ async def test_unreadable_policy_fails_closed(tmp_path: Path) -> None:
 
 async def test_policy_replacement_with_same_size_and_mtime_reloads(tmp_path: Path) -> None:
     path = tmp_path / "machine-policy.toml"
-    path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=false\n')
+    path.write_text('[[policy]]\nhost="example-forum.com"\ndeny=false\n', encoding="utf-8")
     gate = PolicyGate(Settings(), resolver=public_dns)
     before = path.stat()
     replacement = tmp_path / "replacement.toml"
-    replacement.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true \n')
+    replacement.write_text('[[policy]]\nhost="example-forum.com"\ndeny=true \n', encoding="utf-8")
     os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
     replacement.replace(path)
     assert not (await gate.allows("https://example-forum.com/")).allowed
@@ -192,13 +200,15 @@ async def test_invalid_home_defaults_fail_closed_on_reload(
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     gate = PolicyGate(Settings(), resolver=public_dns)
-    (tmp_path / "config.toml").write_text(f"[policy_defaults]\n{defaults}\n")
+    (tmp_path / "config.toml").write_text(f"[policy_defaults]\n{defaults}\n", encoding="utf-8")
     admission = await gate.allows("https://example-forum.com/")
     assert not admission.allowed and not admission.retry_on_block
 
 
 async def test_ipv6_policy_and_url_use_same_canonical_host(tmp_path: Path) -> None:
-    (tmp_path / "machine-policy.toml").write_text('[[policy]]\nhost="0:0:0:0:0:0:0:1"\ndeny=true\n')
+    (tmp_path / "machine-policy.toml").write_text(
+        '[[policy]]\nhost="0:0:0:0:0:0:0:1"\ndeny=true\n', encoding="utf-8"
+    )
     gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
     assert not (await gate.allows("https://[0:0:0:0:0:0:0:1]/")).allowed
 
@@ -207,7 +217,9 @@ async def test_dns_wait_does_not_restore_stale_retry_permission(tmp_path: Path) 
     path = tmp_path / "machine-policy.toml"
 
     async def resolver(host: str) -> tuple[str, ...]:
-        path.write_text('[[policy]]\nhost="example-forum.com"\nretry_on_block=false\n')
+        path.write_text(
+            '[[policy]]\nhost="example-forum.com"\nretry_on_block=false\n', encoding="utf-8"
+        )
         return ("93.184.216.34",)
 
     gate = PolicyGate(Settings(), resolver=resolver)

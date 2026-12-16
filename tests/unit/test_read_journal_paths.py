@@ -56,7 +56,7 @@ def rows() -> list[dict[str, Any]]:
     lines = [
         line
         for path in (hearth_home() / "logs" / "reads").glob("reads-*.jsonl")
-        for line in path.read_text().splitlines()
+        for line in path.read_text(encoding="utf-8").splitlines()
     ]
     assert all(MARKER not in line for line in lines)
     return [json.loads(line) for line in lines]
@@ -369,5 +369,5 @@ async def test_closing_a_batch_stream_does_not_invent_a_timeout(tmp_path: Path) 
         await writer.drain()
     finally:
         read_journal._caller.reset(token)
-    lines = next(writer.folder.glob("*.jsonl")).read_text().splitlines()
+    lines = next(writer.folder.glob("*.jsonl")).read_text(encoding="utf-8").splitlines()
     assert [(row["host"], row["status"]) for row in map(json.loads, lines)] == [("fast.test", "ok")]

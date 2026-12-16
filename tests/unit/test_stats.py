@@ -12,6 +12,7 @@ from hearth.cli import app
 from hearth.daemon.stats import STATUS_OUTCOMES, UsageStats, outcome, read_stats
 from hearth.daemon.stats_report import render_stats
 from hearth.models import SearchStatus, Status
+from tests.support.cli_help import help_text
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 
@@ -240,4 +241,4 @@ def test_old_summary_fields_keep_their_meaning(tmp_path: Path) -> None:
 def test_command_rejects_negative_hosts_and_lists_the_option() -> None:
     runner = CliRunner()
     assert runner.invoke(app, ["stats", "--hosts", "-1"]).exit_code != 0
-    assert "--hosts" in runner.invoke(app, ["stats", "--help"]).output
+    assert "--hosts" in help_text(app, "stats")

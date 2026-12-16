@@ -9,6 +9,7 @@ Start with the [README](../README.md): what hearth does, the [quick start](../RE
 |---|---|
 | [USAGE.md](USAGE.md) | Install, compatibility, every command with examples, and the full story of pages behind a check (`hearth unlock`, passes). |
 | [CONFIGURATION.md](CONFIGURATION.md) | Every setting: host policy, tool sets, output files, cache, HTTP first, evidence reads, crawls, search engines, proxies, copies of blocked pages, Firecrawl recovery, the daemon and its logs. |
+| [WINDOWS.md](WINDOWS.md) | Install on Windows 11, what works there, and the steps to check it on a machine. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Fixes for install and setup, search, blocked pages, the daemon, and Linux. |
 | [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) | Reading granted sites through your own signed-in Chrome profile. |
 | [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) | The tier, on by default, that retries a detected bot check in a separate browser. |

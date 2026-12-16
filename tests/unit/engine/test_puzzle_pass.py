@@ -104,7 +104,7 @@ async def test_read_with_a_pass_after_a_cached_puzzle(
         # A stricter machine rule also governs the already cached rejection, even if
         # someone has since saved a replacement pass. It must not prompt or reread.
         (tmp_path / "machine-policy.toml").write_text(
-            '[[policy]]\nhost="example-forum.com"\nretry_on_block=false\n'
+            '[[policy]]\nhost="example-forum.com"\nretry_on_block=false\n', encoding="utf-8"
         )
         store.created_after.return_value = True
         store.created_after.side_effect = None

@@ -1,5 +1,4 @@
 import asyncio
-import fcntl
 import json
 import shlex
 import shutil
@@ -16,13 +15,22 @@ from hearth.connected_browser import install as staging
 from hearth.connected_browser import lease, native
 from hearth.connected_browser.install import install, uninstall
 from hearth.connected_browser.native import read_frame
+from tests.support.platform import (
+    fcntl,
+    needs_connected_browser,
+    needs_fcntl,
+    needs_symlinks,
+    unix_sockets,
+)
 
 
+@unix_sockets
 def test_stage_directory_matches_the_pre_update_install() -> None:
     layout = DaemonPaths(home=Path("/hearth-fixture"), install_id="12345678")
     assert staging.stage_path(layout) == layout.home / "browser/a2501fce4963"
 
 
+@needs_connected_browser
 def test_install_upgrades_owned_launcher_and_removes_partial_stage(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -32,13 +40,15 @@ def test_install_upgrades_owned_launcher_and_removes_partial_stage(
     chrome.mkdir(mode=0o700)
     extension = install(layout, chrome)
     launcher = extension.parent / "native-host"
-    previous = launcher.read_text()
+    previous = launcher.read_text(encoding="utf-8")
     assert " -P -m hearth.connected_browser.native " in previous
     command = shlex.split(previous.splitlines()[-1])
     assert command[command.index("--socket") + 1] == str(layout.socket)
     monkeypatch.setattr("hearth.connected_browser.install.sys.executable", "/synthetic/python")
     assert install(layout, chrome) == extension
-    assert launcher.read_text() != previous and "/synthetic/python" in launcher.read_text()
+    assert launcher.read_text(
+        encoding="utf-8"
+    ) != previous and "/synthetic/python" in launcher.read_text(encoding="utf-8")
     (extension / "background.js").unlink()  # A partial stage remains removable.
     uninstall(layout)
     assert not launcher.exists()
@@ -52,6 +62,8 @@ async def test_native_frame_refuses_large_body_before_reading_it() -> None:
         await read_frame(reader)
 
 
+@needs_symlinks
+@needs_connected_browser
 def test_install_refuses_symlink_and_modified_owned_asset(tmp_path: Path) -> None:
     layout = DaemonPaths(home=tmp_path / "hearth", install_id="test")
     chrome = tmp_path / "chrome"
@@ -62,12 +74,12 @@ def test_install_refuses_symlink_and_modified_owned_asset(tmp_path: Path) -> Non
         install(layout, link)
     extension = install(layout, chrome)
     changed = extension / "background.js"
-    changed.write_text("User modification, preserve it.")
+    changed.write_text("User modification, preserve it.", encoding="utf-8")
     with pytest.raises(ValueError, match="modified"):
         install(layout, chrome)
     with pytest.raises(ValueError, match="modified"):
         uninstall(layout)
-    assert changed.read_text() == "User modification, preserve it."
+    assert changed.read_text(encoding="utf-8") == "User modification, preserve it."
 
 
 @pytest.mark.parametrize(
@@ -81,6 +93,7 @@ def test_install_refuses_symlink_and_modified_owned_asset(tmp_path: Path) -> Non
         ("linux", ".config/google-chrome", ".config/chromium"),
     ],
 )
+@needs_connected_browser
 def test_install_discovers_one_data_root_and_requires_a_choice_for_two(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, stable: str, second: str
 ) -> None:
@@ -106,6 +119,7 @@ def test_install_discovers_one_data_root_and_requires_a_choice_for_two(
     assert not (other / "NativeMessagingHosts").exists()
 
 
+@needs_connected_browser
 def test_only_a_complete_changed_stage_publishes_a_new_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -114,15 +128,15 @@ def test_only_a_complete_changed_stage_publishes_a_new_build(
     chrome.mkdir(mode=0o700)
     extension = install(layout, chrome)
     marker = extension.parent / "build"
-    first = marker.read_text()
+    first = marker.read_text(encoding="utf-8")
     assert json.loads((extension / "manifest.json").read_bytes())["version_name"] == first
-    assert first in (extension / "background.js").read_text()
+    assert first in (extension / "background.js").read_text(encoding="utf-8")
     install(layout)
-    assert marker.read_text() == first
+    assert marker.read_text(encoding="utf-8") == first
 
     source = tmp_path / "package-assets"
     shutil.copytree(staging.EXTENSION_ASSETS, source)
-    (source / "popup.html").write_text("<title>Second build</title>")
+    (source / "popup.html").write_text("<title>Second build</title>", encoding="utf-8")
     monkeypatch.setattr(staging, "EXTENSION_ASSETS", source)
     write = staging._write
 
@@ -137,12 +151,12 @@ def test_only_a_complete_changed_stage_publishes_a_new_build(
             install(layout)
     assert not marker.exists()
     install(layout)
-    assert (
-        marker.read_text() != first
-        and marker.read_text() in (extension / "background.js").read_text()
-    )
+    assert marker.read_text(encoding="utf-8") != first and marker.read_text(encoding="utf-8") in (
+        extension / "background.js"
+    ).read_text(encoding="utf-8")
 
 
+@needs_connected_browser
 def test_retiring_an_asset_checks_ownership_and_survives_interruption(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -156,12 +170,12 @@ def test_retiring_an_asset_checks_ownership_and_survives_interruption(
     extension = install(layout, profile)
     old = extension / "worker.js"
     other = extension / "owner.txt"
-    other.write_text("keep")
+    other.write_text("keep", encoding="utf-8")
     (source / old.name).unlink()
-    old.write_text("modified locally")
+    old.write_text("modified locally", encoding="utf-8")
     with pytest.raises(ValueError, match="modified"):
         install(layout)
-    assert old.read_text() == "modified locally"
+    assert old.read_text(encoding="utf-8") == "modified locally"
 
     old.write_bytes(b"// old entry point")
     write = staging._write
@@ -179,7 +193,7 @@ def test_retiring_an_asset_checks_ownership_and_survives_interruption(
     assert str(old) in json.loads((extension.parent / "installation.json").read_bytes())
     install(layout)
     assert str(old) not in json.loads((extension.parent / "installation.json").read_bytes())
-    assert other.read_text() == "keep"
+    assert other.read_text(encoding="utf-8") == "keep"
 
 
 @pytest.mark.parametrize("managed", [True, False], ids=["staged", "explicit"])
@@ -223,6 +237,7 @@ async def _ended_session(reader, writer):
         await writer.wait_closed()
 
 
+@unix_sockets
 @pytest.mark.slow
 @pytest.mark.parametrize("launcher", ["install_socket", "socket"])
 async def test_native_host_reaches_the_daemon_before_and_after_upgrade(launcher) -> None:
@@ -250,6 +265,7 @@ async def test_native_host_reaches_the_daemon_before_and_after_upgrade(launcher)
         assert json.loads(await read_frame(output))["reason"] == "ended"
 
 
+@unix_sockets
 @pytest.mark.slow
 async def test_startup_probe_finds_legacy_listener_after_host_starts() -> None:
     layout = paths()
@@ -262,10 +278,15 @@ async def test_startup_probe_finds_legacy_listener_after_host_starts() -> None:
             assert json.loads(await read_frame(output))["type"] == "startup_ready"
 
 
+@unix_sockets
+@needs_fcntl
 async def test_native_probe_waits_while_modern_owner_drains() -> None:
     layout = paths()
     layout.lock.parent.mkdir()
-    with layout.lock.with_suffix(".owner").open("w") as owner, socket.socket(socket.AF_UNIX) as old:
+    with (
+        layout.lock.with_suffix(".owner").open("w", encoding="utf-8") as owner,
+        socket.socket(socket.AF_UNIX) as old,
+    ):
         fcntl.flock(owner, fcntl.LOCK_EX)
         old.bind(str(layout.install_socket))
         old.listen()
@@ -273,6 +294,8 @@ async def test_native_probe_waits_while_modern_owner_drains() -> None:
             assert json.loads(await read_frame(output))["type"] == "startup_waiting"
 
 
+@unix_sockets
+@needs_symlinks
 @pytest.mark.slow
 async def test_waiting_keepalive_finds_shared_daemon_after_stale_install_socket(
     monkeypatch,

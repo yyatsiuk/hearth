@@ -1,5 +1,6 @@
 """`lang`: the same option on the command line and in MCP, and what the engines are asked."""
 
+import tempfile
 from pathlib import Path
 
 import httpx
@@ -51,7 +52,7 @@ async def test_mcp_search_takes_a_language_code_and_refuses_anything_else(
         return SearchResponse(query=request.query)
 
     installed_replies(monkeypatch, search=search)
-    monkeypatch.chdir(Path("/tmp"))
+    monkeypatch.chdir(Path(tempfile.gettempdir()))
     result = await mcp_server.server.call_tool("search", {"query": "q", "lang": "UK"})
     assert isinstance(result, CallToolResult) and not result.is_error
     assert sent[0].lang == "uk"

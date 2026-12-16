@@ -6,6 +6,8 @@ Call sites cover this case by passing only a host or origin.
 
 import json
 import logging
+import sys
+import time
 import traceback
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -28,12 +30,49 @@ _DISPLAY_ESCAPES = {
 }
 
 
+# How long a Windows daemon keeps writing to a full log that a reader holds before it tries again.
+_ROTATION_RETRY_S = 60.0
+
+
 class PrivateRotatingFileHandler(RotatingFileHandler):
+    # An instance can set this to run the Windows form on another system.
+    windows = sys.platform == "win32"
+    _retry_at = 0.0
+
+    def shouldRollover(self, record: logging.LogRecord) -> int:
+        if self.windows and time.monotonic() < self._retry_at:
+            return 0
+        return super().shouldRollover(record)
+
+    def doRollover(self) -> None:
+        """Rotate; on Windows a log that a reader holds open stays in use until a later try.
+
+        Windows cannot rename a file that `hearth daemon logs` or another process has open.
+        Probing the rename first keeps the older backups where they are, and the record that
+        triggered the rotation still goes to the current file.
+        """
+        if not self.windows:
+            super().doRollover()
+            return
+        try:
+            if self.stream:
+                self.stream.close()
+                self.stream = None
+            probe = self.baseFilename + ".probe"
+            Path(self.baseFilename).replace(probe)
+            Path(probe).replace(self.baseFilename)
+            super().doRollover()
+        except PermissionError:
+            self._retry_at = time.monotonic() + _ROTATION_RETRY_S
+            if self.stream is None:
+                self.stream = self._open()
+
     def _open(self) -> TextIOWrapper:
         return open(
             self.baseFilename,
             "a",
             encoding=self.encoding,
+            newline="\n",
             errors=self.errors,
             opener=private_file_opener,
         )

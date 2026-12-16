@@ -58,7 +58,8 @@ async def test_wait_preserves_reading_time_and_extension_ceiling(
         with request_scope(job):
             doc = await engine.scrape(URL, ScrapeOptions(browser_http=False, fallback=False))
     assert doc.ok
-    assert deadlines == [80, 120 if job == "scrape" else 170]
+    # The clock starts at the machine's uptime, so a difference carries its rounding.
+    assert deadlines == pytest.approx([80, 120 if job == "scrape" else 170])
 
 
 @pytest.mark.parametrize("limit", [None, 7.0])
@@ -255,4 +256,4 @@ async def test_extensionless_table_scan_keeps_its_remaining_time(
         clock.now += 35
         slots.release()
         assert (await task).ok
-    assert deadlines == [focus_limit or 65]
+    assert deadlines == [pytest.approx(focus_limit or 65)]

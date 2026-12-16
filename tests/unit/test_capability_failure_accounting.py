@@ -53,7 +53,9 @@ def test_tagged_no_answers_recount_from_public_grades(tmp_path: Path) -> None:
         assert (tmp_path / "private" / artifact).read_bytes() == (
             tmp_path / "public" / artifact
         ).read_bytes()
-    tables = json.loads((tmp_path / "public" / "summary.json").read_text())["tables"]
+    tables = json.loads((tmp_path / "public" / "summary.json").read_text(encoding="utf-8"))[
+        "tables"
+    ]
     assert tables["Pairs that exhausted INVALID retries"] == [
         {"id": "A1-01", "arm": "cc_builtin", "pass": 2, "last_reason": "claude rate limit"}
     ]
@@ -99,7 +101,7 @@ def test_attempts_are_counted_by_origin_including_legacy_journals(tmp_path: Path
     write_jsonl(journal, [base | event for event in events])
     out = tmp_path / "accounting"
     analyze(tasks, runs, grades, out, tmp_path / "pin.json", [journal], fixture=True)
-    tables = json.loads((out / "summary.json").read_text())["tables"]
+    tables = json.loads((out / "summary.json").read_text(encoding="utf-8"))["tables"]
     usage = {r["arm"]: r for r in tables["Recorded usage across all passes"]}
     assert usage["cc_hearth"]["invalid_attempts"] == 3
     runner = tables["Runner INVALID attempts by arm and cause (all passes)"]
@@ -110,7 +112,7 @@ def test_attempts_are_counted_by_origin_including_legacy_journals(tmp_path: Path
         {"role": "grader", "cause": "vendor", "invalid_attempts": 1},
         {"role": "writer", "cause": "vendor", "invalid_attempts": 1},
     ]
-    headings = (out / "report.md").read_text()
+    headings = (out / "report.md").read_text(encoding="utf-8")
     assert (
         headings.index("## Primary (")
         < headings.index("## Runner INVALID")

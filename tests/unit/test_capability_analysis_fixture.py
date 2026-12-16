@@ -59,7 +59,7 @@ def test_invented_pipeline_can_be_recounted_without_private_code(tmp_path: Path)
         "capability-light.svg",
     ):
         assert (recount / name).read_bytes() == (folder / "analysis" / name).read_bytes()
-    assert json.loads((recount / "summary.json").read_text())["fixture"] is True
+    assert json.loads((recount / "summary.json").read_text(encoding="utf-8"))["fixture"] is True
     with pytest.raises(ValueError, match="new or empty"):
         exercise(folder)
 
@@ -83,10 +83,10 @@ def test_publication_method_and_model_adjudication_disclosure(tmp_path: Path) ->
         [folder / "invalid-runs.jsonl"],
         fixture=True,
     )
-    summary = json.loads((target / "summary.json").read_text())
+    summary = json.loads((target / "summary.json").read_text(encoding="utf-8"))
     method = summary["readme_method"]
     assert "3 randomly drawn pages and 9 capability and control tasks" in method
-    snippet = (target / "readme-section.md").read_text()
+    snippet = (target / "readme-section.md").read_text(encoding="utf-8")
     assert method in snippet and "<picture>" in snippet
     assert "Find the official page" in snippet and "Missing page reported" in snippet
     assert all(sentence not in snippet for sentence in summary["report_wording"])

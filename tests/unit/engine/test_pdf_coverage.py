@@ -15,6 +15,7 @@ from hearth.engine.pdf.reader import PDF_PAGE_CAP, read_pdf
 from hearth.output.render import render_document
 from hearth.reading.focus import focused
 from tests.support.pdf_builder import PdfBuilder, remapped_text_pdf
+from tests.support.platform import posix_processes
 
 
 def resource(body: bytes) -> RawResource:
@@ -66,6 +67,7 @@ def test_parser_crash_reports_its_exception(monkeypatch, caplog) -> None:
     assert "page 3 needs more memory" not in caplog.text
 
 
+@posix_processes
 def test_parser_killed_by_a_signal_says_so(monkeypatch) -> None:
     _fake_parser(monkeypatch, "import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
     doc = read_pdf(resource(b"%PDF-1.7\n"))
@@ -172,6 +174,10 @@ def test_a_query_that_finishes_inside_one_window_produces_the_ordinary_copy() ->
     [
         (
             b"PDF font inspection disabled on page 3 (PdfReadError); using PDFium glyphs\n",
+            (3, "PdfReadError"),
+        ),
+        (  # as the worker writes it on Windows
+            b"PDF font inspection disabled on page 3 (PdfReadError); using PDFium glyphs\r\n",
             (3, "PdfReadError"),
         ),
         (b"private provider output\xff", ()),

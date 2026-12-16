@@ -12,8 +12,11 @@ import pytest
 from hearth.config import Settings
 from hearth.config.policy_files import PolicyError, load_policy
 from hearth.policy.gate import PolicyGate
+from tests.support.platform import needs_symlinks, posix_only
 
 
+@posix_only
+@needs_symlinks
 @pytest.mark.parametrize("layer", ["machine", "home"])
 @pytest.mark.parametrize(
     "kind", ["fifo", "directory", "symlink", "symlink_fifo", "symlink_loop", "oversized"]
@@ -35,7 +38,7 @@ def test_policy_requires_a_small_regular_file(
         if kind == "symlink_fifo":
             os.mkfifo(target)
         else:
-            target.write_text("")
+            target.write_text("", encoding="utf-8")
         path.symlink_to(target)
     elif kind == "symlink_loop":
         path.symlink_to(path)
@@ -53,7 +56,12 @@ except PolicyError as exc:
 """
     try:
         result = subprocess.run(
-            [sys.executable, "-c", script], capture_output=True, text=True, timeout=2, check=False
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+            encoding="utf-8",
         )
     except subprocess.TimeoutExpired:
         pytest.fail("Policy reader hung on a non-regular file")
@@ -68,6 +76,7 @@ def test_policy_accepts_exactly_64_kib(tmp_path: Path) -> None:
     assert not load_policy(path, "machine", required=True).rules
 
 
+@needs_symlinks
 def test_policy_replaced_with_symlink_during_inspection_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,7 +103,7 @@ async def test_admission_reads_policy_off_the_event_loop(
 ) -> None:
     gate = PolicyGate(Settings())
     (tmp_path / "machine-policy.toml").write_text(
-        '[[policy]]\nhost="example-forum.com"\ndeny=true\n'
+        '[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8"
     )
     release = Event()
     started = asyncio.Event()
@@ -110,7 +119,7 @@ async def test_admission_reads_policy_off_the_event_loop(
     monkeypatch.setattr(Settings, "reload_policy", slow_reload)
     admission = asyncio.create_task(gate.allows("https://example-forum.com/"))
     try:
-        await asyncio.wait_for(started.wait(), timeout=2)
+        await asyncio.wait_for(started.wait(), timeout=10)
         release.set()
         assert not (await admission).allowed
         assert responsive == [True], "The reload blocked the event loop's heartbeat"

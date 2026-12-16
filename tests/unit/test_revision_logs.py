@@ -7,6 +7,9 @@ import pytest
 from hearth.config import DaemonSettings
 from hearth.daemon import lifecycle
 from hearth.daemon.logging import configure_logging
+from tests.support.platform import posix_modes
+
+pytestmark = posix_modes
 
 
 def test_current_and_rotated_logs_are_private(tmp_path: Path) -> None:

@@ -138,13 +138,16 @@ def _wide(tmp_path: Path, rows: int) -> Path:
     for n in range(rows):
         values = ",".join(f"{500 + n}.{m}" for m in range(9))
         lines.append(f"0699{n},California,CA,Juniper County,2022,{values}")
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
 def test_one_matched_wide_row_shows_its_values(tmp_path: Path) -> None:
     path = _wide(tmp_path, 1)
-    path.write_text(path.read_text() + "06998,California,CA,Larch County,2022" + ",1" * 9)
+    path.write_text(
+        path.read_text(encoding="utf-8") + "06998,California,CA,Larch County,2022" + ",1" * 9,
+        encoding="utf-8",
+    )
     text = scan(path, "06990 Juniper County 2022", 4000)
     assert "Rows: 1 matched" in text and "No measure column named" not in text
     assert "county: Juniper County" in text and "m0_weekly: 500.0" in text

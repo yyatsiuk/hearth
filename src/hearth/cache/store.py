@@ -1,13 +1,11 @@
 """SQLite WAL cache. Each operation runs entirely on a worker thread."""
 
 import asyncio
-import fcntl
 import functools
 import hashlib
 import json
 import logging
 import math
-import shutil
 import sqlite3
 import threading
 import time
@@ -32,6 +30,8 @@ from hearth.egress.context import cache_partition
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
 from hearth.reading.focus import PDF_SEARCH, searching_pdf
+from hearth.system.files import remove_tree
+from hearth.system.locks import lock
 from hearth.text.links import home_landing
 from hearth.text.urls import normalize_url
 
@@ -41,6 +41,7 @@ type Table = Literal["documents", "searches"]
 CACHE_SCHEMA_VERSION = 5
 logger = logging.getLogger(__name__)
 _MAINTENANCE_INTERVAL_S = 30.0
+_hashing = threading.Lock()
 
 
 def document_key(url: str, options: ScrapeOptions) -> str:
@@ -128,6 +129,20 @@ def reader_epoch() -> str:
             "Reader source could not be hashed for the cache key (%s)", type(exc).__name__
         )
         return "unknown"
+
+
+def _hash_reader() -> None:
+    with _hashing:  # A second caller waits for the first instead of reading the files again.
+        reader_epoch()
+
+
+async def reader_hashed() -> None:
+    """Have `reader_epoch` ready before a key needs it, off the event loop.
+
+    Its 300 files take half a second on Windows. Read on the loop, they stopped every other
+    call, and a page read shortly before its deadline was lost.
+    """
+    await asyncio.to_thread(_hash_reader)
 
 
 def _key(value: object) -> str:
@@ -382,6 +397,7 @@ class SQLiteCache:
 
     async def _reading(self, url: str, options: ScrapeOptions) -> Document | None:
         """The stored reading; with a query, the PDF searched for it, never a page window."""
+        await reader_hashed()
         alternate = options.model_copy(update={"fallback": not options.fallback})
 
         async def lookup(key: Callable[[str, ScrapeOptions], str]) -> Document | None:
@@ -430,6 +446,7 @@ class SQLiteCache:
     async def input_for(
         self, url: str, options: ScrapeOptions, document: Document
     ) -> tuple[bytes, float] | None:
+        await reader_hashed()
         # Only free successful readings have inputs. No paid or signed-in response is retained.
         opts = options.model_copy(update={"fallback": False})
         key = _searched_key if document.meta.get(PDF_SEARCH) == "true" else document_key
@@ -523,6 +540,7 @@ class SQLiteCache:
             ttl = min(ttl, STOCK_TTL_S)
         if options.fallback and _free_success(document):
             options = options.model_copy(update={"fallback": False})
+        await reader_hashed()
         ordinary, expanded = document_key(url, options), _searched_key(url, options)
         searching = document.meta.get(PDF_SEARCH) == "true"
         await self._store(
@@ -543,6 +561,7 @@ class SQLiteCache:
         disabled: tuple[str, ...] = (),
         partition: str | None = None,
     ) -> SearchResponse | None:
+        await reader_hashed()
         response = await self._load(
             "searches",
             _search_key(query, options, disabled=disabled, partition=partition),
@@ -569,6 +588,7 @@ class SQLiteCache:
         listing = _engine_listing(options, response)
         if listing is None:
             return
+        await reader_hashed()
         await self._store(
             "searches",
             _search_key(query, options, day, disabled=disabled, partition=partition),
@@ -585,16 +605,16 @@ class SQLiteCache:
         if tables.parent.is_symlink() or tables.is_symlink():
             raise OSError("Cannot clear tables through a symbolic link")
         try:
-            index = (tables / "index.lock").open("a")
+            index = (tables / "index.lock").open("a", encoding="utf-8")
         except FileNotFoundError:
             return  # No table source has been published in this home.
         with index:
             # TableStore pins, publishes and evicts under this lock. Keep its lock inodes
             # in place so another process cannot open a second lock for the same operation.
-            fcntl.flock(index, fcntl.LOCK_EX)
+            lock(index)
             for entry in tables.iterdir():
                 if entry.is_dir() and not entry.is_symlink():
-                    shutil.rmtree(entry)
+                    remove_tree(entry)
 
     def _stats(self, clear: bool) -> dict[str, int]:
         writing = cache_maintenance.writing(self.path) if clear else nullcontext()

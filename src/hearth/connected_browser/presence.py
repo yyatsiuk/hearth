@@ -50,7 +50,7 @@ def record(reason: str) -> None:
 
 def observation(stage: Path, instance: str | None) -> str:
     try:
-        value = (stage / "profile-state").read_text()
+        value = (stage / "profile-state").read_text(encoding="utf-8")
         return value.removeprefix(f"{instance} ") if value.startswith(f"{instance} ") else ""
     except FileNotFoundError:
         return ""

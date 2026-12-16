@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +10,7 @@ from hearth.config.daemon_paths import paths
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import probe_health, stop_daemon
 from hearth.daemon.processes import profile_owner, terminate, under_roots
+from hearth.system.spawn import python_environment, python_executable
 from hearth.tools.requests import ScrapeRequest
 
 pytestmark = pytest.mark.browser
@@ -35,15 +35,15 @@ async def test_stop_waits_for_chrome_after_broken_close(
     monkeypatch.setenv("HEARTH_HOME", os.environ["TMPDIR"] + "/stop")
     home = paths().home.resolve()
     # Preserve the real daemon argv so the run guard can find it on a runner timeout.
-    (tmp_path / "sitecustomize.py").write_text(_FAULT)
+    (tmp_path / "sitecustomize.py").write_text(_FAULT, encoding="utf-8")
     search_path = os.pathsep.join(filter(None, (str(tmp_path), os.getenv("PYTHONPATH"))))
     daemon = await asyncio.create_subprocess_exec(
-        sys.executable,
+        python_executable(),
         "-m",
         "hearth.daemon",
         "--home",
         str(home),
-        env={**os.environ, "PYTHONPATH": search_path},
+        env={**os.environ, **python_environment(), "PYTHONPATH": search_path},
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
     )

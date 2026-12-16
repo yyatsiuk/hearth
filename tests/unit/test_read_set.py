@@ -1,7 +1,6 @@
 """An evidence call's reads: one deadline, a reading per page, nothing left running."""
 
 import asyncio
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -14,6 +13,9 @@ from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.models import Document, ScrapeOptions
 from hearth.request_context import current_job, glancing, standing_in
 from tests.support.fake_engine import page
+from tests.support.jumping_clock import clock, elapsed, jumping_clock  # noqa: F401 - a fixture
+
+pytestmark = pytest.mark.usefixtures("jumping_clock")
 
 HOST = "https://docs.example.com/"
 
@@ -119,9 +121,9 @@ async def test_a_page_that_never_finishes_ends_at_the_deadline_and_leaves_nothin
     names = urls(3)
     engine = Engine({names[0]: Script(), names[1]: Script(render_s=None), names[2]: Script()})
     reads = call(engine, names, pages=3, wait_s=0.6, prefer_s=0.2)
-    began = time.monotonic()
+    began = clock()
     pages = await reads.read()
-    assert time.monotonic() - began < 0.6 + 0.05
+    assert elapsed(began) < 0.6 + 0.05
     assert [p.document.status for p in pages if p.document] == ["ok", "error", "ok"]
     stuck = pages[1].document
     assert stuck is not None and stuck.block is not None and stuck.block.kind == "timeout"
@@ -138,9 +140,9 @@ async def test_the_call_returns_once_every_page_has_a_reading_not_at_the_deadlin
     # renders within the preference window.
     engine = Engine({names[0]: Script(render_s=None, plain_s=0.02), names[1]: Script(render_s=0.1)})
     reads = call(engine, names, pages=2, wait_s=5, prefer_s=0.3)
-    began = time.monotonic()
+    began = clock()
     pages = await reads.read()
-    took = time.monotonic() - began
+    took = elapsed(began)
     assert 0.3 <= took < 0.45, took
     first, second = (p.document for p in pages)
     assert first is not None and first.meta["html_source"] == "http_stand_in"
@@ -177,9 +179,9 @@ async def test_after_the_window_a_plain_reading_stands_in_while_another_page_ren
             names[2]: Script(render_s=0.05, plain_s=0.02),  # rendered within the window
         }
     )
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, pages=3, wait_s=5, prefer_s=0.1).read()
-    assert 0.5 <= time.monotonic() - began < 0.6
+    assert 0.5 <= elapsed(began) < 0.6
     words = [p.document.markdown.split()[0] for p in pages if p.document]
     assert words == ["Plain", "Rendered", "Rendered"]
     # The stand-in is taken at the window and its render stopped, not left to compete.
@@ -193,9 +195,9 @@ async def test_plain_readings_stand_in_before_the_deadline_for_a_page_still_rend
     engine = Engine(
         {names[0]: Script(render_s=None, plain_s=0.02), names[1]: Script(render_s=None)}
     )
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, pages=2, wait_s=1.0, prefer_s=0.2).read()
-    took = time.monotonic() - began
+    took = elapsed(began)
     assert 1.0 - 0.05 < took < 1.05
     first, second = (p.document for p in pages)
     assert first is not None and first.meta["html_source"] == "http_stand_in"

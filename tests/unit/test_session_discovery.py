@@ -25,12 +25,12 @@ def test_worker_holds_registered_definition_missing_from_packaged_catalog(tmp_pa
     catalog = package / "mcp/catalog.json"
     data = json.loads(catalog.read_bytes())
     expected = data["optional"].pop("offers")
-    catalog.write_text(json.dumps(data))
+    catalog.write_text(json.dumps(data), encoding="utf-8")
 
     # The registered provider records whether discovery had to resolve its definition.
     provider = package / "offers/tool.py"
     signature = "def definition() -> Tool:"
-    original = provider.read_text()
+    original = provider.read_text(encoding="utf-8")
     assert signature in original
     provider.write_text(
         original.replace(
@@ -41,7 +41,8 @@ def test_worker_holds_registered_definition_missing_from_packaged_catalog(tmp_pa
     from threading import current_thread, main_thread
     Path("provider-thread").write_text("main" if current_thread() is main_thread() else "worker")
 """,
-        )
+        ),
+        encoding="utf-8",
     )
     # No request or list runs before the provider moves out of the installation.
     script = """
@@ -70,6 +71,7 @@ print(offers.model_dump_json(by_alias=True, exclude_none=True))
         text=True,
         timeout=30,
         check=False,
+        encoding="utf-8",
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == expected

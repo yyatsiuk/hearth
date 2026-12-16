@@ -23,7 +23,7 @@ def legacy_hash(settings: Settings, **section: Any) -> str:
 
 
 def write_config(text: str) -> None:
-    (paths().home / "config.toml").write_text(text)
+    (paths().home / "config.toml").write_text(text, encoding="utf-8")
 
 
 def test_unset_section_is_on_and_hashes_as_old_code(monkeypatch):

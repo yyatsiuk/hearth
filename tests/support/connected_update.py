@@ -66,9 +66,9 @@ async def exercise(
     assets = root / "variant"
     shutil.copytree(staging.EXTENSION_ASSETS, assets)
     manifest = assets / "manifest.json"
-    data = json.loads(manifest.read_text())
+    data = json.loads(manifest.read_text(encoding="utf-8"))
     data["permissions"].append("idle")
-    manifest.write_text(json.dumps(data))
+    manifest.write_text(json.dumps(data), encoding="utf-8")
     await driver.command("grant")
     assert not (await driver.command("state"))["connectOnStartup"]
     await driver.command("connect")
@@ -88,7 +88,7 @@ async def exercise(
             start = clock()
             await stage_variant(assets)
             elapsed("install finished while the fixture held the response headers")
-            expected = (extension.parent / "build").read_text()
+            expected = (extension.parent / "build").read_text(encoding="utf-8")
             assert expected != before["manifest"]
             await asyncio.sleep(16)  # Outlast a daemon command poll with the read in flight.
             assert not read.done() and (await driver.command("worker"))["epoch"] == before["epoch"]
@@ -126,7 +126,7 @@ async def exercise(
         original = source.read_bytes()
         source.write_bytes((extension / "background.js").read_bytes())
         await stage_variant(assets)
-        mismatch = (extension.parent / "build").read_text()
+        mismatch = (extension.parent / "build").read_text(encoding="utf-8")
         deadline = (await client.request("GET", "/v1/browser/status"))["idle_expires_at"]
         async with asyncio.timeout(35):
             while True:
@@ -170,7 +170,7 @@ async def exercise(
     await wait_connected(False)
     elapsed("Chrome restart with neither opt-in stayed disconnected")
     await stop_daemon()
-    config.write_text("[connected_startup]\nenabled = true\n")
+    config.write_text("[connected_startup]\nenabled = true\n", encoding="utf-8")
     await driver.command("restartBrowser", withoutPopup=True)
     async with asyncio.timeout(8):
         while True:
@@ -194,7 +194,8 @@ async def exercise(
 
     # Abrupt worker termination can skip its port-disconnect callback altogether.
     config.write_text(
-        "[connected_startup]\nenabled = true\n[connected_keepalive]\nenabled = true\n"
+        "[connected_startup]\nenabled = true\n[connected_keepalive]\nenabled = true\n",
+        encoding="utf-8",
     )
     await driver.command("openPopup")
     async with asyncio.timeout(20):
@@ -226,5 +227,5 @@ def legacy_package(directory: Path) -> Path:
     worker.write_bytes(worker.read_bytes().replace(b"HEARTH_STAGED_BUILD", b"legacy"))
     data["background"]["service_worker"] = worker.name
     data["version"] = "1.0.0"
-    manifest.write_text(json.dumps(data))
+    manifest.write_text(json.dumps(data), encoding="utf-8")
     return source

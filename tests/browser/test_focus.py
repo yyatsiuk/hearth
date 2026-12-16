@@ -42,6 +42,7 @@ def _state(pid: int) -> dict[str, object]:
         text=True,
         check=True,
         timeout=10,
+        encoding="utf-8",
     )
     return json.loads(result.stdout)
 

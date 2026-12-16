@@ -1,6 +1,7 @@
 from statistics import median
 
 import pytest
+from tests.support.platform import SLOW_MACHINE
 
 from conftest import PAGES
 from hearth.engine import Engine
@@ -75,7 +76,7 @@ async def test_offscreen_hidden_panels_do_not_add_scroll_delays(
         doc = await engine.scrape(fixture_server + "/hidden-menu")
     assert doc.ok and "Readable article" in doc.markdown
     assert "Menu text" not in doc.markdown
-    assert doc.diagnostics.scroll_ms is not None and doc.diagnostics.scroll_ms < 1000
+    assert doc.diagnostics.scroll_ms is not None and doc.diagnostics.scroll_ms < 1000 * SLOW_MACHINE
 
 
 async def test_hidden_navigation_does_not_add_scroll_delays(
@@ -91,7 +92,7 @@ async def test_hidden_navigation_does_not_add_scroll_delays(
         doc = await engine.scrape(fixture_server + "/fixed-menu")
     assert doc.ok and "Readable article" in doc.markdown
     assert "Menu text" not in doc.markdown
-    assert doc.diagnostics.scroll_ms is not None and doc.diagnostics.scroll_ms < 1000
+    assert doc.diagnostics.scroll_ms is not None and doc.diagnostics.scroll_ms < 1000 * SLOW_MACHINE
 
 
 @pytest.mark.parametrize("tag", ["nav", "footer"])

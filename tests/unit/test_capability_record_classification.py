@@ -47,7 +47,7 @@ def _net(root: Path) -> Network:
 
 
 def _cached(root: Path) -> list[int]:
-    return sorted(json.loads(m.read_text())[0] for m in root.glob("http/*.json"))
+    return sorted(json.loads(m.read_text(encoding="utf-8"))[0] for m in root.glob("http/*.json"))
 
 
 @pytest.mark.parametrize("status", [401, 403, 451])

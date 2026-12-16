@@ -6,13 +6,16 @@ import json
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+import threading
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 from unittest.mock import patch
 
+from hearth.config.daemon_paths import uses_loopback
 from hearth.mcp import server as mcp
 
 _PAGE = "https://example.org/sample"
@@ -67,21 +70,56 @@ def _stream(arguments: dict[str, Any], revision: str) -> bytes:
     return "".join(json.dumps(frame) + "\n" for frame in frames).encode()
 
 
-async def _drive() -> None:
-    # No listener is started. Refuse the one discovery connection at the syscall boundary
-    # so the real HTTP/1 and AnyIO transport setup counts in the dependency measurement.
-    server = mcp.server
+@contextmanager
+def _unreachable_daemon() -> Iterator[Callable[[], object]]:
+    """A daemon's address without a daemon, and a check that a client tried to connect.
+
+    The connection fails below HTTPX, so the real HTTP/1 and AnyIO transport setup counts
+    in the dependency measurement.
+    """
+    if uses_loopback():
+        # A client asks for the home's lock before it connects, and Windows connects without
+        # `socket.connect`. Hang up on a real connection instead of refusing one there.
+        from tests.support.home_owner import loopback_address  # noqa: PLC0415
+
+        tried = threading.Event()
+
+        def hang_up() -> None:
+            listener.accept()[0].close()
+            tried.set()
+
+        def assert_tried() -> None:
+            assert tried.wait(5), "the client did not connect"
+
+        with (
+            loopback_address() as listener,
+            patch("hearth.daemon.client.CATALOG_WAIT_S", 10),
+        ):
+            threading.Thread(target=hang_up, daemon=True).start()
+            yield assert_tried
+        return
     path = mcp.paths().socket
-    assert not path.exists()
-    packaged = await server.list_tools()
-    names = {tool.name for tool in packaged}
-    assert {"batch_scrape", "library_list"} <= names
     path.parent.mkdir(parents=True, exist_ok=True)
     path.touch(exist_ok=False)
     refused = ConnectionRefusedError(errno.ECONNREFUSED, "fixture socket")
     with patch.object(socket.socket, "connect", side_effect=refused) as connect:
+        yield connect.assert_called
+
+
+async def _drive() -> None:
+    server = mcp.server
+    assert not mcp.paths().socket.exists()
+    packaged = await server.list_tools()
+    names = {tool.name for tool in packaged}
+    assert {"batch_scrape", "library_list"} <= names
+    with _unreachable_daemon() as assert_tried:
         assert await server.list_tools() == packaged
-        connect.assert_called()
+        assert_tried()
+        await _drive_calls(packaged, names)
+
+
+async def _drive_calls(packaged: list[Any], names: set[str]) -> None:
+    server = mcp.server
 
     # HTTPX has now been imported by catalog_once. Replace only its I/O for the rest.
     import httpx  # noqa: PLC0415

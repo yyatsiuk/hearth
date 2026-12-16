@@ -4,27 +4,22 @@ import json
 import logging
 import os
 import re
-import subprocess
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 import psutil
 
+from hearth.engine.browser.chrome import BROWSER_NAMES
+from hearth.system.processes import arguments, is_mine, matching, plain_name
+
 logger = logging.getLogger(__name__)
 
-_BROWSER_NAMES = {
-    "chrome",
-    "chromium",
-    "chromium-browser",
-    "google chrome",
-    "google chrome for testing",
-    "google chrome beta",
-    "google chrome dev",
-    "google chrome canary",
-    "headless_shell",
-    "chrome-headless-shell",
-}
+# A daemon is a Python program. In a Windows virtual environment `python.exe` is a launcher
+# that starts the real interpreter with the same arguments, so one daemon can be two processes
+# with the same home. `terminate` ends both; the launcher's end also ends the interpreter.
+_PYTHON_NAMES = frozenset({"python", "pythonw"})
 
 
 @dataclass(frozen=True)
@@ -39,9 +34,9 @@ class OwnedProcess:
 
 
 def identify(process: psutil.Process, custom_executable: Path | None = None) -> OwnedProcess | None:
-    args = process.cmdline()
+    args = arguments(process)
     executable = Path(process.exe())
-    name = executable.name.lower()
+    name = plain_name(executable)
     if name.startswith("python") and args[1:-1] in (
         ["-m", "hearth.daemon", "--home"],  # Daemon started before safe-path launches.
         ["-P", "-m", "hearth.daemon", "--home"],
@@ -50,7 +45,7 @@ def identify(process: psutil.Process, custom_executable: Path | None = None) -> 
         if not home.is_absolute():
             home = Path(process.cwd()) / home
         return OwnedProcess(process, home.resolve(), "hearth daemon")
-    if (name in _BROWSER_NAMES or executable == custom_executable) and not any(
+    if (name in BROWSER_NAMES or executable == custom_executable) and not any(
         arg.startswith("--type=") for arg in args
     ):
         for arg in args[1:]:
@@ -61,69 +56,43 @@ def identify(process: psutil.Process, custom_executable: Path | None = None) -> 
     return None
 
 
-def _pgrep(pattern: str) -> list[int] | None:
-    """PIDs of this user's processes whose arguments match, or None if pgrep cannot list."""
-    result = subprocess.run(  # noqa: S603
-        ["/usr/bin/pgrep", "-U", str(os.getuid()), "-f", "--", pattern],
-        capture_output=True,
-        timeout=5,
-        check=False,
-    )
-    if result.returncode in (0, 1):
-        return [int(pid) for pid in result.stdout.split()]
-    # pgrep asks sysmond for the process list. A daemon that outlived its login session
-    # cannot reach it ("sysmond service not found", status 3), yet must still find its
-    # browsers to stop cleanly for its replacement (hearth.daemon.login_session).
-    logger.warning(
-        {"operation": "diagnostic", "event": "pgrep_failed", "reason": result.returncode}
-    )
-    return None
-
-
-def _matching(pattern: str) -> list[int]:
-    """The same selection as pgrep -U -f, read from the kernel through psutil."""
-    expression = re.compile(pattern)
-    found = []
-    for process in psutil.process_iter():
-        try:
-            if process.uids().real == os.getuid() and expression.search(
-                " ".join(process.cmdline())
-            ):
-                found.append(process.pid)
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
-    return found
-
-
 def find_processes(pattern: str, custom_executable: Path | None = None) -> list[OwnedProcess]:
-    # Filter by UID and argument before opening any PID. Never read a process environment.
-    pids = _pgrep(pattern)
-    if pids is None:
-        pids = _matching(pattern)
+    # Filter by user and argument before reading anything else. Never read a process environment.
+    names = {*BROWSER_NAMES, *_PYTHON_NAMES}
+    if custom_executable is not None:
+        names.add(plain_name(custom_executable))
     found = []
-    for pid in pids:
+    for process in matching(pattern, names):
         try:
-            process = psutil.Process(pid)
-            if process.uids().real == os.getuid() and (
-                match := identify(process, custom_executable)
-            ):
+            if is_mine(process) and (match := identify(process, custom_executable)):
                 found.append(match)
         except psutil.NoSuchProcess:
             continue
+        except psutil.AccessDenied:
+            if sys.platform != "win32":
+                raise  # Windows refuses elevated processes; elsewhere the caller must know.
     return found
 
 
 def under_roots(
     roots: tuple[Path, ...], custom_executable: Path | None = None
 ) -> list[OwnedProcess]:
-    # /tmp and /var are aliases of /private/tmp and /private/var on macOS.
     resolved = tuple(root.resolve() for root in roots)
-    names = {str(root) for root in (*roots, *resolved)}
-    names.update(
-        str(root).removeprefix("/private") for root in resolved if str(root).startswith("/private/")
-    )
-    alternatives = "|".join(re.escape(name) for name in sorted(names))
-    pattern = f"(--user-data-dir=|--home )({alternatives})(/|$)"
+    if sys.platform == "win32":
+        # Windows writes a path in either case and with either separator, and a short 8.3
+        # form for a long name; the comparison of paths below knows all of that, a pattern
+        # does not.
+        pattern = "(--user-data-dir=|--home )"
+    else:
+        # /tmp and /var are aliases of /private/tmp and /private/var on macOS.
+        names = {str(root) for root in (*roots, *resolved)}
+        names.update(
+            str(root).removeprefix("/private")
+            for root in resolved
+            if str(root).startswith("/private/")
+        )
+        alternatives = "|".join(re.escape(name) for name in sorted(names))
+        pattern = f"(--user-data-dir=|--home )({alternatives})(/|$)"
     return [
         item
         for item in find_processes(pattern, custom_executable)
@@ -140,6 +109,12 @@ def terminate(items: Iterable[OwnedProcess]) -> None:
                 processes.append(item.process)
         except psutil.NoSuchProcess:
             continue
+        except psutil.AccessDenied:
+            if sys.platform != "win32":
+                raise
+            # Windows hides the arguments of a process that is exiting. It was identified
+            # before, so wait for its end like the others.
+            processes.append(item.process)
     _, waiting = psutil.wait_procs(processes, timeout=3)
     for process in waiting:
         try:
@@ -157,7 +132,7 @@ def profile_owner(profile: Path) -> int | None:
     if profile.name.startswith("playwright_") and profile.parent.name.startswith("hearthd-"):
         marker = profile.parent / "hearth-owner.json"
     try:
-        owner = json.loads(marker.read_text())["pid"]
+        owner = json.loads(marker.read_text(encoding="utf-8"))["pid"]
         return owner if type(owner) is int and owner > 0 else None
     except (FileNotFoundError, NotADirectoryError, KeyError, TypeError, ValueError):
         return None
@@ -187,7 +162,7 @@ def marked_daemon_homes(home: Path) -> tuple[Path, ...]:
                 process.create_time() <= marker.stat().st_mtime
                 and process.status() != psutil.STATUS_ZOMBIE
             ):
-                args = process.cmdline()
+                args = arguments(process)
                 if "hearth.daemon" in args:
                     spelled = Path(args[-1]) if args[-2:-1] == ["--home"] else home
                     if not spelled.is_absolute():
@@ -196,4 +171,7 @@ def marked_daemon_homes(home: Path) -> tuple[Path, ...]:
                         homes.append(spelled)
         except (psutil.NoSuchProcess, FileNotFoundError):
             continue
+        except psutil.AccessDenied:
+            if sys.platform != "win32":
+                raise  # Windows refuses elevated processes; elsewhere the caller must know.
     return tuple(homes)

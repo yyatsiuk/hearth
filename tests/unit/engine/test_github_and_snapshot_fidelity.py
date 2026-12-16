@@ -59,6 +59,22 @@ def test_snapshot_replays_deep_supported_dom_and_rejects_excessive_nesting() -> 
         replace(snapshot, root=root)
 
 
+def test_a_stored_tree_is_refused_at_the_snapshots_own_depth_limit() -> None:
+    # Pydantic has a limit on nested models too, 98 on Windows and 254 elsewhere. Past both,
+    # the refusal must still be the snapshot's.
+    root = Node("p", children=(Node("b", text="first"), Node("i", text="second")))
+    data = json.loads(PageSnapshot("page", "page", root).to_json())
+    for depth in range(1, 301):
+        data["root"] = data["root"] | {"tag": "div", "children": [data["root"]]}
+        if depth == 127:
+            replayed = PageSnapshot.from_json(json.dumps(data)).root
+    for _ in range(127):
+        (replayed,) = replayed.children
+    assert replayed == root
+    with pytest.raises(ValueError, match=r"nesting limit exceeded \(128\)"):
+        PageSnapshot.from_json(json.dumps(data))
+
+
 def test_stored_child_fields_remain_validated_with_old_capture_defaults() -> None:
     snapshot = PageSnapshot("page", "page", Node("p", children=(Node("input"),)))
     data = json.loads(snapshot.to_json())

@@ -1,13 +1,12 @@
 """Single-writer recovery profiles; only cookies survive between owned launches."""
 
 import errno
-import fcntl
 import hashlib
 import json
 import logging
 import os
 import re
-import shutil
+import sys
 import tempfile
 import time
 from collections.abc import Iterator
@@ -15,11 +14,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
+from hearth.system import files
+from hearth.system.locks import lock, try_lock, unlock
+
 LIFETIME_S = 7 * 24 * 3600
 PROFILE_LIMIT = 24
 COOKIE_LIMIT = 10 * 1024 * 1024
 _COOKIE_FILES = {"Cookies", "Cookies-journal", "Cookies-wal", "Cookies-shm"}
 _METADATA = {"hearth-profile.json", "hearth-owner.json"}
+_STATE = "Local State"
 log = logging.getLogger(__name__)
 
 
@@ -30,10 +33,10 @@ def profile_key(host: str, route: str, browser: str) -> str:
 def _remove(path: Path) -> None:
     for attempt in range(30):
         try:
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
+            if path.is_dir() and not files.is_link(path):
+                files.remove_tree(path)
             else:
-                path.unlink(missing_ok=True)
+                files.unlink(path, missing_ok=True)
             return
         except FileNotFoundError:
             if not path.exists():
@@ -42,7 +45,8 @@ def _remove(path: Path) -> None:
             if attempt == 29:
                 raise
         except OSError as error:
-            # Chrome's network-service child can finish writing after its main PID exits.
+            # Chrome's network-service child can finish writing after its main PID exits;
+            # on Windows what it still holds fails with PermissionError, which `files` waits out.
             if error.errno != errno.ENOTEMPTY or attempt == 29:
                 raise
             time.sleep(0.1)
@@ -50,7 +54,7 @@ def _remove(path: Path) -> None:
 
 def reusable_profile(path: Path) -> bool:
     try:
-        record = json.loads((path / "hearth-profile.json").read_text())
+        record = json.loads((path / "hearth-profile.json").read_text(encoding="utf-8"))
         return bool(
             record["version"] == 1
             and record.get("accepted") is True
@@ -64,16 +68,32 @@ def _write_metadata(path: Path, *, created: float, accepted: bool) -> None:
     descriptor, name = tempfile.mkstemp(dir=path, prefix="hearth-profile-")
     temporary = Path(name)
     try:
-        with os.fdopen(descriptor, "w") as handle:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump({"version": 1, "created": created, "accepted": accepted}, handle)
             handle.flush()
             os.fsync(handle.fileno())
-        temporary.replace(path / "hearth-profile.json")
+        files.replace(temporary, path / "hearth-profile.json")
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def prune_profile(path: Path, *, max_bytes: int = COOKIE_LIMIT) -> bool:
+def _keep_cookie_key(path: Path) -> None:
+    """Reduce Chrome's `Local State` to the key it wrote there.
+
+    Chrome on Windows encrypts its cookies with that key, which only this user's account can
+    open. Without it the next Chrome drops every cookie.
+    """
+    try:
+        key = json.loads(path.read_text(encoding="utf-8"))["os_crypt"]
+    except (ValueError, KeyError, TypeError):
+        _remove(path)
+    else:
+        path.write_text(json.dumps({"os_crypt": key}), encoding="utf-8")
+
+
+def prune_profile(
+    path: Path, *, max_bytes: int = COOKIE_LIMIT, platform: str = sys.platform
+) -> bool:
     """Drop workers, caches and preferences after verified Chrome shutdown.
 
     An allowlist also drops state added by future Chrome versions. Cookie locations
@@ -98,6 +118,8 @@ def prune_profile(path: Path, *, max_bytes: int = COOKIE_LIMIT) -> bool:
                     continue  # A transient SQLite journal was removed during shutdown.
             elif not relative and entry.name in _METADATA and entry.is_file():
                 continue
+            elif platform == "win32" and name == _STATE and entry.is_file():
+                _keep_cookie_key(entry)
             else:
                 _remove(entry)
 
@@ -129,11 +151,11 @@ class ProfileLease:
         if not valid or not prune_profile(self.path):
             if not self.discard():
                 raise RuntimeError("Unaccepted recovery profile could not be removed")
-            self.path.mkdir(mode=0o700)
+            self.path.mkdir(mode=files.private_mode(self.path))
             self.created = time.time()
             self.kind = "kept_new"
         else:
-            self.created = json.loads(metadata.read_text())["created"]
+            self.created = json.loads(metadata.read_text(encoding="utf-8"))["created"]
             self.kind = "warm"
         # A killed owner or failed cleanup must never resurrect this attempt's cookies.
         _write_metadata(self.path, created=self.created, accepted=False)
@@ -141,7 +163,7 @@ class ProfileLease:
 
     def discard(self) -> bool:
         try:
-            (self.path / "hearth-profile.json").unlink(missing_ok=True)
+            files.unlink(self.path / "hearth-profile.json", missing_ok=True)
             _remove(self.path)
             return True
         except OSError as error:
@@ -165,21 +187,29 @@ class ProfileLease:
 def lock_profile(path: Path) -> Iterator[BinaryIO | None]:
     """Never unlink these locks: another process may already hold the same inode."""
     with path.open("a+b") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not try_lock(handle):
             yield None
         else:
             try:
                 yield handle
             finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+                unlock(handle)
 
 
 @contextmanager
 def _fresh(root: Path, kind: str) -> Iterator[ProfileLease]:
-    with tempfile.TemporaryDirectory(dir=root, prefix="hearth-recovery-") as name:
-        yield ProfileLease(Path(name), kind, None)
+    path = Path(tempfile.mkdtemp(dir=root, prefix="hearth-recovery-"))
+    try:
+        yield ProfileLease(path, kind, None)
+    finally:
+        try:
+            _remove(path)
+        except OSError as error:
+            if sys.platform != "win32":
+                raise
+            # What Chrome still holds must not fail the read. `remove_dead_profiles` takes the
+            # folder at the next start.
+            log.warning("Recovery profile removal failed (%s)", type(error).__name__)
 
 
 @contextmanager
@@ -201,13 +231,13 @@ def acquire_profile(
             return
         # Serialize allocation only, never the browser read; cap disk-backed profiles.
         with (root / "hearth-keep-allocation.lock").open("a+b") as allocation:
-            fcntl.flock(allocation, fcntl.LOCK_EX)
+            lock(allocation)
             if path.is_symlink():
                 raise ValueError("Recovery profile must not be a symlink")
             existed = path.exists()
             full = not existed and sum(p.is_dir() for p in root.glob("hearth-keep-*")) >= limit
             if not full:
-                path.mkdir(mode=0o700, exist_ok=True)
+                path.mkdir(mode=files.private_mode(path), exist_ok=True)
         if full:
             with _fresh(root, "fresh_capacity") as lease:
                 yield lease

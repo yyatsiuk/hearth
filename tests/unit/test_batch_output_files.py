@@ -12,6 +12,7 @@ from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.models import Document, ScrapeOptions
 from hearth.output.render import render_document
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.platform import needs_symlinks
 
 
 @asynccontextmanager
@@ -36,7 +37,7 @@ async def service_client(
 async def test_batch_claims_directory_before_scraping(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    (tmp_path / "index.json").write_text('{"job_id":"old"}')
+    (tmp_path / "index.json").write_text('{"job_id":"old"}', encoding="utf-8")
     engine = FakeEngine({"https://example.com/": page("https://example.com/")})
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     async with service_client(monkeypatch, tmp_path, engine, settings) as client:
@@ -49,6 +50,7 @@ async def test_batch_claims_directory_before_scraping(
         assert not engine.visited and not (tmp_path / "001-index.md").exists()
 
 
+@needs_symlinks
 @pytest.mark.parametrize("symlink", [False, True])
 async def test_batch_never_overwrites_unowned_markdown_index(
     symlink: bool,
@@ -56,7 +58,7 @@ async def test_batch_never_overwrites_unowned_markdown_index(
     tmp_path: Path,
 ) -> None:
     target = tmp_path / ".sensitive" if symlink else tmp_path / "index.md"
-    target.write_text("preserve user content")
+    target.write_text("preserve user content", encoding="utf-8")
     if symlink:
         (tmp_path / "index.md").symlink_to(target)
     engine = FakeEngine({"https://example.com/": page("https://example.com/")})
@@ -72,9 +74,10 @@ async def test_batch_never_overwrites_unowned_markdown_index(
             },
         )
         assert response.status_code == 400
-        assert not engine.visited and target.read_text() == "preserve user content"
+        assert not engine.visited and target.read_text(encoding="utf-8") == "preserve user content"
 
 
+@needs_symlinks
 async def test_batch_generated_page_cannot_follow_dangling_hidden_symlink(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -115,7 +118,8 @@ async def test_batch_indexes_page_errors_and_supports_explicit_overwrite(
         assert response.status_code == 200
         assert [doc["status"] for doc in response.json()] == ["ok", "error"]
         assert [
-            p["status"] for p in json.loads((tmp_path / "index.json").read_text())["pages"]
+            p["status"]
+            for p in json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))["pages"]
         ] == ["ok", "error"]
         again = await client.post("/v1/batch", json={**body, "overwrite": True})
         assert again.status_code == 200

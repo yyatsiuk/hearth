@@ -31,7 +31,7 @@ async def test_direct_connected_peer_still_passes_private_address_guard() -> Non
                 server.sockets[0].getsockname()[1],
                 PolicyGate(Settings()),
             )
-        await asyncio.wait_for(accepted.wait(), 1)
+        await asyncio.wait_for(accepted.wait(), 10)
 
 
 async def test_connected_proxy_must_match_selected_proxy_addresses(

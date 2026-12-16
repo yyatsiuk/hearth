@@ -1,6 +1,5 @@
 """Plan and materialise the private Compose project from installed package data."""
 
-import fcntl
 import hashlib
 import os
 import re
@@ -21,6 +20,11 @@ import yaml
 
 from hearth.config import SearchSettings
 from hearth.config.policy_files import policy_document
+from hearth.system.files import open_to_others, private_mode, set_mode
+from hearth.system.files import replace as replace_file
+from hearth.system.files import unlink as unlink_file
+from hearth.system.locks import directory_lock
+from hearth.system.spawn import NO_WINDOW
 
 _DEFAULT_PORT = 8081
 
@@ -75,7 +79,7 @@ def _saved_port(path: Path) -> int | None:
     _managed_file(path)
     if not path.exists():
         return None
-    if path.stat().st_mode & 0o077:
+    if open_to_others(path.stat()):
         raise ValueError(f"Run chmod 600 on {path} to keep the search secret private, then rerun.")
     lines = path.read_bytes().splitlines()
     ports = [
@@ -119,7 +123,7 @@ def _asset(path: Path, content: bytes) -> Asset:
 
 
 def docker_problem() -> str | None:
-    engine = "Docker Desktop" if sys.platform == "darwin" else "Docker Engine"
+    engine = "Docker Desktop" if sys.platform in {"darwin", "win32"} else "Docker Engine"
     if not shutil.which("docker"):
         return f"Install and start {engine} with Docker Compose, then run hearth setup."
     for args, remedy in (
@@ -127,7 +131,9 @@ def docker_problem() -> str | None:
         (["docker", "info"], f"Start {engine}"),
     ):
         try:
-            result = subprocess.run(args, capture_output=True, timeout=15, check=False)  # noqa: S603
+            result = subprocess.run(  # noqa: S603
+                args, capture_output=True, timeout=15, check=False, creationflags=NO_WINDOW
+            )
         except (OSError, subprocess.TimeoutExpired):
             return f"{remedy}, then run hearth setup."
         if result.returncode:
@@ -137,10 +143,16 @@ def docker_problem() -> str | None:
 
 def _available_port() -> int:
     with socket.socket() as sock:
+        if sys.platform == "win32":
+            # Without this, a port that another program holds on all addresses looks free.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
             sock.bind(("127.0.0.1", _DEFAULT_PORT))
         except OSError as exc:
-            if exc.errno != EADDRINUSE:
+            # Windows keeps port ranges for Hyper-V and WSL and answers a bind there with
+            # "access denied" instead of "in use".
+            reserved = sys.platform == "win32" and isinstance(exc, PermissionError)
+            if exc.errno != EADDRINUSE and not reserved:
                 raise
             sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
@@ -193,18 +205,14 @@ def plan_search(
 
 @contextmanager
 def setup_lock(directory: Path) -> Iterator[None]:
-    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-    # Serialise plan, writes and Compose under this home; closing releases the lock.
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    directory.mkdir(parents=True, mode=private_mode(directory), exist_ok=True)
+    # Serialise plan, writes and Compose under this home; leaving the block releases the lock.
+    with directory_lock(directory):
         yield
-    finally:
-        os.close(fd)
 
 
 def _write(path: Path, data: bytes, *, replace: bool = False) -> None:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.mkdir(mode=private_mode(path.parent), parents=True, exist_ok=True)
     # The secret is never briefly world-readable; partial files do not survive a retry.
     fd, temporary = tempfile.mkstemp(dir=path.parent)
     try:
@@ -212,13 +220,13 @@ def _write(path: Path, data: bytes, *, replace: bool = False) -> None:
             output.write(data)
             if path.suffix in {".yaml", ".yml"}:
                 # The container reads this bind mount as its own unprivileged user.
-                os.fchmod(output.fileno(), 0o644)
+                set_mode(output.fileno(), 0o644)
         if replace:
-            Path(temporary).replace(path)
+            replace_file(temporary, path)
         else:
             os.link(temporary, path)
     finally:
-        Path(temporary).unlink(missing_ok=True)
+        unlink_file(temporary, missing_ok=True)
 
 
 def apply_plan(plan: SearchPlan) -> None:

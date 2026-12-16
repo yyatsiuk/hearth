@@ -1,9 +1,11 @@
 """Frozen sample identity, matching order and publisher drift. All rows are invented."""
 
 import hashlib
+import tempfile
 from pathlib import Path
 
 import pytest
+from evals.neutral import sample as sample_module
 from evals.neutral.fetch_questions import match_rows, write_questions
 from evals.neutral.sample import Sample, Source, question_id
 
@@ -47,3 +49,30 @@ def test_changed_gold_keeps_previous_file(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="changed"):
         write_questions(path, changed, expected=digest)
     assert path.read_bytes() == before
+
+
+def test_the_temporary_file_is_closed_before_it_replaces_the_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows cannot rename a file that is still open; other systems would not notice."""
+    opened: list[object] = []
+    open_at_replace: list[bool] = []
+    real_create = tempfile.NamedTemporaryFile
+    real_replace = Path.replace
+
+    def create(*args: object, **kwargs: object) -> object:
+        handle = real_create(*args, **kwargs)  # type: ignore[call-overload]
+        opened.append(handle)
+        return handle
+
+    def replace(self: Path, target: Path) -> Path:
+        open_at_replace.append(not opened[0].closed)  # type: ignore[attr-defined]
+        return real_replace(self, target)
+
+    monkeypatch.setattr(sample_module.tempfile, "NamedTemporaryFile", create)
+    monkeypatch.setattr(Path, "replace", replace)
+    target = tmp_path / "private" / "out.bin"
+    sample_module.write_private(target, b"data")
+    assert open_at_replace == [False]
+    assert target.read_bytes() == b"data"
+    assert [p.name for p in target.parent.iterdir()] == ["out.bin"]

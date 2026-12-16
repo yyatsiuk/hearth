@@ -12,6 +12,7 @@ import pytest
 from tests.browser.test_connected_read import Handler, browser_driver, cli_read, wait_connected
 from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414
 from tests.support.connected_update import stop_fixture_daemon
+from tests.support.platform import needs_connected_browser
 
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import install
@@ -21,7 +22,7 @@ from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.models import ScrapeOptions
 from hearth.tools.requests import BatchRequest
 
-pytestmark = [pytest.mark.browser, pytest.mark.connected]
+pytestmark = [pytest.mark.browser, pytest.mark.connected, needs_connected_browser]
 MODE = '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'
 
 
@@ -75,9 +76,9 @@ async def test_update_reads_previously_ungranted_host(profile: Path, signed_in_s
             assert not refused.ok
             # A different, unanswered old request must never become a durable per-site grant.
             await driver.command("unansweredGrant")
-            config.write_text(MODE)
+            config.write_text(MODE, encoding="utf-8")
             install(paths())
-            build = (extension.parent / "build").read_text()
+            build = (extension.parent / "build").read_text(encoding="utf-8")
             state = await wait_broad(build)
             assert state["origins"] == [other] and state["kept"]
             # No driver commands between staging and reading the previously ungranted host.
@@ -89,7 +90,7 @@ async def test_update_reads_previously_ungranted_host(profile: Path, signed_in_s
             assert registration["origins"] == [other]
             await driver.command("openPopup")
             await driver.command("setupLine", text="Connected, reading any site")
-            config.write_text("[connected_any_site]\nenabled = false\n")
+            config.write_text("[connected_any_site]\nenabled = false\n", encoding="utf-8")
             async with ServiceClient() as client:
                 state = await client.request("GET", "/v1/browser/status")
                 assert not state["any_site_active"]
@@ -103,13 +104,15 @@ async def test_stylesheets_in_an_empty_profile(
     profile: Path, signed_in_site: str, any_site: bool
 ) -> None:
     config = MODE if any_site else "[connected_any_site]\n"
-    (paths().home / "config.toml").write_text(config + 'also_protect = ["localhost"]\n')
+    (paths().home / "config.toml").write_text(
+        config + 'also_protect = ["localhost"]\n', encoding="utf-8"
+    )
     extension = install(paths(), profile)
     try:
         await ensure_running()
         async with browser_driver(extension, profile, signed_in_site) as driver:
             if any_site:
-                await wait_broad((extension.parent / "build").read_text())
+                await wait_broad((extension.parent / "build").read_text(encoding="utf-8"))
             else:
                 await driver.command("connect")
                 await wait_connected()
@@ -131,12 +134,12 @@ async def test_ordinary_account_pages_in_fresh_any_site_profile(
     profile: Path, signed_in_site: str
 ) -> None:
     config = paths().home / "config.toml"
-    config.write_text(MODE + 'also_protect = ["localhost"]\ntotal_per_hour = 4\n')
+    config.write_text(MODE + 'also_protect = ["localhost"]\ntotal_per_hour = 4\n', encoding="utf-8")
     extension = install(paths(), profile)
     try:
         await ensure_running()
         async with browser_driver(extension, profile, signed_in_site) as driver:
-            state = await wait_broad((extension.parent / "build").read_text())
+            state = await wait_broad((extension.parent / "build").read_text(encoding="utf-8"))
             assert state["origins"] == [] and state["kept"]
             await driver.command("seed", url=signed_in_site + "/seed")
             alias = signed_in_site.replace("127.0.0.1", "localhost")
@@ -174,13 +177,13 @@ async def test_ordinary_account_pages_in_fresh_any_site_profile(
 async def test_batch_retries_caller_urls_through_disposable_chrome(
     profile: Path, signed_in_site: str
 ) -> None:
-    (paths().home / "config.toml").write_text(MODE)
+    (paths().home / "config.toml").write_text(MODE, encoding="utf-8")
     extension = install(paths(), profile)
     urls = tuple(signed_in_site + route for route in ("/protected", "/refused", "/email-login"))
     try:
         await ensure_running()
         async with browser_driver(extension, profile, signed_in_site) as driver:
-            await wait_broad((extension.parent / "build").read_text())
+            await wait_broad((extension.parent / "build").read_text(encoding="utf-8"))
             await driver.command("seed", url=signed_in_site + "/seed")
             async with ServiceClient() as client:
                 docs = await client.batch(

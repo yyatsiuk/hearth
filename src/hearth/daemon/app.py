@@ -15,7 +15,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.routing import Route
 
 from hearth import __version__, registry
-from hearth.cache.store import SQLiteCache
+from hearth.cache.store import SQLiteCache, reader_hashed
 from hearth.config import Settings, paths
 from hearth.config.github_auth import GitHubAuthStatus, github_credentials
 from hearth.connected_browser.routes import register as register_browser
@@ -233,9 +233,11 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         if service.cache.path.is_file():
             service.cache.schedule_maintenance()
         watcher = asyncio.create_task(service.idle_watch(shutdown))
+        hashing = asyncio.create_task(reader_hashed())  # ready before the first page is stored
         try:
             yield
         finally:
+            await hashing
             retention.cancel()
             with suppress(asyncio.CancelledError):
                 await retention

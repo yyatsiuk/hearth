@@ -2,7 +2,8 @@
 
 import asyncio
 import sqlite3
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -15,7 +16,29 @@ from hearth.connected_browser.cli import app as browser_app
 from hearth.tools.reply import ReplyCall
 from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 
-app = typer.Typer(
+
+def use_utf8_streams(streams: Sequence[Any] | None = None) -> None:
+    """Write UTF-8 and `\\n` to stdout and stderr on Windows.
+
+    Python there encodes a pipe or a file with the ANSI code page, which raises
+    `UnicodeEncodeError` on most text from the world's pages, and ends lines with `\\r\\n`.
+    """
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr) if streams is None else streams:
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
+
+
+class _Entry(typer.Typer):
+    """The `hearth` command: the console script calls the app, which fixes the streams first."""
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        use_utf8_streams()
+        return super().__call__(*args, **kwargs)
+
+
+app = _Entry(
     no_args_is_help=True, help="Read public pages, search, map and crawl through a local daemon."
 )
 daemon_app = typer.Typer(no_args_is_help=True)

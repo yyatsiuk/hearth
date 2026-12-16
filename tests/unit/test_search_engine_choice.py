@@ -70,7 +70,7 @@ async def test_cached_search_and_script_route_follow_current_choice(tmp_path: Pa
         assert set(asked) == set(installed)
         asked.clear()
         disabled = ("yandex",)
-        config.write_text('[search]\ndisabled_engines=["yandex"]\n')
+        config.write_text('[search]\ndisabled_engines=["yandex"]\n', encoding="utf-8")
         refused = await client.search("guide")
         assert refused.failed and "No search query was sent" in render_search(refused)
         assert not asked
@@ -91,7 +91,7 @@ async def test_cached_search_and_script_route_follow_current_choice(tmp_path: Pa
         for engines in ("yandex", "unknown", "YANDEX"):
             refused = await client.search("guide", SearchOptions(engines=engines))
             assert refused.failed and not asked
-        config.write_text("[search]\n")
+        config.write_text("[search]\n", encoding="utf-8")
         assert (await client.search("guide")).results == original.results
     finally:
         await client.close()
@@ -128,7 +128,9 @@ async def test_a_disabled_middle_engine_leaves_the_others_in_requested_order() -
         started.append(request.url.params["engines"])
         return httpx.Response(200, json={"results": []})
 
-    (hearth_home() / "config.toml").write_text('[search]\ndisabled_engines=["yandex"]\n')
+    (hearth_home() / "config.toml").write_text(
+        '[search]\ndisabled_engines=["yandex"]\n', encoding="utf-8"
+    )
     client = SearxngClient(
         SearchSettings(min_interval_s=0),
         gate=PolicyGate(Settings()),
@@ -182,8 +184,10 @@ async def test_choice_changed_during_pacing_withholds_queued_requests(
     monkeypatch.setattr(client._backend, "_pace", wait)
     try:
         task = asyncio.create_task(client.search("guide"))
-        await asyncio.wait_for(queued.wait(), 2)
-        (hearth_home() / "config.toml").write_text('[search]\ndisabled_engines = ["yandex"]\n')
+        await asyncio.wait_for(queued.wait(), 10)
+        (hearth_home() / "config.toml").write_text(
+            '[search]\ndisabled_engines = ["yandex"]\n', encoding="utf-8"
+        )
         resume.set()
         reply = await asyncio.wait_for(task, 2)
         assert reply.failed and "Engine choices changed" in render_search(reply)

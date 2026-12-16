@@ -52,7 +52,9 @@ class RawResource:
         prefix.parent.mkdir(parents=True, exist_ok=True)
         with open(prefix.with_suffix(".bin"), "wb", opener=opener) as body:
             body.write(self.body)
-        with open(prefix.with_suffix(".json"), "w", encoding="utf-8", opener=opener) as meta:
+        with open(
+            prefix.with_suffix(".json"), "w", encoding="utf-8", newline="\n", opener=opener
+        ) as meta:
             json.dump(
                 {
                     "url": self.url,
@@ -66,5 +68,5 @@ class RawResource:
 
     @classmethod
     def load(cls, prefix: Path) -> RawResource:
-        meta = _RawMeta.model_validate_json(prefix.with_suffix(".json").read_text())
+        meta = _RawMeta.model_validate_json(prefix.with_suffix(".json").read_text(encoding="utf-8"))
         return cls(**meta.model_dump(), body=prefix.with_suffix(".bin").read_bytes())

@@ -115,7 +115,7 @@ async def test_slow_429_body_cannot_delay_cooldown_of_another_request() -> None:
         with request_scope("batch"):
             first = asyncio.create_task(client.fetch("http://127.0.0.1/first.txt", timeout=5))
         try:
-            await asyncio.wait_for(reading_body.wait(), 1)
+            await asyncio.wait_for(reading_body.wait(), 10)
             with request_scope("crawl"):
                 second = await client.fetch("http://127.0.0.1/second.txt", timeout=5)
             assert second.status == 200

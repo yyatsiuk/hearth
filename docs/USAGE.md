@@ -7,6 +7,8 @@ shell treats those characters itself.
 
 ## Install and update
 
+These commands are for macOS and Linux. [On Windows](WINDOWS.md#install)
+
 ```bash
 uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth && hearth setup
 uv tool upgrade --compile-bytecode hearth-reader && hearth setup   # later, to apply an update
@@ -112,7 +114,7 @@ without `--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CON
 
 ## Compatibility
 
-macOS supports the full reader. CI runs on macOS with Python 3.13. Python 3.12 is also supported. Debian can run the reader with headless Chromium. Scanned-PDF OCR, hidden-window Chrome and interactive unlock require macOS. Windows is unsupported. [Debian setup and limits](#linux-setup)
+macOS supports the full reader. CI runs on macOS with Python 3.13. Python 3.12 is also supported. Debian can run the reader with headless Chromium. Scanned-PDF OCR, hidden-window Chrome and interactive unlock require macOS. Windows 11 runs the reader in headless Chrome or Edge. This is new, and was tested on Windows Server 2025. [Windows setup and limits](WINDOWS.md) · [Debian setup and limits](#linux-setup)
 
 During the 0.x series, a minor release may change a CLI command or flag, an MCP tool or argument, or a configuration key. Patch releases preserve these interfaces. The daemon protocol, cache format and Python modules are internal. [Changelog](../CHANGELOG.md)
 

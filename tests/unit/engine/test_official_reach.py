@@ -20,7 +20,7 @@ from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_official_sources import no_browser
 
 DATA = Path(__file__).parents[2] / "fixtures" / "official"
-CASES = json.loads((DATA / "requests.json").read_text())
+CASES = json.loads((DATA / "requests.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("case", [c for c in CASES if len(c["requests"]) == 1])
@@ -40,7 +40,7 @@ def test_registry_public_search_translates_distinct_fields_and_preserves_results
     )
     record = target(url)
     assert record and record.endpoint == native and target(native) == record
-    study = json.loads((DATA / "trial.json").read_text())
+    study = json.loads((DATA / "trial.json").read_text(encoding="utf-8"))
     body = json.dumps({"studies": [study], "nextPageToken": "abc"}).encode()
     raw = RawResource(native, native, 200, {}, body, datetime.now(UTC))
     doc = official.parse(url, (raw,), ScrapeOptions())

@@ -18,7 +18,7 @@ WALMART = "https://www.walmart.com"
 ASIN = "/dp/B0D1XD1ZV3"
 ITEM = "/ip/123456789"
 # A recorded snapshot of hearth's own fixture article, as a successful capture.
-ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())
+ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text(encoding="utf-8"))
 
 # (layout, source path, exact navigation path). No test makes a shop request.
 CASES = [

@@ -6,14 +6,16 @@ import os
 import re
 import stat
 from collections import Counter, defaultdict
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from hearth.system.directories import Directory, open_directory
 
 Group = Literal["site", "day", "hour", "tool", "client"]
 _SCOPE = (
@@ -216,26 +218,27 @@ def _utc(when: datetime | None) -> str | None:
 
 
 @contextmanager
-def _directory(path: Path | str, *, parent: int | None = None) -> Iterator[int | None]:
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-    except OSError as exc:
-        if exc.errno not in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
-            raise
-        yield None
-        return
-    try:
-        yield fd
-    finally:
-        os.close(fd)
+def _directory(
+    opened: Callable[[], AbstractContextManager[Directory]],
+) -> Iterator[Directory | None]:
+    with ExitStack() as stack:
+        try:
+            directory: Directory | None = stack.enter_context(opened())
+        except OSError as exc:
+            if exc.errno not in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR):
+                raise
+            directory = None
+        yield directory
 
 
-def _lines(directory: int, name: str, report: _Report) -> Iterator[bytes]:
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+def _lines(directory: Directory, name: str, report: _Report) -> Iterator[bytes]:
     try:
-        fd = os.open(name, flags, dir_fd=directory)
+        fd = directory.open(name, os.O_RDONLY, wait=False)
     except OSError as exc:
-        if exc.errno not in (errno.ENOENT, errno.ELOOP, errno.ENXIO):
+        # Windows refuses to open a folder with EACCES where other systems open it, so
+        # a file replaced by a folder after the listing is told apart from one we may not read.
+        replaced = exc.errno == errno.EACCES and name not in directory.files()
+        if exc.errno not in (errno.ENOENT, errno.ELOOP, errno.ENXIO) and not replaced:
             raise
         report.skipped_files += 1
         return
@@ -291,20 +294,14 @@ def _load(
             report.add(item, by, raw, data.get("start"))
 
 
-def _regular_names(directory: int) -> list[str]:
-    # Anchor both discovery and open to the same directory; never traverse a linked file.
-    with os.scandir(directory) as files:
-        return sorted(entry.name for entry in files if entry.is_file(follow_symlinks=False))
-
-
 def _read(logs: Path, window: _Window, by: Group, raw: bool) -> _Report:
     report = _Report()
-    with _directory(logs) as directory:
+    with _directory(lambda: open_directory(logs)) as directory:
         if directory is None:
             return report
-        with _directory("reads", parent=directory) as daily:
+        with _directory(lambda: closing(directory.enter("reads"))) as daily:
             if daily is not None:
-                for name in _regular_names(daily):
+                for name in sorted(daily.files()):
                     if match := _DAILY.fullmatch(name):
                         try:
                             day = date.fromisoformat(match[1])
@@ -315,7 +312,7 @@ def _read(logs: Path, window: _Window, by: Group, raw: bool) -> _Report:
                         if window.since <= day <= window.until:
                             _load(report, _lines(daily, name, report), window, by, raw)
         if report.first_daily is None or window.since < report.first_daily:
-            for name in _regular_names(directory):
+            for name in sorted(directory.files()):
                 if re.fullmatch(r"hearthd\.jsonl(?:\.\d+)?", name):
                     _load(
                         report,

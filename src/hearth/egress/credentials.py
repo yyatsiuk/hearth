@@ -8,6 +8,7 @@ import re
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationInfo, field_validator
 
 from hearth.config.egress import keychain_service
+from hearth.system.spawn import NO_WINDOW
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ async def _output(service: str, *options: str, limit: int) -> bytes:
         *options,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
+        creationflags=NO_WINDOW,
     )
     try:
         assert process.stdout is not None

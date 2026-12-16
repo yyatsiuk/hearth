@@ -31,9 +31,11 @@ Use timeout() around awaits.
 def _generation(library: Path, root: str, stamp: str, *, done: bool, size: int = 10) -> Path:
     directory = library / "docs" / "docs.example" / f"guide--{stamp}"
     directory.mkdir(parents=True)
-    (directory / "mirror.json").write_text(json.dumps({"root": root, "refreshed_at": 1.0}))
-    (directory / "index.json").write_text(json.dumps({"done": done}))
-    (directory / "001-page.md").write_text("x" * size)
+    (directory / "mirror.json").write_text(
+        json.dumps({"root": root, "refreshed_at": 1.0}), encoding="utf-8"
+    )
+    (directory / "index.json").write_text(json.dumps({"done": done}), encoding="utf-8")
+    (directory / "001-page.md").write_text("x" * size, encoding="utf-8")
     return directory
 
 
@@ -51,7 +53,7 @@ def test_refresh_keeps_old_docs_until_the_new_generation_completes(tmp_path: Pat
     running = _generation(tmp_path, root, "20260201-000000", done=False)
     assert [m.directory for m in current(tmp_path)] == [old]
     assert prune(tmp_path) == [] and old.exists()  # a running crawl never replaces live docs
-    (running / "index.json").write_text(json.dumps({"done": True}))
+    (running / "index.json").write_text(json.dumps({"done": True}), encoding="utf-8")
     assert [m.directory for m in prune(tmp_path)] == [old]
     assert [m.directory for m in current(tmp_path)] == [running] and not old.exists()
 
@@ -60,8 +62,10 @@ def test_budget_evicts_least_recently_used_mirrors_whole(tmp_path: Path) -> None
     used = _generation(tmp_path, "https://docs.example/a/", "20260101-000000", done=True, size=600)
     idle = tmp_path / "docs" / "other.example" / "b--20260101-000000"
     idle.mkdir(parents=True)
-    (idle / "mirror.json").write_text(json.dumps({"root": "https://other.example/b/"}))
-    (idle / "001-page.md").write_text("y" * 600)
+    (idle / "mirror.json").write_text(
+        json.dumps({"root": "https://other.example/b/"}), encoding="utf-8"
+    )
+    (idle / "001-page.md").write_text("y" * 600, encoding="utf-8")
     evicted = enforce_budget(tmp_path, 800, {used: 100.0, idle: 1.0})
     assert [m.root for m in evicted] == ["https://other.example/b/"]
     assert not idle.exists() and used.exists()
@@ -74,7 +78,7 @@ def test_search_returns_sections_with_exact_line_ranges(tmp_path: Path) -> None:
     directory = tmp_path / "docs" / "docs.example" / "guide--20260101-000000"
     directory.mkdir(parents=True)
     page = directory / "001-tasks.md"
-    page.write_text(PAGE)
+    page.write_text(PAGE, encoding="utf-8")
     index = LibraryIndex(tmp_path)
     hits = index.search("TaskGroup cancels", [directory]).hits
     assert hits and hits[0].heading == "Tasks > Task groups"
@@ -98,7 +102,7 @@ def library(tmp_path: Path) -> Path:
     ):
         guide = tmp_path / "docs" / site / "guide"
         guide.mkdir(parents=True)
-        (guide / "a.md").write_text(text)
+        (guide / "a.md").write_text(text, encoding="utf-8")
     return tmp_path
 
 

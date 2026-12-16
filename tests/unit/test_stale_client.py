@@ -9,7 +9,7 @@ client whose code is older than the installed code lets the installed code decid
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
@@ -33,6 +33,7 @@ from hearth.daemon.stopping import (
 )
 from hearth.tools.requests import Health
 from tests.support.fake_engine import FakeEngine
+from tests.support.home_owner import running_daemon
 
 DAEMON = Presented(build="new", policy_hash="p", identity="i")
 
@@ -302,12 +303,15 @@ async def test_current_client_proves_its_code_when_it_replaces_the_daemon(
     async def post(*args: object, headers: dict[str, str], **kwargs: object) -> httpx.Response:
         sent.append(headers)
         layout.socket.unlink()
+        daemon.close()
         return httpx.Response(200, request=httpx.Request("POST", "http://hearth/v1/shutdown"))
 
     monkeypatch.setattr(lifecycle, "probe_health", probe)
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
     mine = Presented(build="b", policy_hash="mine", identity="files")
-    assert await lifecycle.replace_daemon(expected_pid=7, presented=mine)
+    with ExitStack() as daemon:
+        daemon.enter_context(running_daemon())
+        assert await lifecycle.replace_daemon(expected_pid=7, presented=mine)
     assert sent == [
         {
             STOP_HEADER: "replace",
@@ -317,7 +321,9 @@ async def test_current_client_proves_its_code_when_it_replaces_the_daemon(
         }
     ]
     layout.socket.touch()
-    assert await lifecycle.stop_daemon()
+    with ExitStack() as daemon:
+        daemon.enter_context(running_daemon())
+        assert await lifecycle.stop_daemon()
     assert sent[-1] == {STOP_HEADER: "user"}
 
 

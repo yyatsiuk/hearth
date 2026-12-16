@@ -55,7 +55,8 @@ async def test_worker_that_exits_before_memory_monitor_preserves_exit_status(
     spawn = asyncio.create_subprocess_exec
 
     async def already_exited(*args: object, **kwargs: Any) -> asyncio.subprocess.Process:
-        code = f"print('completed'); raise SystemExit({exit_code})"
+        # Bytes, as the real worker writes them: Windows would print "\r\n".
+        code = f"import sys; sys.stdout.buffer.write(b'completed'); sys.exit({exit_code})"
         child = await spawn(sys.executable, "-c", code, **kwargs)
         assert await child.wait() == exit_code
         return child
@@ -67,4 +68,4 @@ async def test_worker_that_exits_before_memory_monitor_preserves_exit_status(
         with pytest.raises(ValueError, match="Table is unreadable or exceeds the parser limits"):
             await read
     else:
-        assert await read == "completed\n"
+        assert await read == "completed"

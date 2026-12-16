@@ -6,13 +6,14 @@ import pytest
 from tests.browser.test_connected_any_site import profile as profile  # noqa: PLC0414
 from tests.browser.test_connected_read import browser_driver, cli_read, wait_connected
 from tests.support.connected_update import stop_fixture_daemon
+from tests.support.platform import needs_connected_browser
 
 from conftest import PAGES, FixtureHandler
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import install
 from hearth.daemon.lifecycle import ensure_running
 
-pytestmark = [pytest.mark.browser, pytest.mark.connected]
+pytestmark = [pytest.mark.browser, pytest.mark.connected, needs_connected_browser]
 
 ARTICLE = """<title>Parent note</title><main><h1>Parent note</h1>
 <p>The parent article keeps its text and <a href="/notes">link to the notes</a>.</p></main>"""

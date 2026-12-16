@@ -1,12 +1,11 @@
 """Retained source bytes for focused reads, pinned until the query worker exits."""
 
 import asyncio
-import fcntl
 import hashlib
 import json
 import logging
 import os
-import shutil
+import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -20,6 +19,8 @@ from hearth.config import CacheSettings, hearth_home
 from hearth.egress.context import cache_partition
 from hearth.models import ScrapeOptions
 from hearth.ports import Gatekeeper
+from hearth.system.files import disk_size, private_mode, remove_tree
+from hearth.system.locks import try_lock
 from hearth.text.urls import normalize_url
 
 log = logging.getLogger(__name__)
@@ -51,20 +52,32 @@ class _Entry(BaseModel):
 
 @asynccontextmanager
 async def _locked(path: Path) -> AsyncIterator[None]:
-    with path.open("a") as handle:
+    with path.open("a", encoding="utf-8") as handle:
         while True:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if try_lock(handle):
                 break
-            except BlockingIOError:
-                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.05)
         yield
+
+
+def _discard(entry: Path) -> bool:
+    """Remove an entry; False when Windows refuses because a worker still holds its body.
+
+    This runs on the event loop, so it does not wait for the worker.
+    """
+    try:
+        remove_tree(entry, held_s=0)
+    except PermissionError:
+        if sys.platform != "win32":
+            raise
+        return False
+    return True
 
 
 class TableStore:
     def __init__(self, url: str, settings: CacheSettings) -> None:
         self.root = hearth_home() / "cache" / "tables"
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.root.mkdir(parents=True, exist_ok=True, mode=private_mode(self.root))
         identity = json.dumps([normalize_url(url), cache_partition()]).encode()
         self.key = hashlib.sha256(identity).hexdigest()
         self.entry = self.root / self.key
@@ -93,7 +106,7 @@ class TableStore:
                 return None
             if entry.source.fetched_at >= fetched_at and time.time() < entry.expires:
                 return entry.source
-            shutil.rmtree(self.entry)
+            _discard(self.entry)
             return None
 
     async def pin(self, path: Path, options: ScrapeOptions, started: float) -> TableSource | None:
@@ -110,7 +123,7 @@ class TableStore:
                         os.link(self.entry / "body", path)
                         return entry.source
             with suppress(FileNotFoundError):
-                shutil.rmtree(self.entry)
+                _discard(self.entry)
             return None
 
     async def publish(self, path: Path, source: TableSource) -> None:
@@ -126,17 +139,17 @@ class TableStore:
         meta = _Entry(source=source, expires=expires).model_dump_json().encode()
         if self.settings.ttl_file_s <= 0:
             return
-        self.entry.mkdir(mode=0o700)
+        self.entry.mkdir(mode=private_mode(self.entry))
         try:
             # The manifest is written last. A killed writer leaves a removable miss.
             os.link(path, self.entry / "body")
             (self.entry / "meta").write_bytes(meta)
             if _footprint(self.entry) > self.settings.max_bytes:
-                shutil.rmtree(self.entry)
+                _discard(self.entry)
                 return
             self._make_room(self.settings.max_bytes)
         except OSError:
-            shutil.rmtree(self.entry)
+            _discard(self.entry)
             raise
 
     def _make_room(self, budget: int) -> None:
@@ -148,11 +161,11 @@ class TableStore:
         for _, entry, size in sorted(entries):
             if used <= budget:
                 break
-            shutil.rmtree(entry)
-            used -= size
+            if _discard(entry):
+                used -= size
 
 
 def _footprint(entry: Path) -> int:
     # A streamed file can occupy more blocks than its byte length, even after closing.
     stats = (file.stat() for file in entry.iterdir())
-    return sum(max(stat.st_size, stat.st_blocks * 512) for stat in stats)
+    return sum(disk_size(stat) for stat in stats)

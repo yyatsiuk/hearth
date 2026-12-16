@@ -20,6 +20,7 @@ from hearth.engine.extract.posting.board_line import WARNING, board_line
 from hearth.models import Diagnostics, Document
 from hearth.tools.reply import ReplyCall
 from hearth.tools.sets import ToolSet
+from tests.support.platform import ABSOLUTE_CWD
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = "https://job-boards.greenhouse.io/acme"
@@ -49,6 +50,7 @@ from hearth.tools.reply import ReplyCall
 from hearth.daemon.tool_registry import catalog
 from hearth.engine.extract.posting.board_line import WARNING, board_line
 from hearth.models import Diagnostics, Document
+from tests.support.cli_help import help_text
 from tests.support.reply_service import installed_replies
 
 installed_replies(pytest.MonkeyPatch())
@@ -63,7 +65,8 @@ async def offers_calls():
             await mcp_server.server.call_tool("offers", {{"kind": "flight"}})
         except ToolError as error:
             seen[tool_set] = str(error)
-    reply = await reply_once("offers", ReplyCall(cwd="/", arguments={{}}, source="cli"))
+    call = ReplyCall(cwd={ABSOLUTE_CWD!r}, arguments={{}}, source="cli")
+    reply = await reply_once("offers", call)
     seen["cli"] = [reply.tool_error, reply.text]
     return seen
 
@@ -82,7 +85,7 @@ print(json.dumps({{
     "present": registry.present(),
     "all": [tool["name"] for tool in catalog("all").tools],
     "help": runner.invoke(cli.app, ["--help"]).output,
-    "mcp_help": runner.invoke(cli.app, ["mcp", "--help"]).output,
+    "mcp_help": help_text(cli.app, "mcp"),
     "offers_command": [command.exit_code, command.output],
     "calls": asyncio.run(offers_calls()),
     "board": for_caller(document).markdown.split("\\n")[0],
@@ -102,6 +105,7 @@ def absent() -> dict[str, Any]:
         text=True,
         timeout=120,
         check=False,
+        encoding="utf-8",
     )
     assert done.returncode == 0, done.stderr
     return cast(dict[str, Any], json.loads(done.stdout.strip().splitlines()[-1]))
@@ -194,7 +198,7 @@ def _board_for(source: str, tool_set: ToolSet) -> str:
         fetched_at=datetime.now(UTC),
         diagnostics=Diagnostics(warnings=(WARNING,)),
     )
-    body = ReplyCall(cwd="/", arguments={}, source=source, tool_set=tool_set)  # type: ignore[arg-type]
+    body = ReplyCall(cwd=ABSOLUTE_CWD, arguments={}, source=source, tool_set=tool_set)  # type: ignore[arg-type]
     token = current.set(ToolCall(body, cast(Request, None), cast(Reads, None)))
     try:
         return for_caller(document).markdown.split("\n")[0]

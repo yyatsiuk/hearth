@@ -2,13 +2,13 @@
 
 import asyncio
 import errno
-import fcntl
 import os
 import shutil
 import socket
 import sys
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import psutil
@@ -20,8 +20,10 @@ from hearth.config import daemon_paths
 from hearth.daemon import __main__ as daemon_main
 from hearth.daemon import lifecycle, processes, shutdown_receipt
 from hearth.daemon.sockets import socket_identity
+from tests.support.platform import fcntl, needs_fcntl, needs_symlinks, unix_sockets
 
 
+@needs_symlinks
 def test_install_paths_and_home_aliases_find_one_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -34,7 +36,10 @@ def test_install_paths_and_home_aliases_find_one_owner(
     monkeypatch.setattr(daemon_paths, "package_directory", lambda: tmp_path / "other-install")
     monkeypatch.setenv("HEARTH_HOME", str(alias))
     second = daemon_paths.paths()
-    assert first.socket == second.socket
+    if daemon_paths.uses_loopback():  # a file is opened through either spelling
+        assert first.socket.resolve() == second.socket.resolve()
+    else:
+        assert first.socket == second.socket
     assert first.lock.resolve() == second.lock.resolve()
 
 
@@ -56,11 +61,11 @@ async def test_unreachable_owner_keeps_its_slot_while_draining(monkeypatch, miss
 
     monkeypatch.setattr(lifecycle, "probe_health", no_listener)
     monkeypatch.setattr(lifecycle, "_spawn", forbidden)
-    with layout.lock.with_suffix(".owner").open("wb") as owner:
-        fcntl.flock(owner, fcntl.LOCK_EX)
+    monkeypatch.setattr(lifecycle.orphan_start, "spawn", forbidden)
+    with lifecycle.sockets.claim_home():
         task = asyncio.create_task(lifecycle.ensure_running())
         try:
-            await asyncio.wait_for(reached.wait(), 2)
+            await asyncio.wait_for(reached.wait(), 10)
             await asyncio.sleep(0.2)
             if task.done():
                 task.result()
@@ -70,6 +75,7 @@ async def test_unreachable_owner_keeps_its_slot_while_draining(monkeypatch, miss
             await asyncio.gather(task, return_exceptions=True)
 
 
+@unix_sockets
 @pytest.mark.slow
 @pytest.mark.parametrize("replace", [False, True], ids=["removed", "rebound"])
 async def test_listener_loss_drains_and_keeps_other_listener(monkeypatch, replace) -> None:
@@ -100,6 +106,9 @@ async def test_listener_loss_drains_and_keeps_other_listener(monkeypatch, replac
         assert layout.socket.exists() == replace
 
 
+# Windows has one address per home. test_loopback_daemon.py checks that a daemon which ends
+# removes its own address only.
+@unix_sockets
 @pytest.mark.parametrize("invalid", ["symlink-loop", "non-directory"])
 def test_unresolvable_shared_address_retires_only_its_own_socket(invalid) -> None:
     layout = daemon_paths.paths()
@@ -118,6 +127,7 @@ def test_unresolvable_shared_address_retires_only_its_own_socket(invalid) -> Non
         binding.listener.close()
 
 
+@unix_sockets
 @pytest.mark.parametrize(
     "error",
     [OSError(errno.EMFILE, "too many files"), psutil.AccessDenied(), psutil.TimeoutExpired(1)],
@@ -161,6 +171,7 @@ async def test_uncertain_listener_probe_retries_until_confirmed_loss(monkeypatch
     assert server.should_exit
 
 
+@unix_sockets
 async def test_pre_update_launcher_cannot_serve_without_home_ownership(monkeypatch) -> None:
     with socket.socket(socket.AF_UNIX) as listener:
         monkeypatch.setattr(
@@ -170,6 +181,7 @@ async def test_pre_update_launcher_cannot_serve_without_home_ownership(monkeypat
             await daemon_main.serve()
 
 
+@needs_fcntl
 @pytest.mark.slow
 async def test_concurrent_installs_share_one_daemon(tmp_path: Path) -> None:
     source = Path(hearth.__file__).parent
@@ -219,6 +231,7 @@ else:
         await client(copy, "stop")
 
 
+@unix_sockets
 async def test_startup_does_not_credit_a_different_pid(monkeypatch) -> None:
     process = Mock(pid=40)
     health = lifecycle.Health(version=hearth.__version__, build_id="installed", pid=41)
@@ -232,6 +245,8 @@ async def test_startup_does_not_credit_a_different_pid(monkeypatch) -> None:
         cleanup.assert_awaited_once_with(process, binding)
 
 
+@unix_sockets
+@needs_fcntl
 def test_legacy_launch_cannot_lose_a_bound_listener_or_a_start_lock() -> None:
     layout = daemon_paths.paths()
     layout.lock.parent.mkdir(parents=True)
@@ -262,7 +277,7 @@ def test_legacy_profile_marker_survives_socket_loss_without_matching_reused_pid(
     profile = tmp_path / "chrome/hearthd-example"
     profile.mkdir(parents=True)
     marker = profile / "hearth-owner.json"
-    marker.write_text('{"pid": 12345}')
+    marker.write_text('{"pid": 12345}', encoding="utf-8")
     process = Mock()
     process.cmdline.return_value = ["python", "-m", "hearth.daemon"]
     process.status.return_value = "running"
@@ -273,22 +288,36 @@ def test_legacy_profile_marker_survives_socket_loss_without_matching_reused_pid(
     assert not processes.marked_daemon_homes(tmp_path)
 
 
-async def test_explicit_stop_waits_for_draining_owner_with_no_listener() -> None:
+async def test_explicit_stop_waits_for_draining_owner_with_no_listener(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     layout = daemon_paths.paths()
     layout.lock.parent.mkdir(parents=True)
-    with lifecycle.sockets.claim_home(), ExitStack() as daemon:
+    following = asyncio.Event()
+    follow = shutdown_receipt.follow
+
+    def observed(*args: Any) -> shutdown_receipt.Receipt | None:
+        following.set()
+        return follow(*args)
+
+    monkeypatch.setattr(shutdown_receipt, "follow", observed)
+    with ExitStack() as daemon:
+        daemon.enter_context(lifecycle.sockets.claim_home())
         daemon.enter_context(shutdown_receipt.publish(layout.lock.with_suffix(".shutdown"), (1, 2)))
         stop = asyncio.create_task(lifecycle.stop_daemon())
         try:
+            # Gone before `stop` looked, the daemon would rightly count as not running.
+            await asyncio.wait_for(following.wait(), 10)
             await asyncio.sleep(0.1)
             assert not stop.done()
             daemon.close()
-            assert await asyncio.wait_for(stop, 2)
+            assert await asyncio.wait_for(stop, 10)
         finally:
             stop.cancel()
             await asyncio.gather(stop, return_exceptions=True)
 
 
+@unix_sockets
 def test_unseen_legacy_install_with_a_live_listener_retires_the_owner() -> None:
     layout = daemon_paths.paths()
     other = layout.model_copy(update={"install_id": "11111111"})
@@ -306,6 +335,7 @@ def test_unseen_legacy_install_with_a_live_listener_retires_the_owner() -> None:
         assert lifecycle.sockets.still_serving(layout.socket, identity)
 
 
+@unix_sockets
 async def test_foreign_probe_timeout_waits_for_a_confirmed_listener(monkeypatch) -> None:
     layout = daemon_paths.paths()
     other = layout.model_copy(update={"install_id": "11111111"})
@@ -339,6 +369,7 @@ async def test_foreign_probe_timeout_waits_for_a_confirmed_listener(monkeypatch)
             assert server.should_exit
 
 
+@needs_symlinks
 def test_legacy_lookup_uses_the_path_spelling_recorded_by_the_daemon(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -356,6 +387,9 @@ def test_legacy_lookup_uses_the_path_spelling_recorded_by_the_daemon(
     assert (original.install_socket, layout.install_lock) in lifecycle.sockets.legacy_slots()
 
 
+# Windows keeps the old receipt; a stop there compares the daemon's identity in it
+# (test_a_stop_waiter_learns_the_result_of_its_own_daemon).
+@unix_sockets
 def test_new_listener_cannot_acknowledge_stop_with_previous_receipt() -> None:
     layout = daemon_paths.paths()
     os.close(lifecycle._prepare_lock())

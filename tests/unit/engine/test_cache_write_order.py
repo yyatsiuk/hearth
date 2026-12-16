@@ -53,7 +53,7 @@ async def test_cancellation_during_cache_write_retains_the_replacement(
             with request_scope("batch"), signed_in_scope(BulkAfterCheck(owner)):
                 read = asyncio.create_task(engine.scrape(PAGE))
                 try:
-                    await asyncio.wait_for(writing.wait(), 2)
+                    await asyncio.wait_for(writing.wait(), 10)
                 finally:
                     read.cancel()
                     with pytest.raises(asyncio.CancelledError):

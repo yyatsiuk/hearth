@@ -1,6 +1,5 @@
 """Publish an immutable, digest-checked SQLite index after the whole release has validated."""
 
-import fcntl
 import hashlib
 import logging
 import os
@@ -17,6 +16,16 @@ from pydantic import AwareDatetime, Field
 
 from hearth.models import Frozen
 from hearth.offers.cars.official.investigation_archive import records
+from hearth.system.files import (
+    open_nofollow,
+    owned_by_user,
+    private_mode,
+    replace,
+    sync_directory,
+    unlink,
+    writable_by_others,
+)
+from hearth.system.locks import try_lock
 
 type Selector = tuple[str, str, int]
 type Check = Callable[[], None]
@@ -44,14 +53,14 @@ def runtime(root: Path) -> Path:
             mode = directory.lstat()
         except FileNotFoundError:
             continue
-        if not stat.S_ISDIR(mode.st_mode) or mode.st_uid != os.getuid() or mode.st_mode & 0o022:
+        if not stat.S_ISDIR(mode.st_mode) or not owned_by_user(mode) or writable_by_others(mode):
             raise ValueError("unsafe cars runtime directory")
     return path
 
 
 def _hash(file: Path, check: Check) -> str:
     digest = hashlib.sha256()
-    with os.fdopen(os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+    with os.fdopen(open_nofollow(file, os.O_RDONLY, wait=False), "rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= _MAX_DATABASE:
             raise ValueError("index exceeds its size budget")
@@ -63,8 +72,7 @@ def _hash(file: Path, check: Check) -> str:
 
 def _current(root: Path) -> Path | None:
     try:
-        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        with os.fdopen(os.open(root / "current", flags), "rb") as file:
+        with os.fdopen(open_nofollow(root / "current", os.O_RDONLY, wait=False), "rb") as file:
             if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
                 raise ValueError("invalid index manifest")
             name = file.read(72)
@@ -77,17 +85,15 @@ def _current(root: Path) -> Path | None:
 
 @contextmanager
 def _lock(root: Path, check: Check, *, write: bool) -> Iterator[None]:
-    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CREAT
-    with os.fdopen(os.open(root / "index.lock", flags, 0o600), "r+b") as handle:
+    descriptor = open_nofollow(root / "index.lock", os.O_RDWR | os.O_CREAT, 0o600, wait=False)
+    with os.fdopen(descriptor, "r+b") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
             raise ValueError("unsafe index lock")
         while True:
             check()
-            try:
-                fcntl.flock(handle, (fcntl.LOCK_EX if write else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+            if try_lock(handle, shared=not write):
                 break
-            except BlockingIOError:
-                time.sleep(0.02)
+            time.sleep(0.02)
         yield
 
 
@@ -160,14 +166,6 @@ def _index(file: Path, release: Release, data: bytes, check: Check) -> None:
         check()
 
 
-def _sync_dir(root: Path) -> None:
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
 def _publish(root: Path, temp: Path, release: Release, check: Check) -> None:
     destination = root / (_hash(temp, check) + ".sqlite")
     with _lock(root, check, write=True):
@@ -178,24 +176,24 @@ def _publish(root: Path, temp: Path, release: Release, check: Check) -> None:
                 prior.stamp == release.stamp and release.fetched_at < prior.fetched_at
             ):
                 return  # A slower refresh cannot displace a newer validated index.
-        with (temp.parent / "pointer").open("w") as pointer:
+        with (temp.parent / "pointer").open("w", encoding="ascii", newline="\n") as pointer:
             pointer.write(destination.name)
             pointer.flush()
             os.fsync(pointer.fileno())
         check()
-        temp.replace(destination)
-        _sync_dir(root)
-        (temp.parent / "pointer").replace(root / "current")
-        _sync_dir(root)
+        replace(temp, destination)
+        sync_directory(root)
+        replace(temp.parent / "pointer", root / "current")
+        sync_directory(root)
         if current and current[0] != destination:
-            current[0].unlink(missing_ok=True)
+            unlink(current[0], missing_ok=True)
 
 
 def build(
     root: Path, release: Release, data: bytes, selector: Selector, check: Check
 ) -> tuple[Action, ...]:
-    root.parent.mkdir(mode=0o700, exist_ok=True)
-    root.mkdir(mode=0o700, exist_ok=True)
+    root.parent.mkdir(mode=private_mode(root.parent), exist_ok=True)
+    root.mkdir(mode=private_mode(root), exist_ok=True)
     hit = load(root, selector, check)
     if hit and hit[0].digest == release.digest and hit[0].stamp == release.stamp:
         return hit[1]  # Freshly saved bytes match the already validated and dated release.

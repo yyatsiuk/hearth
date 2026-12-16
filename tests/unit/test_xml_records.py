@@ -109,8 +109,12 @@ def test_an_xml_answer_saved_to_an_xml_path_is_the_body_as_received(tmp_path: Pa
     doc = _doc(feed)
     for name in ("x.xml", "x.atom", "x.rss"):
         saved = save_document(doc, tmp_path / name, [tmp_path])
-        assert Path(saved).read_text() == feed
+        assert Path(saved).read_text(encoding="utf-8") == feed
         assert parse_xml(saved).getroot().tag.endswith("feed")
-    assert Path(save_document(doc, tmp_path / "x.md", [tmp_path])).read_text().startswith("---")
+    assert (
+        Path(save_document(doc, tmp_path / "x.md", [tmp_path]))
+        .read_text(encoding="utf-8")
+        .startswith("---")
+    )
     reply = render_document(doc.model_copy(update={"saved_path": str(tmp_path / "x.xml")}))
     assert f"({len(feed.encode()):,} bytes, the XML body as received)" in reply

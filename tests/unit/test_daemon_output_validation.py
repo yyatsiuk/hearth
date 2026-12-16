@@ -32,7 +32,9 @@ async def test_daemon_output_validation_uses_loaded_settings(
         monkeypatch, tmp_path, FakeEngine({url: page(url)}), Settings()
     ) as http:
         reads = observe_reads(monkeypatch)
-        (tmp_path / "machine-policy.toml").write_text("# reload before body validation\n")
+        (tmp_path / "machine-policy.toml").write_text(
+            "# reload before body validation\n", encoding="utf-8"
+        )
         response = await http.post(
             "/v1/scrape",
             json={"cwd": str(tmp_path), "source": "mcp", "url": url, "save_to": "result.md"},

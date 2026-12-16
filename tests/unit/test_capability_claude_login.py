@@ -1,4 +1,3 @@
-import fcntl
 import json
 import logging
 import subprocess
@@ -11,6 +10,8 @@ import pytest
 from evals.capability import isolation
 from evals.capability.invalid import InvalidRun
 from evals.capability.login import LOGIN_FOLDER
+
+from tests.support.platform import fcntl, needs_fcntl, posix_modes
 
 NOW = 1_800_000_000
 
@@ -49,6 +50,7 @@ def test_env_token_skips_keychain_and_refresh(state, monkeypatch):
     assert not state.exists()
 
 
+@posix_modes
 @pytest.mark.parametrize("seconds", [300, 900])
 def test_expiring_login_refreshes_once(state, caplog, monkeypatch, seconds):
     monkeypatch.setenv("USER", "owner")
@@ -104,6 +106,7 @@ def test_cli_failure_pauses_without_secret(state, caplog, failure):
     assert caplog.messages == ["Claude subscription login refresh failed"]
 
 
+@needs_fcntl
 def test_two_callers_share_one_refresh(state):
     first_reads = threading.Barrier(2)
     caller = threading.local()
@@ -119,7 +122,7 @@ def test_two_callers_share_one_refresh(state):
     def refresh(argv, **kwargs):
         nonlocal current
         (lock,) = state.iterdir()
-        with lock.open() as file, pytest.raises(BlockingIOError):
+        with lock.open(encoding="utf-8") as file, pytest.raises(BlockingIOError):
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         current = login("new-value", 3600)
         return subprocess.CompletedProcess(argv, 0)

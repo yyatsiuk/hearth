@@ -109,7 +109,10 @@ def test_an_unclassified_client_failure_pauses_the_draw(
     cause = caught.value.__cause__
     assert isinstance(cause, InvalidRun)
     assert (cause.step, cause.cause, cause.tag) == ("vendor", "harness", "unclassified")
-    rows = [json.loads(line) for line in (tmp_path / "invalid-runs.jsonl").read_text().splitlines()]
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "invalid-runs.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
     assert [r["cause"] for r in rows] == ["harness", "harness"]
 
 

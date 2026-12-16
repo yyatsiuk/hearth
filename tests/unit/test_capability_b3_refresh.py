@@ -53,7 +53,7 @@ def test_refresh_check_reads_fresh_gold_at_the_drawn_locator(
     task = _draw(tmp_path, row)
     tasks, out = tmp_path / "tasks.jsonl", tmp_path / "before.jsonl"
     write_jsonl(tasks, [task])
-    (tmp_path / "pin.json").write_text("{}")
+    (tmp_path / "pin.json").write_text("{}", encoding="utf-8")
     source = _source(tmp_path)
     automated = Mock(return_value={"status": 403, "text": "", "plain": ""})
     source.chromium = automated
@@ -80,7 +80,7 @@ def test_refresh_check_reads_fresh_gold_at_the_drawn_locator(
 
 def test_shop_refresh_never_substitutes_another_specification(tmp_path: Path) -> None:
     task = _draw(tmp_path, "W1")
-    recipe = json.loads((tmp_path / "recipes/W1-01.json").read_text())
+    recipe = json.loads((tmp_path / "recipes/W1-01.json").read_text(encoding="utf-8"))
     assert recipe["recipe"]["spec_label"] == "Length"
     source = _source(tmp_path)
     for specs in ((FINISH,), (LENGTH, SpecRow("Length", "45 mm"))):
@@ -92,8 +92,8 @@ def test_shop_refresh_never_substitutes_another_specification(tmp_path: Path) ->
 def test_old_shop_recipe_uses_the_label_in_the_task_locator(tmp_path: Path) -> None:
     task = _draw(tmp_path, "W1")
     path = tmp_path / "recipes/W1-01.json"
-    record = json.loads(path.read_text())
-    path.write_text(json.dumps(record | {"recipe": {}}))
+    record = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(record | {"recipe": {}}), encoding="utf-8")
     source = _source(tmp_path)
     source.page_view = lambda _url: _page(LENGTH, FINISH)
     assert source.refresh(task)["answer"] == "40 mm"

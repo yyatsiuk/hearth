@@ -232,7 +232,7 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
         if len(starts) % 3 == 0:
             all_three.set()
         # Each request waits for its siblings: a serial fan-out would never get here.
-        await asyncio.wait_for(all_three.wait(), 1)
+        await asyncio.wait_for(all_three.wait(), 10)
         return httpx.Response(200, json={"results": []})
 
     client = SearxngClient(

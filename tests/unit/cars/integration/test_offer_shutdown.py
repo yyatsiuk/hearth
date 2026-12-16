@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 from tests.support.fake_engine import FakeEngine
+from tests.support.platform import ABSOLUTE_CWD
 
 from hearth.config import Settings
 from hearth.daemon import app as daemon
@@ -35,7 +36,7 @@ async def _timed_out_offer(
     monkeypatch.setattr(offer_cars, "read_part", read)
     monkeypatch.setattr(offer_cars, "_CALL_DEADLINE_S", 0)
     args = {"kind": "car_model", "topic": "value", "make": "Example", "model": "One"}
-    body = ReplyCall(cwd="/", arguments=args)
+    body = ReplyCall(cwd=ABSOLUTE_CWD, arguments=args)
     token = current.set(ToolCall(body, Mock(), Reads(service, logging.getLogger(__name__))))
     try:
         reply = await offer_cars.car_offers(body)
@@ -69,7 +70,7 @@ async def test_shutdown_joins_timed_out_offers_before_closing_readers(
     finally:
         release.set()
         await closing
-        await asyncio.wait_for(finished.wait(), 1)
+        await asyncio.wait_for(finished.wait(), 10)
 
 
 async def test_abandoned_offer_teardown_failure_is_logged(
@@ -82,7 +83,7 @@ async def test_abandoned_offer_teardown_failure_is_logged(
     finished = await _timed_out_offer(monkeypatch, service, release)
     try:
         release.set()
-        await asyncio.wait_for(finished.wait(), 1)
+        await asyncio.wait_for(finished.wait(), 10)
         await asyncio.sleep(0)
         assert any(
             "Guide value" in r.getMessage() and "CarArgumentError" in r.getMessage()
@@ -111,4 +112,4 @@ async def test_shutdown_proceeds_after_one_shared_read_timeout(
         assert "2 reads still closing at daemon shutdown" in caplog.text
     finally:
         release.set()
-        await asyncio.wait_for(finished.wait(), timeout=1)
+        await asyncio.wait_for(finished.wait(), timeout=10)

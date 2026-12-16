@@ -18,7 +18,8 @@ def series(tmp_path: Path) -> Path:
         "Northland,NL,Amber Vale District,6081,2015,11,9,300,200,99\n"
         "Northland,NL,Amber Vale District,6081,2022,11,9,554.56,410.14,99\n"
         "Northland,NL,Cedar Ridge District,6085,2022,36,5,111.11,148.03,88\n"
-        "Southland,SL,Amber Vale District,9001,2022,3,4,99,98,77\n"
+        "Southland,SL,Amber Vale District,9001,2022,3,4,99,98,77\n",
+        encoding="utf-8",
     )
     return path
 
@@ -55,7 +56,7 @@ def test_numeric_measure_alone_does_not_select_a_row(series: Path) -> None:
 
 def test_exact_label_breaks_a_tie_between_whole_word_matches(tmp_path: Path) -> None:
     path = tmp_path / "stations.csv"
-    path.write_text("station,temperature\nPine Point Heights,32\nPine Point,25\n")
+    path.write_text("station,temperature\nPine Point Heights,32\nPine Point,25\n", encoding="utf-8")
     text = scan(path, "Pine Point temperature", 350)
     assert "1 matched" in text and "| Pine Point | 25 |" in text
 
@@ -63,7 +64,10 @@ def test_exact_label_breaks_a_tie_between_whole_word_matches(tmp_path: Path) -> 
 def test_wide_catalog_counts_omitted_columns_and_keeps_the_row(tmp_path: Path) -> None:
     path = tmp_path / "wide.csv"
     names = [f"measure_{i}" for i in range(60)]
-    path.write_text("site," + ",".join(names) + "\nBirch," + ",".join(["1"] * len(names)) + "\n")
+    path.write_text(
+        "site," + ",".join(names) + "\nBirch," + ",".join(["1"] * len(names)) + "\n",
+        encoding="utf-8",
+    )
     text = scan(path, "Birch", 320)
     listed, _, rest = text.partition("Columns: ")[2].partition(" (")
     shown = [name for name in listed.split(", ") if name in names]
@@ -73,14 +77,14 @@ def test_wide_catalog_counts_omitted_columns_and_keeps_the_row(tmp_path: Path) -
 
 def test_matching_label_after_a_measure_remains_visible(tmp_path: Path) -> None:
     path = tmp_path / "measurements.csv"
-    path.write_text("sensor_id,reading,station\n58,23.7,Pine Point Heights\n")
+    path.write_text("sensor_id,reading,station\n58,23.7,Pine Point Heights\n", encoding="utf-8")
     text = scan(path, "Pine Point reading", 300)
     assert "| 58 | 23.7 | Pine Point Heights |" in text
 
 
 def test_column_name_alone_shows_first_rows_without_scanning_the_file(tmp_path: Path) -> None:
     path = tmp_path / "long.csv"
-    path.write_text("site,rate\n" + "".join(f"S{i},{i}\n" for i in range(500)))
+    path.write_text("site,rate\n" + "".join(f"S{i},{i}\n" for i in range(500)), encoding="utf-8")
     text = scan(path, "rate", 600)
     assert "first 12 shown" in text and "Add row values" in text
     assert "| S0 | 0 |" in text and "S499" not in text
@@ -103,13 +107,15 @@ def test_unlabelled_legacy_csv_keeps_padded_keys_and_adjacent_place_names(tmp_pa
 
 def test_column_only_query_with_a_name_also_found_in_data_shows_first_rows(tmp_path: Path) -> None:
     path = tmp_path / "results.csv"
-    path.write_text("site,score\nOther,5\nScore,7\n")
+    path.write_text("site,score\nOther,5\nScore,7\n", encoding="utf-8")
     assert "| Other | 5 |" in scan(path, "score", 500)
 
 
 def test_padded_code_keeps_preceding_context_out_of_numeric_matches(tmp_path: Path) -> None:
     path = tmp_path / "branches.csv"
-    path.write_text("count,branch_code,site,total\n5,001,Hill,42\n17,002,Bay,84\n")
+    path.write_text(
+        "count,branch_code,site,total\n5,001,Hill,42\n17,002,Bay,84\n", encoding="utf-8"
+    )
     assert "0 matched" in scan(path, "17 total", 500)
 
 
@@ -156,7 +162,7 @@ _PLACES = (
 def test_each_key_a_question_names_returns_its_rows(tmp_path: Path, query: str) -> None:
     # The name with more words used to win alone: San Jose twice, Austin never.
     path = tmp_path / "places.csv"
-    path.write_text(_PLACES)
+    path.write_text(_PLACES, encoding="utf-8")
     text = scan(path, query, 2400)
     rows = [line for line in text.splitlines() if " city |" in line]
     assert "Rows: 3 matched" in text and len(rows) == 3
@@ -168,7 +174,7 @@ def test_each_key_a_question_names_returns_its_rows(tmp_path: Path, query: str) 
 
 def test_a_named_key_without_a_row_is_said_to_have_none(tmp_path: Path) -> None:
     path = tmp_path / "places.csv"
-    path.write_text(_PLACES)
+    path.write_text(_PLACES, encoding="utf-8")
     text = scan(path, "Austin city, Fresno city, POPESTIMATE2025", 2400)
     assert "1002632" in text and "No row names: Fresno." in text
 
@@ -179,7 +185,8 @@ def test_few_matched_rows_show_every_column_without_a_second_call(tmp_path: Path
         "County,Location,Location code,Local rate,State rate,Combined sales tax\n"
         "King,Seattle,1726,.0405,.0650,.1055\n"
         "King,Bellevue,1704,.0360,.0650,.1010\n"
-        + "".join(f"Pierce,Town {i},27{i:02d},.0300,.0650,.0950\n" for i in range(9))
+        + "".join(f"Pierce,Town {i},27{i:02d},.0300,.0650,.0950\n" for i in range(9)),
+        encoding="utf-8",
     )
     text = scan(path, "Seattle", 2400)
     assert "| King | Seattle | 1726 | .0405 | .0650 | .1055 |" in text

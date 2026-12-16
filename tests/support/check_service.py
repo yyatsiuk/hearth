@@ -30,8 +30,9 @@ def command(home: Path, name: str, *args: str) -> str:
         text=True,
         timeout=150,
         check=False,
+        encoding="utf-8",
     )
-    (home / "checks" / f"{name}.txt").write_text(result.stdout + result.stderr)
+    (home / "checks" / f"{name}.txt").write_text(result.stdout + result.stderr, encoding="utf-8")
     if result.returncode:
         raise RuntimeError(f"{name} failed ({result.returncode}): {result.stderr[-2000:]}")
     return result.stdout
@@ -105,7 +106,7 @@ def _check_site(home: Path) -> None:
             home, "crawl", "crawl", url, "-o", str(destination), "--limit", "5", "--depth", "2"
         )
         assert "done" in crawled
-        index = json.loads((destination / "index.json").read_text())
+        index = json.loads((destination / "index.json").read_text(encoding="utf-8"))
         pages = index["pages"]
         assert len(pages) == 5 and sum(p["file"] is not None for p in pages) == 4
         assert all(not p["url"].endswith("/private") for p in pages)
@@ -167,7 +168,9 @@ def main() -> None:
     finally:
         if asyncio.run(probe_health()):
             command(home, "cleanup-stop", "daemon", "stop")
-        (home / "checks/evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
+        (home / "checks/evidence.json").write_text(
+            json.dumps(evidence, indent=2) + "\n", encoding="utf-8"
+        )
         logger.info("Acceptance artifacts: %s", home / "checks")
 
 

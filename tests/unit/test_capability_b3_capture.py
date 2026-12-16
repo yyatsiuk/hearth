@@ -80,7 +80,7 @@ def test_generated_scripts_run_in_stub_windows_by_name_and_pid() -> None:
     # The Playwright wheel includes Node on machines without a separate install.
     node = shutil.which("node") or Path(playwright.__file__).parent / "driver/node"
     stub = Path(__file__).parents[1] / "support/gold_chrome.mjs"
-    subprocess.run([node, stub], input=json.dumps(scripts), text=True, check=True)
+    subprocess.run([node, stub], input=json.dumps(scripts), text=True, check=True, encoding="utf-8")
 
 
 def _chrome_with(read_reply: str, gold: str = '{"window":7}') -> Callable[[str], str]:
@@ -298,11 +298,15 @@ def test_the_gold_window_is_found_once_and_again_after_it_closes() -> None:
 
 def _chrome(tmp_path: Path, allowed: dict[str, bool | None]) -> Path:
     cache = {f"Profile {n}": {"name": name} for n, name in enumerate(allowed)}
-    (tmp_path / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
+    (tmp_path / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": cache}}), encoding="utf-8"
+    )
     for folder, (_name, value) in zip(cache, allowed.items(), strict=True):
         (tmp_path / folder).mkdir()
         browser = {} if value is None else {"allow_javascript_apple_events": value}
-        (tmp_path / folder / "Preferences").write_text(json.dumps({"browser": browser}))
+        (tmp_path / folder / "Preferences").write_text(
+            json.dumps({"browser": browser}), encoding="utf-8"
+        )
     return tmp_path
 
 

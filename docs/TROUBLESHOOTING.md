@@ -10,7 +10,7 @@ search engine; `hearth doctor --quick` skips the live search queries.
   run `hearth setup`.
 - **Chrome is somewhere else.** hearth looks in `/Applications` and `~/Applications`. Set
   `[browser] chrome_app` in `~/.hearth/config.toml` to the absolute path of the `.app` or the
-  executable.
+  executable. On Windows it looks for Chrome and then Edge in their usual folders.
 - **Docker is missing or stopped.** Open Docker Desktop, wait for it to start, then run
   `hearth setup` again. On Linux, start Docker Engine with Compose. The reader works without
   Docker; for search without local Docker, point hearth at a SearXNG server you already run.
@@ -77,7 +77,7 @@ search engine; `hearth doctor --quick` skips the live search queries.
 
 macOS is the supported platform. On Debian, the reader installs and runs with headless
 Chromium; hidden-window Chrome, scanned-PDF OCR and the `hearth unlock` window need macOS.
-Windows is not supported.
+Windows has [its own page](WINDOWS.md).
 
 - **Chromium is missing or fails to start on minimal Debian.** Install `procps` and
   `libatomic1`, then run

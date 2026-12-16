@@ -268,7 +268,7 @@ async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite:
     return await asyncio.to_thread(
         save_page,
         doc,
-        output.directory / page_filename(i + 1, doc.url),
+        output.directory / page_filename(i + 1, doc.url, output.directory),
         output.roots,
         overwrite=overwrite,
     )

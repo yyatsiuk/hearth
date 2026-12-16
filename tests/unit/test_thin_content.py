@@ -79,13 +79,13 @@ async def test_thin_warning_survives_file_indexes(operation: str, tmp_path: Path
         await batch_scrape(
             engine, BatchRequest(cwd=str(tmp_path), urls=(URL,), out_dir=str(tmp_path)), Settings()
         )
-    assert "thin_content" in (tmp_path / "index.md").read_text()
-    assert "thin_content" in (tmp_path / "index.json").read_text()
+    assert "thin_content" in (tmp_path / "index.md").read_text(encoding="utf-8")
+    assert "thin_content" in (tmp_path / "index.json").read_text(encoding="utf-8")
     pages = await asyncio.to_thread(
         lambda: [path for path in tmp_path.glob("*.md") if path.name != "index.md"]
     )
     assert len(pages) == 1
-    assert 'warnings: ["thin_content"]' in pages[0].read_text()
+    assert 'warnings: ["thin_content"]' in pages[0].read_text(encoding="utf-8")
 
 
 def test_saved_batch_header_retains_warning() -> None:
@@ -98,7 +98,7 @@ def test_saved_batch_header_retains_warning() -> None:
 def test_saved_page_front_matter_retains_warnings(words: int, tmp_path: Path) -> None:
     doc = from_snapshot(PageSnapshot(URL, URL, n("p", "word " * words)), ScrapeOptions())
     path = Path(save_document(doc, tmp_path / "page.md", (tmp_path,)))
-    header = path.read_text().split("---\n", 2)[1]
+    header = path.read_text(encoding="utf-8").split("---\n", 2)[1]
     warnings = [
         line.removeprefix("warnings: ")
         for line in header.splitlines()

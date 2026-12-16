@@ -27,6 +27,7 @@ from tests.browser.test_connected_any_site import profile as profile  # noqa: PL
 from tests.browser.test_connected_any_site import wait_broad
 from tests.browser.test_connected_read import Driver, browser_driver, cli_read, wait_connected
 from tests.support.connected_update import stop_fixture_daemon
+from tests.support.platform import needs_connected_browser
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config.daemon_paths import paths
@@ -37,7 +38,7 @@ from hearth.daemon.lifecycle import ensure_running
 from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.mcp import server as mcp_server
 
-pytestmark = [pytest.mark.browser, pytest.mark.connected]
+pytestmark = [pytest.mark.browser, pytest.mark.connected, needs_connected_browser]
 
 COOKIE = "hearth_fixture=synthetic"
 PRODUCT = (
@@ -132,7 +133,8 @@ async def test_visitor_check_is_read_through_the_connected_browser(
             "[connected_browser]\nallow_mcp = true\n\n"
             f'[connected_check_fallback]\norigins = ["{shop}"]\n\n'
             f'[[connected_read_limits]]\norigin = "{shop}"\n'
-            'path_prefixes = ["/products"]\nautomatic_reads_per_hour = 4\n'
+            'path_prefixes = ["/products"]\nautomatic_reads_per_hour = 4\n',
+            encoding="utf-8",
         )
         extension = install(paths(), profile)
         await ensure_running()
@@ -174,14 +176,15 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
         (root / "hearth").mkdir(mode=0o700)
         (root / "hearth" / "config.toml").write_text(
             "[connected_any_site]\nenabled = true\nper_origin_per_hour = 3\n"
-            'allow_protected = ["127.0.0.1"]\n'
+            'allow_protected = ["127.0.0.1"]\n',
+            encoding="utf-8",
         )
         extension = install(paths(), profile)
         await ensure_running()
         try:
             async with browser_driver(extension, profile, shop) as driver:
                 await driver.command("seed", url=shop + "/seed")
-                await wait_broad((extension.parent / "build").read_text())
+                await wait_broad((extension.parent / "build").read_text(encoding="utf-8"))
                 tabs = await driver.command("tabs")
                 url = shop + "/products/lamp"
                 result = await cli_read(url, connected=False)
@@ -215,14 +218,14 @@ async def test_named_evidence_reads_a_visitor_check_in_the_fixture_profile(
     profile: Path, shop: str
 ) -> None:
     (paths().home / "config.toml").write_text(
-        '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'
+        '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n', encoding="utf-8"
     )
     extension = install(paths(), profile)
     try:
         await ensure_running()
         async with browser_driver(extension, profile, shop) as driver:
             await driver.command("seed", url=shop + "/seed")
-            await wait_broad((extension.parent / "build").read_text())
+            await wait_broad((extension.parent / "build").read_text(encoding="utf-8"))
             tabs = await driver.command("tabs")
             path = "/products/lamp"
             reply = await mcp_server.server.call_tool(

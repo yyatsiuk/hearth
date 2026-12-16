@@ -16,6 +16,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from tests.support.browser_read import install_browser_read
+from tests.support.platform import ABSOLUTE_CWD
 from tests.unit.engine.test_after_check_router import blocked
 from tests.unit.engine.test_pr_direct_security import Peer
 from tests.unit.engine.test_recovery_router import (
@@ -101,7 +102,8 @@ async def single(
     http: httpx.AsyncClient, url: str = PAGE, *, browser: str = "auto", fresh: bool = False
 ) -> Document:
     response = await http.post(
-        "/v1/scrape", json={"cwd": "/", "url": url, "browser": browser, "options": {"fresh": fresh}}
+        "/v1/scrape",
+        json={"cwd": ABSOLUTE_CWD, "url": url, "browser": browser, "options": {"fresh": fresh}},
     )
     response.raise_for_status()
     return Document.model_validate(response.json())
@@ -119,7 +121,7 @@ async def test_bulk_chrome_runs_before_archive(
         opened,
     ):
         if door == "batch":
-            response = await http.post("/v1/batch", json={"cwd": "/", "urls": [PAGE]})
+            response = await http.post("/v1/batch", json={"cwd": ABSOLUTE_CWD, "urls": [PAGE]})
             response.raise_for_status()
             (row,) = response.json()
             text = render_document(Document.model_validate(row))

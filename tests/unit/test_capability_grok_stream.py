@@ -64,14 +64,15 @@ def test_listing_runs_the_cli_in_the_run_home(tmp_path: Path) -> None:
     fake.write_text(
         "import os, sys\n"
         "assert sys.argv[1:] == ['mcp', 'list'] and os.environ['HOME'].endswith('home')\n"
-        "print('hearth: ready')\n"
+        "print('hearth: ready')\n",
+        encoding="utf-8",
     )
     cwd = tmp_path / "work"
     cwd.mkdir()
     session = Session(tmp_path, cwd, tmp_path / "home", {"HOME": str(tmp_path / "home")})
     assert listed_servers(session, [sys.executable, str(fake)]) == ("hearth",)
     broken = tmp_path / "broken.py"
-    broken.write_text("raise SystemExit(3)\n")
+    broken.write_text("raise SystemExit(3)\n", encoding="utf-8")
     assert listed_servers(session, [sys.executable, str(broken)]) == ()
 
 

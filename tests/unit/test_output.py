@@ -8,6 +8,7 @@ import pytest
 
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output.render import render_batch, render_document, render_search, save_document
+from tests.support.platform import needs_symlinks
 
 
 def doc(text: str = "", **kwargs: object) -> Document:
@@ -103,6 +104,7 @@ def test_subminute_cache_hit_shows_its_age_on_the_first_line() -> None:
     assert re.fullmatch(r"Cached · \d+ s old", rendered.splitlines()[0])
 
 
+@needs_symlinks
 def test_output_paths_and_front_matter(tmp_path: Path) -> None:
     root = tmp_path / "root"
     root.mkdir()
@@ -115,18 +117,18 @@ def test_output_paths_and_front_matter(tmp_path: Path) -> None:
     destination = root / "sub" / "ok.md"
     result = save_document(doc("body", title="Title:\n---\nevil"), destination, (root,))
     assert result == str(destination.resolve())
-    assert destination.read_text().endswith("body")
+    assert destination.read_text(encoding="utf-8").endswith("body")
     with pytest.raises(FileExistsError):
         save_document(doc("new"), destination, (root,))
     save_document(doc("new"), destination, (root,), overwrite=True)
-    assert destination.read_text().endswith("new")
+    assert destination.read_text(encoding="utf-8").endswith("new")
 
 
 def test_overwrite_reports_temporary_open_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "saved.md"
-    target.write_text("old")
+    target.write_text("old", encoding="utf-8")
     open_file = os.open
 
     def full(path: str | Path, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
@@ -138,7 +140,7 @@ def test_overwrite_reports_temporary_open_error(
     with pytest.raises(OSError) as failure:
         save_document(doc("new"), target, (tmp_path,), overwrite=True)
     assert failure.value.errno == errno.ENOSPC
-    assert target.read_text() == "old"
+    assert target.read_text(encoding="utf-8") == "old"
 
 
 def test_aggregate_keeps_other_results_when_one_line_exceeds_budget() -> None:

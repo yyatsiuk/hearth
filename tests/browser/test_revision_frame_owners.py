@@ -1,11 +1,12 @@
 import contextlib
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Event, Thread
+from http.server import BaseHTTPRequestHandler
+from threading import Event
 from urllib.parse import urlsplit
 
 import pytest
 from playwright.async_api import CDPSession, Frame, Page
+from tests.support.loopback_site import serve_loopback
 
 from hearth.engine import Engine
 from hearth.engine.snapshot import page as snapshot
@@ -89,16 +90,11 @@ def frame_race_server() -> Iterator[tuple[str, Event]]:
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/", release
-    finally:
-        release.set()
-        server.shutdown()
-        server.server_close()
-        thread.join()
+    with serve_loopback(Handler) as port:
+        try:
+            yield f"http://127.0.0.1:{port}/", release
+        finally:
+            release.set()
 
 
 async def test_frames_created_after_parent_capture_are_not_snapshotted(

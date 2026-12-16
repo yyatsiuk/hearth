@@ -16,6 +16,7 @@ from hearth.engine.pdf.ocr_layout import OcrLine
 from hearth.engine.pdf.reader import read_pdf
 from hearth.engine.pdf.source import sample_raster
 from hearth.output.render import render_document
+from hearth.system.spawn import python_executable
 from tests.support.pdf_builder import PdfBuilder
 from tests.support.scanned_pdf import scanned
 
@@ -137,7 +138,9 @@ def test_text_pdf_never_loads_the_ocr_engine() -> None:
         "assert doc.status == 'ok', doc\n"
         "print(sorted(m for m in ('Vision', 'Quartz', 'objc') if m in sys.modules))\n"
     )
-    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    run = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, encoding="utf-8"
+    )
     assert run.stdout.strip() == "[]"
 
 
@@ -159,7 +162,7 @@ def test_warm_up_starts_one_process_at_a_time(monkeypatch) -> None:
     monkeypatch.setattr(pdf_ocr.subprocess, "Popen", lambda command, **_: started.append(command))
     pdf_ocr.start_warm_up()
     pdf_ocr.start_warm_up()
-    assert started == [[sys.executable, "-P", "-m", "hearth.engine.pdf.ocr", "300"]]
+    assert started == [[python_executable(), "-P", "-m", "hearth.engine.pdf.ocr", "300"]]
 
 
 # With the engine.

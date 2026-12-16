@@ -19,7 +19,6 @@ from hearth.config import BrowserSettings, Settings, paths
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.browser.driver import (
     ChromeManager,
-    _alive,
     devtools_socket_url,
     hidden_launch_args,
 )
@@ -31,6 +30,8 @@ from hearth.engine.challenge.profiles import (
     profile_key,
     reusable_profile,
 )
+from hearth.system.processes import is_running
+from hearth.system.spawn import NO_WINDOW
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,9 @@ class _OwnedLaunch(ChromeManager):
         self, profile: Path, proxy_server: str, conceal_automation: bool, account_url: str
     ) -> None:
         self._profile = profile
-        (profile / "hearth-owner.json").write_text(json.dumps({"pid": os.getpid()}))
+        (profile / "hearth-owner.json").write_text(
+            json.dumps({"pid": os.getpid()}), encoding="utf-8"
+        )
         # Account sign-in is disabled; any startup account-service call goes to our
         # owned local rejection endpoint, never a public account service.
         (profile / "Default").mkdir(exist_ok=True)
@@ -65,7 +68,8 @@ class _OwnedLaunch(ChromeManager):
                 {
                     "signin": {"allowed": False, "allowed_on_next_startup": False},
                 }
-            )
+            ),
+            encoding="utf-8",
         )
         app = await _chrome_app(self.settings)
         args = [
@@ -101,6 +105,7 @@ class _OwnedLaunch(ChromeManager):
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
+                creationflags=NO_WINDOW,
             )
             self._process = psutil.Process(proc.pid)
         async with asyncio.timeout(15):
@@ -145,7 +150,7 @@ async def _close_owned(manager: _OwnedLaunch, lease: ProfileLease) -> None:
         # Browser.close has already been sent; allow Chrome to flush its cookie DB.
         pid = await manager._profile_pid()
         for _ in range(50):
-            if pid is None or not _alive(pid):
+            if pid is None or not is_running(pid):
                 break
             await asyncio.sleep(0.1)
     await manager.close()

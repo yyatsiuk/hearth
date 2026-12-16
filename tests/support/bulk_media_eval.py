@@ -28,8 +28,10 @@ logger = logging.getLogger(__name__)
 def isolated_run(home: Path) -> Path:
     home.mkdir()
     policy = home / "machine-policy.toml"
-    policy.write_text("")
-    (home / "config.toml").write_text("[policy_defaults]\ndefault_max_concurrency = 2\n")
+    policy.write_text("", encoding="utf-8")
+    (home / "config.toml").write_text(
+        "[policy_defaults]\ndefault_max_concurrency = 2\n", encoding="utf-8"
+    )
     for key in tuple(os.environ):
         if key.startswith("HEARTH_"):
             del os.environ[key]
@@ -46,7 +48,7 @@ def seed_refusals(root: Path, source: Path) -> None:
             if case.expect == "login_wall":
                 raise RuntimeError(f"Login-wall capture missing: {case.id}; refusing live request")
             continue
-        doc = Document.model_validate_json(stored.read_text())
+        doc = Document.model_validate_json(stored.read_text(encoding="utf-8"))
         valid = doc.url == case.url and doc.status in {"blocked", "login_wall", "consent_wall"}
         if case.expect == "login_wall" and not valid:
             raise RuntimeError(f"Login-wall capture invalid: {case.id}; refusing live request")
@@ -98,7 +100,7 @@ async def main() -> None:
         "category_regressions": failures,
         "real_firecrawl_credits": 0,
     }
-    (home / "decision.json").write_text(json.dumps(result, indent=2) + "\n")
+    (home / "decision.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     logger.info("A/B decision: %s", json.dumps(result))
 
 

@@ -161,7 +161,7 @@ async def _post(client: httpx.AsyncClient, path: str, body: dict[str, Any]) -> A
 
 async def _scrape(client: httpx.AsyncClient, rec: Recorder, lane: str, url: str, kind: str) -> None:
     began = time.monotonic()
-    body = {"cwd": "/", "url": url, "options": {"fresh": True}}
+    body = {"cwd": Path.cwd().anchor, "url": url, "options": {"fresh": True}}
     try:
         doc = await _post(client, "/v1/scrape", body)
         rec.add(
@@ -215,7 +215,9 @@ async def _batches(
         began = time.monotonic()
         try:
             docs = await _post(
-                client, "/v1/batch", {"cwd": "/", "urls": urls, "options": {"fresh": True}}
+                client,
+                "/v1/batch",
+                {"cwd": Path.cwd().anchor, "urls": urls, "options": {"fresh": True}},
             )
             failed = [d for d in docs if d["status"] != "ok"]
             rec.add(
@@ -323,7 +325,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _daemon_env(home: Path) -> dict[str, str]:
     policy = home / "machine-policy.toml"
-    policy.write_text("")
+    policy.write_text("", encoding="utf-8")
     return {
         **os.environ,
         "HEARTH_HOME": str(home),
@@ -345,6 +347,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         capture_output=True,
         text=True,
         check=True,
+        encoding="utf-8",
     ).stdout.strip()
     command = [args.daemon_python, *(args.daemon_args or ["-m", "hearth.daemon"])]
     daemon = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL)
@@ -370,7 +373,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             daemon.kill()
     summary = {"label": args.label, "home": str(home), **summarize(rec.rows)}
     if args.out:
-        Path(args.out).write_text(json.dumps({"summary": summary, "rows": rec.rows}))
+        Path(args.out).write_text(
+            json.dumps({"summary": summary, "rows": rec.rows}), encoding="utf-8"
+        )
     return summary
 
 

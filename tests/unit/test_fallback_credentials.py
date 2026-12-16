@@ -9,6 +9,7 @@ import pytest
 
 from hearth.config import credentials
 from hearth.config.credentials import load_api_key
+from tests.support.platform import WINDOWS
 
 
 async def test_cli_reference_reads_exact_documented_path_and_field(
@@ -18,7 +19,9 @@ async def test_cli_reference_reads_exact_documented_path_and_field(
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     credential = tmp_path / "Library/Application Support/firecrawl-cli/credentials.json"
     credential.parent.mkdir(parents=True)
-    credential.write_text(json.dumps({"apiKey": "synthetic-cli-key", "unused": "ignored"}))
+    credential.write_text(
+        json.dumps({"apiKey": "synthetic-cli-key", "unused": "ignored"}), encoding="utf-8"
+    )
     key = await load_api_key("firecrawl-cli")
     assert key is not None and key.get_secret_value() == "synthetic-cli-key"
     assert "synthetic-cli-key" not in repr(key)
@@ -44,7 +47,7 @@ async def test_cli_invalid_or_oversize_files_fail_without_secret_logs(
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     credential = tmp_path / "Library/Application Support/firecrawl-cli/credentials.json"
     credential.parent.mkdir(parents=True)
-    credential.write_text(body)
+    credential.write_text(body, encoding="utf-8")
     assert await load_api_key("firecrawl-cli") is None
     assert body not in caplog.text
     assert "synthetic-key" not in caplog.text
@@ -161,7 +164,12 @@ async def test_github_cli_runs_fixed_command_with_desktop_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("PATH", str(tmp_path))
-    expected = [str(tmp_path / "gh"), "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
+    folders = [tmp_path, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    if WINDOWS:
+        monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "x86"))
+        monkeypatch.setenv("PROGRAMW6432", str(tmp_path / "x64"))
+        folders = [tmp_path, tmp_path / "x86/GitHub CLI", tmp_path / "x64/GitHub CLI"]
+    expected = [str(Path(folder) / "gh") for folder in folders]
     checked: list[str] = []
 
     def which(candidate: str) -> str | None:
@@ -185,3 +193,12 @@ async def test_github_cli_runs_fixed_command_with_desktop_path(
     key = await load_api_key("gh-cli")
     assert key and key.get_secret_value() == "obviously-invented-for-tests"
     assert checked == expected[:3]
+
+
+def test_the_github_cli_on_path_is_found_by_its_real_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    program = tmp_path / ("gh.exe" if WINDOWS else "gh")
+    program.touch(mode=0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert Path(credentials._gh_executable()).samefile(program)

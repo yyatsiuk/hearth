@@ -60,7 +60,9 @@ async def test_page_numbers_after_check_retain_the_original_snapshot():
         origin.html["/index"] = CHALLENGE.replace(repr(ARTICLE), repr(numbers))
         url = origin.url("/index", host="127.0.0.1")
         async with Engine(Settings(browser_recovery={"enabled": True})) as engine:
-            read = await engine.scrape_with_artifact(url, ScrapeOptions(fresh=True))
+            # The first read waits 15 s for the check to pass; leave time for the second.
+            options = ScrapeOptions(fresh=True, timeout_s=30)
+            read = await engine.scrape_with_artifact(url, options)
             assert read.document.status == "blocked" and not read.document.markdown
             assert "browser_recovery_failed" in read.document.diagnostics.warnings
             assert read.snapshot and read.snapshot.title == "Just a moment..."

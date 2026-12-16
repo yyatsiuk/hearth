@@ -22,7 +22,7 @@ from hearth.config.daemon_paths import paths
 from hearth.connected_browser import quota
 from hearth.connected_browser.fallback import CheckBrowser, account_page
 from hearth.connected_browser.install import installation_state
-from hearth.connected_browser.status import setup_step
+from hearth.connected_browser.status import UNSUPPORTED, setup_step
 from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.ladder.signed_in import MET_CHECK, SignedIn
@@ -183,7 +183,8 @@ class AfterCheck:
         if not state.get("connected") or not ready:
             stage = await asyncio.to_thread(installation_state, paths())
             step = setup_step(stage, connected=bool(state.get("connected")))
-            return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {step} Then retry once.")
+            retry = "" if step == UNSUPPORTED else " Then retry once."
+            return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {step}{retry}")
         # One budget: the read runs inside the time the public read left, never past the
         # request's deadline (docs/DESIGN.md section 5, One budget).
         ends = request_deadline(deadline) - _MARGIN_S

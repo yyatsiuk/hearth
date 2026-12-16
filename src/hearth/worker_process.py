@@ -1,22 +1,53 @@
 """Collect a local worker's output; cancellation ends and reaps the work we started."""
 
 import asyncio
+import logging
 import os
 import signal
 import socket
 import subprocess
-from contextlib import suppress
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from pathlib import Path
 
 import psutil
 
 from hearth.cleanup import finish_cleanup
 from hearth.config.child import child_context
+from hearth.system.files import remove_tree
+from hearth.system.processes import descendants
+
+logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def scratch_directory(root: Path) -> Iterator[Path]:
+    """A new folder under `root`, removed on exit.
+
+    A worker that was just killed can hold a file for a moment, and Windows refuses to
+    delete what is open. Failing to remove the folder must not fail a read that finished.
+    """
+    path = Path(tempfile.mkdtemp(dir=root))
+    try:
+        yield path
+    finally:
+        try:
+            remove_tree(path)
+        except OSError as exc:
+            logger.warning("Could not remove a scratch folder: %s", type(exc).__name__)
+
+
+def _has_groups() -> bool:
+    return sys.platform != "win32"
 
 
 async def worker_output(
     *command: str, payload: bytes | None = None, own_group: bool = False
 ) -> tuple[int, bytes]:
-    if own_group:
+    # Windows has no process groups to signal: the pipe path ends the worker's tree itself.
+    if own_group and _has_groups():
         return await _group_output(command, payload)
     spawn = asyncio.create_task(
         asyncio.create_subprocess_exec(
@@ -35,18 +66,25 @@ async def worker_output(
         assert process.returncode is not None  # communicate waited for the child
         return process.returncode, output
     except BaseException:
-        await finish_cleanup(_stop(spawn, reply))
+        await finish_cleanup(_stop(spawn, reply, tree=own_group))
         raise
 
 
 async def _stop(
     spawn: asyncio.Task[asyncio.subprocess.Process],
     reply: asyncio.Task[tuple[bytes, bytes]] | None,
+    *,
+    tree: bool = False,
 ) -> None:
     process = await spawn  # A caller can leave after fork but before the transport is ready.
     if process.returncode is None:
+        # Taken first: once the worker is gone, nothing links its helpers to it.
+        below = descendants(process.pid) if tree else ()
         with suppress(ProcessLookupError):
             process.kill()
+        for helper in below:
+            with suppress(psutil.Error):
+                helper.kill()
     try:
         if reply is None:
             await process.communicate()
@@ -102,6 +140,8 @@ async def _group_output(command: tuple[str, ...], payload: bytes | None) -> tupl
 
 
 async def _stop_group(spawn: asyncio.Task[tuple[subprocess.Popen[bytes], int]]) -> None:
+    if sys.platform == "win32":
+        raise NotImplementedError("Windows has no process groups; worker_output kills the tree")
     process, group_id = await spawn  # Keep the worker socket valid through a cancelled launch.
     if process.returncode is None:
         try:

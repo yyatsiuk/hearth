@@ -5,9 +5,13 @@ import logging
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, SecretStr
+
+from hearth.system.programs import program_folders
+from hearth.system.spawn import NO_WINDOW
 
 logger = logging.getLogger("hearth.fallback.credentials")
 _FILE_LIMIT = 64 * 1024
@@ -36,12 +40,18 @@ def _cli_key() -> SecretStr:
     return validated_key(_CliCredentials.model_validate_json(payload).apiKey.get_secret_value())
 
 
+def _gh_directories() -> list[str]:
+    if sys.platform == "win32":
+        # The GitHub CLI installer puts gh.exe here and adds it to PATH, which a daemon
+        # started before the install does not have.
+        return [str(folder / "GitHub CLI") for folder in program_folders(os.environ)]
+    return ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+
+
 def _gh_executable() -> str:
     # Desktop daemons often lack Homebrew on PATH. Never search a relative PATH entry.
     directories = [p for p in os.get_exec_path() if Path(p).is_absolute()]
-    for directory in dict.fromkeys(
-        [*directories, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-    ):
+    for directory in dict.fromkeys([*directories, *_gh_directories()]):
         if executable := shutil.which(str(Path(directory) / "gh")):
             return executable
     raise ValueError("GitHub CLI unavailable")
@@ -53,6 +63,7 @@ async def _command_key(*command: str) -> SecretStr:
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
+        creationflags=NO_WINDOW,
     )
     try:
         assert process.stdout is not None

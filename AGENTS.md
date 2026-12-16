@@ -41,6 +41,7 @@ Production modules may import their own layer and lower layers.
 |---|---|
 | `src/hearth/models.py` | The contracts: `Document`, `ScrapeOptions`, statuses, search and crawl results |
 | `ports.py` | The scrape engine, cache and gate interfaces |
+| `system/` | The differences between macOS, Linux and Windows: file locks, opening and replacing files, folders held open, starting processes and telling whose they are. No other module imports a platform-only library |
 | `cleanup.py` | Completes asynchronous teardown across caller cancellations |
 | `origin.py` | Connected URL normalization and the exact origins used to authorize browser reads |
 | `registry.py` | Loads the optional offer modules by name and registers their page readers |
@@ -77,6 +78,7 @@ Production modules may import their own layer and lower layers.
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
 | `cache/freshness.py` | Record lifetime metadata and stock freshness for cached documents |
 | `raw_resource.py` | The stored HTTP response shared by direct readers, replay and the cache |
+| `text/file_names.py` | Names made from a URL that Windows can store and that fit its path limit |
 | `text/links.py` | Cleans links and recognizes when a detail URL lands on the home page |
 | `cache/` | SQLite cache, stored inputs and cache maintenance |
 | `search/`, `searxng/settings.yml` | The search client in `client.py`, SearXNG inventory and paced requests in `backend.py`, result ordering and page reads in `listing.py`; the engine list with the measurements behind it |
@@ -125,8 +127,9 @@ Production modules may import their own layer and lower layers.
 | `tools/error_text.py` | Shared reconnect and request failure text held before the stdio handshake |
 | `tools/errors.py` | Formats daemon startup and wire errors for MCP callers |
 | `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
-| `setup/` | Installation plans, packaged search settings, and doctor checks |
-| `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
+| `setup/` | Installation plans, packaged search settings, and doctor checks; `setup/shell.py` writes commands for the shell a person will paste them into |
+| `daemon/` | The local service that owns the browser, cache and pacing |
+| `daemon/sockets.py`, `daemon/loopback.py` | The daemon’s address: a Unix socket, or on Windows a loopback port whose number and token are in a private file. `_HEARTH_LOOPBACK=1` runs the Windows form on every system |
 | `daemon/login_session.py` | Whether a process outlived its macOS login session, so a client replaces a daemon that can no longer launch Chrome |
 | `daemon/offer_*.py` | The offer families’ daemon-side readers, under one public read budget |
 | `offers/` | Priced offers and their tool definition and dispatch, loaded through `offers.register`: US cars, public travel, homes, job postings and one product's store prices |

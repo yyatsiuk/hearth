@@ -110,19 +110,19 @@ async def test_cancel_and_rate_headers_close_native_tls_requests(tmp_path):
         gate = PolicyGate(local_settings())
         async with BrowserHTTPClient(gate, verify=str(cert)) as client:
             task = asyncio.create_task(client.fetch(root + "/slow.txt", timeout=3))
-            await asyncio.wait_for(started.wait(), 2)
+            await asyncio.wait_for(started.wait(), 10)
             assert "127.0.0.1" not in gate._pending_dispatch
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-            await asyncio.wait_for(gone.wait(), 2)
+            await asyncio.wait_for(gone.wait(), 10)
     async with (
         resource_site(tls) as (root, _, _, gone),
         BrowserHTTPClient(PolicyGate(local_settings()), verify=str(cert)) as client,
     ):
         raw = await asyncio.wait_for(client.fetch(root + "/rate.txt", timeout=3), 2)
         assert raw.status == 429 and raw.headers["retry-after"] == "0" and not raw.body
-        await asyncio.wait_for(gone.wait(), 2)
+        await asyncio.wait_for(gone.wait(), 10)
 
 
 async def test_no_proxy_wildcard_cannot_bypass_selected_route(monkeypatch):

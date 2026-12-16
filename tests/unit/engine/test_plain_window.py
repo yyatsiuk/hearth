@@ -96,5 +96,5 @@ def test_only_a_check_vendors_cookie_counts_as_cleared(tmp_path: Path) -> None:
     _cookie_database(tmp_path / "cleared", ["_ga", "cf_clearance"])
     assert check_cookie_on_disk(tmp_path / "cleared")
     (tmp_path / "broken" / "Default").mkdir(parents=True)
-    (tmp_path / "broken" / "Default" / "Cookies").write_text("not a database")
+    (tmp_path / "broken" / "Default" / "Cookies").write_text("not a database", encoding="utf-8")
     assert not check_cookie_on_disk(tmp_path / "broken")

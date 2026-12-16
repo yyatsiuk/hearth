@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+import sys
 
 from hearth.config import Settings
 from hearth.config.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
@@ -23,7 +24,16 @@ ALLOW = (
 )
 
 
+UNSUPPORTED = "Reads through your own Chrome are not available on Windows."
+
+
+def connect_step() -> str:
+    return UNSUPPORTED if sys.platform == "win32" else CONNECT
+
+
 def setup_step(stage: str, *, connected: bool = False) -> str:
+    if sys.platform == "win32":
+        return UNSUPPORTED
     if connected:
         return ALLOW
     if stage != "staged":
@@ -140,6 +150,16 @@ def _any_site_details(
 
 
 def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
+    result = _details(settings, state)
+    if sys.platform != "win32":
+        return result
+    # A config.toml copied from a Mac can enable it; its steps (install, load, connect) cannot work.
+    if result.get("any_site_detail"):
+        return result | {"any_site_detail": UNSUPPORTED, "keepalive_detail": UNSUPPORTED}
+    return result | {"keepalive_detail": "", "next_step": UNSUPPORTED}
+
+
+def _details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     layout = paths()
     stage = installation_state(layout)
     connected = bool(state["connected"])

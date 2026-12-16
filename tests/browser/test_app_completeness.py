@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from tests.support.platform import SLOW_MACHINE
 
 from conftest import PAGES
 from hearth.config import Settings
@@ -124,7 +125,7 @@ async def test_timeout_then_three_healthy_batch_reads(
         recovery={"open_copy": False, "archive": False},
         browser_recovery={"enabled": False},
     )
-    options = ScrapeOptions(fresh=True, fallback=False, timeout_s=2)
+    options = ScrapeOptions(fresh=True, fallback=False, timeout_s=2 * SLOW_MACHINE)
     request = BatchRequest(
         urls=(fixture_server + "/busy", *(f"{fixture_server}/article?i={i}" for i in range(4))),
         cwd=str(tmp_path),

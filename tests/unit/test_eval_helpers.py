@@ -42,7 +42,7 @@ def unresolved_patch_targets(root: Path) -> list[str]:
     """`file:line path` for each string passed to patch( or setattr( that does not resolve."""
     problems = []
     for source in sorted(root.rglob("*.py")):
-        for node in ast.walk(ast.parse(source.read_text())):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
             if not (isinstance(node, ast.Call) and node.args):
                 continue
             func = node.func
@@ -88,7 +88,7 @@ def incompatible_overrides(root: Path) -> list[str]:
     """`file:line Class.method: parameters` for overrides of `hearth` methods that drop some."""
     problems = []
     for source in sorted(root.rglob("*.py")):
-        tree = ast.parse(source.read_text())
+        tree = ast.parse(source.read_text(encoding="utf-8"))
         imported = {
             (alias.asname or alias.name): f"{node.module}.{alias.name}"
             for node in ast.walk(tree)
@@ -134,7 +134,8 @@ def test_scan_flags_a_missing_patch_target_and_a_short_override(tmp_path: Path) 
         "        return ()\n"
         "class Fine(SearxngBackend):\n"
         "    async def ask(self, *args, **kwargs):\n"
-        "        return ()\n"
+        "        return ()\n",
+        encoding="utf-8",
     )
     assert unresolved_patch_targets(tmp_path) == ["bad.py:3 hearth.cli.no_such_name"]
     [problem] = incompatible_overrides(tmp_path)
@@ -152,13 +153,13 @@ async def test_official_replay_takes_its_engines_from_the_capture(tmp_path: Path
         "requested": ["one", "two"],
         "engines": {"one": {"results": [page]}, "two": {"error": "ReadTimeout"}},
     }
-    (tmp_path / "case.json").write_text(json.dumps(capture))
+    (tmp_path / "case.json").write_text(json.dumps(capture), encoding="utf-8")
     case = {"id": "case", "query": query, "pages": ["docs.example.org/zoneinfo.html"]}
     output = tmp_path / "panel.json"
 
     await official.run([case], tmp_path, output, None)
 
-    replayed = json.loads(output.read_text())["case"]
+    replayed = json.loads(output.read_text(encoding="utf-8"))["case"]
     assert replayed["rank"] == 1
     assert replayed["forms"] == [query]
     assert replayed["text"].endswith("Engine health: one: ok; two: unresponsive (ReadTimeout)")
@@ -177,6 +178,7 @@ def test_hidden_offers_register_in_the_same_order_for_every_hash_seed() -> None:
             text=True,
             check=True,
             cwd=ROOT,
+            encoding="utf-8",
         ).stdout
         for seed in ("1", "2", "3", "4")
     }

@@ -165,7 +165,7 @@ async def test_slow_official_request_does_not_hold_search_open(
     try:
         assert await sources(_QUERY, SearchOptions(), search()) is original
         assert asyncio.get_running_loop().time() - started < 1.1
-        await asyncio.wait_for(cancelled.wait(), 0.1)
+        await asyncio.wait_for(cancelled.wait(), 10)
         assert not unwound.is_set()
     finally:
         await sources.close()

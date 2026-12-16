@@ -1,7 +1,6 @@
 """Reads begun before the search is complete (docs/DESIGN.md section 10)."""
 
 import asyncio
-import time
 
 import pytest
 
@@ -11,8 +10,11 @@ from hearth.models import Document
 from hearth.search.agreement import agreed
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import RawResult
+from tests.support.jumping_clock import clock, elapsed, jumping_clock  # noqa: F401 - a fixture
 from tests.unit.test_read_set import Engine, Script, urls
 from tests.unit.test_read_set_spares import words
+
+pytestmark = pytest.mark.usefixtures("jumping_clock")
 
 NO_SPARES = EvidenceSparesSettings(after_s=0, pending_after_s=0, extra=0, keep_first=2)
 
@@ -32,13 +34,13 @@ async def test_a_page_begun_early_keeps_its_read_where_the_final_order_places_it
     await asyncio.sleep(0.15)  # the search runs on
     loop = asyncio.get_running_loop()
     reads.order(names, deadline=loop.time() + 2)
-    began = time.monotonic()
+    began = clock()
     pages = await reads.read()
     # Read once, from before the order: it is back 0.05 s after it, the others 0.2 s.
     assert engine.started == [names[1], names[0], names[2]]
     assert words(pages) == ["Rendered", "Rendered", "Rendered", "-"]
     assert pages[1].read_s is not None and pages[1].read_s < pages[0].read_s  # type: ignore[operator]
-    assert time.monotonic() - began < 0.35
+    assert elapsed(began) < 0.35
     assert reads.counts()["kept_early"] == 1
 
 
@@ -86,10 +88,10 @@ async def test_the_preference_window_opens_with_the_first_read() -> None:
     await asyncio.sleep(0.25)  # the window has passed while the search ran
     loop = asyncio.get_running_loop()
     reads.order(names, deadline=loop.time() + 2)
-    began = time.monotonic()
+    began = clock()
     pages = await reads.read()
     # The plain readings stand in at once: no new window from the end of the search.
-    assert time.monotonic() - began < 0.1
+    assert elapsed(began) < 0.1
     assert words(pages) == ["Plain", "Plain"]
 
 
@@ -165,7 +167,8 @@ async def test_a_spare_in_hand_does_not_displace_a_requested_reading() -> None:
         {
             names[0]: Script(render_s=0.01),
             names[1]: Script(render_s=None),
-            names[2]: Script(render_s=0.2),
+            # Long enough that a stalled loop on a busy machine still ends the spare first.
+            names[2]: Script(render_s=0.8),
             names[3]: Script(render_s=0.01),
             names[4]: Script(render_s=0.01),
         }

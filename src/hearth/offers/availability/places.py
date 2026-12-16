@@ -70,7 +70,7 @@ def _countries() -> dict[str, str]:
         "czechia": "cz",
         "turkiye": "tr",
     }
-    for line in (_DATA / "countries.tab").read_text().splitlines():
+    for line in (_DATA / "countries.tab").read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
             code, name = line.split("\t")
             aliases[code.lower()] = aliases[_key(name)] = code.lower()
@@ -136,7 +136,7 @@ def _directory() -> tuple[
     codes: dict[str, _Airport] = {}
     names: dict[str, list[_Airport]] = {}
     cities: dict[str, list[_Airport]] = {}
-    for line in (_DATA / "airport_names.tsv").read_text().splitlines():
+    for line in (_DATA / "airport_names.tsv").read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
             code, city, country, state, labels = line.split("\t")
             entry = _Airport(code, city, country.lower(), state.lower())

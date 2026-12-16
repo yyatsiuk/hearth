@@ -109,7 +109,7 @@ async def test_reddit_oauth_reads_public_comments_without_persisting_secrets(tmp
         captured = await fetch(ctx, ScrapeOptions())
     assert captured is not None and captured.parse(ScrapeOptions()).status == "ok"
     captured.save(tmp_path / "capture")
-    serialized = "\n".join(p.read_text() for p in (tmp_path / "capture").iterdir())
+    serialized = "\n".join(p.read_text(encoding="utf-8") for p in (tmp_path / "capture").iterdir())
     assert "synthetic-bearer-secret" not in serialized
     assert "synthetic-client-secret" not in serialized
     assert all("/access_token" not in r.url for r in captured.resources)

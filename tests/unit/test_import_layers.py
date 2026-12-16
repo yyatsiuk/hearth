@@ -17,7 +17,8 @@ from tests.support.import_graph import (
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# A: Root values, release contracts, configuration, ports, and tool contracts.
+# A: The operating system, root values, release contracts, configuration, ports, and tool
+#    contracts.
 # B: Output leaves, storage, policy, egress, and read bookkeeping.
 # C: Snapshot capture over CDP, and pure release, archive, table, extraction and detection logic.
 # D: Reader implementations, adapters, and fetch orchestration.
@@ -37,6 +38,7 @@ LAYERS = {
         "ports",
         "output.paths",
         "origin",
+        "system",
         "tools",
         "text",
         "temporal",
@@ -213,7 +215,8 @@ def test_literal_imports_of_optional_modules_are_visible_even_if_absent(tmp_path
         "    load(name='hearth.offers')\n"
         "def later():\n"
         "    load('.offers.missing', package=__package__)\n"
-        "    import hearth.offers.absent\n"
+        "    import hearth.offers.absent\n",
+        encoding="utf-8",
     )
     found = list(imports(modules(tmp_path)))
     assert not [item for item in found if isinstance(item, LoaderIssue)]
@@ -234,7 +237,8 @@ def test_loader_module_aliases_and_builtin_fromlists_are_visible(tmp_path: Path)
         "alias = lib\n"
         "def read(children):\n"
         "    __import__('hearth', fromlist=['offers'])\n"
-        "    __import__('hearth', fromlist=children)\n"
+        "    __import__('hearth', fromlist=children)\n",
+        encoding="utf-8",
     )
     found = list(imports(modules(tmp_path)))
     assert [(e.line, e.target) for e in found if isinstance(e, Edge)] == [

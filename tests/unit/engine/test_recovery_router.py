@@ -29,6 +29,7 @@ from hearth.ports import Admission
 from hearth.request_context import Job, glance, live_only, request_scope
 from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import NullCache, SchemeGate
+from tests.support.platform import SLOW_MACHINE
 from tests.support.shop_page import reading
 
 PAGE = "https://docs.example.org/en/latest/quickstart/"
@@ -319,7 +320,7 @@ async def test_a_route_that_runs_out_of_time_returns_the_original_result(
         PAGE,
         Services(captures={PAGE: RECENT}),
         browser,
-        timeout_s=0.75,
+        timeout_s=0.75 * SLOW_MACHINE,
         recovery=RecoverySettings(min_time_s=0.05),
     )
     assert browser.calls == [PAGE, _snapshot()]  # The copy actually started before expiring.

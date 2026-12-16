@@ -9,18 +9,13 @@ from hearth.cli import app
 from hearth.engine.ladder.outcomes import error
 from hearth.models import Document
 from hearth.tools.requests import ScrapeRequest
+from tests.support.cli_help import help_text
 from tests.support.reply_service import installed_replies
 
 
 def test_allow_local_help_names_the_file_scheme_and_private_host_setting() -> None:
-    # Rich treats TERM=dumb as 80 columns and ellipsizes this setting name.
-    result = CliRunner().invoke(
-        app,
-        ["scrape", "--help"],
-        env={"COLUMNS": "160", "TERM": "xterm-256color"},
-    )
-    assert result.exit_code == 0
-    assert "file://" in result.stdout and "policy_defaults.allow_private_hosts" in result.stdout
+    text = help_text(app, "scrape")
+    assert "file://" in text and "policy_defaults.allow_private_hosts" in text
 
 
 @pytest.mark.parametrize("allow_local", [False, True])

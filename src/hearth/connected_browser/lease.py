@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from hearth.config.daemon_paths import paths
+from hearth.system.files import open_nofollow, replace, unlink
 
 
 class Ended(ValueError):
@@ -25,9 +26,9 @@ def remember(token: str) -> float:
     try:
         with os.fdopen(fd, "wb") as output:
             output.write(hashlib.sha256(token.encode()).digest())
-        Path(name).replace(path)
+        replace(name, path)
     finally:
-        Path(name).unlink(missing_ok=True)
+        unlink(name, missing_ok=True)
     return path.stat().st_mtime
 
 
@@ -39,7 +40,7 @@ def renew() -> float:
 
 def recover(token: str, idle_s: float | None) -> float | None:
     try:
-        with os.fdopen(os.open(_file(), os.O_RDONLY | os.O_NOFOLLOW), "rb") as record:
+        with os.fdopen(open_nofollow(_file(), os.O_RDONLY), "rb") as record:
             last = os.fstat(record.fileno()).st_mtime
             matches = hmac.compare_digest(record.read(33), hashlib.sha256(token.encode()).digest())
     except FileNotFoundError:

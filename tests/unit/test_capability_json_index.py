@@ -27,7 +27,9 @@ def _serve(
         status, kind, body = replies[len(calls)]
         calls.append(argv)
         Path(argv[argv.index("-o") + 1]).write_bytes(body)
-        Path(argv[argv.index("-D") + 1]).write_text(f"HTTP/2 {status}\r\ncontent-type: {kind}\r\n")
+        Path(argv[argv.index("-D") + 1]).write_text(
+            f"HTTP/2 {status}\r\ncontent-type: {kind}\r\n", encoding="utf-8"
+        )
         return subprocess.CompletedProcess(argv, 0, stdout=str(status), stderr="")
 
     monkeypatch.setattr(network.subprocess, "run", run)

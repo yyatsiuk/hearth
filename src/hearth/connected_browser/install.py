@@ -1,6 +1,5 @@
 """Stage owned extension assets and register a native host for a chosen Chrome install."""
 
-import fcntl
 import hashlib
 import json
 import os
@@ -14,6 +13,8 @@ from pathlib import Path
 from hearth.config import Settings
 from hearth.config.daemon_paths import DaemonPaths
 from hearth.connected_browser.protocol import EXTENSION_ID
+from hearth.system.files import owned_by_user, replace, writable_by_others
+from hearth.system.locks import directory_lock
 
 EXTENSION_ASSETS = Path(__file__).with_name("extension")
 
@@ -27,7 +28,7 @@ def _safe(path: Path, *, directory: bool = False) -> None:
         raise ValueError("Refusing a symlink in the browser installation path")
     info = path.stat()
     kind = stat.S_ISDIR if directory else stat.S_ISREG
-    if info.st_uid != os.getuid() or not kind(info.st_mode) or info.st_mode & 0o022:
+    if not owned_by_user(info) or not kind(info.st_mode) or writable_by_others(info):
         raise ValueError(
             "Browser installation path must be owned by this user and not shared-writable"
         )
@@ -40,7 +41,7 @@ def _write(path: Path, body: bytes, mode: int = 0o600) -> None:
         raise ValueError("Refusing a linked installation temporary file")
     temporary.write_bytes(body)
     temporary.chmod(mode)
-    temporary.replace(path)
+    replace(temporary, path)
 
 
 def stage_path(paths: DaemonPaths) -> Path:
@@ -54,7 +55,7 @@ def installation_state(paths: DaemonPaths) -> str:
     if not record.exists():
         return "missing"
     try:
-        files = json.loads(record.read_text())
+        files = json.loads(record.read_text(encoding="utf-8"))
         if (
             isinstance(files, dict)
             and str(stage / "extension" / "manifest.json") in files
@@ -73,7 +74,7 @@ def registered_directory(stage: Path) -> Path | None:
     record = stage / "installation.json"
     if record.exists():
         _safe(record)
-        for name in json.loads(record.read_text()):
+        for name in json.loads(record.read_text(encoding="utf-8")):
             path = Path(name)
             if (
                 path.name == f"com.hearth.reader_{stage.name}.json"
@@ -155,12 +156,8 @@ def _extension_assets(
 @contextmanager
 def _locked_stage(stage: Path) -> Iterator[None]:
     _safe(stage, directory=True)
-    fd = os.open(stage, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with directory_lock(stage):
         yield
-    finally:
-        os.close(fd)
 
 
 def install(
@@ -170,7 +167,7 @@ def install(
     any_site: bool | None = None,
 ) -> Path:
     if sys.platform not in {"darwin", "linux"}:
-        raise ValueError("Connected browser installation currently supports macOS and Linux")
+        raise ValueError("The connected browser needs macOS or Linux; Windows is not supported.")
     stage = stage_path(paths)
     stage.mkdir(parents=True, mode=0o700, exist_ok=True)
     with _locked_stage(stage):
@@ -198,7 +195,7 @@ def _stage(
     previous: dict[str, list[str]] = {}
     if record_path.exists():
         _safe(record_path)
-        previous = json.loads(record_path.read_text())
+        previous = json.loads(record_path.read_text(encoding="utf-8"))
     assets, build = _extension_assets(extension, host, any_site=any_site)
     command = [
         sys.executable,
@@ -284,7 +281,7 @@ def _uninstall(stage: Path) -> None:
     if not record_path.exists():
         return
     _safe(record_path)
-    record: dict[str, list[str]] = json.loads(record_path.read_text())
+    record: dict[str, list[str]] = json.loads(record_path.read_text(encoding="utf-8"))
     for name, hashes in record.items():
         path = Path(name)
         if path.exists() or path.is_symlink():

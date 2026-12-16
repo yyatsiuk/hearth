@@ -12,6 +12,7 @@ from hearth.daemon.evidence_answer import _answer, _records
 from hearth.models import SearchOptions, SearchResult
 from hearth.search.client import SearxngClient
 from hearth.tools.requests import EvidenceRequest
+from tests.support.platform import ABSOLUTE_CWD
 from tests.unit.test_evidence_answer import TimedEngine
 
 
@@ -87,7 +88,9 @@ async def test_one_search_prefers_the_named_publisher_and_keeps_the_full_questio
     reads = EarlyReadSet(
         engine, pages=1, most=1, until=asyncio.get_running_loop().time() + 3, prefer_s=0
     )
-    body = EvidenceRequest(query=question, cwd="/", pages=1, options=SearchOptions(engines="one"))
+    body = EvidenceRequest(
+        query=question, cwd=ABSOLUTE_CWD, pages=1, options=SearchOptions(engines="one")
+    )
     try:
         answer = await _answer(search, reads, body, settings)
     finally:
@@ -100,7 +103,9 @@ async def test_one_search_prefers_the_named_publisher_and_keeps_the_full_questio
 
 def test_latest_release_record_is_scoped_to_its_own_request() -> None:
     def titles(question: str) -> list[str]:
-        return [r.title for r in _records(EvidenceRequest(query=question, cwd="/"), question)]
+        return [
+            r.title for r in _records(EvidenceRequest(query=question, cwd=ABSOLUTE_CWD), question)
+        ]
 
     assert titles("Which Node.js version was this feature introduced in?") == []
     assert titles("When was Ruby 3.4 released?") == []

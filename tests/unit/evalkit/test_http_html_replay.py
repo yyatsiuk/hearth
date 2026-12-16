@@ -45,9 +45,9 @@ def test_replay_negotiated_html_with_the_reader_that_captured_it(tmp_path: Path)
     assert "field observations" in document.markdown
     assert "stale result" not in document.markdown
     manifest = tmp_path / "snapshots" / f"{case.id}.capture.json"
-    old = json.loads(manifest.read_text())
+    old = json.loads(manifest.read_text(encoding="utf-8"))
     old["kind"] = "raw"
-    manifest.write_text(json.dumps(old))
+    manifest.write_text(json.dumps(old), encoding="utf-8")
     with pytest.raises(ValueError, match="rendered snapshot"):
         replay(case, tmp_path)
 

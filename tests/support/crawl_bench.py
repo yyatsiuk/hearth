@@ -81,7 +81,7 @@ class LegacyGate(PolicyGate):
 def isolated_home() -> Iterator[Path]:
     home = Path(tempfile.mkdtemp(prefix="hearth-crawl-bench-"))
     policy = home / "policy.toml"
-    policy.write_text("")
+    policy.write_text("", encoding="utf-8")
     previous = {key: value for key, value in os.environ.items() if key.startswith("HEARTH_")}
     for key in previous:
         del os.environ[key]
@@ -156,10 +156,11 @@ async def run_mode(home: Path, mode: Mode, pages: int) -> dict[str, object]:
         if requests is not None:
             observations = requests.snapshot()
             (run_home / "requests.json").write_text(
-                json.dumps([asdict(sample) for sample in observations], indent=2) + "\n"
+                json.dumps([asdict(sample) for sample in observations], indent=2) + "\n",
+                encoding="utf-8",
             )
         (run_home / "memory.json").write_text(
-            json.dumps([asdict(sample) for sample in samples], indent=2) + "\n"
+            json.dumps([asdict(sample) for sample in samples], indent=2) + "\n", encoding="utf-8"
         )
     traffic = request_metrics(
         observations,
@@ -184,7 +185,7 @@ async def run_mode(home: Path, mode: Mode, pages: int) -> dict[str, object]:
         "artifacts": str(run_home),
         "passed": checked["documents_passed"] and traffic["caps_passed"] and exact_requests,
     }
-    (run_home / "result.json").write_text(json.dumps(report, indent=2) + "\n")
+    (run_home / "result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     logger.info(
         "Finished %s: %.2f pages/min, passed=%s",
         mode.name,
@@ -226,7 +227,8 @@ async def tab_memory_probe(home: Path, tabs: int) -> dict[str, object]:
         "passed": bool(samples) and max(sample.active_tabs for sample in samples) == tabs,
     }
     (home / f"memory-probe-tabs{tabs}.json").write_text(
-        json.dumps({**report, "raw_samples": [asdict(s) for s in samples]}, indent=2) + "\n"
+        json.dumps({**report, "raw_samples": [asdict(s) for s in samples]}, indent=2) + "\n",
+        encoding="utf-8",
     )
     return report
 
@@ -291,7 +293,7 @@ def main() -> None:
     with isolated_home() as home, request_trace(home, arguments.trace):
         logger.info("HEARTH_HOME=%s", home)
         report = asyncio.run(benchmark(home, arguments))
-        (home / "result.json").write_text(json.dumps(report, indent=2) + "\n")
+        (home / "result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
         if not report["passed"]:
             raise SystemExit(1)

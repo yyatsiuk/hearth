@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -13,7 +12,7 @@ import httpx
 
 from hearth.config import Settings, hearth_home
 from hearth.daemon.lifecycle import stop_daemon
-from hearth.setup.agents import describe_other_agents, offer_registration
+from hearth.setup.agents import describe_other_agents, launcher, offer_registration
 from hearth.setup.doctor import diagnose, render_doctor
 from hearth.setup.files import (
     SearchPlan,
@@ -23,6 +22,9 @@ from hearth.setup.files import (
     settings_stamp,
     setup_lock,
 )
+from hearth.setup.shell import command_line
+from hearth.system.files import private_mode
+from hearth.system.spawn import NO_WINDOW
 from hearth.tools.service_errors import DaemonUnavailable
 
 _SEARCH_COST = (
@@ -33,15 +35,14 @@ _SKIP_SEARCH = "Skipping web search (--no-search)."
 
 
 def _registration(emit: Callable[[str], None]) -> None:
-    # Preserve uv's stable launcher (including symlinks) and quote paths with spaces.
-    command = ["--", str(Path(sys.argv[0]).absolute()), "mcp"]
+    command = ["--", str(launcher()), "mcp"]
     env = ["--env", f"HEARTH_HOME={hearth_home()}"] if "HEARTH_HOME" in os.environ else []
     emit(
         "Run the line for your agent. It lists the core tools unless mcp.tools in config.toml "
         "names another set; append --tools all for every tool."
     )
-    emit(shlex.join(["claude", "mcp", "add", "--scope", "user", "hearth", *env, *command]))
-    emit(shlex.join(["codex", "mcp", "add", "hearth", *env, *command]))
+    emit(command_line(["claude", "mcp", "add", "--scope", "user", "hearth", *env, *command]))
+    emit(command_line(["codex", "mcp", "add", "hearth", *env, *command]))
     describe_other_agents(emit)
 
 
@@ -84,7 +85,7 @@ async def _wait_for_search(url: str, wait_s: float) -> None:
 
 def _start_search() -> SearchPlan:
     home = hearth_home()
-    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    home.mkdir(mode=private_mode(home), parents=True, exist_ok=True)
     with setup_lock(home.resolve()):
         plan = _plan()
         apply_plan(plan)
@@ -110,6 +111,7 @@ def _start_search() -> SearchPlan:
                 check=True,
                 timeout=145,
                 capture_output=True,
+                creationflags=NO_WINDOW,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError(
@@ -135,7 +137,8 @@ def _preview(emit: Callable[[str], None], doctor: str, *, no_search: bool) -> No
         emit("Use the configured SearXNG. Docker is not needed on this machine.")
         emit(f"Run {doctor}.")
         return
-    emit("Check Chrome, Docker Compose and Docker Engine.")
+    engine = "Docker Desktop" if sys.platform == "win32" else "Docker Engine"
+    emit(f"Check Chrome, Docker Compose and {engine}.")
     emit(_SEARCH_COST)
     emit("Without running Docker and Compose: skip the local search service and check the reader.")
     plan = _plan()
@@ -149,7 +152,7 @@ def _preview(emit: Callable[[str], None], doctor: str, *, no_search: bool) -> No
     for asset in plan.assets:
         if asset.action == "Keep":
             emit(f"Keep {asset.path}")
-    emit(shlex.join(_compose(plan)))
+    emit(command_line(_compose(plan)))
     emit(f"Wait for {plan.url}/healthz (up to 120 seconds).")
     emit(f"Run {doctor} (daemon, cache, test read, PDF OCR and search checks).")
 
@@ -188,8 +191,10 @@ def run_setup(
     if register:
         _offer(emit, dry_run=dry_run)
         return 0
-    if sys.platform not in {"darwin", "linux"}:
-        raise ValueError("Run hearth on macOS or try the experimental Linux installation.")
+    if sys.platform not in {"darwin", "linux", "win32"}:
+        raise ValueError(
+            "Run hearth on macOS or Windows, or try the experimental Linux installation."
+        )
     doctor = "hearth doctor --quick" if quick else "hearth doctor"
     if dry_run:
         _preview(emit, doctor, no_search=no_search)
@@ -209,7 +214,8 @@ def run_setup(
                 problem = str(exc)
     report = asyncio.run(diagnose(quick=quick, optional_search=problem, skip_search=no_search))
     emit(render_doctor(report, compact=True))
-    emit("Optional: hearth browser access on enables signed-in reads through your Chrome.")
+    if sys.platform != "win32":
+        emit("Optional: hearth browser access on enables signed-in reads through your Chrome.")
     if not report.exit_code:
         _offer(emit, dry_run=False)
     return report.exit_code

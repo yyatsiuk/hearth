@@ -12,6 +12,7 @@ from hearth.mcp import server as mcp_server
 from hearth.models import Document
 from hearth.offers.availability import render_lookup
 from hearth.tools.requests import ScrapeRequest
+from tests.support.cli_help import help_text
 from tests.support.reply_service import installed_replies
 from tests.unit.test_availability_options import card, lookup, sample
 
@@ -79,12 +80,10 @@ async def test_both_help_surfaces_distinguish_homes_cars_and_rail(
     installed_replies(monkeypatch)
     catalog = await mcp_server.server.list_tools()
     tool = next(t for t in catalog if t.name == "offers")
-    help_result = CliRunner().invoke(cli.app, ["offers", "--help"], terminal_width=120)
-    assert help_result.exit_code == 0
-    for description in (help_result.output, tool.description or ""):
-        help_text = " ".join(description.lower().split())
-        assert "vacation home" in help_text and "rental car" in help_text
-        assert "london" in help_text and "paris" in help_text and "one way" in help_text
+    for description in (help_text(cli.app, "offers"), tool.description or ""):
+        words = " ".join(description.lower().split())
+        assert "vacation home" in words and "rental car" in words
+        assert "london" in words and "paris" in words and "one way" in words
 
 
 async def test_travel_reply_is_identical_through_offers_and_aliases(

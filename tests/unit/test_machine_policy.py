@@ -16,7 +16,9 @@ async def test_machine_denial_survives_home_and_more_specific_allow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home_name: str
 ) -> None:
     machine = tmp_path / "machine-policy.toml"
-    machine.write_text('[[policy]]\nhost="example-forum.com"\ndeny_subdomains=["api"]\n')
+    machine.write_text(
+        '[[policy]]\nhost="example-forum.com"\ndeny_subdomains=["api"]\n', encoding="utf-8"
+    )
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path / home_name))
     gate = PolicyGate(
         Settings(policy=(HostPolicy(host="api.example-forum.com", deny=False),)),
@@ -29,7 +31,8 @@ async def test_machine_denial_survives_home_and_more_specific_allow(
 @pytest.mark.parametrize("machine_deny,home_deny", [(True, False), (False, True)])
 async def test_either_policy_can_deny(tmp_path: Path, machine_deny: bool, home_deny: bool) -> None:
     (tmp_path / "machine-policy.toml").write_text(
-        f'[[policy]]\nhost="example-forum.com"\ndeny={str(machine_deny).lower()}\n'
+        f'[[policy]]\nhost="example-forum.com"\ndeny={str(machine_deny).lower()}\n',
+        encoding="utf-8",
     )
     gate = PolicyGate(
         Settings(policy=(HostPolicy(host="example-forum.com", deny=home_deny),)),
@@ -44,7 +47,8 @@ async def test_strictest_limits_and_retry_rule_win(
 ) -> None:
     (tmp_path / "machine-policy.toml").write_text(
         '[[policy]]\nhost="example-forum.com"\n'
-        f"min_interval_s={machine_interval}\nmax_concurrency=1\nretry_on_block=false\n"
+        f"min_interval_s={machine_interval}\nmax_concurrency=1\nretry_on_block=false\n",
+        encoding="utf-8",
     )
     now = [0.0]
 
@@ -94,7 +98,7 @@ async def test_strictest_limits_and_retry_rule_win(
 )
 def test_invalid_machine_policy_fails_closed(tmp_path: Path, content: str) -> None:
     path = tmp_path / "machine-policy.toml"
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     with pytest.raises(ValueError, match="machine policy") as error:
         Settings()
     assert str(path) in str(error.value)
@@ -107,7 +111,9 @@ async def test_default_machine_policy_path_is_independent_of_hearth_home(
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     directory = tmp_path / ".config" / "hearth"
     directory.mkdir(parents=True)
-    (directory / "policy.toml").write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n')
+    (directory / "policy.toml").write_text(
+        '[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8"
+    )
     gate = PolicyGate(Settings(), resolver=public_dns)
     assert not (await gate.allows("https://example-forum.com/")).allowed
 
@@ -124,7 +130,9 @@ def test_home_policy_provenance_retains_file_rules_when_overridden(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
-    (tmp_path / "config.toml").write_text('[[policy]]\nhost="example-forum.com"\ndeny=true\n')
+    (tmp_path / "config.toml").write_text(
+        '[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8"
+    )
     monkeypatch.setenv("HEARTH_POLICY", "[]")
     settings = Settings()
     assert settings.policy == ()

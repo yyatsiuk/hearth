@@ -59,7 +59,7 @@ def _wide(path: Path, rows: list[tuple[str, str]]) -> Path:
     for area, item in rows:
         cells = ",".join(f"{base * 1000 + y},A" for base, y in enumerate(years, 1))
         lines.append(f'"{area}","{item}",Export quantity,t,{cells}')
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
@@ -80,7 +80,7 @@ def _measures(path: Path, rows: int) -> Path:
     lines += [
         f"Site {n},North,2022," + ",".join(f"{n}.{m}" for m in range(16)) for n in range(rows)
     ]
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
@@ -120,7 +120,7 @@ def _population(path: Path) -> Path:
         for year in (1999, 2000, 2010, 2020):
             lines.append(f'{n},Estimates,"{place}",{code},{iso3},{iso2},{year},{code}{year}.5')
             n += 1
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 

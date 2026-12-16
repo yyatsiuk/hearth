@@ -41,13 +41,14 @@ def fixture_environment(home: Path, proxy: str, *, route: str = "nord") -> dict[
     names = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
     env = {name: os.environ[name] for name in names if name in os.environ}
     policy = home / "machine-policy.toml"
-    policy.write_text(FIXTURE_POLICY)
+    policy.write_text(FIXTURE_POLICY, encoding="utf-8")
     (home / "config.toml").write_text(
         "[policy_defaults]\nallow_private_hosts=true\n"
         "default_min_interval_s=0\ndefault_jitter_s=0\n"
         f"[egress.nord]\nproxy={json.dumps(proxy)}\ncredentials={json.dumps(REFERENCE)}\n"
         f"[routing]\nscrape={json.dumps(route)}\nbatch={json.dumps(route)}\n"
-        f"crawl={json.dumps(route)}\neval={json.dumps(route)}\n"
+        f"crawl={json.dumps(route)}\neval={json.dumps(route)}\n",
+        encoding="utf-8",
     )
     env.update(
         HEARTH_HOME=str(home),
@@ -89,7 +90,7 @@ async def _mcp_document(session: ClientSession, home: Path, name: str, url: str)
     assert not result.is_error, result
     text = "\n".join(item.text for item in result.content if item.type == "text")
     _secret_free(text)
-    (home / "checks" / (name + ".txt")).write_text(text)
+    (home / "checks" / (name + ".txt")).write_text(text, encoding="utf-8")
     return text
 
 
@@ -137,7 +138,9 @@ async def _pin_check(
     command: Command, home: Path, env: dict[str, str], site: EgressSite, proxy: AuthProxy
 ) -> None:
     policy = home / "machine-policy.toml"
-    policy.write_text(FIXTURE_POLICY + '[[policy]]\nhost="localhost"\negress="direct"\n')
+    policy.write_text(
+        FIXTURE_POLICY + '[[policy]]\nhost="localhost"\negress="direct"\n', encoding="utf-8"
+    )
     before, before_hits = len(proxy.targets), len(site.hits)
     document = await _cli_document(
         command,
@@ -267,13 +270,15 @@ async def _cleanup(
         if folder.exists():
             for path in folder.iterdir():
                 if path.is_file():
-                    text = path.read_text()
+                    text = path.read_text(encoding="utf-8")
                     _secret_free(text)
                     nonlocal_attempts += text.count(NONLOCAL_DENIED)
     report["nonlocal_attempts"] = nonlocal_attempts
     if nonlocal_attempts:
         report["passed"] = False
-    (home / "checks" / "egress-result.json").write_text(json.dumps(report, indent=2))
+    (home / "checks" / "egress-result.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
     assert nonlocal_attempts == 0, "Chrome attempted a non-fixture destination"
     assert report["daemon_cleaned"], stopped.stdout + stopped.stderr
     logger.info("PASS egress cleanup: daemon stopped; socket removed")

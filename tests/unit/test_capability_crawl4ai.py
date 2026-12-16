@@ -76,7 +76,7 @@ def test_running_waits_for_mcp_before_yield_and_removes_the_sidecar(tmp_path: Pa
         assert calls[-1][:2] == ("exec", SIDECAR)
         assert re.fullmatch(r"[a-f0-9]{32}", token)
         assert all(token not in " ".join(args) for args in calls)
-        assert (tmp_path / "crawl4ai-config.diff").read_text() == ""
+        assert (tmp_path / "crawl4ai-config.diff").read_text(encoding="utf-8") == ""
     assert calls[-1] == ("rm", "--force", "--volumes", SIDECAR)
 
 
@@ -101,12 +101,12 @@ def test_mcp_timeout_is_a_harness_failure_and_removes_the_sidecar(tmp_path: Path
 def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):
     token = "cd" * 16
     config = tmp_path / "crawl4ai-config.yml"
-    config.write_text("simulate_user: false\n")
+    config.write_text("simulate_user: false\n", encoding="utf-8")
     env = tmp_path / "crawl4ai.env"
-    env.write_text(f"CRAWL4AI_API_TOKEN={token}\n")
+    env.write_text(f"CRAWL4AI_API_TOKEN={token}\n", encoding="utf-8")
     env.chmod(0o600)
     dns = tmp_path / "sitecustomize.py"
-    dns.write_text("# fixture\n")
+    dns.write_text("# fixture\n", encoding="utf-8")
     network = f"capbench-shell-{LEASE}"
     argv = server_plan(LEASE, env, config, network, dns)
     joined = " ".join(argv)
@@ -133,5 +133,5 @@ def test_sidecar_uses_the_pinned_image_token_and_sse_path(tmp_path):
 def test_the_shipped_config_is_mounted_unchanged(tmp_path):
     # Owner decision 2026-12-14: rivals run at their shipped defaults, so simulate_user stays on.
     path = write_config(SHIPPED, tmp_path)
-    assert path.read_text() == SHIPPED
-    assert (tmp_path / "crawl4ai-config.diff").read_text() == ""
+    assert path.read_text(encoding="utf-8") == SHIPPED
+    assert (tmp_path / "crawl4ai-config.diff").read_text(encoding="utf-8") == ""

@@ -58,11 +58,11 @@ def hot_reload(home: Path, env: dict[str, str], url: str, http: httpx.Client) ->
         assert denied.status_code == 200 and denied.json()["status"] == "error", denied.text
         assert len(LocalProductHandler.hits) == hits
         logger.info("PASS hot %s: health responsive, admission refused, no fetch", kind)
-    policy.write_text("")
+    policy.write_text("", encoding="utf-8")
     assert http.get("/v1/health").json()["policy_error"] is None
     assert http.post("/v1/scrape", json=body).json()["status"] == "ok"
     assert len(LocalProductHandler.hits) == hits + 1
-    policy.write_text("[broken")
+    policy.write_text("[broken", encoding="utf-8")
     doctor = command(home, env, "broken-doctor", "doctor")
     assert doctor.returncode == 2 and len(doctor.stderr.splitlines()) == 1, doctor.stderr
     assert str(policy) in doctor.stderr and "Fix" in doctor.stderr
@@ -76,7 +76,7 @@ def main() -> None:
     home = Path(tempfile.mkdtemp(prefix="hearth-r2-", dir="/tmp"))
     (home / "checks").mkdir()
     policy = home / "policy.toml"
-    policy.write_text("")
+    policy.write_text("", encoding="utf-8")
     env = {key: value for key, value in os.environ.items() if not key.startswith("HEARTH_")}
     env.update(
         HEARTH_HOME=str(home),
@@ -101,7 +101,7 @@ def main() -> None:
             hot_reload(home, env, base + "/notes.txt", http)
     finally:
         policy.unlink(missing_ok=True)
-        policy.write_text("")
+        policy.write_text("", encoding="utf-8")
         stopped = command(home, env, "stop", "daemon", "stop")
         assert stopped.returncode == 0, stopped.stdout + stopped.stderr
         assert not socket_path.exists()

@@ -10,6 +10,7 @@ from hearth.setup import doctor
 from hearth.setup import plan as setup
 from hearth.setup.doctor import Check
 from hearth.setup.files import apply_plan, plan_search
+from tests.support.platform import needs_symlinks, posix_modes
 
 
 def test_compact_doctor_hides_healthy_search_settings() -> None:
@@ -19,6 +20,7 @@ def test_compact_doctor_hides_healthy_search_settings() -> None:
     assert doctor.render_doctor(report, compact=True) == ""
 
 
+@posix_modes
 def test_plan_and_upgrade_preserve_port_config_and_secret(tmp_path: Path) -> None:
     home = tmp_path / "hearth"
     first = plan_search(home, "19321", None)
@@ -28,7 +30,9 @@ def test_plan_and_upgrade_preserve_port_config_and_secret(tmp_path: Path) -> Non
     assert first.directory == home / "search"
     apply_plan(first)
     config = home / "config.toml"
-    assert config.read_text() == '[search]\nsearxng_url = "http://127.0.0.1:19321"\n'
+    assert (
+        config.read_text(encoding="utf-8") == '[search]\nsearxng_url = "http://127.0.0.1:19321"\n'
+    )
     env = first.directory / ".env"
     assert env.stat().st_mode & 0o777 == 0o600
     settings = first.directory / "searxng/settings.yml"
@@ -41,7 +45,7 @@ def test_plan_and_upgrade_preserve_port_config_and_secret(tmp_path: Path) -> Non
     apply_plan(again)
     assert before == [(f.read_bytes(), f.stat().st_mtime_ns) for f in watched]
 
-    settings.write_text("# earlier release\n")
+    settings.write_text("# earlier release\n", encoding="utf-8")
     upgrade = plan_search(home, None, None)
     assert upgrade.changes == (f"Refresh {settings}",)
     apply_plan(upgrade)
@@ -52,10 +56,10 @@ def test_plan_and_upgrade_preserve_port_config_and_secret(tmp_path: Path) -> Non
 
 def test_mismatches_do_not_overwrite_existing_settings(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
-    config.write_text('[browser]\nmode = "headless"\n')
+    config.write_text('[browser]\nmode = "headless"\n', encoding="utf-8")
     with pytest.raises(ValueError, match=r"search\.searxng_url"):
         plan_search(tmp_path, "19321", "http://127.0.0.1:19321")
-    assert config.read_text() == '[browser]\nmode = "headless"\n'
+    assert config.read_text(encoding="utf-8") == '[browser]\nmode = "headless"\n'
     apply_plan(plan_search(tmp_path, None, None))
     with pytest.raises(ValueError, match=r"\.env"):
         plan_search(tmp_path, "19321", None)
@@ -126,6 +130,7 @@ def test_without_docker_only_search_is_skipped(
     assert "hearth setup --register" in lines[-1]
 
 
+@needs_symlinks
 def test_search_assets_stay_under_home(tmp_path: Path) -> None:
     directory = tmp_path / "search"
     other = tmp_path / "other"
@@ -162,6 +167,8 @@ def test_no_search_skips_all_search_work(
 ) -> None:
     home = tmp_path / "reader"
     monkeypatch.setenv("HEARTH_HOME", str(home))
+    # Doctor reads the agent files under the user's folder; keep that inside the test.
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(setup, "docker_problem", lambda: pytest.fail("probed Docker"))
     monkeypatch.setattr(setup, "_plan", lambda: pytest.fail("planned a search service"))
     monkeypatch.setattr(doctor, "_search_check", lambda *a, **kw: pytest.fail("checked search"))
@@ -211,13 +218,13 @@ def test_setup_reapplies_exclusions_to_updated_package_and_can_restore_engines(
     package = tmp_path / "package"
     assets = package / "data"
     (assets / "searxng").mkdir(parents=True)
-    (assets / "compose.yaml").write_text("services: {}")
+    (assets / "compose.yaml").write_text("services: {}", encoding="utf-8")
     shipped = assets / "searxng/settings.yml"
     monkeypatch.setattr(setup_files, "files", lambda _: package)
     home = tmp_path / "home"
     home.mkdir()
     config = home / "config.toml"
-    config.write_text('[search]\ndisabled_engines = ["yandex"]\n')
+    config.write_text('[search]\ndisabled_engines = ["yandex"]\n', encoding="utf-8")
     installed = home / "search/searxng/settings.yml"
     for names in (["yahoo", "yandex"], ["yandex", "naver", "yahoo"]):
         shipped.write_text(
@@ -226,7 +233,8 @@ def test_setup_reapplies_exclusions_to_updated_package_and_can_restore_engines(
                     "use_default_settings": {"engines": {"keep_only": names}},
                     "engines": [{"name": name, "disabled": False} for name in names],
                 }
-            )
+            ),
+            encoding="utf-8",
         )
         apply_plan(plan_search(home, None, None))
         current = yaml.safe_load(installed.read_bytes())
@@ -235,11 +243,12 @@ def test_setup_reapplies_exclusions_to_updated_package_and_can_restore_engines(
         assert [entry["name"] for entry in current["engines"]] == allowed
         assert not plan_search(home, None, None).changes
 
-    config.write_text("[search]\ndisabled_engines = []\n")
+    config.write_text("[search]\ndisabled_engines = []\n", encoding="utf-8")
     apply_plan(plan_search(home, None, None))
     assert installed.read_bytes() == shipped.read_bytes()
 
 
+@needs_symlinks
 def test_printed_registration_lines_keep_the_symlinked_home_spelling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

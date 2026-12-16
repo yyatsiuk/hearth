@@ -2,7 +2,6 @@
 
 import json
 import os
-import shlex
 import shutil
 import sys
 import tomllib
@@ -14,6 +13,7 @@ import tomlkit
 
 from hearth.config import MCPSettings, hearth_home
 from hearth.setup.config import ConfigFile
+from hearth.setup.shell import command_line
 from hearth.tools.sets import DEFAULT_TOOL_SET, TOOL_SETS
 
 
@@ -23,11 +23,13 @@ class Agent:
     path: Path
     command: str | None = None
     bundle: str | None = None
+    folder: Path | None = None
 
     @property
     def detected(self) -> bool:
         return (
             self.path.exists()
+            or (self.folder is not None and self.folder.is_dir())
             or (self.command is not None and shutil.which(self.command) is not None)
             or (
                 sys.platform == "darwin"
@@ -35,6 +37,41 @@ class Agent:
                 and (Path("/Applications") / self.bundle).is_dir()
             )
         )
+
+
+def launcher() -> Path:
+    """The program that runs `hearth`, for an agent's configuration.
+
+    Keep uv's stable launcher path, including its symlink after an upgrade. The console
+    script on Windows is `hearth.exe`, but `sys.argv[0]` can lack the suffix.
+    """
+    path = Path(sys.argv[0]).absolute()
+    if sys.platform == "win32" and path.suffix.lower() != ".exe":
+        program = path.with_name(path.name + ".exe")
+        if program.is_file():
+            return program
+    return path
+
+
+def _claude_desktop(root: Path) -> tuple[Agent, ...]:
+    name = "claude_desktop_config.json"
+    if sys.platform != "win32":
+        return (
+            Agent(
+                "Claude Desktop",
+                root / "Library/Application Support/Claude" / name,
+                bundle="Claude.app",
+            ),
+        )
+    roaming = Path(os.environ.get("APPDATA") or root / "AppData/Roaming")
+    local = Path(os.environ.get("LOCALAPPDATA") or root / "AppData/Local")
+    # The Microsoft Store install keeps its configuration in the package's own copy of
+    # Roaming. Both locations come from secondary sources, not from Anthropic's documentation.
+    folders = [
+        *sorted(local.glob("Packages/Claude_*/LocalCache/Roaming/Claude")),
+        roaming / "Claude",
+    ]
+    return tuple(Agent("Claude Desktop", f / name, folder=f) for f in folders)
 
 
 def _clients(root: Path) -> tuple[Agent, ...]:
@@ -47,20 +84,15 @@ def _clients(root: Path) -> tuple[Agent, ...]:
     return (
         Agent("Claude Code", claude / ".claude.json", "claude"),
         Agent("Cursor", root / ".cursor/mcp.json", "cursor", "Cursor.app"),
-        Agent(
-            "Claude Desktop",
-            root / "Library/Application Support/Claude/claude_desktop_config.json",
-            bundle="Claude.app",
-        ),
+        *_claude_desktop(root),
         Agent("Codex", codex / "config.toml", "codex"),
         Agent("Antigravity", root / ".gemini/config/mcp_config.json", "agy", "Antigravity.app"),
     )
 
 
 def _entry(agent: Agent) -> dict[str, object]:
-    # Keep uv's stable launcher path, including its symlink after an upgrade.
     # No --tools argument: the home's mcp.tools setting stays in charge of the default.
-    entry: dict[str, object] = {"command": str(Path(sys.argv[0]).absolute()), "args": ["mcp"]}
+    entry: dict[str, object] = {"command": str(launcher()), "args": ["mcp"]}
     if agent.name == "Claude Code":
         entry["type"] = "stdio"
     if agent.name == "Codex":
@@ -154,7 +186,7 @@ def _registered_set(entry: object, default: MCPSettings) -> str:
     home = env.get("HEARTH_HOME")
     if isinstance(home, str) and Path(home).expanduser() != hearth_home():
         config = ConfigFile.read(Path(home).expanduser() / "config.toml")
-        data = tomllib.loads((config.original or b"").decode())
+        data = tomllib.loads((config.original or b"").decode("utf-8-sig"))
         return MCPSettings.model_validate(data.get("mcp", {})).tools
     return default.tools
 
@@ -187,9 +219,16 @@ def registered_tool_sets(root: Path, default: MCPSettings) -> list[tuple[str, st
 
 def describe_other_agents(emit: Callable[[str], None]) -> None:
     """Any MCP client can run hearth, so give the command to those setup does not know."""
-    home = ["env", f"HEARTH_HOME={hearth_home()}"] if "HEARTH_HOME" in os.environ else []
+    program = [str(launcher()), "mcp"]
     emit("For any other agent, add a local (stdio) MCP server named hearth that runs:")
-    emit(shlex.join([*home, str(Path(sys.argv[0]).absolute()), "mcp"]))
+    home = "HEARTH_HOME" in os.environ
+    if sys.platform == "win32":
+        # This goes into a configuration file, so without PowerShell's call operator.
+        emit(command_line(program).removeprefix("& "))
+        if home:
+            emit(f"with the environment variable HEARTH_HOME set to {hearth_home()}")
+    else:
+        emit(command_line([*(["env", f"HEARTH_HOME={hearth_home()}"] if home else []), *program]))
 
 
 def offer_registration(

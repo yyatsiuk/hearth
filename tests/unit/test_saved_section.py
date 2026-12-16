@@ -30,7 +30,7 @@ async def test_daemon_saves_only_the_requested_section(
             json={"cwd": str(tmp_path), "url": url, "save_to": str(target), "section": "Usage"},
         )
     assert response.status_code == 200, response.text
-    written = target.read_text()
+    written = target.read_text(encoding="utf-8")
     assert "Call the tool with a URL." in written
     assert "Run the installer." not in written and "Intro words." not in written
 
@@ -65,14 +65,14 @@ def test_saved_reply_names_the_section_and_the_size_written() -> None:
 
 def test_cli_local_file_saves_only_the_requested_section(tmp_path: Path) -> None:
     source = tmp_path / "guide.md"
-    source.write_text(PAGE)
+    source.write_text(PAGE, encoding="utf-8")
     target = tmp_path / "usage.md"
     result = CliRunner().invoke(
         app,
         ["scrape", source.as_uri(), "--allow-local", "-o", str(target), "--section", "Usage"],
     )
     assert result.exit_code == 0, result.output
-    written = target.read_text()
+    written = target.read_text(encoding="utf-8")
     assert "Call the tool with a URL." in written and "Run the installer." not in written
 
 

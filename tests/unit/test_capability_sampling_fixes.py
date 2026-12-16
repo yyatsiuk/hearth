@@ -79,7 +79,8 @@ def test_author_isolation_retry_then_refill_with_reason(
             runtime=tmp_path,
         )
     records = [
-        json.loads(line) for line in (tmp_path / "invalid-runs.jsonl").read_text().splitlines()
+        json.loads(line)
+        for line in (tmp_path / "invalid-runs.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     assert [(r["task"], r["arm"], r["step"], r["attempt"]) for r in records] == [
         ("A2-01", "writer", "draft", n) for n in (1, 2)
@@ -102,7 +103,8 @@ def test_unreadable_visitor_check_rejected(tmp_path: Path, outcome: str, cause: 
                 "cause": cause,
                 "captured_at": datetime.now(UTC).isoformat(),
             }
-        )
+        ),
+        encoding="utf-8",
     )
     with pytest.raises(Reject, match="no gold behind visitor check"):
         capture_manual.observe(tmp_path, url, False)
@@ -200,7 +202,8 @@ def test_trial_cli_captures_one_candidate_per_source(
     )
     trial.main()
     events = [
-        json.loads(line) for line in (tmp_path / "trial-journal.jsonl").read_text().splitlines()
+        json.loads(line)
+        for line in (tmp_path / "trial-journal.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     assert all(e["decision"] == "captured" and e["gold"] and e["locator"] for e in events)
     assert [e["source"] for e in events] == [

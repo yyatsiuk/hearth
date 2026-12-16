@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -19,6 +20,8 @@ from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.settle import _quiesce
 from hearth.engine.snapshot import frames as snapshot_frames
 from hearth.engine.snapshot.page import Node, Rect
+from hearth.system.spawn import python_environment, python_executable
+from tests.support.platform import hidden_window, needs_symlinks
 
 
 async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:
@@ -56,7 +59,9 @@ async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:
 async def test_headless_launch_requests_sandbox_and_omits_pointer_emulation() -> None:
     launch = AsyncMock()
     manager = ChromeManager(BrowserSettings(mode="headless"), proxied=True)
-    manager._playwright = SimpleNamespace(chromium=SimpleNamespace(launch=launch))
+    manager._playwright = SimpleNamespace(
+        chromium=SimpleNamespace(launch=launch, executable_path="/bundled/chromium")
+    )
     await manager._launch()
     options = launch.call_args.kwargs
     assert options.get("chromium_sandbox") is True
@@ -162,9 +167,14 @@ async def test_disconnected_chrome_is_terminated_before_profile_removal(tmp_path
     profile = tmp_path / "home with spaces" / "hearth-owned"
     profile.mkdir(parents=True)
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
+        python_executable(),
+        "-c",
+        "import time; time.sleep(60)",
+        f"--user-data-dir={profile}",
+        env={**os.environ, **python_environment()},
     )
-    manager = ChromeManager()
+    # Windows looks for the owned browser among programs with a browser's name.
+    manager = ChromeManager(BrowserSettings(chrome_app=Path(python_executable())))
     manager._profile = profile
     manager._process = psutil.Process(proc.pid)
     manager._browser = SimpleNamespace(is_connected=lambda: False)
@@ -201,6 +211,7 @@ def test_unreadable_argv_requires_confirmed_exit() -> None:
         browser._process_profile(process)
 
 
+@needs_symlinks
 async def test_orphan_reaper_resolves_profile_symlinks(tmp_path, monkeypatch) -> None:
     actual = tmp_path / "actual"
     actual.mkdir()
@@ -208,20 +219,20 @@ async def test_orphan_reaper_resolves_profile_symlinks(tmp_path, monkeypatch) ->
     alias.symlink_to(actual, target_is_directory=True)
     profile = actual / "hearth-orphan"
     profile.mkdir()
-    (profile / "hearth-owner.json").write_text(json.dumps({"pid": 987654321}))
-    listing = f"12345 1 chrome --user-data-dir={alias / profile.name}\n".encode()
-    process = SimpleNamespace(communicate=AsyncMock(return_value=(listing, b"")))
+    (profile / "hearth-owner.json").write_text(json.dumps({"pid": 987654321}), encoding="utf-8")
     owned = Mock(pid=12345)
+    owned.parent.return_value = None
     owned.ppid.return_value = 1
     owned.cmdline.return_value = ["chrome", f"--user-data-dir={alias / profile.name}"]
     monkeypatch.setattr(browser, "paths", lambda: SimpleNamespace(chrome_profiles=alias))
-    monkeypatch.setattr(browser.asyncio, "create_subprocess_exec", AsyncMock(return_value=process))
-    monkeypatch.setattr(browser, "_alive", lambda pid: False)
-    monkeypatch.setattr(browser.psutil, "Process", lambda pid: owned)
+    monkeypatch.setattr(browser, "matching", lambda pattern, names: [owned])
+    monkeypatch.setattr(browser, "orphaned", lambda process: True)
+    monkeypatch.setattr(browser, "is_running", lambda pid: False)
     await browser.reap_orphans()
     owned.terminate.assert_called_once_with()
 
 
+@hidden_window
 @pytest.mark.parametrize("installed_app", [True, False], ids=["installed", "bundled"])
 async def test_attach_failure_terminates_launched_chrome(
     tmp_path, monkeypatch, installed_app: bool
@@ -245,7 +256,9 @@ async def test_attach_failure_terminates_launched_chrome(
             sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
         )
         launched.append(proc)
-        (profile / "DevToolsActivePort").write_text("12345\n/devtools/browser/fixture\n")
+        (profile / "DevToolsActivePort").write_text(
+            "12345\n/devtools/browser/fixture\n", encoding="utf-8"
+        )
         return SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))
 
     chromium = SimpleNamespace(

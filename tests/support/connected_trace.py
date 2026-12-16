@@ -52,10 +52,10 @@ def pytest_runtest_makereport(
     if trace is None:
         return report
     # The assertion can be in Python while the driver observes a window disappearing.
-    if (
-        report.when in {"call", "teardown"}
-        and '"event":"unexpected-window-close"' in trace.path.read_text()
-    ):
+    if report.when in {
+        "call",
+        "teardown",
+    } and '"event":"unexpected-window-close"' in trace.path.read_text(encoding="utf-8"):
         if not trace.failures:
             if report.failed:
                 report.sections.append(("Original test failure", str(report.longrepr)))
@@ -64,12 +64,13 @@ def pytest_runtest_makereport(
         elif trace.failures[0].longrepr != WINDOW_CLOSED:
             trace.failures[0].sections.append(("Fixture window", WINDOW_CLOSED))
     if report.failed:
-        record(trace.path, "pytest-failure-report", phase=report.when, load_average=os.getloadavg())
+        load = os.getloadavg() if hasattr(os, "getloadavg") else None  # Windows has none.
+        record(trace.path, "pytest-failure-report", phase=report.when, load_average=load)
         trace.failures.append(report)
     if report.when == "teardown":
         record(trace.path, "test-end", failed=bool(trace.failures))
         for failure in trace.failures:
             failure.sections.append(
-                (f"Connected browser events ({trace.path})", trace.path.read_text())
+                (f"Connected browser events ({trace.path})", trace.path.read_text(encoding="utf-8"))
             )
     return report

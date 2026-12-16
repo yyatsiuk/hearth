@@ -58,7 +58,8 @@ async def test_normal_engine_uses_native_recovery_and_separates_cache():
 async def test_cli_and_mcp_read_native_recovery() -> None:
     (paths().home / "config.toml").write_text(
         "[policy_defaults]\nallow_private_hosts=true\ndefault_min_interval_s=0\n"
-        "default_jitter_s=0\n"
+        "default_jitter_s=0\n",
+        encoding="utf-8",
     )
     async with resource_site() as (root, requests, _, _):
         url = root + "/file.txt"

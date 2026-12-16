@@ -1,14 +1,15 @@
 import json
 import logging
 import sys
-from pathlib import Path
+from collections.abc import Iterator
+from pathlib import Path, PureWindowsPath
 from types import TracebackType
 from typing import Any
 
 import pytest
 
 from hearth.daemon import __main__ as entry
-from hearth.daemon import lifecycle
+from hearth.daemon import lifecycle, log_privacy
 from hearth.daemon.logging import JsonFormatter
 
 
@@ -65,11 +66,53 @@ def test_exact_home_prefix_in_all_fields(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     assert row({"event": f"home {home}!"})["event"] == "home ~!"
     sibling = str(home) + "-two"
-    assert row("%s %s", (str(home / "private"), sibling))["message"] == f"~/private {sibling}"
+    private, file = Path("~/private"), Path("~/file")  # with this system's separator
+    assert row("%s %s", (str(home / "private"), sibling))["message"] == f"{private} {sibling}"
     assert row({"event": "sample", "values": [str(home), str(home / "file")]})["values"] == [
         "~",
-        "~/file",
+        str(file),
     ]
+
+
+@pytest.fixture
+def windows_home(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    home = r"C:\Users\Jane Example"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: PureWindowsPath(home)))
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(log_privacy, "short_path", {home: r"C:\Users\JANEEX~1"}.__getitem__)
+    log_privacy._windows_home.cache_clear()
+    yield home
+    log_privacy._windows_home.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("path", "written"),
+    [
+        (r"C:\Users\Jane Example\a.txt", r"~\a.txt"),
+        ("C:/Users/Jane Example/a.txt", "~/a.txt"),
+        (r"c:\users\jane example\a.txt", r"~\a.txt"),
+        (r"C:\Users\JANEEX~1\AppData\Local\Temp", r"~\AppData\Local\Temp"),
+        ("c:/users/janeex~1/AppData", "~/AppData"),
+        (r"\\?\C:\Users\Jane Example\a.txt", r"\\?\~\a.txt"),
+    ],
+)
+def test_windows_home_is_abbreviated_in_every_spelling(
+    windows_home: str, path: str, written: str
+) -> None:
+    for spell in (str, repr, json.dumps, lambda text: json.dumps(json.dumps(text))):
+        record = logging.LogRecord("hearth.x", logging.INFO, "", 1, "in %s", (spell(path),), None)
+        line = JsonFormatter().format(record)
+        assert json.loads(line)["message"] == f"in {spell(written)}"
+        assert "jane" not in line.lower()
+        assert row({"path": spell(path)})["path"] == spell(written)
+    # The physical row is cleaned as well, for what reaches it by another way.
+    assert row("skipped", name=f"dependency.{path}")["logger"] == f"dependency.{written}"
+
+
+@pytest.mark.parametrize("sibling", ["Jane Example-old", "Jane Example.CORP", "JANEEX~12", "Jane"])
+def test_windows_folders_beside_the_home_keep_their_names(windows_home: str, sibling: str) -> None:
+    path = rf"C:\Users\{sibling}\a.txt"
+    assert row("%s", (path,))["message"] == path
 
 
 def test_message_limit_includes_marker() -> None:
@@ -112,10 +155,10 @@ def test_startup_reason_keeps_class_and_stderr_keeps_detail(
     assert "private-file" in detail
     layout = lifecycle.paths()
     layout.log_file.parent.mkdir(parents=True, exist_ok=True)
-    layout.log_file.write_text(JsonFormatter().format(caplog.records[-1]))
+    layout.log_file.write_text(JsonFormatter().format(caplog.records[-1]), encoding="utf-8")
     assert lifecycle._startup_error() == "PermissionError"
     layout.stderr_file.parent.mkdir(parents=True, exist_ok=True)
-    layout.stderr_file.write_text(detail)
+    layout.stderr_file.write_text(detail, encoding="utf-8")
     assert lifecycle._startup_error() == detail
 
 

@@ -125,33 +125,52 @@ def subtree_stats(node: Node) -> SubtreeStats:
 
 
 class _NodeData(BaseModel):
+    """One stored node. Its children are checked one by one in `_stored_tree`."""
+
     model_config = ConfigDict(extra="forbid")
     tag: str
     attrs: dict[str, str]
     text: str
     rect: tuple[float, float, float, float] | None
     styles: dict[str, str]
-    children: tuple[_NodeData, ...]
+    children: tuple[object, ...]
     shadow_root: bool
     frame_url: str | None
     backend_node_id: int | None = None
     was_visible: bool = False
     input_value: str | None = None
 
-    def node(self) -> Node:
+    def node(self, children: tuple[Node, ...]) -> Node:
         return Node(
             self.tag,
             self.attrs,
             self.text,
             Rect(*self.rect) if self.rect else None,
             self.styles,
-            tuple(c.node() for c in self.children) if self.children else (),
+            children,
             self.shadow_root,
             self.frame_url,
             self.backend_node_id,
             self.was_visible,
             self.input_value,
         )
+
+
+def _stored_tree(root: object) -> Node:
+    """Check and build a stored tree without nesting the checks.
+
+    Pydantic stops at 254 nested models, and at 98 on Windows, below the depth a snapshot
+    may have. `PageSnapshot` itself refuses a tree that is too deep.
+    """
+    stored = [_NodeData.model_validate(root)]
+    parents = [0]
+    for index, data in enumerate(stored):  # grows while it is read: level by level
+        stored.extend(_NodeData.model_validate(child) for child in data.children)
+        parents.extend([index] * len(data.children))
+    built: list[list[Node]] = [[] for _ in stored]
+    for index in reversed(range(1, len(stored))):
+        built[parents[index]].append(stored[index].node(tuple(reversed(built[index]))))
+    return stored[0].node(tuple(reversed(built[0])))
 
 
 def _node_data(node: Node) -> dict[str, Any]:
@@ -226,12 +245,11 @@ class PageSnapshot:
 
     @classmethod
     def from_json(cls, value: str | bytes) -> PageSnapshot:
-        # Pydantic's JSON parser hits its own limit before a supported 100-level DOM.
         try:
             data = _SnapshotData.model_validate(json.loads(value))
         except RecursionError as exc:
             raise ValueError("Snapshot DOM nesting limit exceeded") from exc
-        return cls(**data.model_dump(exclude={"root"}), root=data.root.node())
+        return cls(**data.model_dump(exclude={"root"}), root=_stored_tree(data.root))
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -246,7 +264,7 @@ class _SnapshotData(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: str
     final_url: str
-    root: _NodeData
+    root: object
     http_status: int | None
     headers: dict[str, str]
     title: str

@@ -11,12 +11,14 @@ from hearth.config import Settings
 from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.credits import CreditLedger
 from hearth.setup import doctor
+from tests.support.platform import needs_symlinks, posix_modes
 
 
 def cache_modes(path: Path) -> dict[str, int]:
     return {p.name: stat.S_IMODE(p.stat().st_mode) for p in path.parent.glob("cache.db*")}
 
 
+@posix_modes
 async def test_cache_and_sqlite_sidecars_are_private_on_creation_and_restart(
     tmp_path: Path,
 ) -> None:
@@ -39,6 +41,7 @@ async def test_cache_and_sqlite_sidecars_are_private_on_creation_and_restart(
     await cache.close()
 
 
+@posix_modes
 @pytest.mark.parametrize("first", ["host", "ledger"])
 async def test_auxiliary_home_user_can_create_the_private_database_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
@@ -51,19 +54,22 @@ async def test_auxiliary_home_user_can_create_the_private_database_first(
     assert cache_modes(tmp_path / "cache.db")["cache.db"] == 0o600
 
 
+@posix_modes
+@needs_symlinks
 @pytest.mark.parametrize("suffix", ["", "-wal", "-shm", ".writers", ".maintenance"])
 def test_cache_preparation_refuses_symlinks(tmp_path: Path, suffix: str) -> None:
     path = tmp_path / "cache.db"
     target = tmp_path / "target"
-    target.write_text("outside the cache")
+    target.write_text("outside the cache", encoding="utf-8")
     target.chmod(0o644)
     (tmp_path / ("cache.db" + suffix)).symlink_to(target)
     with pytest.raises(OSError):
         SQLiteCache(path)
-    assert target.read_text() == "outside the cache"
+    assert target.read_text(encoding="utf-8") == "outside the cache"
     assert stat.S_IMODE(target.stat().st_mode) == 0o644
 
 
+@needs_symlinks
 @pytest.mark.parametrize("lock", ["writers", "maintenance"])
 def test_lock_open_refuses_a_substituted_symlink(tmp_path: Path, lock: str) -> None:
     path = tmp_path / "cache.db"
@@ -86,6 +92,7 @@ async def test_doctor_reports_an_unusable_cache_path(
     assert "could not be read" in doctor._http_first_check(settings).detail
 
 
+@posix_modes
 def test_first_lock_open_preserves_owner_access_under_a_restrictive_umask(tmp_path: Path) -> None:
     path = tmp_path / "cache.db"
     previous = os.umask(0o777)

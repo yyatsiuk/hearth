@@ -19,7 +19,7 @@ URL = "https://reports.example/purl/1.pdf"
 def _serve(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         Path(argv[argv.index("-o") + 1]).write_bytes(b"%PDF-1.7\n")
-        Path(argv[argv.index("-D") + 1]).write_text(f"HTTP/2 {status}\r\n")
+        Path(argv[argv.index("-D") + 1]).write_text(f"HTTP/2 {status}\r\n", encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, stdout=str(status), stderr="")
 
     monkeypatch.setattr(network.subprocess, "run", run)

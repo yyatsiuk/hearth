@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.answers.passages.counts import visible_words
+from hearth.answers.passages.counts import visible_text, visible_words
 from hearth.models import DocStats, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.reading.continuation import paginating
@@ -119,6 +119,9 @@ def test_visible_count_preserves_inline_words_and_reads_cell_boundaries() -> Non
     )
     assert visible_words(markdown) == 9
     assert visible_words("Read this\x0bline") == 3
+    # The parser never sees a control that Python splits words on: lxml's Windows build drops it.
+    assert visible_text("Read this\x0bline\x1cmore").split() == ["Read", "this", "line", "more"]
+    assert "\x0b" not in visible_text("Read this\x0bline")
     assert visible_words("<!DOCTYPE html>") == 0
     assert visible_words('Read <span style="display: none">extra words here</span> this.') == 2
 

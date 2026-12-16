@@ -19,6 +19,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.tools.reply import Reply
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.platform import ABSOLUTE_CWD
 
 ORIGIN = "http://shop.example:8080"
 URLS = tuple(f"{ORIGIN}/{letter}" for letter in "abcd")
@@ -92,7 +93,7 @@ async def tool(
 
 async def ask(http: httpx.AsyncClient, *, failed: bool = False, **args: Any) -> str:
     response = await http.post(
-        "/v1/reply/tools/evidence", json={"cwd": "/", "source": "mcp", "arguments": args}
+        "/v1/reply/tools/evidence", json={"cwd": ABSOLUTE_CWD, "source": "mcp", "arguments": args}
     )
     response.raise_for_status()
     reply = Reply.model_validate(response.json())

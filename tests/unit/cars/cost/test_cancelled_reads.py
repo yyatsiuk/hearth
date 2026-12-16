@@ -46,7 +46,7 @@ async def test_ownership_stops_other_reads(monkeypatch, failure) -> None:
         service._case(_QUERY, AsyncMock(), Assumptions(), (), 2026, None, loop.time() + budget)
     )
     try:
-        await asyncio.wait_for(started.wait(), timeout=2)
+        await asyncio.wait_for(started.wait(), timeout=10)
         if failure == "caller_cancel":
             call.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -77,11 +77,11 @@ async def test_depreciation_stops_market_read_on_cancellation(monkeypatch) -> No
     monkeypatch.setattr(offer_depreciation, "market_curve", listings)
     call = asyncio.create_task(offer_depreciation._market(_QUERY, None, (), newest=2024, horizon=5))
     try:
-        await asyncio.wait_for(entered.wait(), timeout=2)
+        await asyncio.wait_for(entered.wait(), timeout=10)
         call.cancel()
         with pytest.raises(asyncio.CancelledError):
             await call
         assert stopped.is_set(), "market read survived cancellation"
     finally:
         release.set()
-        await asyncio.wait_for(stopped.wait(), timeout=2)
+        await asyncio.wait_for(stopped.wait(), timeout=10)

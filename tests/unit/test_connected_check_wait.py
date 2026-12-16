@@ -31,7 +31,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 
 SITE = "https://tickets.service.example/series/1"
-ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())
+ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text(encoding="utf-8"))
 # The bound, shortened so the real clock stays small.
 BOUND_S = 0.3
 

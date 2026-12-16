@@ -55,7 +55,7 @@ async def test_disabling_default_while_waiting_for_capacity(
 ):
     monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
     config = paths().home / "config.toml"
-    config.write_text(before)
+    config.write_text(before, encoding="utf-8")
     settings = Settings()
     assert settings.browser_recovery.enabled
     slots = WaitingCapacity()
@@ -81,8 +81,8 @@ async def test_disabling_default_while_waiting_for_capacity(
             engine.scrape(URL, ScrapeOptions(fresh=True, browser_recovery=override))
         )
         try:
-            await asyncio.wait_for(slots.waiting.wait(), 2)
-            config.write_text("[browser_recovery]\nenabled = false\n")
+            await asyncio.wait_for(slots.waiting.wait(), 10)
+            config.write_text("[browser_recovery]\nenabled = false\n", encoding="utf-8")
             slots.release()
             result = await asyncio.wait_for(task, 2)
         finally:
@@ -95,13 +95,13 @@ async def test_disabling_default_while_waiting_for_capacity(
 
 async def test_default_revocation_during_cache_lookup(monkeypatch):
     config = paths().home / "config.toml"
-    config.write_text("[browser_recovery]\nenabled = true\n")
+    config.write_text("[browser_recovery]\nenabled = true\n", encoding="utf-8")
     settings = Settings()
     async with BlockedReader(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
 
         async def cached(url, options):
             assert options.browser_recovery is True
-            config.write_text("[browser_recovery]\nenabled = false\n")
+            config.write_text("[browser_recovery]\nenabled = false\n", encoding="utf-8")
             return Document(
                 url=url,
                 final_url=url,

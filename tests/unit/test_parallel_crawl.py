@@ -91,7 +91,7 @@ async def test_cancelled_crawl_awaits_all_active_scrapes(tmp_path: Path) -> None
         )
     )
     try:
-        await asyncio.wait_for(siblings_started.wait(), 1)
+        await asyncio.wait_for(siblings_started.wait(), 10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

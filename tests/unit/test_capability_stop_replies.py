@@ -38,7 +38,7 @@ class Server:
         status, headers, body = self.handler(url, self.urls.count(url))
         Path(argv[argv.index("-o") + 1]).write_bytes(body)
         head = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
-        Path(argv[argv.index("-D") + 1]).write_text(f"HTTP/2 {status}\r\n{head}")
+        Path(argv[argv.index("-D") + 1]).write_text(f"HTTP/2 {status}\r\n{head}", encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, stdout=str(status), stderr="")
 
 
@@ -65,7 +65,7 @@ def _json(value: Any, status: int = 200, total: str | None = None) -> Reply:
 
 def _statuses(root: Path) -> list[int]:
     """The status of every cached reply."""
-    return sorted(json.loads(m.read_text())[0] for m in root.glob("http/*.json"))
+    return sorted(json.loads(m.read_text(encoding="utf-8"))[0] for m in root.glob("http/*.json"))
 
 
 def _net(root: Path) -> Network:

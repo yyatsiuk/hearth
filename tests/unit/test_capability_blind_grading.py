@@ -78,7 +78,7 @@ def test_grade_exits_nonzero_but_keeps_queue_if_one_grader_is_exhausted(
     tasks = [make_task("R8", n) for n in (1, 2)]
     write_jsonl(tmp_path / "tasks", [t.model_dump(mode="json") for t in tasks])
     write_jsonl(tmp_path / "runs", [run_record(tasks[0], budget_hit=True), run_record(tasks[1])])
-    (tmp_path / "pin.json").write_text("{}")
+    (tmp_path / "pin.json").write_text("{}", encoding="utf-8")
 
     def unavailable(*_args: object) -> str:
         raise InvalidRun("vendor", "rate limit")
@@ -101,7 +101,7 @@ def test_resumed_grade_keeps_queue_so_model_adjudication_resumes(
     write_jsonl(files["runs"], [run_record(t) for t in tasks])
     runtime = tmp_path / "runtime"
     runtime.mkdir()
-    (runtime / "pin.json").write_text("{}")
+    (runtime / "pin.json").write_text("{}", encoding="utf-8")
     decided: list[str] = []
 
     def models(vendor: str, prompt: str, runtime: Path) -> str:
@@ -144,7 +144,7 @@ def test_resume_refuses_changed_grading_prompt(
     tasks, runs, grades, blind = (tmp_path / name for name in ("tasks", "runs", "grades", "blind"))
     write_jsonl(tasks, [task.model_dump(mode="json")])
     write_jsonl(runs, [run_record(task)])
-    (tmp_path / "pin.json").write_text("{}")
+    (tmp_path / "pin.json").write_text("{}", encoding="utf-8")
 
     def models(vendor: str, prompt: str, runtime: Path) -> str:
         if vendor == "opus":
@@ -421,7 +421,7 @@ def test_grades_record_the_task_file_they_were_graded_against(
     write_jsonl(files["runs"], [run_record(t) for t in tasks])
     runtime = tmp_path / "runtime"
     runtime.mkdir()
-    (runtime / "pin.json").write_text("{}")
+    (runtime / "pin.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr("evals.capability.runtime.no_tools", split_vote)
     run_pending(
         monkeypatch,

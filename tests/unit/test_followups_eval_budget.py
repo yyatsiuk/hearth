@@ -187,8 +187,12 @@ def test_saved_refusal_reuse_is_limited_to_exact_login_wall_cases(tmp_path: Path
         document = Document(
             url=case.url, final_url=case.url, status=case.expect, fetched_at=datetime.now(UTC)
         )
-        (directory / f"{case.id}.document.json").write_text(document.model_dump_json())
+        (directory / f"{case.id}.document.json").write_text(
+            document.model_dump_json(), encoding="utf-8"
+        )
     assert tuple(login_refusals((login, blocked), tmp_path)) == (login.id,)
-    (directory / f"{login.id}.document.json").write_text(document.model_dump_json())
+    (directory / f"{login.id}.document.json").write_text(
+        document.model_dump_json(), encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="matching saved login"):
         login_refusals((login,), tmp_path)

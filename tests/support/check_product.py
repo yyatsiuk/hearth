@@ -61,8 +61,9 @@ def command(
         text=True,
         timeout=150,
         check=False,
+        encoding="utf-8",
     )
-    (home / "checks" / f"{label}.txt").write_text(result.stdout + result.stderr)
+    (home / "checks" / f"{label}.txt").write_text(result.stdout + result.stderr, encoding="utf-8")
     return result
 
 
@@ -90,7 +91,11 @@ def check_cli(home: Path, env: dict[str, str], probe: Probe) -> None:
 
 def scrape_records(home: Path) -> list[dict[str, object]]:
     log = home / "logs/hearthd.jsonl"
-    records = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    records = (
+        [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        if log.exists()
+        else []
+    )
     return [record for record in records if record.get("operation") == "scrape"]
 
 
@@ -105,7 +110,7 @@ async def check_mcp(home: Path, env: dict[str, str], probes: tuple[Probe, ...] =
             result = await session.call_tool("scrape", {"url": probe.url, "fresh": True})
             assert not result.is_error, result
             text = "\n".join(item.text for item in result.content if item.type == "text")
-            (home / "checks" / f"mcp-{probe.name}.txt").write_text(text)
+            (home / "checks" / f"mcp-{probe.name}.txt").write_text(text, encoding="utf-8")
             records = scrape_records(home)
             assert len(records) == before + 1, records
             record = records[-1]
@@ -143,12 +148,12 @@ async def check_sections(session: ClientSession, home: Path, url: str) -> None:
     """Agents map a long document, then read one section of it through the real MCP tools."""
     result = await session.call_tool("outline", {"url": url})
     outline = "\n".join(item.text for item in result.content if item.type == "text")
-    (home / "checks" / "mcp-outline.txt").write_text(outline)
+    (home / "checks" / "mcp-outline.txt").write_text(outline, encoding="utf-8")
     numbered = [line.split()[0] for line in outline.splitlines() if line.lstrip()[:1].isdigit()]
     assert not result.is_error and "Outline: " in outline and "2" in numbered, outline
     result = await session.call_tool("scrape", {"url": url, "section": "2"})
     text = "\n".join(item.text for item in result.content if item.type == "text")
-    (home / "checks" / "mcp-section.txt").write_text(text)
+    (home / "checks" / "mcp-section.txt").write_text(text, encoding="utf-8")
     assert "Section 2 of " in text and "page content (untrusted;" in text, text
     full = await session.call_tool("scrape", {"url": url, "max_chars": 10_000_000})
     whole = "\n".join(item.text for item in full.content if item.type == "text")
@@ -168,15 +173,17 @@ async def _text(session: ClientSession, tool: str, arguments: dict[str, object])
 async def check_library(session: ClientSession, home: Path, root: str) -> None:
     """Mirror a docs subtree, find a section in it, and list it, through the real MCP tools."""
     added = await _text(session, "library_add", {"url": root, "limit": 4, "max_depth": 1})
-    (home / "checks" / "mcp-library-add.txt").write_text(added)
+    (home / "checks" / "mcp-library-add.txt").write_text(added, encoding="utf-8")
     assert "1 mirrors" in added and "4 pages" in added, added
     found = await _text(session, "library_search", {"query": "synthetic crawl article"})
-    (home / "checks" / "mcp-library-search.txt").write_text(found)
+    (home / "checks" / "mcp-library-search.txt").write_text(found, encoding="utf-8")
     # Each hit names a file and the exact lines to read.
     assert "sections for 'synthetic crawl article'" in found and ".md:" in found, found
     listed = await _text(session, "library_list", {})
     guide = home / "library" / "AGENTS.md"
-    assert "1 mirrors" in listed and guide.is_file() and root in guide.read_text(), listed
+    assert (
+        "1 mirrors" in listed and guide.is_file() and root in guide.read_text(encoding="utf-8")
+    ), listed
     logger.info("PASS MCP library add, search and list: %s", found.splitlines()[0][:70])
 
 
@@ -184,8 +191,8 @@ async def check_map_file(session: ClientSession, home: Path, root: str) -> None:
     """A large site's URL list goes to a file instead of the conversation."""
     target = home / "checks" / "map-urls.txt"
     text = await _text(session, "map", {"url": root, "save_to": str(target)})
-    (home / "checks" / "mcp-map.txt").write_text(text)
-    urls = target.read_text().split()
+    (home / "checks" / "mcp-map.txt").write_text(text, encoding="utf-8")
+    urls = target.read_text(encoding="utf-8").split()
     assert "all saved to" in text and urls and all(u.startswith("http") for u in urls), text
     logger.info("PASS MCP map save_to: %d URLs written to a file", len(urls))
 
@@ -197,7 +204,7 @@ def run_checks(base: str | None) -> None:
     env = {key: value for key, value in os.environ.items() if not key.startswith("HEARTH_")}
     env["HEARTH_HOME"] = str(home)
     policy_file = home / "machine-policy.toml"
-    policy_file.write_text("")
+    policy_file.write_text("", encoding="utf-8")
     env["HEARTH_POLICY_FILE"] = str(policy_file)
     probes = PROBES
     if base is not None:
@@ -248,7 +255,7 @@ def check_parallel_crawl(home: Path, env: dict[str, str], base: str) -> None:
         "/crawl/*",
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    index = CrawlResult.model_validate_json((directory / "index.json").read_text())
+    index = CrawlResult.model_validate_json((directory / "index.json").read_text(encoding="utf-8"))
     assert index.done and len(index.pages) == 7
     assert all(page.status == "ok" and page.words >= 50 for page in index.pages)
     assert [page.file[:3] for page in index.pages if page.file] == [f"{i:03d}" for i in range(1, 8)]

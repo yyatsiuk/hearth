@@ -23,7 +23,9 @@ def measured(tmp_path, monkeypatch):
     work.mkdir()
     home = tmp_path / "home"
     (home / ".codex").mkdir(parents=True)
-    (home / ".codex" / "auth.json").write_text('{"tokens":{"access_token":"invented-marker"}}')
+    (home / ".codex" / "auth.json").write_text(
+        '{"tokens":{"access_token":"invented-marker"}}', encoding="utf-8"
+    )
     isolated = Session(tmp_path, work, home, {})
     monkeypatch.setattr(runtime, "session", lambda _: nullcontext(isolated))
 
@@ -38,7 +40,7 @@ def measured(tmp_path, monkeypatch):
 
 
 def claude_init(arm: str, cwd: Path) -> Data:
-    inventory = json.loads(MANIFEST.read_text())[arm]
+    inventory = json.loads(MANIFEST.read_text(encoding="utf-8"))[arm]
     return {
         **inventory,
         "type": "system",
@@ -214,16 +216,18 @@ def test_watchdog_rechecks_missing_or_partial_payload(tmp_path):
             }
         }
     )
-    (folder / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (folder / "trace.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
+    )
     assert not runtime.limit_reached(tmp_path)
     payload = folder / "payloads/1.json"
-    payload.write_text('{"output_items":')
+    payload.write_text('{"output_items":', encoding="utf-8")
     assert not runtime.limit_reached(tmp_path)
-    payload.write_text('{"output_items":[]}')
-    with (folder / "trace.jsonl").open("a") as log:
+    payload.write_text('{"output_items":[]}', encoding="utf-8")
+    with (folder / "trace.jsonl").open("a", encoding="utf-8") as log:
         log.write('{"payload":')
     assert not runtime.limit_reached(tmp_path)
-    with (folder / "trace.jsonl").open("a") as log:
+    with (folder / "trace.jsonl").open("a", encoding="utf-8") as log:
         log.write('{"type":"done"}}\n')
     assert runtime.limit_reached(tmp_path)
 
@@ -291,7 +295,7 @@ def test_codex_crash_keeps_verified_evidence_from_partial_trace(measured, tmp_pa
     folder = tmp_path / "trace/one"
     payloads = folder / "payloads"
     payloads.mkdir(parents=True)
-    manifest = json.loads(MANIFEST.read_text())["cx_builtin"]
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))["cx_builtin"]
     skills = "<skills_instructions>\n" + "\n".join(
         f"- {s}: a (file: x)" for s in manifest["skills"]
     )
@@ -301,10 +305,10 @@ def test_codex_crash_keeps_verified_evidence_from_partial_trace(measured, tmp_pa
         "input": [{"role": "developer", "content": [{"text": skills}]}],
         "tools": [{"type": "function", "name": t} for t in manifest["tools"]],
     }
-    (payloads / "0.json").write_text(json.dumps({"cwd": str(tmp_path / "work")}))
-    (payloads / "1.json").write_text(json.dumps(request))
-    (payloads / "2.json").write_text('{"tool_name":"web__run"}')
-    (payloads / "3.json").write_text('{"value":')
+    (payloads / "0.json").write_text(json.dumps({"cwd": str(tmp_path / "work")}), encoding="utf-8")
+    (payloads / "1.json").write_text(json.dumps(request), encoding="utf-8")
+    (payloads / "2.json").write_text('{"tool_name":"web__run"}', encoding="utf-8")
+    (payloads / "3.json").write_text('{"value":', encoding="utf-8")
     rows = [
         {
             "type": "protocol_event_observed",
@@ -327,7 +331,8 @@ def test_codex_crash_keeps_verified_evidence_from_partial_trace(measured, tmp_pa
     ]
     (folder / "trace.jsonl").write_text(
         "".join(json.dumps({"payload": p, "wall_time_unix_ms": 123}) + "\n" for p in rows)
-        + '{"payload":'
+        + '{"payload":',
+        encoding="utf-8",
     )
     events = [
         {"type": "thread.started"},

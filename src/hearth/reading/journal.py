@@ -3,8 +3,8 @@
 import asyncio
 import json
 import logging
-import os
 import re
+import sys
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -20,9 +20,12 @@ from urllib.parse import urlsplit
 import psutil
 from starlette.requests import Request
 
-from hearth.config.private_files import private_file_opener
+from hearth.config.private_files import secure_artifact
 from hearth.models import Document, SearchResponse, SearchStatus
 from hearth.reading.peer import peer_identity
+from hearth.system.directories import Directory, open_directory
+from hearth.system.files import private_mode
+from hearth.system.locks import lock
 
 log = logging.getLogger(__name__)
 _NAME = re.compile(r"[a-zA-Z0-9_-]{1,80}")
@@ -40,7 +43,6 @@ _RAW = {
     "/v1/crawl/report": "crawl",
     "/v1/changes": "changes",
 }
-_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 class _Peer(psutil.Process):
@@ -72,21 +74,13 @@ def client_chain(pid: int | None, connected: float) -> list[dict[str, object]]:
 
 
 @contextmanager
-def _directory(folder: Path) -> Iterator[int]:
-    # Anchor both paths by descriptor: neither a replaced daily file nor a linked
-    # reads directory redirects an append, chmod, or retention sweep.
-    folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    logs = os.open(folder.parent, _DIRECTORY)
-    try:
-        with suppress(FileExistsError):
-            os.mkdir(folder.name, mode=0o700, dir_fd=logs)
-        reads = os.open(folder.name, _DIRECTORY, dir_fd=logs)
-        try:
-            yield reads
-        finally:
-            os.close(reads)
-    finally:
-        os.close(logs)
+def _directory(folder: Path) -> Iterator[Directory]:
+    # Anchor both folders: neither a replaced daily file nor a linked reads directory
+    # redirects an append, chmod, or retention sweep.
+    mode = private_mode(folder)
+    folder.parent.mkdir(mode=mode, parents=True, exist_ok=True)
+    with open_directory(folder.parent, folder.name, create=True, mode=mode) as reads:
+        yield reads
 
 
 # Separate from the reader's executor: only field dictionaries and peer IDs are queued.
@@ -128,14 +122,18 @@ class ReadJournal:
 
             def opener(name: str, flags: int) -> int:
                 try:
-                    return private_file_opener(name, flags | os.O_NONBLOCK, dir_fd=directory)
+                    return secure_artifact(directory.open(name, flags, wait=False))
                 except FileNotFoundError:
                     # On macOS two simultaneous openat(O_CREAT) calls on a new file
                     # can give the second writer ENOENT. The other daemon created it.
-                    return private_file_opener(name, flags | os.O_NONBLOCK, dir_fd=directory)
+                    return secure_artifact(directory.open(name, flags, wait=False))
 
             # One O_APPEND write per row, also when two installed daemons share a home.
             with open(f"reads-{day}.jsonl", "ab", buffering=0, opener=opener) as output:
+                if sys.platform == "win32":
+                    # Windows finds the end and writes in two steps: a second writer between
+                    # them would be overwritten. Closing the file releases the lock.
+                    lock(output)
                 if output.write(data) != len(data):
                     raise OSError("Incomplete journal append")
 
@@ -143,7 +141,7 @@ class ReadJournal:
         oldest = today - timedelta(days=89)
         try:
             with _directory(self.folder) as directory:
-                for name in os.listdir(directory):  # noqa: PTH208 - anchored directory descriptor
+                for name in directory.names():
                     if not (match := _DAILY.fullmatch(name)):
                         continue
                     try:
@@ -152,7 +150,7 @@ class ReadJournal:
                         continue
                     if day < oldest:
                         with suppress(FileNotFoundError):  # Another daemon may have pruned it.
-                            os.unlink(name, dir_fd=directory)
+                            directory.unlink(name)
         except OSError as exc:
             self.unavailable(exc)
 

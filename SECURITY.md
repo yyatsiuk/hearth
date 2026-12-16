@@ -15,6 +15,10 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
 - **Daemon API.** CLI, MCP and the extension's native host reach the daemon over an
   AF_UNIX stream socket (0600) in a user-owned directory (0700). Processes running as
   your OS user can connect. The API has no TCP address.
+  Python has no Unix sockets on Windows, so there the daemon listens on a random port of
+  `127.0.0.1` and refuses every request without a random 256-bit token. The token is in
+  `run\hearthd.endpoint`, readable by your account, administrators and the system, and
+  changes at each start. A web page or another account can reach the port but gets HTTP 401.
 - **Local TCP services.** The egress relay accepts IPv4 connections on an ephemeral
   `127.0.0.1` port and requires generated proxy credentials. The ordinary headless reader
   and standalone executable launches of the macOS hidden reader use a private DevTools
@@ -51,7 +55,8 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   removes expired rows and their inputs within a minute. It yields to writers, zeroes the
   deleted content and truncates the SQLite write-ahead log once open readers release it.
   A stopped or idle daemon can leave expired rows on disk until the next pass.
-  The database, its `-wal` and `-shm` files and both maintenance locks are mode 0600.
+  The database, its `-wal` and `-shm` files and both maintenance locks are mode 0600; on
+  Windows, here and below, the permissions of the folder protect the files instead.
   Run `hearth cache clear` to remove all cached readings, inputs and searches. Credit
   accounting and HTTP-first host records have no time expiry and survive clearing.
 - **Secrets.** Provider and proxy credentials are references (`env:`, `keychain:`, the
@@ -64,7 +69,7 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   `$HEARTH_HOME/logs/reads/reads-YYYY-MM-DD.jsonl`. A page record holds its UTC start,
   duration, requested host, changed final host, tier, status, block kind, cache hit,
   word count, egress route and originating command or MCP tool. A search records its result
-  count and status. Each includes the surface and, when available, the Unix socket peer
+  count and status. Each includes the surface and, on macOS and Linux, the Unix socket peer
   and up to three ancestors (process names, IDs and start times). URL paths, fragments,
   questions, search text, command lines and working directories are excluded.
   The daemon keeps today and the preceding 89 UTC dates, pruning at startup and daily.

@@ -64,6 +64,7 @@ def seeded_answers() -> list[dict[str, object]]:
                 [sys.executable, "-m", "tests.unit.test_hash_seed_answers"],
                 env={**os.environ, "PYTHONHASHSEED": str(seed)},
                 text=True,
+                encoding="utf-8",
             )
         )
         for seed in (1, 6)

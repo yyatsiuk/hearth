@@ -12,7 +12,10 @@ from evals.neutral.fetch_questions import write_questions
 from evals.neutral.model import events
 from evals.neutral.outcomes import read_csv
 
+from tests.support.platform import posix_shell
 
+
+@posix_shell
 def test_resume_grades_blindly_and_exports_only_outcomes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -54,7 +57,8 @@ else:
     assert "builtin" not in prompt and "=== case 1 ===" in prompt and "=== case 2 ===" not in prompt
     assert "Gold answer: lilac" in prompt and "Predicted answer: lilac" in prompt
     print(json.dumps({"result":json.dumps({"cases":[{"id":1,"grade":"CORRECT"}]})}))
-"""
+""",
+        encoding="utf-8",
     )
     cli.chmod(0o700)
     output = tmp_path / "trial.csv"
@@ -76,7 +80,7 @@ else:
     neutral_eval.execute(args, runtime, {})
     args.core = False
     neutral_eval.execute(args, runtime, {})
-    assert cli.with_suffix(".calls").read_text().splitlines() == [
+    assert cli.with_suffix(".calls").read_text(encoding="utf-8").splitlines() == [
         "core/none",
         "core/WebSearch,WebFetch",
         "extra/WebSearch,WebFetch",
@@ -85,7 +89,7 @@ else:
     rows = read_csv(output)
     assert [r.verdict for r in rows] == ["NOT_ATTEMPTED", "CORRECT", "CORRECT", "NOT_ATTEMPTED"]
     assert all(r.input_tokens == 33 for r in rows)
-    public = output.read_text() + capsys.readouterr().out
+    public = output.read_text(encoding="utf-8") + capsys.readouterr().out
     assert "paper clock" not in public and "lilac" not in public
 
 

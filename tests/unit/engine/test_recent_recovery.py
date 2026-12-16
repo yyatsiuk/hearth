@@ -316,7 +316,7 @@ async def test_a_copy_does_not_clear_the_origin_and_a_denial_still_wins(
         assert (await engine.scrape(SIBLING, ScrapeOptions(fresh=True))).ok
         assert (await engine.scrape(URL)).cached
         (tmp_path / "machine-policy.toml").write_text(
-            '[[policy]]\nhost="example-forum.com"\ndeny=true\n'
+            '[[policy]]\nhost="example-forum.com"\ndeny=true\n', encoding="utf-8"
         )
         denied = await engine.scrape(URL)
     assert denied.block and denied.block.kind == "policy_refused"

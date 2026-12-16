@@ -1,7 +1,9 @@
 """Commands that make one request and print one answer: scrape, outline and the searches."""
 
+import sys
 from datetime import UTC, datetime
-from pathlib import Path
+from nturl2path import url2pathname as windows_path
+from pathlib import Path, PureWindowsPath
 from typing import Annotated
 from urllib.parse import unquote, urlsplit
 
@@ -24,11 +26,21 @@ from hearth.models import (
 )
 
 
+def _file_url_path(url_path: str, *, windows: bool) -> str:
+    """The local path a `file:` URL's path names. Windows writes `/C:/a` for `C:\\a`."""
+    if not windows:
+        return unquote(url_path)
+    converted = windows_path(url_path)
+    if PureWindowsPath(converted).drive.startswith("\\\\"):  # file:////server/share
+        raise ValueError("Remote file authorities are not allowed")
+    return converted
+
+
 def _local_document(url: str) -> Document:
     parsed = urlsplit(url)
     if parsed.netloc not in ("", "localhost"):
         raise ValueError("Remote file authorities are not allowed")
-    path = Path(unquote(parsed.path)).resolve(strict=True)
+    path = Path(_file_url_path(parsed.path, windows=sys.platform == "win32")).resolve(strict=True)
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeError:

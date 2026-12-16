@@ -215,7 +215,7 @@ def test_prior_benchmark_pages_are_never_drawn_again(tmp_path: Path) -> None:
     plan = {"B5": ("docs",) * 3}
     first = sample.draw("seed", plan, Recording(), write, lambda _: None)
     prior = tmp_path / "tasks.jsonl"
-    prior.write_text("".join(json.dumps(t) + "\n" for t in first[:2]))
+    prior.write_text("".join(json.dumps(t) + "\n" for t in first[:2]), encoding="utf-8")
     excluded = sample.prior_pages([prior])
     assert excluded == frozenset(overlap.key(t["url"]) for t in first[:2])
     log: list[Record] = []

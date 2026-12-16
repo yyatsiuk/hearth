@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
+import sys
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -22,10 +22,15 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.config.private_files import private_directory, write_private_text
+from hearth.system.files import remove_tree, replace
+from hearth.text.file_names import file_name, fit
 from hearth.text.urls import with_https
 
 GUIDE = "AGENTS.md"
 META = "mirror.json"
+# A page file is `NNN-`, up to 80 characters and `.md`, below its generation folder, which
+# gets `.deleted` added while Windows removes it.
+_PAGE_ROOM = 98
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +60,9 @@ def mirror_name(url: str) -> tuple[str, str]:
 
 def generation_dir(library: Path, url: str) -> Path:
     host, name = mirror_name(url)
-    return library / "docs" / host / f"{name}--{time.strftime('%Y%m%d-%H%M%S')}"
+    stamp = f"--{time.strftime('%Y%m%d-%H%M%S')}"
+    folder = library / "docs" / file_name(host)
+    return folder / file_name(fit(name, folder, len(stamp) + _PAGE_ROOM) + stamp)
 
 
 _FOLDER_PAGES = frozenset({"", "index", "readme", "overview", "introduction", "intro", "contents"})
@@ -83,7 +90,7 @@ def include_for(url: str) -> tuple[str, ...]:
 def write_meta(directory: Path, url: str, limit: int, max_depth: int) -> None:
     private_directory(directory)
     meta = directory / META
-    previous = json.loads(meta.read_text()) if meta.exists() else {}
+    previous = json.loads(meta.read_text(encoding="utf-8")) if meta.exists() else {}
     now = time.time()
     record = {
         "root": url,
@@ -94,21 +101,23 @@ def write_meta(directory: Path, url: str, limit: int, max_depth: int) -> None:
     }
     temporary = meta.with_suffix(".tmp")
     write_private_text(temporary, json.dumps(record, indent=2))
-    temporary.replace(meta)
+    replace(temporary, meta)
 
 
 def mirrors(library: Path) -> list[Mirror]:
     found = []
     for meta in sorted((library / "docs").glob(f"*/*/{META}")):
         try:
-            record = json.loads(meta.read_text())
+            record = json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         directory = meta.parent
         files = [path for path in directory.iterdir() if path.is_file()]
         pages = sum(1 for path in files if path.suffix == ".md" and path.name != "index.md")
         try:
-            complete = bool(json.loads((directory / "index.json").read_text()).get("done"))
+            complete = bool(
+                json.loads((directory / "index.json").read_text(encoding="utf-8")).get("done")
+            )
         except (OSError, ValueError):
             complete = False
         found.append(
@@ -148,8 +157,8 @@ def prune(library: Path) -> list[Mirror]:
     for mirror in mirrors(library):
         newest = live.get(mirror.root)
         stamp = mirror.directory.name.rsplit("--", 1)[-1]
-        if newest and stamp < newest.directory.name.rsplit("--", 1)[-1]:
-            _delete(library, mirror)
+        superseded = newest and stamp < newest.directory.name.rsplit("--", 1)[-1]
+        if superseded and _expire(library, mirror):
             pruned.append(mirror)
     return pruned
 
@@ -158,7 +167,21 @@ def _delete(library: Path, mirror: Mirror) -> None:
     target = mirror.directory.resolve()
     # Never delete outside library/docs/<host>/<generation>.
     if target.parent.parent == (library / "docs").resolve():
-        shutil.rmtree(target)
+        if sys.platform == "win32":
+            # This fails as a whole while any page is open, so no mirror is half deleted.
+            replace(target, target := target.with_name(target.name + ".deleted"))
+        remove_tree(target)
+
+
+def _expire(library: Path, mirror: Mirror) -> bool:
+    """Delete a mirror; on Windows one with an open page stays until a later command."""
+    try:
+        _delete(library, mirror)
+    except PermissionError:
+        if sys.platform != "win32":
+            raise
+        return False
+    return True
 
 
 def enforce_budget(
@@ -178,8 +201,9 @@ def enforce_budget(
         ):
             continue
         for generation in mirrors(library):
-            if (generation.host, generation.name) == (mirror.host, mirror.name):
-                _delete(library, generation)
+            if (generation.host, generation.name) == (mirror.host, mirror.name) and _expire(
+                library, generation
+            ):
                 total -= generation.size
         evicted.append(mirror)
     return evicted
@@ -212,7 +236,7 @@ def pinned(library: Path) -> list[dict[str, Any]]:
     projects = []
     for path in sorted((library / "pins").glob("*.json")):
         try:
-            projects.append(json.loads(path.read_text()))
+            projects.append(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             continue
     return projects

@@ -20,6 +20,7 @@ from mcp.types import CallToolResult
 from tests.support import connected_settle, connected_update
 from tests.support.connected_chrome_observer import ChromeTrace
 from tests.support.connected_trace import TRACE_ENV, record
+from tests.support.platform import needs_connected_browser
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config import Settings
@@ -40,7 +41,7 @@ from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from hearth.tools.requests import ScrapeRequest
 
-pytestmark = [pytest.mark.browser, pytest.mark.connected]
+pytestmark = [pytest.mark.browser, pytest.mark.connected, needs_connected_browser]
 
 ARTICLE = b"""<!doctype html><title>Signed-in engineering note</title>
 <nav>Unrelated navigation</nav><main><h1>Engineering note</h1><div id="article">Loading</div>
@@ -384,7 +385,8 @@ async def test_real_signed_in_read_through_cli_and_mcp(
             "[connected_browser]\nallow_mcp = true\n"
             f'login_fallback_origins = ["{signed_in_site}"]\n'
             '[[connected_read_limits]]\norigin = "http://127.0.0.2:18081"\n'
-            '[[connected_read_limits]]\norigin = "http://localhost:18082"\n'
+            '[[connected_read_limits]]\norigin = "http://localhost:18082"\n',
+            encoding="utf-8",
         )
         extension = install(paths(), profile)
         await ensure_running()
@@ -747,10 +749,12 @@ async def test_full_restart_replaces_legacy_registration_before_the_first_read(
                 await driver.command("grant")
                 legacy = await driver.command("registration")
                 assert legacy["active"].endswith("/worker.js") and legacy["version"] == "1.0.0"
-                (paths().home / "config.toml").write_text("[connected_startup]\nenabled = true\n")
+                (paths().home / "config.toml").write_text(
+                    "[connected_startup]\nenabled = true\n", encoding="utf-8"
+                )
                 install(paths())
                 assert not (extension / "worker.js").exists()
-                build = (extension.parent / "build").read_text()
+                build = (extension.parent / "build").read_text(encoding="utf-8")
                 await driver.command("restartBrowser", withoutPopup=True)
                 async with ServiceClient() as client, asyncio.timeout(10):
                     while True:

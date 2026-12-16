@@ -89,7 +89,7 @@ def test_missing_font_inspector_keeps_pdfium_text_and_logs_once(
     filename: str,
     fault: str,
 ) -> None:
-    (tmp_path / filename).write_text(fault)
+    (tmp_path / filename).write_text(fault, encoding="utf-8")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path), prepend=os.pathsep)
     body = remapped_text_pdf(b"1\xb13", {177: "00B1"}, encoding=b"/StandardEncoding")
     document = read_pdf(resource(body))

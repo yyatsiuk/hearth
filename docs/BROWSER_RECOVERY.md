@@ -84,7 +84,8 @@ store after a successful, non-thin read. CLI and MCP use this setting through th
 engine. Each host, route configuration/credential identity, browser binary and mode gets
 separate state under `$HEARTH_HOME/chrome`. No personal browser profile is imported.
 
-Only cookies and Hearth's ownership metadata survive. Workers, caches, preferences and
+Only cookies and Hearth's ownership metadata survive. On Windows, Chrome's key for those
+cookies survives too. Workers, caches, preferences and
 old debugging endpoints are removed before launch and after shutdown. This deliberately
 does not preserve a complete browsing profile: cached pages and background workers must
 not stand in for a newly admitted network read. Cookie files are credentials; profile

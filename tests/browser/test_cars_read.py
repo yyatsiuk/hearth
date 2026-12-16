@@ -2,14 +2,14 @@
 
 import asyncio
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from threading import Thread
 from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import pytest
 from tests.support.engine_defaults import NullCache
+from tests.support.loopback_site import serve_loopback
 
 from hearth.answers.evidence.read_set import ReadSet
 from hearth.config import HostPolicy, Settings
@@ -65,15 +65,8 @@ def car_site() -> Iterator[tuple[str, list[str]]]:
         def log_message(self, _format: str, *args: object) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://localhost:{server.server_port}", started
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+    with serve_loopback(Handler) as port:
+        yield f"http://localhost:{port}", started
 
 
 @pytest.mark.parametrize(("path", "code"), [("/forbidden", 403), ("/limited", 429), ("/wall", 200)])

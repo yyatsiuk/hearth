@@ -11,6 +11,7 @@ from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf import reader
 from hearth.engine.pdf.reader import read_pdf
 from tests.support.pdf_builder import PdfBuilder
+from tests.support.platform import posix_modes
 
 
 def resource(body: bytes) -> RawResource:
@@ -222,6 +223,7 @@ def test_bold_field_close_to_its_value_still_reads_as_a_row() -> None:
     assert "| lastIncludedIndex | the snapshot replaces entries |" in doc.markdown
 
 
+@posix_modes
 @pytest.mark.slow
 @pytest.mark.usefixtures("ocr_ready")
 def test_saved_pdf_and_parser_work_files_are_private(monkeypatch, tmp_path) -> None:

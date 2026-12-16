@@ -5,7 +5,6 @@
 """
 
 import asyncio
-import fcntl
 import os
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -26,6 +25,7 @@ from hearth.policy.gate import PolicyGate
 from hearth.tools.requests import ScrapeRequest
 from hearth.unlock.agent import Unlocks
 from hearth.unlock.session import Outcome, Window
+from tests.support.platform import fcntl, needs_fcntl
 from tests.support.reply_service import installed_replies
 
 URL = "https://www.example-forum.com/thread/1"
@@ -265,6 +265,7 @@ async def test_one_window_at_a_time(monkeypatch: pytest.MonkeyPatch, quick: None
     assert desk.opened == [URL]
 
 
+@needs_fcntl
 async def test_a_terminal_unlock_in_progress_is_respected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

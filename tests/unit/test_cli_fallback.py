@@ -1,5 +1,6 @@
 """The paid fallback switch on every command that reads pages, and other CLI option names."""
 
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.tools.reply import Reply, ReplyCall
 from hearth.tools.requests import SearchRequest
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.platform import ABSOLUTE_CWD
 from tests.support.reply_service import installed_replies
 from tests.unit.test_evidence_connected import QUESTION, URLS, Spy, block, tool
 
@@ -64,7 +66,7 @@ async def test_mcp_search_passes_the_paid_fallback_choice(
         return SearchResponse(query=request.query)
 
     installed_replies(monkeypatch, search=search)
-    monkeypatch.chdir(Path("/tmp"))
+    monkeypatch.chdir(Path(tempfile.gettempdir()))
     arguments = {"query": "q", "scrape_top": 1, **({} if fallback is None else {"fallback": False})}
     result = await mcp_server.server.call_tool("search", arguments)
     assert isinstance(result, CallToolResult) and not result.is_error
@@ -119,7 +121,7 @@ async def test_cli_can_exclude_paid_and_connected_reads(
         response = await http.post(
             "/v1/reply/tools/" + command,
             json={
-                "cwd": "/",
+                "cwd": ABSOLUTE_CWD,
                 "source": "cli",
                 "arguments": args,
                 "public_only": True,
@@ -183,7 +185,7 @@ async def test_outline_next_pdf_window_preserves_read_flags(
         response = await http.post(
             "/v1/reply/tools/outline",
             json={
-                "cwd": "/",
+                "cwd": ABSOLUTE_CWD,
                 "source": "cli",
                 "arguments": {"url": url},
                 "public_only": True,

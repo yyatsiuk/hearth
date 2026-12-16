@@ -73,14 +73,15 @@ def write_private(path: Path, data: bytes) -> None:
     """Replace on the same filesystem, only after a complete, owner-only write."""
     path = external(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        name = Path(tmp.name)
-        try:
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)  # noqa: SIM115
+    name = Path(tmp.name)
+    try:
+        with tmp:
             tmp.write(data)
-            tmp.flush()
-            name.replace(path)
-        finally:
-            name.unlink(missing_ok=True)
+        # Windows cannot rename a file that is still open, so the write is closed first.
+        name.replace(path)
+    finally:
+        name.unlink(missing_ok=True)
 
 
 def load_questions(path: Path) -> list[Question]:

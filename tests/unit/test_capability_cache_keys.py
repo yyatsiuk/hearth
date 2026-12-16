@@ -80,7 +80,7 @@ def test_a_rendered_page_keeps_its_cache_key(
     snap = {"url": PAGE, "status": 200, "title": "Invented", "text": "invented", "plain": ""}
     manifest = tmp_path / folder / (PAGE_KEY + ".json")
     manifest.parent.mkdir(parents=True)
-    manifest.write_text(json.dumps(snap))
+    manifest.write_text(json.dumps(snap), encoding="utf-8")
     net = Network(tmp_path, Rules((), frozenset()))
     comparison = Page(PAGE, 200, {}, b"") if folder == "browser-ua-rendered" else None
     assert capture.webpage(net, PAGE, comparison=comparison) == snap
@@ -100,7 +100,7 @@ def test_a_stored_429_render_is_never_replayed(
     manifest = tmp_path / folder / (PAGE_KEY + ".json")
     manifest.parent.mkdir(parents=True)
     limited = {"url": PAGE, "status": 429, "title": "Too Many Requests", "text": "", "plain": ""}
-    manifest.write_text(json.dumps(limited))
+    manifest.write_text(json.dumps(limited), encoding="utf-8")
     renders: list[str] = []
 
     async def render(
@@ -108,7 +108,7 @@ def test_a_stored_429_render_is_never_replayed(
     ) -> dict[str, Any]:
         renders.append(path.name)
         snap = {"url": url, "status": 200, "title": "Invented", "text": "invented", "plain": ""}
-        path.with_suffix(".json").write_text(json.dumps(snap))
+        path.with_suffix(".json").write_text(json.dumps(snap), encoding="utf-8")
         return snap
 
     monkeypatch.setattr(capture, "_render", render)

@@ -17,6 +17,8 @@ from mcp.client.session import ClientSession
 
 import hearth
 from hearth.daemon import build
+from hearth.tools.error_text import SESSION_OUTDATED, incomplete_request
+from tests.support.platform import WINDOWS
 
 pytestmark = pytest.mark.slow
 
@@ -73,7 +75,10 @@ def _old_install(package: Path, *, whole: bool) -> None:
     (policy / "__init__.py").rename(package / "policy.py")
     (policy / "host_pause.py").rename(package / "host_pause.py")
     status = package / "output/document/status.py"
-    status.write_text(status.read_text().replace("hearth.policy.host_pause", "hearth.host_pause"))
+    source = status.read_text(encoding="utf-8")
+    status.write_text(
+        source.replace("hearth.policy.host_pause", "hearth.host_pause"), encoding="utf-8"
+    )
     if not whole:
         # The first preload import fails before batch_recovery, but single calls work.
         (package / "answers/data/reply.py").unlink()
@@ -98,7 +103,7 @@ async def _connection(
         return child
 
     with (
-        (folder / "stderr").open("a") as errors,
+        (folder / "stderr").open("a", encoding="utf-8") as errors,
         patch.object(stdio, "_create_platform_compatible_process", record),
     ):
         async with (
@@ -158,8 +163,7 @@ async def test_session_after_policy_move(
             assert (await session.call_tool("batch_scrape", _BATCH)).content[0].text == "Batch read"
             assert process.returncode is None
         else:
-            # Stdin is still open: teardown by the client cannot make this assertion pass.
-            assert await asyncio.wait_for(process.wait(), 5) == 0
+            await _check_exit(process)
             assert reply.content[0].text == retry.content[0].text == _notice(old, new)
 
     async with _connection(tmp_path) as (fresh, replacement):
@@ -167,10 +171,26 @@ async def test_session_after_policy_move(
         assert (await fresh.call_tool("batch_scrape", _BATCH)).content[0].text == "Batch read"
         assert (await fresh.list_tools()).tools == catalog
         assert replacement.returncode is None
-    assert "traceback" not in (tmp_path / "stderr").read_text().lower()
+    assert "traceback" not in (tmp_path / "stderr").read_text(encoding="utf-8").lower()
+
+
+async def _check_exit(process: Process) -> None:
+    """The server ends itself while its client still holds stdin open.
+
+    Windows cannot wake a blocked read of a pipe. There the server stays and each reply says
+    to reconnect, as with an SDK without our hooks (test_public_stdio_fallback). It ends when
+    the client closes stdin, like any session.
+    """
+    if WINDOWS:
+        assert process.returncode is None
+        return
+    # Teardown by the client cannot make this assertion pass.
+    assert await asyncio.wait_for(process.wait(), 5) == 0
 
 
 def _notice(old: str, new: str) -> str:
+    if WINDOWS:
+        return incomplete_request(SESSION_OUTDATED)
     return (
         f"Hearth was updated after this session started (running {old}, installed {new}), "
         "so this server is stopping. Call the tool again, or if Hearth is unavailable, "
@@ -195,9 +215,9 @@ async def test_incomplete_session_import_error_during_update(
         finally:
             (tmp_path / "release").touch()
         reply = await asyncio.wait_for(call, 5)
-        assert await asyncio.wait_for(process.wait(), 5) == 0
+        await _check_exit(process)
         assert not reply.is_error and reply.content[0].text == _notice(old, build.build_id())
-    assert "traceback" not in (tmp_path / "stderr").read_text().lower()
+    assert "traceback" not in (tmp_path / "stderr").read_text(encoding="utf-8").lower()
 
 
 @pytest.mark.parametrize("hook", ["_claim_fd", "_open_stdin_diversion"])
@@ -230,4 +250,4 @@ sys.modules[sdk.__name__] = sys.modules["mcp.server"].stdio = sdk
             reply = await session.call_tool("batch_scrape", _BATCH)
             assert "server could not follow the update. Reconnect hearth" in reply.content[0].text
         assert process.returncode is None
-    assert "traceback" not in (tmp_path / "stderr").read_text().lower()
+    assert "traceback" not in (tmp_path / "stderr").read_text(encoding="utf-8").lower()

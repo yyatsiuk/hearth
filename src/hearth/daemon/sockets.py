@@ -1,7 +1,10 @@
-"""Unix listener ownership. Call bind/unlink only while holding the startup lock."""
+"""Listener ownership. Call bind/unlink only while holding the startup lock.
+
+A Unix socket, except on Windows: there `bind_loopback` and the address file of
+hearth.daemon.loopback take its place, and no older release needs the migration below.
+"""
 
 import errno
-import fcntl
 import os
 import socket
 import sys
@@ -11,6 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hearth.daemon import loopback
+from hearth.system.files import open_nofollow, unlink
+from hearth.system.locks import try_lock
 from hearth.tools.service_errors import DaemonUnavailable
 
 # A running stdio client can still hold the old config.py and its socket paths.
@@ -34,16 +40,33 @@ def socket_identity(path: Path) -> Identity | None:
 
 def unlink_owned(path: Path, identity: Identity) -> None:
     if socket_identity(path) == identity:
-        path.unlink(missing_ok=True)
+        unlink(path, missing_ok=True)
 
 
 @dataclass(frozen=True)
 class Binding:
     listener: socket.socket
     identity: Identity
+    endpoint: loopback.Endpoint | None = None
+
+
+def bind_loopback(start: str) -> Binding:
+    """Call only while holding the home's lock, which no second daemon can have."""
+    address = paths().socket
+    listener = loopback.listen()
+    try:
+        endpoint = loopback.publish(address, listener, start)
+        identity = socket_identity(address)
+        assert identity is not None
+        return Binding(listener, identity, endpoint)
+    except BaseException:
+        listener.close()
+        raise
 
 
 def bind_listener() -> Binding:
+    if sys.platform == "win32":
+        raise NotImplementedError("Windows uses bind_loopback")
     layout = paths()
     # Bind the same address an already-running stdio or native client holds.
     # The shared name refers to it even if the two paths are on different filesystems.
@@ -87,16 +110,13 @@ class HomeOccupied(DaemonUnavailable):
 @contextmanager
 def claim_home() -> Iterator[int]:
     """Pass the locked open file description to the child before releasing our copy."""
-    path = paths().lock.with_suffix(".owner")
-    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fd = open_nofollow(paths().lock.with_suffix(".owner"), os.O_CREAT | os.O_RDWR)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise HomeOccupied("The previous daemon still owns this home") from None
+        if not try_lock(fd):
+            raise HomeOccupied("The previous daemon still owns this home")
         yield fd
     finally:
-        # LOCK_UN would also unlock the child's inherited copy.
+        # Unlocking would also unlock the child's inherited copy.
         os.close(fd)
 
 
@@ -140,6 +160,8 @@ def _addresses(slots: tuple[tuple[Path, Path], ...]) -> tuple[tuple[Path, Path],
 
 
 def _listening(address: Path) -> bool | None:
+    if sys.platform == "win32":
+        raise NotImplementedError("Windows uses bind_loopback")
     if not address.is_socket():
         return False
     with socket.socket(socket.AF_UNIX) as probe:
@@ -175,12 +197,10 @@ def legacy_start_locks() -> Iterator[tuple[int, ...]]:
         slots = dict(_legacy_slots())
         slots[layout.install_socket] = layout.install_lock
         for address, lock in slots.items():
-            fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fd = open_nofollow(lock, os.O_RDWR | os.O_CREAT)
             files.callback(os.close, fd)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise HomeOccupied("Another client is starting the daemon") from None
+            if not try_lock(fd):
+                raise HomeOccupied("Another client is starting the daemon")
             if _listening(address) is not False:
                 raise HomeOccupied("Another daemon may still be listening in this home")
             if lock != layout.install_lock:

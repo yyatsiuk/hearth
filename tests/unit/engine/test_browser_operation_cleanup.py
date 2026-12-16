@@ -1,7 +1,8 @@
 """Browser ownership must follow the whole operation, including queued work."""
 
 import asyncio
-import sys
+import os
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -14,6 +15,7 @@ from hearth.engine.browser import driver as browser_module
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.router import Engine
+from hearth.system.spawn import python_environment, python_executable
 
 # These tests are about the close itself, so Chrome quits when the last operation ends.
 # The default keeps it for a while; the last three tests cover that.
@@ -42,7 +44,7 @@ async def test_browser_closes_after_last_operation_even_on_cancellation(monkeypa
             await finish.wait()
 
     task = asyncio.create_task(operation())
-    await asyncio.wait_for(started.wait(), timeout=1)
+    await asyncio.wait_for(started.wait(), timeout=10)
     async with manager.operation():
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -165,9 +167,15 @@ async def test_stalled_browser_close_terminates_only_verified_owned_process(
     profile = tmp_path / "hearth-owned"
     profile.mkdir()
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
+        python_executable(),
+        "-c",
+        "import time; time.sleep(60)",
+        f"--user-data-dir={profile}",
+        env={**os.environ, **python_environment()},
     )
-    manager = ChromeManager(AT_ONCE)
+    # Windows looks for the owned browser among programs with a browser's name.
+    named = BrowserSettings(idle_close_s=0, chrome_app=Path(python_executable()))
+    manager = ChromeManager(named)
     manager._profile, manager._process = profile, psutil.Process(proc.pid)
     entered, unblock = asyncio.Event(), asyncio.Event()
 
@@ -256,6 +264,35 @@ async def test_headless_stalled_cdp_also_bounds_browser_and_driver_stop(
         pass
 
 
+async def test_a_driver_still_starting_when_its_read_is_cancelled_is_stopped(monkeypatch) -> None:
+    starting, started = asyncio.Event(), asyncio.Event()
+    driver = SimpleNamespace(stop=AsyncMock())
+
+    async def start() -> SimpleNamespace:
+        starting.set()  # its process runs from here on
+        await started.wait()
+        return driver
+
+    monkeypatch.setattr(browser_module, "reap_orphans", AsyncMock())
+    monkeypatch.setattr(browser_module, "async_playwright", lambda: SimpleNamespace(start=start))
+    manager = ChromeManager(HEADLESS_AT_ONCE)
+
+    async def operation() -> None:
+        async with manager.page():
+            pass
+
+    task = asyncio.create_task(operation())
+    await asyncio.wait_for(starting.wait(), 5)
+    task.cancel()
+    await asyncio.sleep(0)
+    task.cancel()
+    started.set()
+    await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled()
+    await manager.close()
+    driver.stop.assert_awaited_once()
+
+
 async def test_cancelled_headless_launch_stops_owned_driver() -> None:
     manager = ChromeManager(HEADLESS_AT_ONCE)
     started = asyncio.Event()
@@ -264,7 +301,9 @@ async def test_cancelled_headless_launch_stops_owned_driver() -> None:
         started.set()
         await asyncio.Event().wait()
 
-    driver = SimpleNamespace(chromium=SimpleNamespace(launch=launch), stop=AsyncMock())
+    # Windows compares an installed Chrome with Playwright's own before the launch.
+    chromium = SimpleNamespace(launch=launch, executable_path="missing")
+    driver = SimpleNamespace(chromium=chromium, stop=AsyncMock())
     manager._playwright = driver
 
     async def operation() -> None:
@@ -272,7 +311,7 @@ async def test_cancelled_headless_launch_stops_owned_driver() -> None:
             pass
 
     task = asyncio.create_task(operation())
-    await started.wait()
+    await asyncio.wait_for(started.wait(), 5)
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert task.cancelled()
@@ -334,7 +373,7 @@ async def test_partial_fetch_setup_detaches_sessions(cancel: bool) -> None:
             pytest.fail("Setup failed before entering the read")
 
     task = asyncio.create_task(read())
-    await asyncio.wait_for(reached.wait(), 1)
+    await asyncio.wait_for(reached.wait(), 10)
     if cancel:
         task.cancel()
     with pytest.raises(asyncio.CancelledError if cancel else Error):
@@ -392,7 +431,7 @@ async def test_cancelled_browser_attachment_detaches_even_after_read_returns(
 
     task = asyncio.create_task(fetch.__aenter__())
     try:
-        await asyncio.wait_for(attached.wait(), 1)
+        await asyncio.wait_for(attached.wait(), 10)
         task.cancel()
         if delay != "opening":
             deliver.set()
@@ -405,7 +444,7 @@ async def test_cancelled_browser_attachment_detaches_even_after_read_returns(
         if delay == "detach":
             assert not detached.is_set()
             finish_detach.set()
-        await asyncio.wait_for(detached.wait(), 1)
+        await asyncio.wait_for(detached.wait(), 10)
         browser_session.detach.assert_awaited_once()
     finally:
         finish_detach.set()
@@ -469,7 +508,7 @@ async def test_cancelling_attachment_drain_still_closes_browsers(
     await engine._attachments.discard(opening)
     close = asyncio.create_task(engine.close())
     try:
-        await asyncio.wait_for(stopping.wait(), 1)
+        await asyncio.wait_for(stopping.wait(), 10)
         comparisons_close.assert_awaited_once()
         public_close.assert_not_awaited()
         close.cancel()
@@ -567,7 +606,7 @@ async def test_operation_begun_during_the_idle_time_keeps_the_browser() -> None:
     async with manager.operation():
         await asyncio.sleep(0.06)
         assert not closed.is_set()
-    await asyncio.wait_for(closed.wait(), timeout=1)
+    await asyncio.wait_for(closed.wait(), timeout=10)
 
 
 async def test_old_context_timeout_cannot_close_a_replacement_browser(monkeypatch) -> None:
@@ -608,6 +647,6 @@ async def test_old_context_timeout_cannot_close_a_replacement_browser(monkeypatc
                 assert not new_closed.is_set()
 
         task = asyncio.create_task(retry())
-        await asyncio.wait_for(retry_entered.wait(), 1)
+        await asyncio.wait_for(retry_entered.wait(), 10)
     retry_release.set()
     await task

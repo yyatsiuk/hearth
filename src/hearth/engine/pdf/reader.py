@@ -6,7 +6,6 @@ import re
 import select
 import subprocess
 import sys
-import tempfile
 import time
 from contextlib import closing
 from dataclasses import dataclass
@@ -39,6 +38,7 @@ from hearth.engine.pdf.tables import page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.raw_resource import RawResource
 from hearth.reading.focus import PDF_SEARCH
+from hearth.worker_process import scratch_directory
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
 # on 2026-11-17, within the parse budget below; page 500 took up to 13.5 s (DESIGN.md 5).
@@ -419,8 +419,7 @@ def read_pdf(
     root = paths().home / "run" / "pdf"
     private_directory(root)
     base = _base(raw)
-    with tempfile.TemporaryDirectory(dir=root) as temporary:
-        directory = Path(temporary)
+    with scratch_directory(root) as directory:
         raw.save(directory / "input", opener=private_file_opener)
         remaining = deadline - time.monotonic() - 0.05
         if remaining <= 0:
@@ -467,7 +466,7 @@ def _worker(directory: Path, stop: float, first_page: int, *, searching: bool) -
             document = _parse_pdf(raw, first_page, stop - time.time(), searching=searching)
         finally:
             source_log.removeHandler(notice)
-    (directory / "document.json").write_text(document.model_dump_json())
+    (directory / "document.json").write_bytes(document.model_dump_json().encode())
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from hearth.config import daemon_paths
 from hearth.config.daemon_paths import paths
 from hearth.daemon import lifecycle
 from hearth.daemon.sockets import bind_listener, unlink_owned
+from tests.support.platform import needs_symlinks, posix_modes
 
 
 @pytest.fixture
@@ -25,6 +26,7 @@ def test_socket_stays_in_a_short_home() -> None:
     assert layout.socket.parent == layout.home / "run"
 
 
+@posix_modes
 def test_deep_home_still_binds_its_socket(deep_home: Path) -> None:
     layout = paths()
     assert len(os.fsencode(layout.home / "run" / "hearthd-00000000.sock")) > 107
@@ -45,6 +47,7 @@ def test_two_deep_homes_never_share_a_socket(deep_home: Path, monkeypatch) -> No
     assert paths().socket != first
 
 
+@needs_symlinks
 def test_a_planted_socket_directory_is_refused(deep_home: Path, tmp_path: Path) -> None:
     directory = paths().socket.parent
     directory.parent.mkdir(parents=True, exist_ok=True)
@@ -56,6 +59,7 @@ def test_a_planted_socket_directory_is_refused(deep_home: Path, tmp_path: Path) 
         directory.unlink()
 
 
+@needs_symlinks
 def test_relative_home_spellings_select_the_same_deep_socket(
     deep_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -68,7 +72,8 @@ def test_relative_home_spellings_select_the_same_deep_socket(
     monkeypatch.setenv("HEARTH_HOME", str(home))
     expected = paths()
     assert expected.home == home
-    assert expected.socket.parent != expected.home / "run"
+    # Only a Unix socket has a length limit and moves out of a deep home.
+    assert (expected.socket.parent == expected.home / "run") == daemon_paths.uses_loopback()
     relative = home.relative_to(tmp_path)
     monkeypatch.setenv("HEARTH_HOME", str(relative))
     assert paths().socket == expected.socket
@@ -78,6 +83,7 @@ def test_relative_home_spellings_select_the_same_deep_socket(
     assert paths().home == home
 
 
+@needs_symlinks
 def test_registered_home_selects_the_socket_of_a_symlinked_home(
     deep_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

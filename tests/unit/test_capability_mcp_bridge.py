@@ -19,6 +19,8 @@ from evals.capability.mcp_bridge import (
 )
 from mcp import Client
 
+from tests.support.platform import posix_processes
+
 FAKE = """
 import os
 from pathlib import Path
@@ -35,6 +37,7 @@ server.run("stdio")
 """
 
 
+@posix_processes
 def test_bridge_forwards_a_tool_call_and_exits_with_the_stdio_server(tmp_path):
     pid_file = tmp_path / "server.pid"
     spec = StdioSpec(
@@ -61,7 +64,7 @@ def test_bridge_forwards_a_tool_call_and_exits_with_the_stdio_server(tmp_path):
                 )
 
         names, text, server_name, instructions = asyncio.run(call())
-        pid = int(pid_file.read_text())
+        pid = int(pid_file.read_text(encoding="utf-8"))
     assert names == ["echo"]
     assert text == "echo:pine"
     assert server_name == "fixture"

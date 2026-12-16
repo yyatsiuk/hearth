@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from hearth.config.private_files import private_directory
+from hearth.system.spawn import NO_WINDOW, python_environment
 
 _LAUNCH_DIRECTORY = "_HEARTH_LAUNCH_DIRECTORY"
 
@@ -27,13 +28,15 @@ def configured_path(path: Path) -> Path:
 class ChildContext(TypedDict):
     cwd: Path
     env: dict[str, str]
+    creationflags: int
 
 
 def child_context() -> ChildContext:
+    """How to start a Python child; its command begins with `python_executable()`."""
     home = private_directory(hearth_home())
-    env = dict(os.environ, HEARTH_HOME=str(home))
+    env = {**os.environ, **python_environment(), "HEARTH_HOME": str(home)}
     env[_LAUNCH_DIRECTORY] = str(configured_path(Path()))
     for key in ("HEARTH_POLICY_FILE", "HEARTH_EVALS_DIR"):
         if key in env:
             env[key] = str(Path(env[key]).expanduser().absolute())
-    return {"cwd": home, "env": env}
+    return {"cwd": home, "env": env, "creationflags": NO_WINDOW}

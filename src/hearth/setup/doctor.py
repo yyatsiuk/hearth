@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import psutil
 from pydantic import ValidationError
@@ -17,7 +18,7 @@ from hearth.config import Settings, hearth_home
 from hearth.config.daemon_paths import paths
 from hearth.config.github_auth import GitHubAuthStatus
 from hearth.connected_browser.install import installation_state
-from hearth.connected_browser.status import keepalive_detail, setup_step
+from hearth.connected_browser.status import UNSUPPORTED, keepalive_detail, setup_step
 from hearth.connected_browser.updates import FILTER_UPDATE
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
@@ -32,6 +33,7 @@ from hearth.setup.agents import pinned_set, registered_tool_sets
 from hearth.setup.check import Check
 from hearth.setup.files import docker_problem
 from hearth.setup.search_settings import search_settings_check
+from hearth.setup.shell import command_line
 from hearth.setup.stray_chrome import stray_pids
 from hearth.tools.requests import Health, ScrapeRequest, SearchRequest
 from hearth.tools.service_errors import DaemonUnavailable, ServiceError
@@ -45,11 +47,22 @@ class DoctorReport(Frozen):
     exit_code: int
 
 
+_HEADLESS: dict[str, Any] = {
+    "headless": True,
+    "chromium_sandbox": True,
+    "args": ["--enable-automation"],
+    "ignore_default_args": [
+        "--blink-settings=primaryHoverType=2,availableHoverTypes=2,"
+        "primaryPointerType=4,availablePointerTypes=4"
+    ],
+}
+
+
 async def _chrome_check(settings: Settings) -> Check:
     from playwright.async_api import Error as PlaywrightError  # noqa: PLC0415
     from playwright.async_api import async_playwright  # noqa: PLC0415
 
-    install = shlex.join(
+    install = command_line(
         [
             sys.executable,
             "-m",
@@ -63,32 +76,40 @@ async def _chrome_check(settings: Settings) -> Check:
         remedy = "Set browser.chrome_app to an installed Chrome in Hearth config.toml."
     elif sys.platform == "darwin" and settings.browser.mode != "headless":
         remedy = "Install Google Chrome in /Applications to read pages that need a browser."
+    elif sys.platform == "win32":
+        remedy = f"Install Google Chrome, or run {install}, then run hearth setup."
     else:
         remedy = f"Run {install}, then run hearth setup."
     try:
         async with async_playwright() as playwright:
-            if (
-                sys.platform != "darwin" or settings.browser.mode == "headless"
-            ) and settings.browser.chrome_app is None:
-                browser = await playwright.chromium.launch(
-                    headless=True,
-                    chromium_sandbox=True,
-                    args=["--enable-automation"],
-                    ignore_default_args=[
-                        "--blink-settings=primaryHoverType=2,availableHoverTypes=2,"
-                        "primaryPointerType=4,availablePointerTypes=4"
-                    ],
+            if sys.platform == "win32":
+                # The daemon starts the browser it finds: an installed Chrome, else Playwright's.
+                selected = await asyncio.to_thread(
+                    discover_chrome,
+                    settings.browser.chrome_app,
+                    Path(playwright.chromium.executable_path),
                 )
-                await browser.close()
-                return Check(
-                    name="Chrome", passed=True, detail="Playwright headless Chromium launched"
+                if selected is not None:
+                    browser = await playwright.chromium.launch(
+                        executable_path=str(selected), **_HEADLESS
+                    )
+                    await browser.close()
+                    return Check(name="Chrome", passed=True, detail=f"{selected} launched headless")
+            else:
+                if (
+                    sys.platform != "darwin" or settings.browser.mode == "headless"
+                ) and settings.browser.chrome_app is None:
+                    browser = await playwright.chromium.launch(**_HEADLESS)
+                    await browser.close()
+                    return Check(
+                        name="Chrome", passed=True, detail="Playwright headless Chromium launched"
+                    )
+                selected = await asyncio.to_thread(
+                    discover_chrome,
+                    settings.browser.chrome_app,
+                    Path(playwright.chromium.executable_path),
+                    platform=(sys.platform if settings.browser.mode != "headless" else "headless"),
                 )
-            selected = await asyncio.to_thread(
-                discover_chrome,
-                settings.browser.chrome_app,
-                Path(playwright.chromium.executable_path),
-                platform=(sys.platform if settings.browser.mode != "headless" else "headless"),
-            )
     except (ValueError, OSError, PlaywrightError) as exc:
         detail = next(iter(str(exc).splitlines()), type(exc).__name__)
         return Check(name="Chrome", passed=False, detail=f"{detail}. {remedy}")
@@ -140,6 +161,17 @@ async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | Non
     sites.update(settings.connected_browser.login_fallback_origins)
     keepalive = settings.connected_keepalive.enabled
     any_site = settings.connected_any_site.enabled
+    if sys.platform == "win32":
+        return (
+            Check(
+                name="Connected browser",
+                passed=True,
+                warning=True,
+                detail=UNSUPPORTED,
+            )
+            if sites or keepalive or any_site
+            else None
+        )
     stage = await asyncio.to_thread(installation_state, paths())
     if daemon_ok and stage == "staged":
         try:
@@ -206,7 +238,12 @@ def _stray_check(chrome_app: Path | None = None) -> Check:
         pids = stray_pids(
             paths().chrome_profiles.resolve(), executable.resolve() if executable else None
         )
-        detail = "None" if not pids else "To end: kill -TERM " + " ".join(map(str, pids))
+        if not pids:
+            detail = "None"
+        elif sys.platform == "win32":
+            detail = "To end: Stop-Process -Id " + ",".join(map(str, pids))
+        else:
+            detail = "To end: kill -TERM " + " ".join(map(str, pids))
         return Check(name="Stray hearth Chrome", passed=True, warning=bool(pids), detail=detail)
     except (OSError, psutil.Error, subprocess.TimeoutExpired) as exc:
         return Check(
@@ -239,13 +276,12 @@ async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
         await SQLiteCache(settings=settings.cache).stats()
         checks.append(Check(name="Cache", passed=True, detail="SQLite cache is writable"))
     except (OSError, sqlite3.Error) as exc:
-        checks.append(
-            Check(
-                name="Cache",
-                passed=False,
-                detail=f"{exc}. Run chmod u+rwx {shlex.quote(str(hearth_home()))}.",
-            )
+        remedy = (
+            f"Make sure your account can write to {hearth_home()}."
+            if sys.platform == "win32"
+            else f"Run chmod u+rwx {shlex.quote(str(hearth_home()))}."
         )
+        checks.append(Check(name="Cache", passed=False, detail=f"{exc}. {remedy}"))
     if warning := await _connected_warning(settings, daemon_ok):
         checks.append(warning)
     checks.extend(

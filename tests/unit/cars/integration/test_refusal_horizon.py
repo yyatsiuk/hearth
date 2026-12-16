@@ -36,7 +36,7 @@ def test_three_refusals_in_a_row_hold_the_publisher_for_a_day(tmp_path: Path) ->
     assert restarted.until(_KEYS, _NOW) == _NOW + timedelta(hours=24)
     assert restarted.until(("carmax",), _NOW + timedelta(hours=24)) is None
     assert restarted.until(("truecar.com", "truecar"), _NOW) is None
-    store.write_text("not json")
+    store.write_text("not json", encoding="utf-8")
     assert RefusalHorizon(store).until(_KEYS, _NOW) is None
 
 

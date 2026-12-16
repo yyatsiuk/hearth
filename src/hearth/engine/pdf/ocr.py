@@ -21,6 +21,7 @@ from hearth.config.private_files import private_directory
 from hearth.engine.pdf.frame import Bbox
 from hearth.engine.pdf.ocr_layout import OcrLine
 from hearth.engine.pdf.source import Raster, sample_raster
+from hearth.system.spawn import python_executable
 
 # 200 dpi read as well as 300 on the synthetic pages measured (7-14 pt, 72-300 dpi scans).
 OCR_DPI = 200
@@ -163,8 +164,8 @@ def start_warm_up() -> None:
         if marker.exists() and time.time() - marker.stat().st_mtime < _WARM_GAP_S:
             return
         marker.touch(mode=0o600)
-        subprocess.Popen(
-            [sys.executable, "-P", "-m", "hearth.engine.pdf.ocr", "300"],
+        subprocess.Popen(  # noqa: S603 - fixed interpreter and module
+            [python_executable(), "-P", "-m", "hearth.engine.pdf.ocr", "300"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -189,7 +190,7 @@ def sample_check(timeout_s: float) -> tuple[str | None, float]:
 
     The text is None when recognition did not finish in time or the process failed.
     """
-    command = [sys.executable, "-P", "-m", "hearth.engine.pdf.ocr", str(timeout_s)]
+    command = [python_executable(), "-P", "-m", "hearth.engine.pdf.ocr", str(timeout_s)]
     started = time.monotonic()
     try:
         run = subprocess.run(  # noqa: S603 - fixed interpreter and module

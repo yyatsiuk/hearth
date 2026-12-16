@@ -88,7 +88,7 @@ def _stop_if_abandoned(process: psutil.Process, live_pids: Container[int]) -> No
         return
     _private_record(run / "hearth-owner.json")
     owner = profile_owner(run)
-    marker = json.loads(instance.read_text())
+    marker = json.loads(instance.read_text(encoding="utf-8"))
     if owner is None or not recorded_orphan(process.pid, launch, owner, marker, live_pids):
         return
     if not psutil.pid_exists(owner):

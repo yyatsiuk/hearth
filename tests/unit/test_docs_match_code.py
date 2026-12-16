@@ -103,7 +103,7 @@ def _leaves(model: type[BaseModel], prefix: str = "") -> list[str]:
 def _documented_keys() -> list[tuple[str, str, str]]:
     """(canonical name, path as written, comment) for each key line in a toml block."""
     keys: list[tuple[str, str, str]] = []
-    for block in re.findall(r"```toml\n(.*?)```", CONFIG_DOC.read_text(), re.S):
+    for block in re.findall(r"```toml\n(.*?)```", CONFIG_DOC.read_text(encoding="utf-8"), re.S):
         table: list[str] = []
         for raw in block.splitlines():
             line = raw.strip()
@@ -179,7 +179,7 @@ def test_every_setting_is_documented() -> None:
 
 def _command_lines(path: Path) -> list[str]:
     lines: list[str] = []
-    for block in re.findall(r"```bash\n(.*?)```", path.read_text(), re.S):
+    for block in re.findall(r"```bash\n(.*?)```", path.read_text(encoding="utf-8"), re.S):
         joined = re.sub(r"\\\n\s*", " ", block)
         lines += [x.strip() for x in joined.splitlines() if x.strip().startswith("hearth ")]
     return lines
@@ -240,7 +240,7 @@ def test_offers_commands_have_help_and_usage_names_those_that_print_json() -> No
     listed = {name: command for name, command in offers.commands.items() if not command.hidden}
     assert not [name for name, command in listed.items() if not command.help]
 
-    usage = (ROOT / "docs" / "USAGE.md").read_text()
+    usage = (ROOT / "docs" / "USAGE.md").read_text(encoding="utf-8")
     sentence = re.search(r"`hearth offers` kinds returns structured output: (.+?)\.", usage, re.S)
     assert sentence, "USAGE.md no longer names the offers kinds that take --json"
     documented = set(re.findall(r"`([a-z_*]+)`", sentence.group(1)))
@@ -274,7 +274,7 @@ def _model_default(field: FieldInfo) -> object:
 def _active_lines() -> list[tuple[str, str, FieldInfo]]:
     """(canonical name, `key = value` text, field) for each uncommented key line."""
     found: list[tuple[str, str, FieldInfo]] = []
-    for block in re.findall(r"```toml\n(.*?)```", CONFIG_DOC.read_text(), re.S):
+    for block in re.findall(r"```toml\n(.*?)```", CONFIG_DOC.read_text(encoding="utf-8"), re.S):
         table: list[str] = []
         for raw in block.splitlines():
             line = raw.strip()

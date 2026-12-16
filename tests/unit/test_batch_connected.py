@@ -15,6 +15,7 @@ from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW, BatchRepl
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.tools.reply import Reply
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.platform import ABSOLUTE_CWD
 from tests.unit.test_evidence_connected import ORIGIN, TEXT, URLS, block, tool
 
 
@@ -63,7 +64,7 @@ async def test_batch_stream_sends_final_page_once_while_public_reads_continue(
                 "/v1/reply/tools/batch_scrape",
                 headers={"Accept": BATCH_REPLY_MEDIA},
                 json={
-                    "cwd": "/",
+                    "cwd": ABSOLUTE_CWD,
                     "source": "mcp",
                     "arguments": {"urls": [first, ordinary, second]},
                 },
@@ -103,7 +104,9 @@ async def test_legacy_batch_array_respects_access_mode_and_caller(
         connected,
     ):
         monkeypatch.setattr(connected, "scrape", read)
-        response = await http.post("/v1/batch", json={"cwd": "/", "source": source, "urls": [url]})
+        response = await http.post(
+            "/v1/batch", json={"cwd": ABSOLUTE_CWD, "source": source, "urls": [url]}
+        )
     response.raise_for_status()
     assert [Document.model_validate(row).status for row in response.json()] == [expected]
 
@@ -130,7 +133,9 @@ async def test_batch_cap_keeps_qualified_public_results_and_counts_only_attempts
                 connected._read.result.set_result(_Reviewed(url, result))
 
         monkeypatch.setattr(connected, "_send", send)
-        response = await http.post("/v1/batch", json={"cwd": "/", "urls": [limited, *urls]})
+        response = await http.post(
+            "/v1/batch", json={"cwd": ABSOLUTE_CWD, "urls": [limited, *urls]}
+        )
     response.raise_for_status()
     docs = [Document.model_validate(row) for row in response.json()]
     assert len(opened) == len(set(opened)) == 10 and limited not in opened
@@ -159,7 +164,7 @@ async def test_batch_keeps_the_public_result_when_the_shared_hour_is_full(
         else:
             for _ in range(60):
                 assert quota.reserve(ledger, ORIGIN.replace("shop.example", "other.example"), 60)
-        response = await http.post("/v1/batch", json={"cwd": "/", "urls": [url]})
+        response = await http.post("/v1/batch", json={"cwd": ABSOLUTE_CWD, "urls": [url]})
     response.raise_for_status()
     (doc,) = (Document.model_validate(row) for row in response.json())
     assert doc.http_status == 403 and doc.block
@@ -195,7 +200,7 @@ async def test_batch_deadline_keeps_completed_public_results_during_a_stalled_re
     ):
         monkeypatch.setattr(connected, "scrape", stuck)
         async with asyncio.timeout(2):
-            response = await http.post("/v1/batch", json={"cwd": "/", "urls": urls})
+            response = await http.post("/v1/batch", json={"cwd": ABSOLUTE_CWD, "urls": urls})
     response.raise_for_status()
     assert len(calls) == 1 and cancelled.is_set()
     for row in response.json():
@@ -230,7 +235,7 @@ async def test_account_wall_at_the_deadline_gets_a_hint_only_if_eligible(
 
     async with tool(monkeypatch, FakeEngine({url: public})) as (http, connected):
         monkeypatch.setattr(connected, "scrape", read)
-        response = await http.post("/v1/batch", json={"cwd": "/", "urls": [url]})
+        response = await http.post("/v1/batch", json={"cwd": ABSOLUTE_CWD, "urls": [url]})
     response.raise_for_status()
     (doc,) = (Document.model_validate(row) for row in response.json())
     assert doc.status == "login_wall" and doc.block and not opened

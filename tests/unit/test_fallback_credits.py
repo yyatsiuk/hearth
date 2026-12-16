@@ -212,7 +212,7 @@ async def test_cancelled_reservation_does_not_lose_its_committed_state_or_cancel
 
 async def test_unavailable_accounting_is_not_reported_as_zero_usage(tmp_path: Path) -> None:
     path = tmp_path / "cache.db"
-    path.write_text("synthetic broken database")
+    path.write_text("synthetic broken database", encoding="utf-8")
     ledger = CreditLedger(path)
     assert await ledger.reserve(200) is None
     with pytest.raises(CreditLedgerError, match="Credit ledger unavailable"):

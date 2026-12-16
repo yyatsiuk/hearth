@@ -37,7 +37,7 @@ def write_pool(path: Path, engines: dict[str, list[dict[str, object]] | None]) -
             for name, results in engines.items()
         },
     }
-    path.write_text(json.dumps(record))
+    path.write_text(json.dumps(record), encoding="utf-8")
     return path
 
 

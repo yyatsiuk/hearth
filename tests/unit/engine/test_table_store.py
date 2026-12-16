@@ -10,6 +10,7 @@ import pytest
 from hearth.config import CacheSettings
 from hearth.engine.table.store import TableSource, TableStore
 from hearth.models import ScrapeOptions
+from tests.support.platform import posix_only
 
 
 def source(url: str, age: float = 0) -> TableSource:
@@ -22,6 +23,7 @@ def source(url: str, age: float = 0) -> TableSource:
     )
 
 
+@posix_only
 async def test_evict_oldest_without_invalidating_a_running_worker(tmp_path: Path) -> None:
     settings = CacheSettings(max_bytes=160 * 1024)
     urls = [f"https://data.example/{n}.csv" for n in range(3)]

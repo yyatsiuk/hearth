@@ -158,7 +158,7 @@ def test_hearth_bridge_env_is_any_site_or_public(monkeypatch):
 def test_playwright_extension_token_stays_out_of_argv(tmp_path, monkeypatch):
     secret = "fixture-extension-token"
     token_file = tmp_path / "token"
-    token_file.write_text(secret + "\n")
+    token_file.write_text(secret + "\n", encoding="utf-8")
     monkeypatch.setenv("CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE", str(token_file))
     argv = extension_argv("Profile 1")
     env = extension_env()
@@ -199,7 +199,7 @@ def test_grok_arms_use_the_pinned_binary_and_label_the_approval_mode(tmp_path):
     forced_pins = Pins(PINS.model, PINS.effort, PINS.image, grok_approval="force")
     assert grok_approval_label(forced_pins) == "every prompt approved"
     write_grok_mcp(tmp_path, RUNTIME, HOME)
-    saved = json.loads((tmp_path / ".cursor" / "mcp.json").read_text())
+    saved = json.loads((tmp_path / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
     assert saved["mcpServers"]["hearth"]["args"] == ["mcp", "--tools", "core"]
     assert saved["mcpServers"]["hearth"]["env"]["HEARTH_CONNECTED_BROWSER__ALLOW_MCP"] == "true"
 

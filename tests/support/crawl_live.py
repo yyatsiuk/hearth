@@ -149,10 +149,11 @@ def isolated_home() -> Iterator[Path]:
         '[[policy]]\nhost = "docs.python.org"\n'
         f"max_concurrency = {HOST_CAP}\nmin_interval_s = {INTERVAL_FLOOR_S}\n"
     )
-    (home / "policy.toml").write_text(host_policy)
+    (home / "policy.toml").write_text(host_policy, encoding="utf-8")
     (home / "config.toml").write_text(
         "[crawl]\nworkers = 8\nmax_host_concurrency = 4\nmin_host_interval_s = 0.25\n\n"
-        + host_policy
+        + host_policy,
+        encoding="utf-8",
     )
     previous = {key: value for key, value in os.environ.items() if key.startswith("HEARTH_")}
     for key in previous:
@@ -291,9 +292,11 @@ async def benchmark(home: Path) -> dict[str, object]:
             elapsed = time.monotonic() - started
     finally:
         await reader.close()
-        (home / "admissions.json").write_text(json.dumps(admission_metrics(gate), indent=2) + "\n")
+        (home / "admissions.json").write_text(
+            json.dumps(admission_metrics(gate), indent=2) + "\n", encoding="utf-8"
+        )
         (home / "navigations.json").write_text(
-            json.dumps(navigation_metrics(browser), indent=2) + "\n"
+            json.dumps(navigation_metrics(browser), indent=2) + "\n", encoding="utf-8"
         )
     statuses = dict(Counter(page.status for page in result.pages))
     traffic = admission_metrics(gate)
@@ -339,7 +342,7 @@ def main() -> None:
             report = {"passed": False, "artifacts": str(home), "error": type(exc).__name__}
             logger.exception("Live benchmark failed; observations retained in %s", home)
         result_path = home / "result.json"
-        result_path.write_text(json.dumps(report, indent=2) + "\n")
+        result_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         logger.info("Result: %s", result_path)
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
         if not report["passed"]:

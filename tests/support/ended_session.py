@@ -71,6 +71,7 @@ def in_live_gui_session() -> bool:
         text=True,
         timeout=10,
         check=False,
+        encoding="utf-8",
     ).stdout
     return str(info.asid) in re.findall(r"kCGSSessionAuditIDKey : (\d+)", listed)
 

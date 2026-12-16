@@ -15,5 +15,6 @@ def test_loaded_session_imports_no_more_hearth_modules() -> None:
         text=True,
         timeout=30,
         check=False,
+        encoding="utf-8",
     )
     assert result.returncode == 0, result.stdout + result.stderr

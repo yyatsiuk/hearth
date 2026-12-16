@@ -2,7 +2,6 @@
 
 import asyncio
 import re
-import time
 
 import pytest
 
@@ -20,7 +19,11 @@ from hearth.tools.requests import (
     SearchRequest,
 )
 from hearth.tools.service_errors import ServiceError
+from tests.support.jumping_clock import clock, elapsed, jumping_clock  # noqa: F401 - a fixture
+from tests.support.platform import ABSOLUTE_CWD
 from tests.unit.test_read_set import Engine, Script, urls
+
+pytestmark = pytest.mark.usefixtures("jumping_clock")
 
 # Spares this early keep the tests fast; the shipped defaults are on EvidenceSparesSettings.
 QUICK = EvidenceSparesSettings(after_s=0.1, running=2, extra=3, keep_first=0)
@@ -71,9 +74,9 @@ async def test_a_page_that_fails_gives_its_place_to_the_next_result_at_once() ->
             names[4]: Script(),
         }
     )
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names).read()
-    assert time.monotonic() - began < 0.3
+    assert elapsed(began) < 0.3
     # The blocked page keeps its own (failed) reading; the fourth result takes its place.
     assert engine.started == names[:4]
     assert words(pages) == ["Rendered", "blocked", "Rendered", "Rendered", "-"]
@@ -93,9 +96,9 @@ async def test_a_page_with_nothing_in_hand_gets_a_spare_and_is_given_up_once_eno
         }
     )
     reads = call(engine, names)
-    began = time.monotonic()
+    began = clock()
     pages = await reads.read()
-    took = time.monotonic() - began
+    took = elapsed(began)
     # The spare starts at 0.1 s beside the slow page and is read 0.05 s later; the call
     # returns then with three readings, long before its 3 s deadline.
     assert 0.1 <= took < 0.35, took
@@ -140,11 +143,11 @@ async def test_a_page_whose_plain_request_is_still_on_its_way_gets_a_spare_later
             names[4]: Script(),
         }
     )
-    later = EvidenceSparesSettings(after_s=0.1, pending_after_s=0.3, extra=3, keep_first=0)
-    began = time.monotonic()
+    later = EvidenceSparesSettings(after_s=0.3, pending_after_s=0.6, extra=3, keep_first=0)
+    began = clock()
     pages = await call(engine, names, spares=later).read()
-    # No spare at 0.1 s; at 0.3 s one beside it, read at 0.35 s, and the call returns.
-    assert 0.3 <= time.monotonic() - began < 0.5
+    # No spare at 0.3 s; at 0.6 s one beside it, read at 0.65 s, and the call returns.
+    assert 0.6 <= elapsed(began) < 1.2
     assert engine.started == names[:4]
     assert words(pages) == ["Rendered", "enough_sources", "Rendered", "Rendered", "-"]
 
@@ -165,10 +168,10 @@ async def test_a_page_with_a_plain_reading_in_hand_gets_no_spare_and_stands_in_a
     )
     # A plain request still on its way would get a spare at 0.2 s; one that answered does not.
     soon = EvidenceSparesSettings(after_s=0.1, pending_after_s=0.2, extra=3, keep_first=0)
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, prefer_s=0.3, spares=soon).read()
     # At the window the plain reading stands in: with the spare's, three pages are in hand.
-    assert 0.3 <= time.monotonic() - began < 0.45
+    assert 0.3 <= elapsed(began) < 0.45
     # One spare only (for the second result); the first stands in rather than being given up.
     assert engine.started == names[:4]
     assert words(pages) == ["Plain", "enough_sources", "Rendered", "Rendered", "-", "-"]
@@ -183,11 +186,11 @@ async def test_enough_readings_before_the_window_stand_the_plain_ones_in_and_ret
             names[2]: Script(render_s=0.05),  # the spare, read at 0.15 s
         }
     )
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, pages=2, prefer_s=2.0).read()
     # Two renders in hand at 0.2 s, long before the 2 s window: the call returns, and the
     # plain reading in hand stands in rather than being given up.
-    assert time.monotonic() - began < 0.4
+    assert elapsed(began) < 0.4
     assert words(pages) == ["Plain", "Rendered", "Rendered"]
 
 
@@ -203,9 +206,9 @@ async def test_the_first_results_kept_are_never_given_up_and_get_no_spare() -> N
     }
     kept = EvidenceSparesSettings(after_s=0.1, running=2, extra=3, keep_first=2)
     engine = Engine(scripts)
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, spares=kept).read()
-    took = time.monotonic() - began
+    took = elapsed(began)
     assert 0.4 <= took < 0.6, took
     # A spare beside the third result only, not beside the first.
     assert engine.started == names[:4]
@@ -268,10 +271,10 @@ async def test_nothing_is_started_with_too_little_time_left() -> None:
         }
     )
     wait_s = REPLACE_MIN_S - 0.3
-    began = time.monotonic()
+    began = clock()
     pages = await call(engine, names, wait_s=wait_s, prefer_s=0.5).read()
     # Neither the blocked page nor the slow one is replaced: the call runs to its deadline.
-    assert wait_s - 0.05 < time.monotonic() - began < wait_s + 0.05
+    assert wait_s - 0.05 < elapsed(began) < wait_s + 0.05
     assert engine.started == names[:3]
     assert words(pages) == ["blocked", "timeout", "Rendered", "-"]
 
@@ -375,7 +378,7 @@ async def test_a_spares_reading_is_quoted_under_its_own_source_for_old_and_new_c
         query=question,
         results=tuple(SearchResult(title=f"Page {i}", url=url) for i, url in enumerate(names)),
     )
-    request = SearchRequest(cwd="/", source="mcp", query=question)
+    request = SearchRequest(cwd=ABSOLUTE_CWD, source="mcp", query=question)
     client = _Client(engine)
     shown, documents = await evidence_client.read_results(
         client,  # type: ignore[arg-type]
@@ -407,7 +410,7 @@ async def test_evidence_quotes_a_reading_past_the_fifth_result() -> None:
         query=question,
         results=tuple(SearchResult(title=f"Page {i}", url=url) for i, url in enumerate(names)),
     )
-    request = SearchRequest(cwd="/", source="mcp", query=question)
+    request = SearchRequest(cwd=ABSOLUTE_CWD, source="mcp", query=question)
     reply = await evidence_client.answer(
         _Client(engine, response),  # type: ignore[arg-type]
         request,

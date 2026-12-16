@@ -45,16 +45,18 @@ def test_proxy_dials_validated_address_and_rejects_host_aliases(monkeypatch):
 def test_search_pin_fails_on_changed_settings_or_image(tmp_path, monkeypatch):
     (tmp_path / "searxng").mkdir()
     settings = tmp_path / "searxng/settings.yml"
-    settings.write_text("one")
-    (tmp_path / "compose.yaml").write_text("services: {searxng: {image: 'searxng/searxng:test'}}")
+    settings.write_text("one", encoding="utf-8")
+    (tmp_path / "compose.yaml").write_text(
+        "services: {searxng: {image: 'searxng/searxng:test'}}", encoding="utf-8"
+    )
     digest = "searxng/searxng@sha256:" + "3" * 64
     monkeypatch.setattr(containers, "docker", lambda *args: f'["{digest}"]')
     pin = containers.search_pin(tmp_path)
     containers.verify_search_pin(tmp_path, pin)
-    settings.write_text("two")
+    settings.write_text("two", encoding="utf-8")
     with pytest.raises(ValueError, match="settings_sha256"):
         containers.verify_search_pin(tmp_path, pin)
-    settings.write_text("one")
+    settings.write_text("one", encoding="utf-8")
     digest = "searxng/searxng@sha256:" + "4" * 64
     with pytest.raises(ValueError, match="image_digest"):
         containers.verify_search_pin(tmp_path, pin)
@@ -110,7 +112,7 @@ def test_lease_recovery_removes_interrupted_arm_first_and_keeps_other_batch(
     if legacy:
         old = json.loads(marker.read_bytes())
         del old["pid"]
-        marker.write_text(json.dumps(old))
+        marker.write_text(json.dumps(old), encoding="utf-8")
     else:
         monkeypatch.setattr(container_lease, "pid_exists", lambda pid: False)
     suffix = "" if legacy else f"-{token}"
@@ -140,7 +142,9 @@ def test_lease_recovery_removes_interrupted_arm_first_and_keeps_other_batch(
 
     with container_lease.service_lease(owner) as fresh:
         assert fresh != token
-        assert json.loads((owner / "docker-lease.json").read_text())["token"] == fresh
+        assert (
+            json.loads((owner / "docker-lease.json").read_text(encoding="utf-8"))["token"] == fresh
+        )
         assert ("rm", "--force", "--volumes", arm) in operations
         assert operations.index(("rm", "--force", "--volumes", search)) < operations.index(
             ("network", "rm", net)
@@ -158,7 +162,7 @@ def test_live_lease_cannot_be_reaped_or_replaced_even_without_batch_lock(tmp_pat
     record = json.loads(marker.read_bytes())
     assert record["pid"] == os.getpid()
     record["pid"] = os.getppid()
-    marker.write_text(json.dumps(record))
+    marker.write_text(json.dumps(record), encoding="utf-8")
     monkeypatch.setattr(container_lease, "docker", lambda *_: pytest.fail("touched live lease"))
     container_lease.recover(tmp_path)
     with pytest.raises(BlockingIOError), container_lease.service_lease(tmp_path):

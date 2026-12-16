@@ -61,7 +61,9 @@ def table(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
     if request.param == "csv":
         path = tmp_path / "production.csv"
         lines = [_HEADER, *_ROWS]
-        path.write_text("".join(",".join(f'"{cell}"' for cell in row) + "\n" for row in lines))
+        path.write_text(
+            "".join(",".join(f'"{cell}"' for cell in row) + "\n" for row in lines), encoding="utf-8"
+        )
         return path
     path = tmp_path / "production.xlsx"
     book = Workbook()

@@ -21,6 +21,7 @@ from evals.capability.invalid import InvalidRun, StopPass
 from evals.capability.mcp_bridge import Endpoint, StdioSpec
 
 from hearth.config.daemon_paths import paths
+from tests.support.platform import needs_fcntl, needs_symlinks, unix_sockets
 
 CHROME = {"cc_hearth3", "cc_hearth_added", "cx_hearth3", "gk_hearth", "cc_playwright_ext"}
 
@@ -34,14 +35,16 @@ def job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Job:
     monkeypatch.setattr(b3_runner, "require_effort", lambda *_: None)
     snap = tmp_path / "snapshot"
     snap.mkdir()
-    (snap / "config.toml").write_text(SEARCH_CONFIG)
+    (snap / "config.toml").write_text(SEARCH_CONFIG, encoding="utf-8")
     state = tmp_path / "Local State"
-    state.write_text(json.dumps({"profile": {"info_cache": {"Default": {"name": "capbench"}}}}))
+    state.write_text(
+        json.dumps({"profile": {"info_cache": {"Default": {"name": "capbench"}}}}), encoding="utf-8"
+    )
     token = tmp_path / "token"
-    token.write_text("fixture")
+    token.write_text("fixture", encoding="utf-8")
     monkeypatch.setenv("CAPBENCH_PLAYWRIGHT_EXTENSION_TOKEN_FILE", str(token))
     key = tmp_path / "tavily.key"
-    key.write_text("tvly-fixture-not-a-key\n")
+    key.write_text("tvly-fixture-not-a-key\n", encoding="utf-8")
     monkeypatch.setenv("CAPBENCH_TAVILY_KEY_FILE", str(key))
     pins = Pins("model", "low", "sha256:" + "ab" * 32, network="capbench-shell-" + "cd" * 16)
     task = BenchTask("R1-01", "R1", "Read https://One.example/this", 1, 1)
@@ -73,6 +76,7 @@ with open(sys.argv[1], 'a') as f:
     return result.returncode == 75
 
 
+@needs_fcntl
 @pytest.mark.parametrize("arm", B3_ARMS)
 def test_only_real_chrome_arms_hold_lock_from_setup_through_teardown(job: Job, arm: str) -> None:
     lock = job.runtime / "chrome.lock"
@@ -101,6 +105,7 @@ def test_only_real_chrome_arms_hold_lock_from_setup_through_teardown(job: Job, a
     assert not _locked(lock)
 
 
+@needs_fcntl
 def test_retry_and_another_batch_observe_the_same_host_cooldown(
     job: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -133,6 +138,7 @@ def test_retry_and_another_batch_observe_the_same_host_cooldown(
     clock.sleep.assert_called_once_with(16)
 
 
+@unix_sockets
 def test_registered_native_socket_reaches_only_the_current_connected_home(
     job: Job,
     monkeypatch: pytest.MonkeyPatch,
@@ -166,6 +172,8 @@ def test_registered_native_socket_reaches_only_the_current_connected_home(
     assert not other.socket.exists()
 
 
+@needs_fcntl
+@needs_symlinks
 def test_registered_socket_in_use_stops_the_pass_without_overwriting_it(
     job: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -203,6 +211,7 @@ def test_never_restore_over_the_registered_home(
     assert launcher.exists() and not stops
 
 
+@needs_symlinks
 def test_next_runner_recovers_only_a_dead_runners_dangling_socket(
     job: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:

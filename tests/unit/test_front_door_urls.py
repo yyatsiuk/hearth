@@ -14,6 +14,7 @@ from hearth.tools.requests import (
     MapRequest,
     ScrapeRequest,
 )
+from tests.support.platform import ABSOLUTE_CWD
 from tests.support.reply_service import installed_replies
 
 
@@ -53,10 +54,10 @@ async def test_wire_addresses_still_go_through_host_and_address_policy() -> None
         "mailto:editor@other.example",
         "scheme.example:443/local",
     )
-    mapped = MapRequest(cwd="/", url=bare)
-    assert mapped.url == CrawlRequest(cwd="/", url=bare, out_dir="docs").url == full
-    batch = BatchRequest(cwd="/", urls=supplied)
-    assert batch.urls == EvidenceReadRequest(cwd="/", urls=supplied).urls
+    mapped = MapRequest(cwd=ABSOLUTE_CWD, url=bare)
+    assert mapped.url == CrawlRequest(cwd=ABSOLUTE_CWD, url=bare, out_dir="docs").url == full
+    batch = BatchRequest(cwd=ABSOLUTE_CWD, urls=supplied)
+    assert batch.urls == EvidenceReadRequest(cwd=ABSOLUTE_CWD, urls=supplied).urls
     assert batch.urls[:2] == (full, "https://127.0.0.1/private")
     gate = PolicyGate(Settings(policy=(HostPolicy(host="example-forum.com", deny=True),)))
     for url in batch.urls:

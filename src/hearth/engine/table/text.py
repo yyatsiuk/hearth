@@ -6,9 +6,7 @@ rows with the same scan a .csv download gets, instead of picking text passages.
 """
 
 import asyncio
-import tempfile
 from contextlib import AsyncExitStack, nullcontext
-from pathlib import Path
 
 from hearth.cache.store import SQLiteCache
 from hearth.config import hearth_home
@@ -20,6 +18,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.ports import DocumentCache, Gatekeeper
 from hearth.reading.focus import Export, Focus, current_focus, table_export, table_url
 from hearth.reading.request_budget import current_budget
+from hearth.worker_process import scratch_directory
 
 
 def has_rows(document: Document) -> bool:
@@ -87,8 +86,7 @@ async def downloaded_rows(
             deadline = budget.deadline
         if focus is not None and focus.deadline is not None:
             deadline = min(deadline, focus.deadline)
-        directory = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
-        path = Path(directory) / "input"
+        path = stack.enter_context(scratch_directory(root)) / "input"
         if workbook is not None:
             await asyncio.to_thread(path.write_bytes, workbook)
         else:

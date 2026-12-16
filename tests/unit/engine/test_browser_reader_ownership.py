@@ -77,7 +77,7 @@ async def test_tab_capacity_is_shared_by_reads_and_background_checks(
         monkeypatch.setattr(engine.browser, "_context", AsyncMock(return_value=context))
         async with asyncio.TaskGroup() as group:
             group.create_task(engine._recovery.recover(wall(URL), options, deadline))
-            await asyncio.wait_for(recovering.wait(), 1)
+            await asyncio.wait_for(recovering.wait(), 10)
             group.create_task(engine.browser_reader.read(URL + "/read", options, deadline))
             group.create_task(engine.browser_reader.compare(URL + "/compare", options))
             url = URL + "/background"

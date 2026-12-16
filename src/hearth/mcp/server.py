@@ -65,6 +65,8 @@ class _Stdin(io.RawIOBase):
     """The host keeps stdin open until exit. A private pipe wakes the SDK's readline."""
 
     def __init__(self, wire: BinaryIO, wake: int) -> None:
+        if sys.platform == "win32":
+            raise NotImplementedError("Windows has no poll(); it serves stdin through the SDK")
         self.wire = wire.fileno()
         self.poll = select.poll()
         for fd in (self.wire, wake):
@@ -74,6 +76,8 @@ class _Stdin(io.RawIOBase):
         return True
 
     def readinto(self, buffer: Buffer, /) -> int:
+        if sys.platform == "win32":
+            raise NotImplementedError("Windows has no readv(); it serves stdin through the SDK")
         if self.wire in dict(self.poll.poll()):
             return os.readv(self.wire, [buffer])
         return 0
@@ -131,6 +135,10 @@ class _Drain(ObjectSendStream[SessionMessage]):
 
 
 def _supports_stdin_diversion() -> bool:
+    # Windows cannot poll a pipe and wake a blocked read, so it has no drain: the SDK serves
+    # the session, and a call after an update is answered with the "could not follow" text.
+    if sys.platform == "win32":
+        return False
     # Only take ownership of stdin with the SDK contract our drain was written for.
     try:
         claim = signature(stdio._claim_fd)

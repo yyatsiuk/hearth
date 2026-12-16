@@ -126,7 +126,7 @@ async def test_changes_reloads_file_policy_before_reusing_a_report(
         assert first.releases and not first.cached
         assert (await engine.changes(target, SINCE, changelogs=False)).cached
         # The daemon's standalone changes call has no enclosing page admission.
-        (hearth_home() / "config.toml").write_text(config_text)
+        (hearth_home() / "config.toml").write_text(config_text, encoding="utf-8")
         updated = await engine.changes(target, SINCE, changelogs=False)
         assert not updated.cached
         if admitted:

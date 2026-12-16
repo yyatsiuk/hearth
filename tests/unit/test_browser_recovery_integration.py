@@ -164,7 +164,7 @@ async def test_a_normal_scrape_retries_a_bot_check_by_default(monkeypatch):
     ids=["off-for-the-call", "off-in-config", "off-in-environment"],
 )
 async def test_recovery_turned_off_keeps_the_wall(monkeypatch, config, environment, option):
-    (paths().home / "config.toml").write_text(config)
+    (paths().home / "config.toml").write_text(config, encoding="utf-8")
     if environment is None:
         monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
     else:
