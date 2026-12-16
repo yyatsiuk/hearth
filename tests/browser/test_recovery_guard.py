@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Page
 from tests.support.auth_proxy import tls_fixture
+from tests.support.platform import SLOW_MACHINE
 from tests.support.probe_site import serve
 
 from hearth.config import HostPolicy, Settings, SettleSettings, paths
@@ -208,13 +209,13 @@ async def test_cross_host_redirect_obeys_policy_and_paces_destination() -> None:
             delay_s=0.5,
             settings=Settings(policy=(HostPolicy(host=TARGET, min_interval_s=1.0),)),
         )
+        assert allowed.ok and PASSAGE in allowed.markdown, (allowed.error, allowed.meta)
         (first,) = target.timestamps("/hop")
         (last,) = target.timestamps("/article")
         logging.getLogger(__name__).info(
             "Destination redirect hops started %.3f s apart", last - first
         )
         assert last - first >= 0.95
-        assert allowed.ok and PASSAGE in allowed.markdown, (allowed.error, allowed.meta)
         assert allowed.meta["recovery_main_statuses"] == "[302, 302, 200]"
 
 
@@ -257,13 +258,13 @@ async def test_denied_transports_never_reach_listener(
         if transport == "wss":
             # CONNECT is rejected by the relay and invalidates this read's route.
             with pytest.raises(EgressUnavailable):
-                await read(url, budget_s=20, delay_s=1, settings=denied)
+                await read(url, budget_s=20, delay_s=SLOW_MACHINE, settings=denied)
         else:
-            await read(url, budget_s=20, delay_s=1, settings=denied)
+            await read(url, budget_s=20, delay_s=SLOW_MACHINE, settings=denied)
         assert origin.timestamps("/attempt"), "Page or worker never ran the request"
         assert target.accepts == 0 and not origin.timestamps("/opened")
 
-        control = await read(url, budget_s=20, delay_s=1)
+        control = await read(url, budget_s=20, delay_s=SLOW_MACHINE)
         assert origin.timestamps("/opened"), (control.error, control.meta)
         assert target.timestamps("/article" if transport == "worker" else "/socket")
         assert control.ok and PASSAGE in control.markdown, (control.error, control.meta)

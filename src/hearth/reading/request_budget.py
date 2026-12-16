@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar, Token
 from types import TracebackType
+from typing import Any
 
 from hearth.models import READ_WALL_S, ScrapeOptions
 from hearth.policy.gate import PolicyGate
@@ -43,6 +44,9 @@ class RequestBudget:
         self._deadline_bound = deadline_bound
         # Set on every enclosing budget when such work ran out (lost_to_deadline).
         self.lost_optional = False
+        # A finished reading (engine/result.py): the reply if the deadline interrupts what
+        # follows it, such as a slow cache write. Without it the caller got a timeout error.
+        self.in_hand: Any = None
         self._parent = current_budget.get()
         self.timing: ReadTiming = (
             self._parent.timing if self._parent else timing_scope.get() or ReadTiming()

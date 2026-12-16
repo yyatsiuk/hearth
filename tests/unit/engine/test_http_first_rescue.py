@@ -3,13 +3,14 @@
 import asyncio
 import time
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from hearth.cache.store import reader_hashed
+from hearth.cache.store import SQLiteCache, reader_hashed
 from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.engine.http_first.rescue import MARGIN_S, start_after
@@ -103,6 +104,31 @@ async def test_a_hanging_browser_read_is_given_up_for_a_passing_plain_reading(
     assert LIMIT - MARGIN_S - 0.1 < elapsed < LIMIT
     assert site.requests == [HOST + "/slow"]
     assert site.events == ["render", "plain", "render cancelled", "page closed"]
+
+
+@pytest.mark.parametrize("late", ["cache-write", "event-loop"])
+async def test_a_delay_at_the_deadline_does_not_cost_the_reading(
+    monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    # A busy disk, or a saturated machine that wakes hearth late, used up the half second
+    # kept back for the reply: the reading in hand became "Read timed out" (2026-12-16).
+    site = Site(monkeypatch)
+    site.hold = asyncio.Event()
+    write = SQLiteCache._write
+
+    def slow(*args: Any, **kwargs: Any) -> None:
+        time.sleep(1)
+        write(*args, **kwargs)
+
+    if late == "cache-write":
+        monkeypatch.setattr(SQLiteCache, "_write", slow)
+    async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
+        if late == "event-loop":
+            asyncio.get_running_loop().call_later(LIMIT - MARGIN_S - 0.1, time.sleep, 0.8)
+        options = ScrapeOptions(fresh=True, timeout_s=LIMIT)
+        document, elapsed = await timed(engine, "/slow", options)
+    assert_rescued(document)
+    assert elapsed < LIMIT + 0.5
 
 
 @pytest.mark.parametrize(

@@ -283,6 +283,7 @@ class Engine:
                     result = await self._read_admitted(
                         normalized, options, budget, start, admission, trace
                     )
+                budget.in_hand = None
                 result = await self._project(result, budget.deadline)
             self._remember(normalized, result.document, options, budget.timing, trace.partition)
             note_pacing(budget.timing.host.seconds)
@@ -291,6 +292,9 @@ class Engine:
             trace = trace or RouteTrace(route, "")
             return ScrapeResult(outcomes.stamped(trace, pause.document(url), start))
         except Exception as exc:
+            if isinstance(exc, TimeoutError) and trace and (held := _held(budget, trace, start)):
+                self._remember(normalized, held.document, options, budget.timing, trace.partition)
+                return held
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
             message = str(exc).splitlines()[0] if str(exc) else "timeout"
@@ -569,6 +573,16 @@ class Engine:
             if result.replaced is not None
             else document
         )
+        document = noted(
+            outcomes.hint(document, url, retry_on_block, self.unlock_available), result.note
+        )
+        # The original blocked snapshot/raw input cannot replay provider Markdown.
+        answer = (
+            ScrapeResult(document)
+            if document.tier == "fallback"
+            else replace(result, document=document)
+        )
+        budget.in_hand = answer
         if (
             not options.screenshots
             and not partial
@@ -579,15 +593,7 @@ class Engine:
             and remembered.tier != "connected_browser"
         ):
             await timed("cache_write", self._store_read(url, options, remembered, result))
-        document = noted(
-            outcomes.hint(document, url, retry_on_block, self.unlock_available), result.note
-        )
-        # The original blocked snapshot/raw input cannot replay provider Markdown.
-        return (
-            ScrapeResult(document)
-            if document.tier == "fallback"
-            else replace(result, document=document)
-        )
+        return answer
 
     async def _lookup_cached(
         self, url: str, options: ScrapeOptions
@@ -636,3 +642,21 @@ class Engine:
             await self.cache.put(url, stored_options, doc, source=_view_input(result, doc))
         else:
             await self.cache.put(url, stored_options, doc)
+
+
+def _held(budget: RequestBudget, trace: RouteTrace, started: float) -> ScrapeResult | None:
+    """The finished reading of a read whose deadline interrupted what follows it."""
+    held: ScrapeResult | None = budget.in_hand
+    if held is None or not budget.expired or _selects(held):
+        return None
+    note_pacing(budget.timing.host.seconds)
+    document = outcomes.stamped(trace, held.document, started)
+    return replace(held, document=mark_remote_shopping(document))
+
+
+def _selects(result: ScrapeResult) -> bool:
+    """Whether `_project` would still pick this call's rows or fields from the reading."""
+    document, focus = result.document, current_focus.get()
+    if document.meta.get("workbook") and (focus or table_export.get()):
+        return True
+    return focus is not None and (bool(document.meta.get("native_record")) or has_rows(document))

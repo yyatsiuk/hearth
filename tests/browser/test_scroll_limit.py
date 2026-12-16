@@ -1,6 +1,7 @@
 """Local feeds that stop, leave a load pending, or grow outside the reading."""
 
 import pytest
+from tests.support.platform import SLOW_MACHINE
 
 from conftest import PAGES
 from hearth.config import Settings, SettleSettings
@@ -23,8 +24,9 @@ async def read(
     intro = "<p>" + "Each entry records the sample date, location and conditions. " * 10 + "</p>"
     monkeypatch.setitem(PAGES, "/observations", body.replace("</h1>", "</h1>" + intro, 1))
     settings = SettleSettings(scroll_max_steps=steps, scroll_max_s=seconds, max_s=settle_s)
+    options = ScrapeOptions(fallback=False, timeout_s=min(120, 30 * SLOW_MACHINE))
     async with Engine(Settings(settle=settings)) as engine:
-        doc = await engine.scrape(server + "/observations", ScrapeOptions(fallback=False))
+        doc = await engine.scrape(server + "/observations", options)
     assert doc.ok, doc.error
     return doc
 

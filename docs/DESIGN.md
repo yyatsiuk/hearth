@@ -427,7 +427,7 @@ into a layout-free `PageSnapshot` and read by the same `from_snapshot`.
 reading (`http_first/rescue.py`). Timed-out pages often pass the plain checks, blocked pages
 rarely, so only timeouts are rescued. When the browser read on an untrusted host has run
 `after_s` (or 40% of its time), the page is also asked over plain HTTP; if Chrome then times
-out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeout`). At the read deadline, pending browser cleanup can finish after the reply; at the cleanup limit it is joined.
+out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeout`). At the read deadline, pending browser cleanup can finish after the reply; at the cleanup limit it is joined. A finished reading is the reply even when the deadline interrupts what follows it, such as a slow cache write.
 
 ### Browser recovery
 

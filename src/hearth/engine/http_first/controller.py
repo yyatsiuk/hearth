@@ -333,6 +333,8 @@ class HTTPFirst:
                 return self._rescued(url, plain, served)
         except BaseException as exc:
             budget = current_budget.get()
+            if isinstance(exc, asyncio.CancelledError) and budget is not None and budget.expired:
+                budget.in_hand = self._passing(url, rescue, served)
             if (
                 isinstance(exc, asyncio.CancelledError)
                 and budget is not None
@@ -391,6 +393,18 @@ class HTTPFirst:
             raise
         await cancel_and_join((plain,))
         return result
+
+    def _passing[R](
+        self,
+        url: str,
+        rescue: asyncio.Task[PlainRead] | None,
+        served: Callable[[Document, RawResource | None], R],
+    ) -> R | None:
+        """The plain reading, if it had passed when the read's deadline came."""
+        if rescue is None or not rescue.done() or rescue.cancelled():
+            return None
+        plain = rescue.result()
+        return self._rescued(url, plain, served) if plain.document is not None else None
 
     @staticmethod
     def _rescued[R](

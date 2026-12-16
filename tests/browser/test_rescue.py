@@ -25,5 +25,5 @@ async def test_a_page_chrome_cannot_finish_is_read_over_plain_http(fixture_serve
     assert busy.tier == "direct" and busy.meta["html_source"] == "http_rescue"
     assert busy.diagnostics.warnings == ("browser_timeout",)
     assert "the standby waits until the lag reaches zero" in busy.markdown
-    assert elapsed < LIMIT
+    assert elapsed < LIMIT + SLOW_MACHINE  # at the deadline at the latest, plus a late wake-up
     assert after.ok and after.tier == "browser" and "| alpha | 42 |" in after.markdown
