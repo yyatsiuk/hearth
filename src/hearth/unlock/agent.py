@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, ExitStack
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hearth.engine.browser.passes import Pass, PassStore, site_cookies
+from hearth.system import desktop
 from hearth.unlock.session import Outcome, Window, display_problem, single_unlock
 
 if TYPE_CHECKING:
@@ -62,6 +64,9 @@ def notify(site: str) -> None:
     """Ask the person to look, with a sound. A failure is logged; the window still opens."""
     message = f"{site} shows a check only you can pass. It is open in a Chrome window."
     try:
+        if sys.platform == "linux":
+            desktop.notify("hearth", message)
+            return
         subprocess.run(  # noqa: S603 - fixed program and script; the text is an argument
             ["/usr/bin/osascript", "-l", "JavaScript", "-e", _NOTIFY, "hearth", message],
             capture_output=True,

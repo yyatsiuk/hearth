@@ -14,6 +14,7 @@ import time
 from collections.abc import AsyncIterator, Collection, Coroutine
 from contextlib import AsyncExitStack, asynccontextmanager, nullcontext, suppress
 from pathlib import Path
+from typing import Any
 
 import psutil
 from playwright.async_api import (
@@ -29,7 +30,13 @@ from playwright.async_api import (
 from hearth.cleanup import finish_cleanup
 from hearth.config import BrowserSettings, paths
 from hearth.egress.browser_errors import browser_error_label
-from hearth.engine.browser.chrome import BROWSER_NAMES, chrome_executable, discover_chrome
+from hearth.egress.errors import browser_start_failure
+from hearth.engine.browser.chrome import (
+    BROWSER_NAMES,
+    chrome_executable,
+    discover_chrome,
+    runs_hidden,
+)
 from hearth.reading.request_budget import current_budget
 from hearth.system.files import remove_tree
 from hearth.system.processes import (
@@ -40,9 +47,12 @@ from hearth.system.processes import (
     orphaned,
     plain_name,
 )
+from hearth.system.virtual_display import VirtualDisplay, open_display
 
 log = logging.getLogger(__name__)
 _CLOSE_TIMEOUT_S = 2.0
+# The private screen on Linux. Chrome's window has the viewport's size and fits inside.
+_SCREEN = (1920, 1080)
 
 
 def _routing_args(proxied: bool) -> list[str]:
@@ -50,6 +60,16 @@ def _routing_args(proxied: bool) -> list[str]:
     if proxied:
         return ["--disable-quic", "--webrtc-ip-handling-policy=disable_non_proxied_udp"]
     return []
+
+
+def _system_args(settings: BrowserSettings) -> list[str]:
+    """What Chrome needs on this system, which Playwright adds only to its own launches."""
+    arguments = [] if settings.sandbox else ["--no-sandbox"]
+    if sys.platform == "linux":
+        # The person's keyring could ask them for its password, and containers give /dev/shm
+        # 64 MB, too little for a large page.
+        arguments += ["--password-store=basic", "--disable-dev-shm-usage"]
+    return arguments
 
 
 def hidden_launch_args(
@@ -88,6 +108,7 @@ def hidden_launch_args(
         "--disable-frame-rate-limit",
         f"--window-size={settings.viewport_width},{settings.viewport_height}",
         *_routing_args(proxied),
+        *_system_args(settings),
     ]
 
 
@@ -200,6 +221,8 @@ class ChromeManager:
         self._profile: Path | None = None
         self._keep_profile = False
         self._process: psutil.Process | None = None
+        self._display: VirtualDisplay | None = None
+        self.screen_problem: str | None = None
         self._proxied = proxied
         self._lock = asyncio.Lock()
         self._slots = slots if slots is not None else asyncio.Semaphore(self.settings.max_tabs)
@@ -218,12 +241,21 @@ class ChromeManager:
                 await asyncio.to_thread(remove_dead_profiles, paths().chrome_profiles)
             await self._start_playwright()
         assert self._playwright is not None
-        if sys.platform != "darwin" or self.settings.mode == "headless":
+        try:
+            return await self._launch_chrome()
+        except Error as exc:
+            if reason := browser_start_failure(exc):
+                raise RuntimeError(reason) from exc
+            raise
+
+    async def _launch_chrome(self) -> Browser:
+        assert self._playwright is not None
+        if not await self._has_screen():
             executable = self._headless_executable()
             try:
                 return await self._playwright.chromium.launch(
                     headless=True,
-                    chromium_sandbox=True,
+                    chromium_sandbox=self.settings.sandbox,
                     executable_path=str(executable) if executable else None,
                     args=["--enable-automation", *_routing_args(self._proxied)],
                     ignore_default_args=[
@@ -242,6 +274,38 @@ class ChromeManager:
             await finish_cleanup(self._close_browser())
             raise
 
+    @property
+    def windowed(self) -> bool:
+        """Whether the running Chrome has a window, seen or not."""
+        return self._profile is not None
+
+    async def _has_screen(self) -> bool:
+        """Whether Chrome gets a window. On Linux this starts the private screen for it."""
+        if not runs_hidden(self.settings):
+            return False
+        if sys.platform != "linux":
+            return True
+        width, height = _SCREEN
+        try:
+            self._display = await open_display(
+                max(width, self.settings.viewport_width),
+                max(height, self.settings.viewport_height),
+            )
+        except OSError as exc:
+            self.screen_problem = str(exc)  # for hearth doctor
+            log.warning("No private screen for Chrome; headless: %s", type(exc).__name__)
+            return False
+        return True
+
+    def _screen_args(self) -> list[str]:
+        # Chrome looks for a Wayland desktop by itself, even when no variable names one, and
+        # would open its window there.
+        return ["--ozone-platform=x11"] if self._display else []
+
+    def _screen_environment(self) -> dict[str, Any] | None:
+        """The environment that ties Chrome to its private screen; None keeps our own."""
+        return dict(self._display.environment) if self._display else None
+
     async def _start_playwright(self) -> None:
         starting = asyncio.create_task(async_playwright().start())
         try:
@@ -250,6 +314,10 @@ class ChromeManager:
             # The driver's process already runs, and only a driver that has started can be
             # stopped. Keep it: the next read uses it, or closing this manager ends it.
             await finish_cleanup(self._adopt(starting))
+            raise
+        except Exception as exc:
+            if reason := browser_start_failure(exc):
+                raise RuntimeError(reason) from exc
             raise
 
     async def _adopt(self, starting: asyncio.Task[Playwright]) -> None:
@@ -268,8 +336,8 @@ class ChromeManager:
     def _headless_executable(self) -> Path | None:
         """The browser to hand Playwright, or None to let Playwright choose its own."""
         assert self._playwright is not None
-        if sys.platform == "win32":
-            # Most Windows machines have Chrome or Edge, so no browser needs downloading.
+        if sys.platform != "darwin":
+            # Most machines have Chrome, Edge or Chromium, so no browser needs downloading.
             bundled = Path(self._playwright.chromium.executable_path)
             selected = discover_chrome(self.settings.chrome_app, bundled)
             if selected is None or (self.settings.chrome_app is None and selected == bundled):
@@ -297,7 +365,7 @@ class ChromeManager:
             Path(self._playwright.chromium.executable_path),
         )
         if app is None:
-            raise RuntimeError("Chrome not found; install Google Chrome or Playwright Chromium")
+            raise RuntimeError("Chrome not found; hearth needs it to read this page")
         args = hidden_launch_args(self._profile, self.settings, proxied=self._proxied)
         if app.suffix != ".app":
             try:
@@ -306,9 +374,10 @@ class ChromeManager:
                 owned = await self._playwright.chromium.launch(
                     executable_path=str(app),
                     headless=False,
-                    chromium_sandbox=True,
+                    chromium_sandbox=self.settings.sandbox,
                     ignore_default_args=True,
-                    args=[*args, "--remote-debugging-pipe"],
+                    args=[*args, *self._screen_args(), "--remote-debugging-pipe"],
+                    env=self._screen_environment(),
                     timeout=15000,
                 )
                 await self._record_profile_process()
@@ -550,6 +619,9 @@ class ChromeManager:
             self._browser = None
         if self._profile is not None:
             stopped = await self._terminate_owned()
+        if self._display is not None and stopped:
+            display, self._display = self._display, None
+            await asyncio.to_thread(display.stop)
         if self._profile and stopped and not self._keep_profile:
             await self._remove_profile(self._profile)
         if stopped:

@@ -179,8 +179,9 @@ async def test_optional_workers_set_safe_path_before_launch(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", checked_spawn)
     with pytest.raises(LaunchChecked):
         ocr.sample_check(0)
-    with pytest.raises(LaunchChecked):
-        ocr.start_warm_up()
+    if sys.platform == "darwin":  # Only Apple's engine has a slow first run.
+        with pytest.raises(LaunchChecked):
+            ocr.start_warm_up()
     with pytest.raises(LaunchChecked):
         await _extract_document("", 1)
     with pytest.raises(LaunchChecked):

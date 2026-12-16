@@ -41,10 +41,14 @@ def is_mine(process: psutil.Process) -> bool:
 
 
 def orphaned(process: psutil.Process) -> bool:
-    """Whether the process that started this one is gone."""
+    """Whether the process that started this one is gone. Raises psutil.NoSuchProcess."""
     if sys.platform == "win32":
         return process.parent() is None  # Windows keeps the dead parent's PID.
-    return process.ppid() == 1
+    parent = process.ppid()
+    if parent == 1 or sys.platform != "linux":
+        return parent == 1
+    # In a desktop session the person's own systemd adopts what lost its parent.
+    return psutil.Process(parent).name() == "systemd"
 
 
 def descendants(pid: int) -> tuple[psutil.Process, ...]:
@@ -82,8 +86,8 @@ def plain_name(executable: str | Path) -> str:
 
 def _pgrep(pattern: str) -> list[int] | None:
     """PIDs of this user's processes whose arguments match, or None if pgrep cannot list."""
-    if sys.platform == "win32":
-        raise NotImplementedError("pgrep does not exist on Windows")
+    if sys.platform != "darwin":
+        raise NotImplementedError("only macOS needs pgrep")
     reason: int | str
     try:
         result = subprocess.run(  # noqa: S603
@@ -94,7 +98,7 @@ def _pgrep(pattern: str) -> list[int] | None:
         )
     except subprocess.TimeoutExpired:
         reason = "timeout"
-    except OSError as exc:  # a Linux system without it, or with it in another folder
+    except OSError as exc:
         reason = type(exc).__name__
     else:
         if result.returncode in (0, 1):
@@ -131,11 +135,12 @@ def matching(pattern: str, names: Collection[str]) -> list[psutil.Process]:
     """This user's processes whose arguments match the regular expression `pattern`.
 
     `names` are program names in the form `plain_name` gives. Windows reads the arguments of
-    those programs alone; macOS and Linux match on arguments in the kernel and leave the
-    program for the caller to check.
+    those programs alone; macOS and Linux match on arguments and leave the program for the
+    caller to check. Linux publishes them in /proc, so it needs no pgrep, which small
+    installations lack.
     """
-    if sys.platform == "win32":
-        return _scan(pattern, names)
+    if sys.platform != "darwin":
+        return _scan(pattern, names if sys.platform == "win32" else None)
     pids = _pgrep(pattern)
     if pids is None:
         return _scan(pattern, None)

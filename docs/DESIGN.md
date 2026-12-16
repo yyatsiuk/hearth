@@ -70,7 +70,8 @@ in seconds.
 - `scrape`: URL to Markdown for HTML (rendered, or read over plain HTTP when that gives
   the same text), PDF, Office files, plain text, JSON, XML and video pages (metadata and
   transcript).
-- OCR of scanned PDF pages on macOS, on the machine, with Apple's Vision framework.
+- OCR of scanned PDF pages on the machine: with Apple's Vision framework on macOS, with an
+  installed Tesseract on Linux.
 - `batch_scrape`: several URLs in one call, optionally written to files.
 - `search` and `batch_search`: web search through a local SearXNG, with optional reads
   of the top results; `evidence`: search, read and quote for one question (section 10).
@@ -99,7 +100,7 @@ in seconds.
 | Automatic login or unrestricted use of a personal session | The user connects an existing profile and grants origins. A single read may retry a login wall or a visitor check only for origins configured for that fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these with its own tools. |
 | A Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; another product's schema would tie it down. |
-| OCR off macOS | The engine is Apple's Vision framework. The permissive alternatives each failed a rule: Tesseract is a system package, and RapidOCR needs `opencv-python`, whose wheels carry LGPL FFmpeg. On Linux and Windows scanned pages come back without text and `hearth doctor` says so. |
+| OCR on Windows, or bundled with hearth | RapidOCR needs `opencv-python`, whose wheels carry LGPL FFmpeg, and Tesseract is a system package, which Windows does not have. Without an engine scanned pages come back without text, and the reply says so. |
 | Speech-to-text for videos without captions | A video without captions has no transcript. |
 | A second search backend | Paid APIs need keys and spend; the interface allows one, none is implemented. |
 
@@ -111,7 +112,7 @@ Each row is a decision with the alternative it beat and the reason.
 |---|---|---|---|
 | 1 | Python 3.12 and 3.13, `uv`, `src/` layout | Node/TypeScript | The best libraries for the hard parts (Playwright, PDFium bindings). |
 | 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once; one process shares browser capacity, cache and pacing. A socket with mode 0600 cannot be reached from the network or from a web page, unlike a localhost port. Python has no such sockets on Windows, so there it is a loopback port that refuses every request without a per-start token (section 9). |
-| 3 | Real Google Chrome, headed and hidden in the background; ordinary reads announce automation | Headless Chromium | On a set of 24 protected or script-heavy pages, headless Chrome was refused on 22 and headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true; only the recovery tier changes automation markers (section 5, Browser recovery). |
+| 3 | Real Google Chrome, headed and out of sight (on Linux on a private Xvfb screen); ordinary reads announce automation | Headless Chromium | On a set of 24 protected or script-heavy pages, headless Chrome was refused on 22 and headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true; only the recovery tier changes automation markers (section 5, Browser recovery). |
 | 4 | Capture a `PageSnapshot` with CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node and covers shadow DOM and iframes. Layout is what separates content from page furniture on sites with no semantic class names. |
 | 5 | Own distiller and Markdown emitter over the snapshot | trafilatura or readability plus an HTML-to-Markdown library | Article extractors are precision-first and drop forum comments and reference lists; selector lists miss utility-class sites. Owning both steps lets the eval drive quality. |
 | 6 | Wait for the text to stop changing, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed short delay returned a fraction of a forum thread; `networkidle` hangs on pages that never go quiet. The reader samples text length and watches numeric fields for rewrites (section 5, Settle). |
@@ -128,7 +129,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 17 | Fixed named routes through an authenticated local relay | A direct fallback or rotating exits | Bulk traffic can leave through a chosen endpoint. The relay handles authenticated SOCKS5, which Chromium cannot authenticate to itself, and applies per-destination pins to subresources. |
 | 18 | Video pages read through yt-dlp: metadata, chapters and a timestamped transcript | Chrome and the page's caption track | YouTube returns empty caption bodies to DevTools-controlled Chrome, even for the player's own token-bearing request. A video page is useless to an agent without its transcript, so this tier is a scoped exception (`AGENTS.md`, rule 2): captions and metadata only, never media. |
 | 19 | A blocked or gone page is answered from an open copy of the same paper (by DOI) or the Internet Archive's copy of the same URL, labelled with what was read and when | Returning the failure; accepting any page that contains the walled page's quoted text | Identity by identifier: matching on quoted text picked the wrong page in most of the cases tried (a conference digest, a proceedings index, the paper a commentary was about). Section 5, Copies. |
-| 20 | Scanned PDF pages read by Apple's Vision framework through PyObjC (MIT), macOS only | Tesseract, RapidOCR, a compiled Swift helper | On eight synthetic scans (2026-11-18) Vision's accurate level read 99.4–100% of characters at 0.13–0.16 s a page, ahead of Tesseract 5.5 on both counts and far ahead of RapidOCR. It needs no model download, and PyObjC wheels need no compiler. |
+| 20 | Scanned PDF pages read by Apple's Vision framework through PyObjC (MIT) on macOS, and by an installed Tesseract on Linux | Tesseract on macOS, RapidOCR, a compiled Swift helper | On eight synthetic scans (2026-11-18) Vision's accurate level read 99.4–100% of characters at 0.13–0.16 s a page, ahead of Tesseract 5.5 on both counts and far ahead of RapidOCR. It needs no model download, and PyObjC wheels need no compiler. Linux has no such framework, and every distribution packages Tesseract (2026-12-16). |
 | 21 | Refuse requests to a hand-written list of ad and tracker hosts inside the reader's own request interception, on by default | Loading every request; a Chrome resolver flag; a published blocklist | Ad-heavy pages were the largest cause of slow and timed-out reads. Interception already sees every request, works on proxied routes, exempts the page itself and counts what it refused. Section 5, Ad hosts. |
 
 ### Crawl scheduling
@@ -321,11 +322,11 @@ Parsing and OCR use the time left in the call. The early-stop estimate uses the 
 (`pdf_time_limit`, not cached). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
 large PDF's tail by range was tried and not built: pages in the gap lose words silently.
 
-**Scanned pages (OCR).** On macOS a page with no text layer, or under 20 words over a large
-image, is rendered at 200 dpi and read by Apple's Vision framework in the same subprocess
-(`engine/pdf/ocr.py`), with the warning `pdf_ocr` and a header line saying the text may
+**Scanned pages (OCR).** A page with no text layer, or under 20 words over a large image, is
+rendered at 200 dpi and read by Apple's Vision framework in the same subprocess
+(`engine/pdf/ocr.py`), or on Linux by an installed Tesseract (`engine/pdf/tesseract.py`), with the warning `pdf_ocr` and a header line saying the text may
 misread characters. An OCR timeout reports how many pages yielded text and where to resume.
-A detached warm-up process loads the engine after a timeout. Pages turned 90
+On macOS a detached warm-up process loads the engine after a timeout. Pages turned 90
 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
 **Office files** are recognised by content type or by the parts inside the ZIP: Word through
@@ -474,9 +475,17 @@ timestamp, with a `[mm:ss]` at least every 10 s. No captions is `ok` with `no_tr
 Chrome is launched hidden (`open -g -j`) with a throwaway profile, `--enable-automation` (a
 unit test asserts it and the absence of any flag that hides automation) and its balanced
 HTTPS-first mode off, which otherwise blocked http addresses after upgrading them itself.
-Pages are opened as background targets so Chrome never takes focus. Chromium or headless mode
-is used where Chrome is missing or on Linux. Windows uses headless Chrome, then Edge, then
-Chromium. Chrome quits after `browser.idle_close_s` (120) idle; `browser.max_tabs` is 8.
+Pages are opened as background targets so Chrome never takes focus.
+
+Linux cannot start an application hidden. There each Chrome gets a screen of its own in memory,
+an Xvfb on a random number behind a random key (`system/virtual_display.py`), which exits with it.
+The window never reaches the person's desktop, X11 or Wayland. Without Xvfb, Chrome runs
+headless and `hearth doctor` names the package. hearth takes an installed Google Chrome, then the
+distribution's Chromium, then Playwright's: Ubuntu's AppArmor rules allow the sandbox to the first
+two only. `browser.sandbox = false` turns Chrome's sandbox off, for containers that refuse it; a
+refusal is reported as `browser_sandbox` and never answered by dropping the sandbox silently.
+
+Windows uses headless Chrome, then Edge, then Chromium. Chrome quits after `browser.idle_close_s` (120) idle; `browser.max_tabs` is 8.
 
 ### Ad hosts
 
@@ -491,6 +500,8 @@ seen. A thin page asking for its ads back is read once more with them (`engine/b
 
 `hearth unlock <url>` opens an ordinary Chrome window for a person to pass a check, including
 a slider or puzzle (`verification_widget`). Hearth does not drive this window (`unlock/plain_window.py`).
+On Linux it opens on the desktop named in the environment or, when the daemon was started without
+one, by the person's systemd (`system/desktop.py`).
 The cookies the site sets are stored in `$HEARTH_HOME/passes.json` (mode 0600) and added
 to that site's fresh contexts on the direct route until the check cookie expires; a read that
 meets the check again removes the pass. Values never reach a document, the cache or a log.
@@ -808,7 +819,7 @@ What hearth does past an ordinary read, its default, and what supports it:
 | A different automation driver or a delayed inspection | Not adopted | A driver comparison found no repeatable gain; stock Playwright stays. |
 | Public HTML over identified HTTP | Off | Works through CLI and MCP; no verified new recovery of a blocked page ([study](evals/public-html-http.md)). |
 | Browser-like HTTP/TLS (`browser-http` extra) | Off | Functional tests pass; a small public pilot found no gain ([pilot](evals/browser-http-2026-11-17.md)). |
-| Signed-in browser reads and login fallback | Off; MCP needs `allow_mcp` | Verified on local fixtures and a stock Django login; external account and subscription coverage is untested, as is setup with branded Chrome on Linux. |
+| Signed-in browser reads and login fallback | Off; MCP needs `allow_mcp` | Verified on local fixtures and a stock Django login; external account and subscription coverage is untested. |
 | `unlock` and `hearth unlock` passes | Per use | A person passes the check; hearth never clicks or solves. An agent's call opens the window and notifies the person. |
 | Open and archived copies | On | Always labelled and dated; the open-copy route has not yet answered a live paper. |
 | Paid Firecrawl recovery | Off | Monthly credit cap; stats and doctor show credits per recovered read. A real-world cost per recovery on blocked pages needs paired reads with recorded charges. |
@@ -1575,10 +1586,10 @@ service with the digest of the engine settings so a settings change recreates th
 It picks an unused loopback port when 8081 is taken, waits for `/healthz` there, prints the address and project, and tests one read and
 one search. A configured SearXNG elsewhere can serve search without Docker; without a backend,
 setup says how to add one. Interactive setup shows each detected agent client's hearth entry
-and path before writing it. On Linux reader-only setup works with headless Chromium; OCR,
-hidden windows and unlock need macOS ([Linux results](evals/linux-2026-11-20.md)). Windows 11 has the
-same limits and no connected browser ([Windows](WINDOWS.md)). `hearth.system` holds every difference
-between operating systems.
+and path before writing it. Linux does all that macOS does, with Xvfb and Tesseract as optional
+system packages that hearth names and never installs ([Linux](LINUX.md)). Windows 11 runs the
+reader headless, without OCR, unlock or the connected browser ([Windows](WINDOWS.md)).
+`hearth.system` holds the differences between operating systems.
 
 #### Development checkout
 
@@ -1597,7 +1608,7 @@ paging, adapter parsers on recorded payloads. CLI plumbing, daemon wiring, Playw
 trivial models are not unit-tested; the fixture-server tests and the evals exercise them.
 Coverage is reported, not gated.
 
-`scripts/check.sh` runs ruff, mypy (also for Windows) and the unit tests with no browser and no network; `AGENTS.md`
+`scripts/check.sh` runs ruff, mypy (also for Linux and Windows) and the unit tests with no browser and no network; `AGENTS.md`
 says how it is used as the gate. `tests/unit/test_repo_rules.py` turns written rules into
 failures: no copyleft package and no import of one, no home-directory path in a tracked file,
 no core import of an offer kind, and every `DESIGN.md section N, Title` cited from the code

@@ -7,7 +7,8 @@ shell treats those characters itself.
 
 ## Install and update
 
-These commands are for macOS and Linux. [On Windows](WINDOWS.md#install)
+These commands are for macOS and Linux. On Linux, first install the
+[programs hearth uses there](LINUX.md#install). [On Windows](WINDOWS.md#install)
 
 ```bash
 uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth && hearth setup
@@ -85,7 +86,8 @@ tool_timeout_sec = 150
 ```
 
 **Cursor** (`~/.cursor/mcp.json`) and **Claude Desktop**
-(`~/Library/Application Support/Claude/claude_desktop_config.json`)
+(`~/Library/Application Support/Claude/claude_desktop_config.json`, on Linux
+`~/.config/Claude/claude_desktop_config.json`)
 
 ```json
 {
@@ -114,33 +116,9 @@ without `--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CON
 
 ## Compatibility
 
-macOS supports the full reader. CI runs on macOS with Python 3.13. Python 3.12 is also supported. Debian can run the reader with headless Chromium. Scanned-PDF OCR, hidden-window Chrome and interactive unlock require macOS. Windows 11 runs the reader in headless Chrome or Edge. This is new, and was tested on Windows Server 2025. [Windows setup and limits](WINDOWS.md) · [Debian setup and limits](#linux-setup)
+macOS and Linux support everything hearth does. Linux support is new: it was tested on Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, Fedora 43 and Arch, not yet on a real desktop. Windows 11 runs the reader in headless Chrome or Edge, without OCR, `unlock` or the connected browser. This is new too, and was tested on Windows Server 2025. CI runs on macOS with Python 3.13; Python 3.12 is also supported. [Linux](LINUX.md) · [Windows](WINDOWS.md)
 
 During the 0.x series, a minor release may change a CLI command or flag, an MCP tool or argument, or a configuration key. Patch releases preserve these interfaces. The daemon protocol, cache format and Python modules are internal. [Changelog](../CHANGELOG.md)
-
-## Linux setup
-
-On minimal Debian 13, install Git, uv and these system packages. Run Playwright from
-hearth's installed tool environment so the Chromium revision matches the Python package.
-
-```sh
-sudo apt-get install procps libatomic1
-"$(uv tool dir)/hearth-reader/bin/python" -m playwright install --with-deps chromium
-hearth setup
-```
-
-Run hearth and the browser download as a regular user. Playwright can request administrator
-access for the system packages. In a container, Chromium also needs a working sandbox.
-The Debian test used a non-root user, 1 GiB of shared memory and Playwright's published
-Docker seccomp profile. The default Docker profile on the test host gave `No usable sandbox`.
-[Playwright container setup](https://playwright.dev/python/docs/docker)
-
-Without Docker in the reader environment, setup checks a real page and reports search
-as unavailable. For a sibling SearXNG on the same private container network, set
-`HEARTH_SEARCH__SEARXNG_URL=http://searxng:8080` to its service address. On Debian arm64
-the extension loaded in a disposable Chromium profile and connected to the daemon.
-Hidden-window mode, scanned-PDF OCR and the interactive unlock window require macOS.
-[Platform measurements](evals/linux-2026-11-20.md)
 
 ## How it works
 
@@ -240,7 +218,7 @@ browser, Hearth leaves time inside that limit for the extension to close its tab
 | Web pages | Rendered in real Google Chrome, hidden in the background (it never takes focus), then cut down to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. A site whose pages read the same without a browser is read over plain HTTP. |
 | Scripted pages and result lists | The reader waits within its page budget for visible loading placeholders and empty named slots. It reads additional rows from supported virtual grids and data already held by a table widget. The reply header reports known partial row counts and tables that did not render. Recognized result cards keep their names, prices, ratings, details and links together. |
 | Product pages | Public and any-site connected reads recognize catalog product paths automatically. The item's name, price and currency, availability, brand, seller, rating, counts and description when the page supplies them, followed by the page text. The reading names its sources and flags a missing price or a disagreement with the displayed price. |
-| PDFs, text, JSON, XML | Known file URLs and typed responses from `api.` hosts can be read directly. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
+| PDFs, text, JSON, XML | Known file URLs and typed responses from `api.` hosts can be read directly. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework on macOS, Tesseract on Linux) and marked as OCR text. |
 | Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |
 | GitHub | A repository homepage as its About facts, README and top-level file names; a folder page as its file names and README; a file as its raw text; issues and pull requests as whole threads. |
 | PyPI and npm | Latest release, publish date, license, repository and weekly downloads when supplied. Project pages also include the README or description. |

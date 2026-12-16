@@ -55,6 +55,9 @@ def launcher() -> Path:
 
 def _claude_desktop(root: Path) -> tuple[Agent, ...]:
     name = "claude_desktop_config.json"
+    if sys.platform == "linux":
+        folder = Path(os.environ.get("XDG_CONFIG_HOME") or root / ".config") / "Claude"
+        return (Agent("Claude Desktop", folder / name, "claude-desktop", folder=folder),)
     if sys.platform != "win32":
         return (
             Agent(

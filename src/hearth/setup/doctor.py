@@ -22,6 +22,7 @@ from hearth.connected_browser.status import UNSUPPORTED, keepalive_detail, setup
 from hearth.connected_browser.updates import FILTER_UPDATE
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
+from hearth.egress.errors import browser_start_failure
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.http_first.record import HostRecords
 from hearth.engine.pdf import ocr as pdf_ocr
@@ -49,7 +50,6 @@ class DoctorReport(Frozen):
 
 _HEADLESS: dict[str, Any] = {
     "headless": True,
-    "chromium_sandbox": True,
     "args": ["--enable-automation"],
     "ignore_default_args": [
         "--blink-settings=primaryHoverType=2,availableHoverTypes=2,"
@@ -59,6 +59,10 @@ _HEADLESS: dict[str, Any] = {
 
 
 async def _chrome_check(settings: Settings) -> Check:
+    if sys.platform == "linux":
+        from hearth.setup.linux_chrome import linux_chrome_check  # noqa: PLC0415
+
+        return await linux_chrome_check(settings)
     from playwright.async_api import Error as PlaywrightError  # noqa: PLC0415
     from playwright.async_api import async_playwright  # noqa: PLC0415
 
@@ -68,7 +72,6 @@ async def _chrome_check(settings: Settings) -> Check:
             "-m",
             "playwright",
             "install",
-            *(["--with-deps"] if sys.platform == "linux" else []),
             "chromium",
         ]
     )
@@ -91,15 +94,17 @@ async def _chrome_check(settings: Settings) -> Check:
                 )
                 if selected is not None:
                     browser = await playwright.chromium.launch(
-                        executable_path=str(selected), **_HEADLESS
+                        executable_path=str(selected),
+                        chromium_sandbox=settings.browser.sandbox,
+                        **_HEADLESS,
                     )
                     await browser.close()
                     return Check(name="Chrome", passed=True, detail=f"{selected} launched headless")
             else:
-                if (
-                    sys.platform != "darwin" or settings.browser.mode == "headless"
-                ) and settings.browser.chrome_app is None:
-                    browser = await playwright.chromium.launch(**_HEADLESS)
+                if settings.browser.mode == "headless" and settings.browser.chrome_app is None:
+                    browser = await playwright.chromium.launch(
+                        chromium_sandbox=settings.browser.sandbox, **_HEADLESS
+                    )
                     await browser.close()
                     return Check(
                         name="Chrome", passed=True, detail="Playwright headless Chromium launched"
@@ -113,17 +118,10 @@ async def _chrome_check(settings: Settings) -> Check:
     except (ValueError, OSError, PlaywrightError) as exc:
         detail = next(iter(str(exc).splitlines()), type(exc).__name__)
         return Check(name="Chrome", passed=False, detail=f"{detail}. {remedy}")
-    except Exception as exc:
-        # Playwright 1.65 raises a bare Exception if its Node binary cannot load libatomic.
-        if (
-            type(exc) is not Exception
-            or str(exc) != "Connection closed while reading from the driver"
-        ):
+    except Exception as exc:  # Playwright raises a bare one when its driver does not start.
+        if (reason := browser_start_failure(exc)) is None:
             raise
-        detail = f"{exc}. Check the driver dependencies"
-        if sys.platform == "linux":
-            detail += " (libatomic1 on minimal Debian)"
-        return Check(name="Chrome", passed=False, detail=f"{detail}. {remedy}")
+        return Check(name="Chrome", passed=False, detail=f"{reason}. {remedy}")
     return Check(
         name="Chrome",
         passed=selected is not None,
@@ -314,7 +312,7 @@ def _ocr_check() -> Check:
     """Whether scanned PDF pages can be read: a sample line recognised as a worker would."""
     missing = pdf_ocr.unavailable()
     if missing is not None:
-        # Off macOS there is nothing to install, so it is not a failure there.
+        # It comes with hearth on macOS. Elsewhere it is an extra, or not offered.
         return Check(
             name="PDF OCR",
             passed=sys.platform != "darwin",
@@ -322,8 +320,8 @@ def _ocr_check() -> Check:
         )
     try:
         engine = pdf_ocr.describe()
-    except (ImportError, AttributeError, ValueError) as exc:
-        return Check(name="PDF OCR", passed=False, detail=f"Vision did not load: {exc}")
+    except (ImportError, AttributeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        return Check(name="PDF OCR", passed=False, detail=f"The engine did not load: {exc}")
     text, seconds = pdf_ocr.sample_check(_OCR_CHECK_S)
     if text is None:
         detail = f"{engine} did not read a test line within {seconds:g} s"

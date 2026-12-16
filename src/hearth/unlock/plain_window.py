@@ -13,9 +13,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import shutil
+import signal
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import AsyncGenerator, Callable
@@ -28,6 +31,7 @@ from playwright.async_api import async_playwright
 from hearth.config import BrowserSettings, paths
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.browser.passes import CHECK_COOKIES
+from hearth.system import desktop
 
 log = logging.getLogger(__name__)
 Outcome = Literal["passed", "closed", "timeout"]
@@ -36,9 +40,16 @@ _POLL_S = 1.0
 _GONE_POLLS = 2
 _QUIT_GRACE_S = 8.0
 # Arguments of an ordinary launch. The profile is hearth's own and thrown away afterwards;
-# the mock keychain keeps Chrome from asking for the login keychain and lets the same
-# profile be opened again below. None of them is visible to a page.
-_ARGS = ("--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--new-window")
+# the mock keychain (macOS) and the basic store (Linux) keep Chrome from asking for the login
+# keychain or keyring and let the same profile be opened again below. None of them is visible
+# to a page.
+_ARGS = (
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--use-mock-keychain",
+    "--password-store=basic",
+    "--new-window",
+)
 # The instance's real windows, wherever they are: minimized or on another desktop still
 # counts, a helper window a few points across does not.
 _WINDOWS = """ObjC.import('CoreGraphics');
@@ -60,6 +71,13 @@ function run(argv) {
 
 
 def quit_app(pid: int) -> None:
+    if sys.platform != "darwin":
+        # Chrome then exits at once, so cookies of its last 30 s can be lost: no other signal
+        # asks for more. A clearance cookie that ended the wait is on disk already, and a
+        # person who closes the window ends Chrome the ordinary way.
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGTERM)
+        return
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         subprocess.run(  # noqa: S603 - fixed program and script, a process ID
             ["/usr/bin/osascript", "-l", "JavaScript", "-e", _QUIT, str(pid)],
@@ -106,7 +124,9 @@ def chrome_binary(settings: BrowserSettings) -> Path:
 
 
 def count_windows(pid: int) -> int | None:
-    """How many windows the instance has, or None when macOS would not say."""
+    """How many windows the instance has, or None when the system would not say."""
+    if sys.platform != "darwin":
+        return None  # Chrome on Linux exits with its last window; `wait_done` sees that.
     try:
         done = subprocess.run(  # noqa: S603 - fixed program and script, a process ID
             ["/usr/bin/osascript", "-l", "JavaScript", "-e", _WINDOWS, str(pid)],
@@ -128,11 +148,12 @@ class PlainWindow:
         profile: Path,
         binary: Path,
         *,
+        sandbox: bool = True,
         windows: Callable[[int], int | None] = count_windows,
         passed: Callable[[Path], bool] = check_cookie_on_disk,
     ) -> None:
         self._process, self.profile, self._binary = process, profile, binary
-        self._windows, self._passed = windows, passed
+        self._sandbox, self._windows, self._passed = sandbox, windows, passed
 
     async def wait_done(
         self, timeout_s: float, clock: Callable[[], float] = time.monotonic
@@ -181,6 +202,7 @@ class PlainWindow:
                 str(self.profile),
                 executable_path=str(self._binary),
                 headless=True,
+                chromium_sandbox=self._sandbox,
                 args=["--use-mock-keychain", "--no-first-run"],
             )
             try:
@@ -194,7 +216,8 @@ async def plain_window(
     url: str, settings: BrowserSettings | None = None
 ) -> AsyncGenerator[PlainWindow]:
     """An ordinary Chrome window on ``url``; the instance and its profile end on exit."""
-    binary = chrome_binary(settings or BrowserSettings())
+    settings = settings or BrowserSettings()
+    binary = chrome_binary(settings)
     root = paths().home / "unlock"
     root.mkdir(parents=True, exist_ok=True)
     profile = Path(tempfile.mkdtemp(prefix="profile-", dir=root))
@@ -202,12 +225,17 @@ async def plain_window(
         str(binary),
         f"--user-data-dir={profile}",
         *_ARGS,
+        *(() if settings.sandbox else ("--no-sandbox",)),
         url,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
+        # The daemon can have been started without the variables that name the desktop.
+        env=await asyncio.to_thread(desktop.session_environment)
+        if sys.platform == "linux"
+        else None,
     )
-    window = PlainWindow(process, profile, binary)
+    window = PlainWindow(process, profile, binary, sandbox=settings.sandbox)
     try:
         yield window
     finally:

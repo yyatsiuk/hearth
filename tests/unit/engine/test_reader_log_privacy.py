@@ -2,6 +2,7 @@
 
 import logging
 import subprocess
+import sys
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -174,6 +175,7 @@ def test_refused_ocr_page_reports_dimensions_only(
     def refuse(raster: Raster) -> None:
         raise ocr.OcrFailed("private recognised text")
 
+    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(ocr, "_vision", refuse)
     assert ocr.recognise(Raster(bytes(12), 4, 3, 4, 1.0), 1) == ()
     assert caplog.records[-1].getMessage() == "OCR refused a 4 x 3 pixel page: OcrFailed"

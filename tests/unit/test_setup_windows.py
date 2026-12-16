@@ -321,7 +321,7 @@ def test_setup_refuses_a_system_it_does_not_know(monkeypatch: pytest.MonkeyPatch
     from hearth.setup import plan  # noqa: PLC0415
 
     monkeypatch.setattr(sys, "platform", "freebsd14")
-    with pytest.raises(ValueError, match="macOS or Windows"):
+    with pytest.raises(ValueError, match="macOS, Linux or Windows"):
         plan.run_setup(dry_run=True, quick=False, no_search=True, emit=lambda _: None)
 
 

@@ -11,7 +11,7 @@ import sys
 from datetime import UTC, datetime
 
 import pytest
-from tests.browser.test_focus import _state
+from tests.support.window_state import HIDDEN, needs_hidden_window, window_state
 
 from hearth.config import Settings, UnlockSettings
 from hearth.engine import Engine
@@ -22,15 +22,14 @@ from hearth.unlock.agent import Unlocks
 from hearth.unlock.plain_window import plain_window
 from hearth.unlock.session import UnlockDeps, unlock
 
-pytestmark = [
-    pytest.mark.browser,
-    pytest.mark.skipif(sys.platform != "darwin", reason="unlock is macOS-only"),
-]
+pytestmark = [pytest.mark.browser, needs_hidden_window]
 visible = pytest.mark.skipif(
     os.environ.get("HEARTH_VISIBLE_TESTS") != "1",
     reason="shows a Chrome window; run with HEARTH_VISIBLE_TESTS=1",
 )
-HIDDEN = {"active": False, "frontmost": False, "windows": 0}
+# The fixture's cookie is no check vendor's, so each window ends by this limit. Chrome on Linux
+# writes cookies every 30 s and not when it is told to quit.
+WINDOW_S = 40 if sys.platform == "linux" else 6
 
 
 def _store_pass(value: str) -> None:
@@ -48,7 +47,7 @@ async def _read_hidden(
     while not task.done():
         pid = engine.browser._pid
         if pid is not None:
-            states.append(await asyncio.to_thread(_state, pid))
+            states.append(await asyncio.to_thread(window_state, pid))
         await asyncio.sleep(0.1)
     return await task, states
 
@@ -93,12 +92,11 @@ async def test_unlock_in_an_ordinary_window_stores_a_pass_the_reader_uses(
             window=plain_window,
             say=said.append,
         )
-        # The fixture's cookie is no check vendor's, so the window ends by the time limit.
         url = fixture_server + gate
         first = await deps.read(url)
         assert first.status == "blocked" and first.block
         assert f"hearth unlock {url}" in first.block.suggestion
-        code = await unlock(url, 6, deps)
+        code = await unlock(url, WINDOW_S, deps)
         assert code == 0, said
         assert "hearth does not control it" in said[0]
         assert "The window left 1 cookie(s) for 127.0.0.1: fixture_clearance." in said
@@ -117,9 +115,8 @@ async def test_unlock_in_an_ordinary_window_stores_a_pass_the_reader_uses(
 async def test_an_agent_unlock_opens_the_window_and_its_pass_reads_the_site(
     fixture_server: str,
 ) -> None:
-    # The daemon's side of the `unlock` tool, with the real window and no notification. The
-    # fixture's cookie is no check vendor's, so the window ends by its time limit.
-    settings = Settings(unlock=UnlockSettings(timeout_s=6, notify=False))
+    # The daemon's side of the `unlock` tool, with the real window and no notification.
+    settings = Settings(unlock=UnlockSettings(timeout_s=WINDOW_S, notify=False))
     unlocks = Unlocks(PolicyGate(settings))
     url = f"{fixture_server}/gate/auto"
     job = await unlocks.start(url, "127.0.0.1")

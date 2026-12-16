@@ -1,8 +1,8 @@
-// macOS Chrome for Testing driver for the connected-reader integration test.
+// Chrome for Testing driver for the connected-reader integration test, on macOS and Linux.
 // It talks CDP only to the disposable profile's browser and fixture UI. Playwright's
 // automatic attachment to every tab would itself enable focus emulation on the read tab.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -16,6 +16,7 @@ const extension = path.resolve(extensionDir);
 const profile = path.resolve(profileDir);
 const origin = new URL(initialOrigin);
 assert.equal(origin.hostname, '127.0.0.1');
+const linux = process.platform === 'linux';
 const id = 'lohdnmdblhefccmhplgieblkhpcegohe';
 const popupUrl = 'chrome-extension://' + id + '/popup.html';
 let tabSample = 0; // One sequence across this driver's Chrome restarts.
@@ -73,12 +74,14 @@ async function waitFor(check, label) {
 
 async function chromeApp() {
   if (process.env.HEARTH_CONNECTED_TEST_CHROME_APP) return process.env.HEARTH_CONNECTED_TEST_CHROME_APP;
-  const cache = path.join(process.env.HOME, 'Library/Caches/ms-playwright');
+  const cache = path.join(process.env.HOME, linux ? '.cache/ms-playwright' : 'Library/Caches/ms-playwright');
+  const places = linux ? ['chrome-linux64/chrome', 'chrome-linux/chrome']
+    : ['arm64', 'x64'].map(arch => 'chrome-mac-' + arch + '/Google Chrome for Testing.app');
   const builds = (await fs.readdir(cache)).filter(name => /^chromium-\d+$/.test(name))
     .sort((a,b) => Number(b.slice(9)) - Number(a.slice(9)));
   for (const build of builds) {
-    for (const arch of ['arm64', 'x64']) {
-      const app = path.join(cache, build, 'chrome-mac-' + arch, 'Google Chrome for Testing.app');
+    for (const place of places) {
+      const app = path.join(cache, build, place);
       if (await fs.stat(app).catch(() => null)) return app;
     }
   }
@@ -130,7 +133,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     // persistent unpacked install so an actual profile restart delivers runtime.onStartup.
     // The installer quits its Chrome, so the launch below is already a real restart.
     const setup = fileURLToPath(new URL('./install_fixture_extension.py', import.meta.url));
-    execFileSync(python, [setup, path.join(app, 'Contents/MacOS/Google Chrome for Testing'),
+    execFileSync(python, [setup, linux ? app : path.join(app, 'Contents/MacOS/Google Chrome for Testing'),
       profile, extension, id], {timeout: 25000});
   } else {
     // Only the profile this process created and just finished closing can be relaunched.
@@ -138,10 +141,11 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   }
   const trace = chromeTrace(relaunch, id);
   const nonce = randomBytes(16).toString('hex');
-  execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args',
-    '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
+  const args = ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-component-update', '--use-mock-keychain', '--hearth-fixture-instance=' + nonce]);
+    '--disable-component-update', '--use-mock-keychain', '--hearth-fixture-instance=' + nonce];
+  if (linux) spawn(app, [...args, '--password-store=basic'], {stdio: 'ignore'});
+  else execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args', ...args]);
   const port = await waitFor(async () => {
     const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return contents.split('\n')[0];
@@ -425,7 +429,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         if (!info) return null;
         const worker = await cdp(info.webSocketDebuggerUrl);
         try {
-          return await worker.evaluate(`(async () => ({epoch: performance.timeOrigin, script: self.location.pathname,
+          // A worker that is only starting has no extension API yet.
+          return await worker.evaluate(`typeof chrome === 'undefined' ? null : (async () => ({epoch: performance.timeOrigin, script: self.location.pathname,
             manifest: chrome.runtime.getManifest().version_name, idleAPI: typeof chrome.idle?.queryState,
             startup: await chrome.storage.session.get(['activated','startupAttempts'])}))()`);
         } finally { worker.close(); }

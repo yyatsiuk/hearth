@@ -117,7 +117,7 @@ async def test_reader_shares_the_engines_constructor_dependencies() -> None:
     async with Engine(cache=NullCache(), gate=SchemeGate(), unlock_available=False) as engine:
         reader = engine.browser_reader
         assert reader._chrome is engine.browser
-        assert reader._unlock_available is engine.unlock_available
+        assert reader._passes_fit is engine.unlock_available
         assert reader._passes is engine.passes
         assert reader._gate is engine.gate
         assert reader._settings is engine.settings

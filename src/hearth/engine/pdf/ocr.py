@@ -1,8 +1,8 @@
-"""Read the text of a scanned PDF page with Apple's Vision framework, on this machine.
+"""Read the text of a scanned PDF page on this machine.
 
-Runs inside the PDF parser subprocess, one page at a time. Vision ships with macOS and is
-reached through PyObjC (MIT); elsewhere, or without PyObjC, OCR is unavailable and pages
-without a text layer stay empty, as before (docs/DESIGN.md 5).
+Runs inside the PDF parser subprocess, one page at a time. The engine is Apple's Vision
+framework, which ships with macOS and is reached through PyObjC (MIT), and on Linux an
+installed Tesseract. Without one, pages without a text layer stay empty (docs/DESIGN.md 5).
 """
 
 import importlib.util
@@ -18,6 +18,7 @@ from typing import Any
 from hearth.config import paths
 from hearth.config.child import child_context
 from hearth.config.private_files import private_directory
+from hearth.engine.pdf import tesseract
 from hearth.engine.pdf.frame import Bbox
 from hearth.engine.pdf.ocr_layout import OcrLine
 from hearth.engine.pdf.source import Raster, sample_raster
@@ -31,14 +32,16 @@ logger = logging.getLogger(__name__)
 
 
 class OcrFailed(RuntimeError):
-    """Vision refused the page; the page is returned without text."""
+    """The engine refused the page; the page is returned without text."""
 
 
 @cache
 def unavailable() -> str | None:
     """Why this machine cannot run OCR, or None when it can. Imports nothing heavy."""
+    if sys.platform == "linux":
+        return None if tesseract.program() else f"run {tesseract.INSTALL}"
     if sys.platform != "darwin":
-        return "OCR uses Apple's Vision framework, which needs macOS"
+        return "it needs macOS, or Linux with Tesseract"
     missing = [name for name in ("Vision", "Quartz") if importlib.util.find_spec(name) is None]
     if missing:
         return "pyobjc-framework-Vision is not installed; run uv sync"
@@ -47,6 +50,8 @@ def unavailable() -> str | None:
 
 def describe() -> str:
     """One line for hearth doctor: the engine, its version and its languages."""
+    if sys.platform == "linux":
+        return tesseract.describe()
     import objc  # noqa: PLC0415 - macOS only, loaded when asked
     import Vision  # noqa: PLC0415
 
@@ -112,6 +117,16 @@ def _vision(raster: Raster) -> tuple[OcrLine, ...]:
         return tuple(lines)
 
 
+def _tesseract(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
+    try:
+        return tesseract.recognise(raster, timeout_s)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning(
+            "OCR refused a %d x %d pixel page: %s", raster.width, raster.height, type(exc).__name__
+        )
+        return ()
+
+
 def recognise(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
     """Lines in reading order, or None when recognition did not finish within timeout_s.
 
@@ -122,7 +137,10 @@ def recognise(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
     worked through a queue of requests, and other projects report first-request stalls with
     this API on macOS 27 (sw33tLie/macshot#439). What macOS does there is not established;
     30 fresh processes measured after the queue cleared each answered in under 0.5 s.
+    Tesseract starts for each page and takes the same deadline.
     """
+    if sys.platform == "linux":
+        return _tesseract(raster, timeout_s)
     outcome: list[tuple[OcrLine, ...] | BaseException] = []
     finished = threading.Event()
 
@@ -158,6 +176,8 @@ def start_warm_up() -> None:
     A worker that runs out of time exits, and with it a recognition still loading; a later
     read would start over. A detached process recognises the sample line once and exits.
     """
+    if sys.platform != "darwin":
+        return  # Tesseract loads in well under a second.
     marker = paths().home / "run" / "ocr-warm-up"
     try:
         private_directory(marker.parent)

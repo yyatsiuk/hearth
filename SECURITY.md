@@ -19,9 +19,13 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   `127.0.0.1` and refuses every request without a random 256-bit token. The token is in
   `run\hearthd.endpoint`, readable by your account, administrators and the system, and
   changes at each start. A web page or another account can reach the port but gets HTTP 401.
+- **Chrome's sandbox.** hearth always starts Chrome with its sandbox. On Linux, where a system
+  can refuse it, the read fails with `browser_sandbox`; only `browser.sandbox = false` in your own
+  configuration turns it off, and `hearth doctor` then warns. hearth's Chrome window on Linux is
+  on a private Xvfb display that needs a random key from an owner-only folder.
 - **Local TCP services.** The egress relay accepts IPv4 connections on an ephemeral
   `127.0.0.1` port and requires generated proxy credentials. The ordinary headless reader
-  and standalone executable launches of the macOS hidden reader use a private DevTools
+  and standalone executable launches of the hidden reader use a private DevTools
   pipe. Hidden macOS app-bundle launches and all recovery launches use an ephemeral loopback
   DevTools port that other local processes can control while Chrome runs. Recovery also opens a temporary IPv4 loopback port
   that answers every connection with HTTP 404. Loopback is shared by local users.

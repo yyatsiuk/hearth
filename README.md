@@ -9,7 +9,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a>
   <img alt="Python 3.12 and 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB">
-  <img alt="Platform: macOS and Windows 11" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%2011-555555">
+  <img alt="Platform: macOS, Linux and Windows 11" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%2011-555555">
   <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-yellow">
 </p>
@@ -40,7 +40,7 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 - 🤝 **One server for every agent.** All your agents share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
 - 📄 **The page itself, not a summary.** hearth returns the source: headings, tables, code and exact quotes. Built-in tools can give less: Claude Code's WebFetch, for example, hands the model a smaller model's answer about the first 100,000 characters of a page ([docs](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior)).
 - 🌐 **Pages that need a browser.** Pages built by JavaScript are read in Chrome.
-- 📚 **Files, not only web pages.** PDFs (scans by OCR on macOS), Word, PowerPoint, Excel and CSV, arXiv papers with math, and the captions of long videos.
+- 📚 **Files, not only web pages.** PDFs (scans by OCR on macOS and Linux), Word, PowerPoint, Excel and CSV, arXiv papers with math, and the captions of long videos.
 - 🔎 **Long pages in full.** Read on with an offset, or pass a `query` and get only the passages, rows or fields that match.
 - 🆕 **What changed since your model was trained.** Release notes of any PyPI, npm or GitHub project since a date.
 - 🔓 **Pages behind a check, with you.** When a site shows a check a person can pass, hearth opens it in Chrome and notifies you. Once you pass it, later reads of that site work.
@@ -79,7 +79,7 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 
 ## Quick start
 
-On a Mac you need Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Docker with Compose is optional and runs local web search. **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead; support there is new.
+On a Mac you need Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Docker with Compose is optional and runs local web search. **On Linux**, first install the programs in [hearth on Linux](docs/LINUX.md#install). **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead. Support for both is new.
 
 ```bash
 uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
@@ -101,7 +101,7 @@ If your shell can't find `hearth`, run `uv tool update-shell` and open a new ter
 
 Open a new agent session and ask it to read a page with hearth.
 
-[Install, update and uninstall](docs/USAGE.md#install-and-update) · [Windows](docs/WINDOWS.md) · [Linux](docs/USAGE.md#linux-setup) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Install, update and uninstall](docs/USAGE.md#install-and-update) · [Linux](docs/LINUX.md) · [Windows](docs/WINDOWS.md) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 ## Tools
 

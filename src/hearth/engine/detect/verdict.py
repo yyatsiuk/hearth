@@ -757,9 +757,25 @@ def browser_missing_step(platform: str) -> str:
             "command shown by hearth doctor, then retry the read."
         )
     return (
-        "Install Playwright Chromium with the command shown by hearth doctor, or set "
-        "browser.chrome_app to an installed Chrome in Hearth config.toml, then retry the read."
+        "Install Google Chrome, or the chromium package of your distribution (not Ubuntu's, "
+        "which is a snap), or set browser.chrome_app to one that is installed elsewhere, then "
+        "retry the read."
     )
+
+
+def _chromium_missing_step(platform: str) -> str:
+    if platform == "linux":
+        return browser_missing_step(platform)
+    return "Install Playwright Chromium with the command shown by hearth doctor."
+
+
+def driver_failed_step(platform: str) -> str:
+    if platform == "linux":
+        return (
+            "Install the libatomic library (Debian and Ubuntu: sudo apt install libatomic1; "
+            "Fedora: sudo dnf install libatomic), then retry the read."
+        )
+    return "Run hearth doctor. If its Chrome line fails too, install hearth again."
 
 
 # A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
@@ -768,7 +784,13 @@ REFUSAL_STEPS = {
     "browser_closed": "Retry the page in a new read.",
     "browser_missing": browser_missing_step(sys.platform),
     "browser_config": "Set browser.chrome_app to an installed Chrome in Hearth config.toml.",
-    "chromium_missing": "Install Playwright Chromium with the command shown by hearth doctor.",
+    "chromium_missing": _chromium_missing_step(sys.platform),
+    "browser_sandbox": (
+        "Chrome shields the computer from web pages with a sandbox, and this system refused it. "
+        "On Ubuntu, install Google Chrome: the system allows it there. As root or in a container, "
+        "follow https://github.com/yyatsiuk/hearth/blob/main/docs/LINUX.md#containers-and-root."
+    ),
+    "browser_driver": driver_failed_step(sys.platform),
     "script_error": (
         "A script failed while hearth was reading the page. Open it in your browser "
         "or use another source."

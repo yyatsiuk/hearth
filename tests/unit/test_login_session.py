@@ -140,7 +140,7 @@ def test_processes_are_found_when_pgrep_cannot_list_them(
         pattern = f"--home {re.escape(str(home))}$"
         names = {processes.plain_name(python_executable())}  # Windows reads only these programs
         assert [p.pid for p in processes.matching(pattern, names)] == [child.pid]
-        if sys.platform != "win32":  # without pgrep, Windows always reads the list itself
+        if sys.platform == "darwin":  # the other systems always read the list themselves
             assert processes._pgrep(pattern) is None
     finally:
         child.kill()

@@ -38,7 +38,8 @@ async def test_rendered_pages(fixture_server: str, path: str, needle: str, tmp_p
     assert needle in result.document.markdown
     assert result.snapshot is not None
     assert result.snapshot.root.rect is not None
-    assert result.snapshot.viewport[0] == result.snapshot.root.rect.width
+    # In a window on Linux a scrollbar takes 15 of the points.
+    assert 0 <= result.snapshot.root.rect.width - result.snapshot.viewport[0] <= 15
     result.snapshot.save(tmp_path / "page.zst")
     assert PageSnapshot.load(tmp_path / "page.zst") == result.snapshot
     if path == "/article":

@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import re
-import sys
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -89,7 +88,8 @@ class _OwnedLaunch(ChromeManager):
         if conceal_automation:
             args.remove("--enable-automation")
             args.append("--disable-blink-features=AutomationControlled")
-        if sys.platform == "darwin" and app.suffix == ".app" and self.settings.mode != "headless":
+        windowed = await self._has_screen()
+        if windowed and app.suffix == ".app":
             launcher = await asyncio.create_subprocess_exec(
                 "/usr/bin/open", "-g", "-j", "-n", "-a", str(app), "--args", *args
             )
@@ -100,8 +100,9 @@ class _OwnedLaunch(ChromeManager):
             assert executable is not None
             proc = await asyncio.create_subprocess_exec(
                 executable,
-                "--headless",
+                *(self._screen_args() or ["--headless"]),
                 *args,
+                env=self._screen_environment(),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,

@@ -42,7 +42,7 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - `scrape`: reads a URL as Markdown. Pages are rendered in the installed Chrome when a plain
   request is not enough. Long pages are paged, and `query`, `section` and `offset` return only
   the passages, table rows or JSON fields you ask for.
-- Readers for PDFs (scanned ones through macOS OCR), Word, PowerPoint and Excel files, arXiv
+- Readers for PDFs (scanned ones through OCR on macOS and Linux), Word, PowerPoint and Excel files, arXiv
   papers with their math, and video captions and metadata.
 - Adapters for the APIs of GitHub, PyPI, npm, Hacker News, Stack Exchange and Hugging Face.
 - `search` and `evidence`: web search through a local SearXNG container, and one call that
@@ -67,6 +67,11 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - `hearth setup`, `hearth doctor`, `hearth reads` and `hearth daemon stop`: install checks and
   agent registration for Claude Code, Codex, Cursor and Claude Desktop, health checks, a
   record of which sites agents read, and daemon control.
+- Linux support: Chrome runs in a window on a private screen that nobody sees (with Xvfb),
+  scanned PDFs are read with Tesseract, and `unlock`, the connected browser and Claude Desktop
+  registration work. hearth uses an installed Google Chrome or Chromium, and says so when the
+  system refuses Chrome its sandbox. It was tested on Ubuntu 22.04, 24.04 and 26.04, Debian 12
+  and 13, Fedora 43 and Arch, not yet on a real desktop ([hearth on Linux](docs/LINUX.md)).
 - Windows 11 support: the reader, the docs library, search through Docker Desktop and agent
   registration. It was tested on Windows Server 2025, not yet on a Windows 11 desktop. `unlock`,
   the connected browser and OCR are not available there ([hearth on Windows](docs/WINDOWS.md)).

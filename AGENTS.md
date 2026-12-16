@@ -42,6 +42,7 @@ Production modules may import their own layer and lower layers.
 | `src/hearth/models.py` | The contracts: `Document`, `ScrapeOptions`, statuses, search and crawl results |
 | `ports.py` | The scrape engine, cache and gate interfaces |
 | `system/` | The differences between macOS, Linux and Windows: file locks, opening and replacing files, folders held open, starting processes and telling whose they are. No other module imports a platform-only library |
+| `system/virtual_display.py`, `system/desktop.py` | On Linux: the private Xvfb screen hearth's Chrome draws on, and the person's own desktop for a window or notification meant for them |
 | `cleanup.py` | Completes asynchronous teardown across caller cancellations |
 | `origin.py` | Connected URL normalization and the exact origins used to authorize browser reads |
 | `registry.py` | Loads the optional offer modules by name and registers their page readers |

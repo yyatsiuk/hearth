@@ -540,9 +540,8 @@ redirected to the stock email-code page. Both CLI and MCP returned the protected
 granted session. The two reads sent zero form submissions or emails. [Stock login form](https://github.com/pennersr/django-allauth/blob/65.22.1/allauth/templates/account/request_login_code.html)
 
 Setup supports macOS and Linux. The integration fixture ran on macOS with Chrome for
-Testing 156. On Debian arm64, the extension loaded in a disposable Chromium profile and
-connected to the daemon. Site grants and signed-in reads were outside the Linux test.
-[Linux measurements](evals/linux-2026-11-20.md)
+Testing 156, and on Ubuntu 24.04 with Google Chrome 158 (2026-12-16): installation, site
+grants, signed-in reads, updates and reconnecting.
 
 ## What the read can do
 

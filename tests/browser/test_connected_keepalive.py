@@ -5,6 +5,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -17,7 +18,7 @@ import pytest
 from tests.browser.test_connected_read import Driver, browser_driver, cli_read
 from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414 - fixture
 from tests.support.connected_update import stage_variant, stop_fixture_daemon
-from tests.support.platform import needs_connected_browser
+from tests.support.platform import need_fixture_chrome, needs_connected_browser
 
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import install as staging
@@ -58,8 +59,7 @@ async def profile(
     count_starts: bool = False,
     any_site: bool = False,
 ) -> AsyncIterator[tuple[Driver, Path]]:
-    if sys.platform != "darwin" or not shutil.which("node"):
-        pytest.skip("Requires macOS Chrome for Testing and Node 22+")
+    need_fixture_chrome()
     with tempfile.TemporaryDirectory(prefix="hck-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         patch.setenv("HEARTH_HOME", str(root / "home"))
@@ -156,6 +156,22 @@ async def test_reconnect_after_daemon_restart_without_launching_a_daemon(
         assert (await cli_read(signed_in_site + "/frames", connected=True)).ok
 
 
+def _reaches(proc: psutil.Process, socket: Path) -> bool:
+    """Whether the process holds a connection to the daemon's socket."""
+    # The kernel reports the bound address even when the launcher used a symlink.
+    if sys.platform != "linux":
+        return any(c.raddr and socket.samefile(str(c.raddr)) for c in proc.net_connections("unix"))
+    # Linux names the daemon's end alone; the other end is known by its number.
+    command = ["ss", "-xpnH", "state", "connected"]
+    listing = subprocess.run(
+        command, capture_output=True, text=True, encoding="utf-8", check=True, timeout=10
+    )
+    rows = [line.split() for line in listing.stdout.splitlines()]
+    sockets = [row[-5:] if row[-1].startswith("users:") else row[-4:] for row in rows]
+    peers = {own[3] for own in sockets if own[0] == str(socket.resolve())}
+    return any(own[1] in peers and f"pid={proc.pid}," in own[-1] for own in sockets)
+
+
 def _native_host(pid: int, socket: Path, *, connected: bool = False) -> psutil.Process | None:
     socket_name = str(socket)
     try:
@@ -166,10 +182,7 @@ def _native_host(pid: int, socket: Path, *, connected: bool = False) -> psutil.P
         if proc.cmdline()[-5:-1] != native:
             return None
         # The startup probe uses the same command line but never connects to the daemon.
-        # The kernel reports the bound address even when the launcher used a symlink.
-        if connected and not any(
-            c.raddr and socket.samefile(str(c.raddr)) for c in proc.net_connections("unix")
-        ):
+        if connected and not _reaches(proc, socket):
             return None
         return proc
     except (psutil.NoSuchProcess, FileNotFoundError):

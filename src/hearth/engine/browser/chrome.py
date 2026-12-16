@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
+from hearth.config import BrowserSettings
+from hearth.system import virtual_display
 from hearth.system.programs import program_folders
 
 log = logging.getLogger(__name__)
@@ -31,6 +33,26 @@ BROWSER_NAMES = frozenset(
 # Where Playwright looks on Windows, in its order, under each of these folders.
 _WINDOWS_CHROME = Path("Google/Chrome/Application/chrome.exe")
 _WINDOWS_EDGE = Path("Microsoft/Edge/Application/msedge.exe")
+# The browser itself in Google's packages, Debian's and Arch's, and Fedora's. The commands in
+# /usr/bin are scripts, and Ubuntu's `chromium-browser` starts a snap, which cannot use a
+# profile in a hidden folder such as ~/.hearth. Ubuntu's AppArmor rules let the first two use
+# Chrome's sandbox and refuse it to a browser in a home folder, Playwright's among them.
+_LINUX_BROWSERS = (
+    Path("/opt/google/chrome/chrome"),
+    Path("/usr/lib/chromium/chromium"),
+    Path("/usr/lib64/chromium-browser/chromium-browser"),
+)
+XVFB_INSTALL = (
+    "sudo apt install xvfb (Fedora: sudo dnf install xorg-x11-server-Xvfb; "
+    "Arch: sudo pacman -S xorg-server-xvfb)"
+)
+
+
+def runs_hidden(settings: BrowserSettings) -> bool:
+    """Whether the reader's Chrome has a window that nobody sees, rather than no window."""
+    if settings.mode == "headless":
+        return False
+    return sys.platform == "darwin" or virtual_display.available()
 
 
 def chrome_executable(path: Path) -> Path | None:
@@ -74,13 +96,20 @@ def _windows_install(environment: Mapping[str, str]) -> Path | None:
 
 
 def _installed(
-    platform: str, home: Path | None, system_app: Path, environment: Mapping[str, str] | None
+    platform: str,
+    home: Path | None,
+    system_app: Path,
+    environment: Mapping[str, str] | None,
+    root: Path,
 ) -> Path | None:
     if platform == "darwin":
         apps = (system_app, (home or Path.home()) / "Applications/Google Chrome.app")
         return next((app for app in apps if chrome_executable(app)), None)
     if platform == "win32":
         return _windows_install(os.environ if environment is None else environment)
+    if platform == "linux":
+        places = (root / browser.relative_to("/") for browser in _LINUX_BROWSERS)
+        return next((place for place in places if chrome_executable(place)), None)
     return None
 
 
@@ -92,10 +121,12 @@ def discover_chrome(
     home: Path | None = None,
     system_app: Path = Path("/Applications/Google Chrome.app"),
     environment: Mapping[str, str] | None = None,
+    root: Path = Path("/"),
 ) -> Path | None:
     """Return an app on macOS, otherwise an executable; an override is authoritative.
 
-    Windows prefers an installed Chrome, then Edge (part of Windows 11), then `bundled`.
+    Windows prefers an installed Chrome, then Edge (part of Windows 11), then `bundled`;
+    Linux an installed Chrome, then the distribution's Chromium, then `bundled`.
     """
     if override is not None:
         override = override.expanduser()
@@ -107,7 +138,7 @@ def discover_chrome(
             if bundle is not None and chrome_executable(bundle) == executable:
                 return bundle
         return override
-    if installed := _installed(platform, home, system_app, environment):
+    if installed := _installed(platform, home, system_app, environment, root):
         return installed
     if bundled is not None and chrome_executable(bundled):
         if platform == "darwin":

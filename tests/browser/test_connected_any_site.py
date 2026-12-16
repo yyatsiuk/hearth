@@ -3,7 +3,6 @@
 import asyncio
 import os
 import shutil
-import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,7 +11,7 @@ import pytest
 from tests.browser.test_connected_read import Handler, browser_driver, cli_read, wait_connected
 from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414
 from tests.support.connected_update import stop_fixture_daemon
-from tests.support.platform import needs_connected_browser
+from tests.support.platform import need_fixture_chrome, needs_connected_browser
 
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import install
@@ -28,8 +27,7 @@ MODE = '[connected_any_site]\nenabled = true\nallow_protected = ["127.0.0.1"]\n'
 
 @pytest.fixture
 def profile(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    if sys.platform != "darwin" or not shutil.which("node"):
-        pytest.skip("Requires macOS Chrome for Testing and Node 22+")
+    need_fixture_chrome()
     with tempfile.TemporaryDirectory(prefix="hcw-", dir=os.environ["TMPDIR"]) as directory:
         root = Path(directory).resolve()
         monkeypatch.setenv("HEARTH_HOME", str(root / "home"))

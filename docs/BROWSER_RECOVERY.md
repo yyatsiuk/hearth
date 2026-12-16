@@ -62,7 +62,7 @@ concurrently. Fresh profiles are removed when the attempt finishes.
 
 ## Local DevTools access
 
-The ordinary headless reader and the macOS hidden reader launched from a standalone
+The ordinary headless reader and the hidden reader launched from a standalone
 executable use an inherited pipe. A macOS app bundle launches via `open -g -j` to keep
 it hidden and avoid taking focus. LaunchServices can forward standard streams, while
 Chrome requires descriptors 3 and 4 for its DevTools pipe. Recovery in either mode

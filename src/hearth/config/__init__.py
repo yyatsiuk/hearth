@@ -69,10 +69,13 @@ class _Section(BaseModel):
 
 
 class BrowserSettings(_Section):
-    # "hidden": real headed Chrome launched in the background (macOS). "headless": for
-    # Linux and CI. "auto" picks hidden on macOS and headless elsewhere.
+    # "auto" and "hidden": a real Chrome window that nobody sees, on macOS and, where Xvfb is
+    # installed, on Linux; headless elsewhere. "headless": no window anywhere.
     mode: Literal["auto", "hidden", "headless"] = "auto"
     chrome_app: Path | None = None
+    # Chrome's own sandbox. Off only where the system refuses it and something else, such as
+    # a container, keeps a hostile page away from the person's files (docs/LINUX.md).
+    sandbox: bool = True
     max_tabs: int = Field(default=8, ge=1, le=16)
     # Seconds an owned Chrome is kept after its last operation; 0 quits it at once. A read
     # that finds Chrome running skips the launch and the teardown (docs/DESIGN.md section 5).

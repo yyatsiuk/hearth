@@ -78,10 +78,30 @@ def browser_target_gone(message: str) -> bool:
 
 
 BROWSER_CLOSED = "The browser tab or its session closed again during the retry."
+SANDBOX_REFUSED = "The system refused Chrome its sandbox"
+DRIVER_FAILED = "Playwright's driver did not start"
 
 
-def network_kind(message: str) -> str:
-    # Browser discovery and headless launch can fail before Chrome makes a request.
+def browser_start_failure(error: Exception) -> str | None:
+    """What kept the browser from starting on this machine, or None for any other failure.
+
+    Playwright reports the first as a closed page, which a retry would be right for, and the
+    second as a bare Exception.
+    """
+    message = str(error)
+    if (
+        "Chromium sandboxing failed" in message  # Playwright's words for "No usable sandbox"
+        or "No usable sandbox" in message
+        or "without --no-sandbox is not supported" in message  # started as root
+    ):
+        return SANDBOX_REFUSED
+    if message == "Connection closed while reading from the driver":
+        return DRIVER_FAILED
+    return None
+
+
+def _start_kind(message: str) -> str | None:
+    """Browser discovery and launch can fail before Chrome makes a request."""
     if message.startswith("Chrome not found;"):
         return "browser_missing"
     if message.startswith("Chrome override ") and message.endswith(
@@ -90,6 +110,12 @@ def network_kind(message: str) -> str:
         return "browser_config"
     if message.startswith("BrowserType.launch: Executable doesn't exist at "):
         return "chromium_missing"
+    return {SANDBOX_REFUSED: "browser_sandbox", DRIVER_FAILED: "browser_driver"}.get(message)
+
+
+def network_kind(message: str) -> str:
+    if kind := _start_kind(message):
+        return kind
     # Playwright prefixes an exception from evaluated JavaScript with the operation.
     if message.startswith("Reader evaluation: ") or re.match(
         r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "

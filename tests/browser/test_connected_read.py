@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import json
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -20,7 +19,7 @@ from mcp.types import CallToolResult
 from tests.support import connected_settle, connected_update
 from tests.support.connected_chrome_observer import ChromeTrace
 from tests.support.connected_trace import TRACE_ENV, record
-from tests.support.platform import needs_connected_browser
+from tests.support.platform import need_fixture_chrome, needs_connected_browser
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config import Settings
@@ -373,8 +372,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
     signed_in_site: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    if sys.platform != "darwin" or not shutil.which("node"):
-        pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
+    need_fixture_chrome()
     with tempfile.TemporaryDirectory(prefix="hcb-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
@@ -710,8 +708,7 @@ async def _failure_paths(driver: Driver, origin: str, tabs: object) -> None:
 async def test_staged_update_and_configured_startup(
     signed_in_site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if sys.platform != "darwin" or not shutil.which("node"):
-        pytest.skip("Requires macOS Chrome for Testing and Node 22+")
+    need_fixture_chrome()
     with tempfile.TemporaryDirectory(prefix="hcu-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
@@ -731,8 +728,7 @@ async def test_staged_update_and_configured_startup(
 async def test_full_restart_replaces_legacy_registration_before_the_first_read(
     signed_in_site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if sys.platform != "darwin" or not shutil.which("node"):
-        pytest.skip("Requires macOS Chrome for Testing and Node 22+")
+    need_fixture_chrome()
     with tempfile.TemporaryDirectory(prefix="hcm-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "home"))

@@ -52,7 +52,7 @@ class BrowserReader:
         attachments: PendingAttachments,
         passes: PassUse,
         *,
-        unlock_available: bool,
+        passes_fit: bool,
         observe_session: Callable[[CDPSession | None, str], PageReadings | None],
         before_snapshot: SnapshotHook,
     ) -> None:
@@ -61,7 +61,7 @@ class BrowserReader:
         self._chrome = chrome
         self._attachments = attachments
         self._passes = passes
-        self._unlock_available = unlock_available
+        self._passes_fit = passes_fit
         self._observe_session = observe_session
         self._before_snapshot = before_snapshot
         self._queue = BrowserQueue()
@@ -138,7 +138,7 @@ class BrowserReader:
         ):
             # A pass was made from this machine's own address in real Chrome; a relayed or
             # headless read can differ. The local pinning relay on a direct route keeps it here.
-            if use_passes and self._unlock_available and not routing_active(self._gate):
+            if use_passes and self._passes_fit and not routing_active(self._gate):
                 used = await self._passes.apply(page.context, url)
             else:
                 used = ()

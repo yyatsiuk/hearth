@@ -72,7 +72,8 @@ value in your shell. `HEARTH_SEARXNG_PORT` is that service's port ([Search](#sea
 
 ```toml
 [browser]
-mode = "auto"                 # auto | hidden | headless (auto: hidden on macOS, else headless)
+mode = "auto"                 # auto | hidden | headless (auto: a window nobody sees on macOS, and on Linux with Xvfb; else headless)
+sandbox = true                # false only in a container that refuses Chrome's sandbox; see LINUX.md
 # chrome_app = "/Applications/Google Chrome.app"  # optional explicit location
 max_tabs = 8                  # 1 to 16
 idle_close_s = 120            # seconds to keep the owned Chrome after the last operation; 0 quits it at once (0 or more)
@@ -297,7 +298,8 @@ lookup and retry for a request that sent a token. A nonempty `token_env` in the 
 precedence. Run `hearth doctor` to see the source the daemon uses or recheck a failed
 lookup after correcting it. The credential check makes no GitHub request.
 
-Chrome is found in `/Applications` or `~/Applications` on macOS. For another location set
+Chrome is found in `/Applications` or `~/Applications` on macOS. On Linux hearth uses Google
+Chrome, else the Chromium that the distribution packages. For another location set
 `[browser] chrome_app` to an absolute `.app` or executable path. An invalid explicit path
 fails instead of silently selecting another browser.
 

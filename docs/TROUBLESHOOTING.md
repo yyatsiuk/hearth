@@ -10,7 +10,8 @@ search engine; `hearth doctor --quick` skips the live search queries.
   run `hearth setup`.
 - **Chrome is somewhere else.** hearth looks in `/Applications` and `~/Applications`. Set
   `[browser] chrome_app` in `~/.hearth/config.toml` to the absolute path of the `.app` or the
-  executable. On Windows it looks for Chrome and then Edge in their usual folders.
+  executable. On Linux it looks for Google Chrome and then the distribution's Chromium, and on
+  Windows for Chrome and then Edge, in their usual folders.
 - **Docker is missing or stopped.** Open Docker Desktop, wait for it to start, then run
   `hearth setup` again. On Linux, start Docker Engine with Compose. The reader works without
   Docker; for search without local Docker, point hearth at a SearXNG server you already run.
@@ -46,9 +47,9 @@ search engine; `hearth doctor --quick` skips the live search queries.
   [Copies of blocked and gone pages](CONFIGURATION.md#copies-of-blocked-and-gone-pages)
 - **A Reddit page is `blocked`.** Reddit refuses anonymous clients; add your own app
   credentials under `[adapters.reddit]`. [Settings](CONFIGURATION.md#settings)
-- **A scanned PDF says text recognition "did not finish before the time limit".** hearth
-  reads scanned pages with macOS text recognition, which normally takes well under a second
-  a page. On macOS 27 the first recognition of a process can stall while the system prepares
+- **A scanned PDF says text recognition "did not finish before the time limit".** On
+  macOS hearth reads scanned pages with the system's text recognition, which normally takes
+  well under a second a page. On macOS 27 the first recognition of a process can stall while the system prepares
   its model: half a minute in our measurements, and once for much longer while many
   processes were asking at the same time. Other projects report the same on macOS 27
   ([sw33tLie/macshot#439](https://github.com/sw33tLie/macshot/issues/439)). After a
@@ -73,17 +74,7 @@ search engine; `hearth doctor --quick` skips the live search queries.
 - **Logs.** `hearth daemon logs --lines 50`, or the files in `~/.hearth/logs/`.
   [Daemon and logs](CONFIGURATION.md#daemon-and-logs)
 
-## Linux
+## Linux and Windows
 
-macOS is the supported platform. On Debian, the reader installs and runs with headless
-Chromium; hidden-window Chrome, scanned-PDF OCR and the `hearth unlock` window need macOS.
-Windows has [its own page](WINDOWS.md).
-
-- **Chromium is missing or fails to start on minimal Debian.** Install `procps` and
-  `libatomic1`, then run
-  `"$(uv tool dir)/hearth-reader/bin/python" -m playwright install --with-deps chromium` as the
-  user that runs hearth. Installing system packages needs administrator access.
-  [Linux setup](USAGE.md#linux-setup)
-- **`No usable sandbox` in a container.** Chromium needs a working sandbox: run as a
-  non-root user with enough shared memory and Playwright's published seccomp profile.
-  [Linux setup](USAGE.md#linux-setup)
+Each has its own page: [hearth on Linux](LINUX.md#troubleshooting) and
+[hearth on Windows](WINDOWS.md#troubleshooting).

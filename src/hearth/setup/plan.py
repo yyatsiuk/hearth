@@ -192,9 +192,7 @@ def run_setup(
         _offer(emit, dry_run=dry_run)
         return 0
     if sys.platform not in {"darwin", "linux", "win32"}:
-        raise ValueError(
-            "Run hearth on macOS or Windows, or try the experimental Linux installation."
-        )
+        raise ValueError("Run hearth on macOS, Linux or Windows.")
     doctor = "hearth doctor --quick" if quick else "hearth doctor"
     if dry_run:
         _preview(emit, doctor, no_search=no_search)

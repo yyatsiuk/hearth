@@ -18,6 +18,7 @@ from hearth.engine.pdf.source import sample_raster
 from hearth.output.render import render_document
 from hearth.system.spawn import python_executable
 from tests.support.pdf_builder import PdfBuilder
+from tests.support.platform import SLOW_MACHINE
 from tests.support.scanned_pdf import scanned
 
 needs_ocr = pytest.mark.skipif(
@@ -160,6 +161,7 @@ def test_ocr_note_names_the_pages_and_the_risk() -> None:
 def test_warm_up_starts_one_process_at_a_time(monkeypatch) -> None:
     started: list[list[str]] = []
     monkeypatch.setattr(pdf_ocr.subprocess, "Popen", lambda command, **_: started.append(command))
+    monkeypatch.setattr(pdf_ocr.sys, "platform", "darwin")
     pdf_ocr.start_warm_up()
     pdf_ocr.start_warm_up()
     assert started == [[python_executable(), "-P", "-m", "hearth.engine.pdf.ocr", "300"]]
@@ -220,8 +222,14 @@ def test_stamped_scan_is_read_by_ocr_not_by_its_stamp() -> None:
 @pytest.mark.usefixtures("ocr_ready")
 def test_two_column_scan_reads_the_left_column_first() -> None:
     pdf = PdfBuilder()
-    left = "The left column opens the opinion\nand runs down the page in\nnarrow lines of type."
-    right = "The right column continues it\nafter the left one ends, as\nany reader would expect."
+    left = (
+        "The left column opens the opinion\nand runs down the page in\nnarrow lines of type. It\n"
+        "holds the facts of the case\nand the history of the appeal\nas the parties gave them."
+    )
+    right = (
+        "The right column continues it\nafter the left one ends, as\nany reader would expect. It\n"
+        "holds the reasons of the court\nand the order that follows\nfrom them in the end."
+    )
     pdf.page().text(56, 80, left, size=10, font="tiro").text(312, 80, right, size=10, font="tiro")
     doc = read_pdf(resource(scanned(pdf.build())))
     assert doc.status == "ok", doc.error
@@ -253,8 +261,9 @@ def test_long_scan_stops_at_the_time_limit_with_what_was_read() -> None:
     started = time.monotonic()
     # The worker stops at this budget with the pages it finished. A 5 s budget
     # reads the same partial result more slowly.
-    doc = pdf_module._parse_pdf(raw, budget_s=1.5)
-    assert time.monotonic() - started < 2
+    budget = 1.5 * SLOW_MACHINE
+    doc = pdf_module._parse_pdf(raw, budget_s=budget)
+    assert time.monotonic() - started < budget + 0.5 * SLOW_MACHINE
     assert doc.status == "ok", doc.error
     assert {"pdf_ocr", "pdf_partial", "pdf_time_limit"} <= set(doc.diagnostics.warnings)
     assert 1 <= int(doc.meta["pdf_last_page"]) < 40
@@ -263,7 +272,8 @@ def test_long_scan_stops_at_the_time_limit_with_what_was_read() -> None:
 
 @needs_ocr
 def test_ocr_description_names_the_engine() -> None:
-    assert pdf_ocr.describe().startswith("Apple Vision (PyObjC ")
+    engine = "Apple Vision (PyObjC " if sys.platform == "darwin" else "Tesseract "
+    assert pdf_ocr.describe().startswith(engine)
 
 
 def test_explicit_pdf_deadline_supersedes_the_default_worker_budget(monkeypatch) -> None:

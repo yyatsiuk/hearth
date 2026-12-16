@@ -47,16 +47,16 @@ def test_headless_uses_installed_playwright_binary(tmp_path: Path) -> None:
     executable = tmp_path / "chrome"
     executable.write_text("fixture", encoding="utf-8")
     executable.chmod(0o755)
-    assert discover_chrome(None, executable, platform="linux") == executable
+    assert discover_chrome(None, executable, platform="linux", root=tmp_path) == executable
     executable.unlink()
-    assert discover_chrome(None, executable, platform="linux") is None
+    assert discover_chrome(None, executable, platform="linux", root=tmp_path) is None
 
 
 @pytest.mark.parametrize(
     ("message", "kind", "remedy"),
     [
         (
-            "Chrome not found; install Google Chrome or Playwright Chromium",
+            "Chrome not found; hearth needs it to read this page",
             "browser_missing",
             "Install",
         ),
@@ -68,7 +68,7 @@ def test_headless_uses_installed_playwright_binary(tmp_path: Path) -> None:
         (
             "BrowserType.launch: Executable doesn't exist at /fixture",
             "chromium_missing",
-            "Playwright Chromium",
+            "Install",
         ),
         ("Connection closed", "network", "Check the URL"),
     ],
@@ -132,26 +132,12 @@ async def test_headless_doctor_checks_actual_launch_when_full_chromium_is_absent
             return None
 
     monkeypatch.setattr(async_api, "async_playwright", PlaywrightContext)
-    check = await doctor._chrome_check(Settings(browser=BrowserSettings(mode="headless")))
+    settings = Settings(browser=BrowserSettings(mode="headless"))
+    monkeypatch.setattr(doctor.sys, "platform", "darwin")
+    check = await doctor._chrome_check(settings)
     assert check.passed
     chromium.launch.assert_awaited_once()
     browser.close.assert_awaited_once()
-
-
-async def test_linux_driver_missing_shared_library_gives_install_remedy(monkeypatch) -> None:
-    class BrokenDriver:
-        async def __aenter__(self):
-            raise Exception("Connection closed while reading from the driver")
-
-        async def __aexit__(self, *_args):
-            pass
-
-    settings = Settings()  # read the way this system reads files
-    monkeypatch.setattr(doctor.sys, "platform", "linux")
-    monkeypatch.setattr(async_api, "async_playwright", BrokenDriver)
-    check = await doctor._chrome_check(settings)
-    assert not check.passed
-    assert "libatomic1" in check.detail and "install --with-deps chromium" in check.detail
 
 
 def _install(folder: Path, *parts: str) -> Path:
@@ -222,4 +208,4 @@ def test_missing_browser_advice_is_true_for_the_system(platform: str) -> None:
     advice = browser_missing_step(platform)
     assert ("/Applications" in advice) == (platform == "darwin")
     assert ("Edge" in advice) == (platform == "win32")
-    assert ("browser.chrome_app" in advice) == (platform == "linux")
+    assert ("distribution" in advice) == (platform == "linux")

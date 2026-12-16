@@ -19,10 +19,12 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from hearth.config import Settings, paths
+from hearth.engine.browser.chrome import XVFB_INSTALL, runs_hidden
 from hearth.engine.browser.passes import Pass, PassStore, site_cookies, site_of
 from hearth.models import Document
 from hearth.output.render import render_header
 from hearth.ports import Gatekeeper
+from hearth.system import desktop
 from hearth.system.files import open_nofollow
 from hearth.system.locks import try_lock
 
@@ -58,10 +60,12 @@ class UnlockDeps:
 
 def display_problem(settings: Settings) -> str | None:
     """Why a window cannot be shown here, or None."""
-    if sys.platform != "darwin":
-        return "hearth unlock needs macOS: it opens hearth's Chrome in a window on this screen."
+    if sys.platform == "win32":
+        return "hearth unlock needs macOS or Linux: on Windows hearth reads in headless Chrome."
     if settings.browser.mode == "headless":
         return "hearth unlock needs browser.mode hidden or auto; headless Chrome cannot use a pass."
+    if sys.platform == "linux":
+        return _linux_display_problem(settings)
     try:
         session = subprocess.run(
             ["/bin/launchctl", "managername"],
@@ -76,6 +80,17 @@ def display_problem(settings: Settings) -> str | None:
     # "Aqua" is a logged-in desktop session; SSH and background sessions have no screen.
     if session != "Aqua":
         return "No display: hearth unlock needs the Mac's logged-in desktop, not an SSH session."
+    return None
+
+
+def _linux_display_problem(settings: Settings) -> str | None:
+    if not runs_hidden(settings.browser):
+        return (
+            "hearth unlock needs Xvfb, which gives hearth's own Chrome a window: headless Chrome "
+            f"cannot use a pass. Run {XVFB_INSTALL}, then hearth daemon stop."
+        )
+    if not desktop.present():
+        return "No display: hearth unlock needs your logged-in desktop, and none was found here."
     return None
 
 

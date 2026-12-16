@@ -10,8 +10,6 @@ connected profile.
 import asyncio
 import contextlib
 import os
-import shutil
-import sys
 import tempfile
 import time
 from collections.abc import Iterator
@@ -27,7 +25,7 @@ from tests.browser.test_connected_any_site import profile as profile  # noqa: PL
 from tests.browser.test_connected_any_site import wait_broad
 from tests.browser.test_connected_read import Driver, browser_driver, cli_read, wait_connected
 from tests.support.connected_update import stop_fixture_daemon
-from tests.support.platform import needs_connected_browser
+from tests.support.platform import need_fixture_chrome, needs_connected_browser
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config.daemon_paths import paths
@@ -119,8 +117,7 @@ def requests(path: str) -> list[bool]:
 async def test_visitor_check_is_read_through_the_connected_browser(
     shop: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if sys.platform != "darwin" or not shutil.which("node"):
-        pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
+    need_fixture_chrome()
     with tempfile.TemporaryDirectory(prefix="hcc-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
@@ -166,8 +163,7 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
     shop: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Any-site mode is the consent: no origin list, no grant, no path rule, one read."""
-    if sys.platform != "darwin" or not shutil.which("node"):
-        pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
+    need_fixture_chrome()
     with tempfile.TemporaryDirectory(prefix="hcc-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))

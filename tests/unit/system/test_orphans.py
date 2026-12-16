@@ -2,7 +2,9 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -11,7 +13,7 @@ from hearth.system import orphans
 from hearth.system.orphans import spawn_orphan
 from hearth.system.processes import is_mine, is_running, orphaned
 
-pytestmark = pytest.mark.slow
+slow = pytest.mark.slow
 
 
 def _until(condition, seconds: float = 10) -> bool:
@@ -27,6 +29,7 @@ def _place(directory: Path, log: Path) -> dict[str, Any]:
     return {"cwd": directory, "env": dict(os.environ), "log": log}
 
 
+@slow
 def test_the_process_is_below_no_one_and_writes_to_its_log(tmp_path: Path) -> None:
     log = tmp_path / "log with a space.txt"
     script = "import sys, time; print(sys.argv[1:], flush=True); time.sleep(60)"
@@ -62,6 +65,7 @@ def test_a_process_that_ends_while_it_is_asked_has_ended(monkeypatch: pytest.Mon
     assert started.poll() == 1
 
 
+@slow
 def test_an_immediate_exit_is_reported(tmp_path: Path) -> None:
     log = tmp_path / "log"
     started = spawn_orphan(
@@ -75,6 +79,7 @@ def test_an_immediate_exit_is_reported(tmp_path: Path) -> None:
     assert "broken" in log.read_text(encoding="utf-8")
 
 
+@slow
 def test_a_command_that_cannot_start_raises(tmp_path: Path) -> None:
     with pytest.raises(OSError, match="background process"):
         spawn_orphan(
@@ -82,9 +87,24 @@ def test_a_command_that_cannot_start_raises(tmp_path: Path) -> None:
         )
 
 
+@slow
 def test_a_start_that_takes_too_long_is_an_os_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(orphans, "_HELPER_S", 0.001)
     with pytest.raises(OSError, match="background process"):
         spawn_orphan([sys.executable], cwd=tmp_path, env=dict(os.environ), log=tmp_path / "log")
+
+
+@pytest.mark.parametrize(
+    ("parent", "expected"), [("init", True), ("systemd", True), ("python3", False)]
+)
+def test_a_desktop_session_adopts_what_lost_its_parent(
+    parent: str, expected: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On a Linux desktop it is the person's own systemd, not process 1, that does.
+    monkeypatch.setattr(sys, "platform", "linux")
+    number = 1 if parent == "init" else 2042
+    process = Mock(ppid=lambda: number)
+    monkeypatch.setattr(psutil, "Process", lambda _pid: SimpleNamespace(name=lambda: parent))
+    assert orphaned(process) is expected

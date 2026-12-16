@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
@@ -37,6 +36,7 @@ from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.archive.reader import CopyReader
 from hearth.engine.browser.attachments import PendingAttachments
+from hearth.engine.browser.chrome import runs_hidden
 from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import HOME_PASSES, PassStore
@@ -80,6 +80,7 @@ from hearth.request_context import (
     original_redirect,
 )
 from hearth.shopping import mark_remote_shopping
+from hearth.system import desktop
 from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
@@ -128,11 +129,12 @@ class Engine:
         self.settings = settings or Settings()
         # Cookies a person's passed check left behind (`hearth unlock`); None disables them.
         self.passes = PassUse(passes)
-        # Unlock opens real Chrome on macOS; a pass from it does not fit a headless reader.
+        # A pass from the person's Chrome window does not fit a headless reader.
+        passes_fit = (
+            runs_hidden(self.settings.browser) if unlock_available is None else unlock_available
+        )
         self.unlock_available = (
-            sys.platform == "darwin" and self.settings.browser.mode != "headless"
-            if unlock_available is None
-            else unlock_available
+            passes_fit and desktop.present() if unlock_available is None else unlock_available
         )
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
         self._owns_cache = cache is None
@@ -166,7 +168,7 @@ class Engine:
             self.browser,
             self._attachments,
             self.passes,
-            unlock_available=self.unlock_available,
+            passes_fit=passes_fit,
             observe_session=observe_session,
             before_snapshot=before_snapshot,
         )

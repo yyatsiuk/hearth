@@ -4,6 +4,8 @@ A test that cannot run on Windows says why through one of these, so a skip is ne
 silent hole. A Windows form of the same behaviour is tested separately where it exists.
 """
 
+import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -17,6 +19,7 @@ __all__ = [
     "WINDOWS",
     "fcntl",
     "hidden_window",
+    "need_fixture_chrome",
     "needs_connected_browser",
     "needs_fcntl",
     "needs_symlinks",
@@ -78,3 +81,11 @@ needs_connected_browser = pytest.mark.skipif(
     WINDOWS,
     reason="The connected browser (reads through your own Chrome) is not offered on Windows",
 )
+
+
+def need_fixture_chrome() -> None:
+    """Skip unless this machine can run the Chrome that stands in for the person's own."""
+    if WINDOWS or not shutil.which("node"):
+        pytest.skip("Requires Chrome for Testing on macOS or Linux, and Node 22+")
+    if sys.platform == "linux" and not os.environ.get("DISPLAY"):
+        pytest.skip("Requires a desktop or xvfb-run")
