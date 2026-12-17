@@ -84,10 +84,12 @@ def test_short_blocks_single_notes_code_and_peer_list_items_do_not_collapse() ->
         <main>
           <h1>Guide</h1>
           <section class="a">
+            <h2>Small</h2>
             <div><p>Note</p><p>Keep dry.</p><p>Store cool.</p></div>
             <div><p>This single paragraph warning is repeated verbatim in two places.</p></div>
           </section>
           <section class="b">
+            <h2>Large</h2>
             <div><p>Note</p><p>Keep dry.</p><p>Store cool.</p></div>
             <div><p>This single paragraph warning is repeated verbatim in two places.</p></div>
           </section>

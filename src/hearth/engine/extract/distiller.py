@@ -40,6 +40,7 @@ from hearth.engine.extract.main_table import table_landmark
 from hearth.engine.extract.markdown_headings import clean_block_controls, document_page
 from hearth.engine.extract.odometer import reel_value
 from hearth.engine.extract.page_chrome import prune_page_chrome
+from hearth.engine.extract.page_controls import prune_page_controls
 from hearth.engine.extract.place.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.extract.place.schedule_rows import weekday_rows
 from hearth.engine.extract.product.grids import product_identity, reorder_and_cap_product_grids
@@ -47,6 +48,7 @@ from hearth.engine.extract.product.options import explicit_option_group, with_op
 from hearth.engine.extract.product.price import without_duplicate_prices
 from hearth.engine.extract.product.sections import prune_empty_product_sections
 from hearth.engine.extract.product.summaries import place_product_summaries
+from hearth.engine.extract.repeated_blocks import drop_repeated_blocks
 from hearth.engine.extract.result_cards import (
     CARD_LIST,
     bind_result_cards,
@@ -678,6 +680,17 @@ def _links(root: Node, base: str) -> tuple[str, ...]:
     return tuple(result)
 
 
+def _normalized(selected: Node, mode: Mode, *, product: bool) -> tuple[Node, int]:
+    selected = normalize_code_blocks(selected)
+    removed = 0
+    if mode == "main":
+        selected, removed = prune_page_controls(selected)
+        # After code is recognised, so a repeated line of code is never taken for a copy.
+        selected, copies = drop_repeated_blocks(selected)
+        removed += copies
+    return normalize_key_value_rows(selected, product=product and mode == "main"), removed
+
+
 def distill(
     snapshot: PageSnapshot,
     mode: Mode = "main",
@@ -750,8 +763,8 @@ def distill(
         warnings += (notice,)
     if include_selections:
         selected = with_selected_state(snapshot, selected)
-    selected = normalize_code_blocks(selected)
-    selected = normalize_key_value_rows(selected, product=bool(product) and mode == "main")
+    selected, count = _normalized(selected, mode, product=bool(product))
+    removed += count
     page = document_page(snapshot.final_url)
     return DistillResult(
         ContentTree(

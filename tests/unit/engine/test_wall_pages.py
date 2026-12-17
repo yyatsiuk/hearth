@@ -73,6 +73,14 @@ METER = '<meta property="article:content_tier" content="metered">'
 OPEN = "<p>The committee voted to reopen the bridge after reviewing the inspection.</p>"
 
 
+def paragraphs(count: int) -> str:
+    """Distinct paragraphs: the same one repeated is read once."""
+    return "".join(
+        f"<p>The committee voted to reopen the bridge after reviewing inspection {i}.</p>"
+        for i in range(count)
+    )
+
+
 @pytest.mark.parametrize("declaration", [schema(), METER])
 def test_publisher_marks_the_excerpt_as_blurred(declaration: str) -> None:
     doc = read(declaration, f'<article><div class="articleBlur">{OPEN}</div></article>')
@@ -110,11 +118,11 @@ def test_the_publishers_own_preview_notice_can_precede_or_follow_the_text(
 
 def test_paid_article_with_far_less_text_than_the_published_count() -> None:
     count = '<meta property="article:word_count" content="726">'
-    body = f"<article>{OPEN * 3}<p>Copyright 2026. All rights reserved.</p></article>"
+    body = f"<article>{paragraphs(3)}<p>Copyright 2026. All rights reserved.</p></article>"
     assert "possible_paywall" in read(schema() + count, body).diagnostics.warnings
     for head in ("", count, schema(), schema("https://example.com/other") + count):
         assert "possible_paywall" not in read(head, body).diagnostics.warnings
-    complete = read(schema() + count, f"<article>{OPEN * 60}</article>")
+    complete = read(schema() + count, f"<article>{paragraphs(60)}</article>")
     assert "possible_paywall" not in complete.diagnostics.warnings
 
 

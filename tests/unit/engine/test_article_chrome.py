@@ -42,8 +42,10 @@ def test_discussion_and_references_in_page_furniture_survive() -> None:
 
 
 def test_ambiguous_headline_or_unrelated_page_title_keeps_broader_read() -> None:
-    assert "Customer service" in read(BODY, n("h2", TITLE), FOOTER)
-    assert "Customer service" in read(BODY, FOOTER, title="City news directory")
+    # A box named "footer" goes whatever the story is (page_controls.py), so this one is not.
+    credits = n("div", "© Our newspaper. Customer service is available weekdays.")
+    assert "Customer service" in read(BODY, n("h2", TITLE), credits)
+    assert "Customer service" in read(BODY, credits, title="City news directory")
 
 
 @pytest.mark.parametrize("heading", ["h1", "p"])

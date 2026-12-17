@@ -20,7 +20,7 @@ URL = "https://blog.example/posts/ledger-retries"
 SENTENCE = "Every retry of a payment carries the key of its first attempt, so it is applied once."
 ARTICLE = (
     "<html><head><title>Ledger retries</title></head><body><main><h1>Ledger retries</h1>"
-    + f"<p>{SENTENCE}</p>" * 6
+    + "".join(f"<p>{SENTENCE} (attempt {i})</p>" for i in range(6))
     + "</main></body></html>"
 )
 SCREEN = (

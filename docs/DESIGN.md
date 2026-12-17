@@ -558,8 +558,8 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
    side lists of same-site titles (`engine/extract/side_lists.py`).
 5. Remove appended pages (`engine/extract/appended_pages.py`); choose a main container only if it
    holds 55% of the text. Recall over precision: losing comments is worse than a stray link.
-6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text.
-7. On an article naming its body, remove what follows it (`engine/extract/article_tail.py`).
+6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text. Inside the main text, drop link lists named as a menu (not one with prices, beside running text, or holding half the page) and small boxes named as a signature, footer or share row (`engine/extract/page_controls.py`).
+7. On an article naming its body, remove what follows it (`engine/extract/article_tail.py`). Drop later exact copies of a block of 8 words or more, keeping code, tables, headings and a line or list under another heading (`engine/extract/repeated_blocks.py`).
 8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 9. A reading of 20 words or fewer that detection passed as `ok` is read again with the page's `<noscript>` text, else with text a script would reveal (opacity 0, `visibility:hidden`, a streamed segment's hidden holder), and kept only if it adds 60 words and five times as many (`engine/extract/hidden_text.py`). Detection runs on the new text as well. The reply says `hidden_text`. `display:none` is never revealed; a page with more visible text keeps hidden text out. A plain HTTP reading of hidden text still goes to the browser, which may show the page itself.
 
