@@ -38,7 +38,8 @@ async def test_map_and_crawl_rebase_after_initial_redirect(tmp_path: Path) -> No
             engine, original, tmp_path, context=CrawlContext(reader=io, roots=(tmp_path,))
         )
         assert result.root == final
-        assert [p.url for p in result.pages] == [original, final + "guide"]
+        assert [p.url for p in result.pages] == [final, final + "guide"]
+        assert [p.requested for p in result.pages] == [original, None]
     finally:
         await io.close()
 

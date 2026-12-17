@@ -219,4 +219,6 @@ async def _walk(
         result, documents, written = await walk_level(
             engine, result, frontier, context, roots, written
         )
+        # Links to a page that was read at another address are not read again.
+        seen.update(page.url for page in result.pages)
     return result.model_copy(update={"queued": 0, "done": True})

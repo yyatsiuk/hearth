@@ -183,6 +183,12 @@ a page already written in the crawl is listed with a warning (`same text as 012-
 written again`) and no file, and its links are not followed. Pages under 50 words are never
 compared.
 
+**One page at two addresses.** The index names the page that was read: a read that ends at
+another address is listed there, with the address the crawl asked for in `requested`
+(`index.json`; the file name comes from the address read). Two addresses that end at one page list
+it once, and a link to an address already read is not read again. A failed read keeps the
+address that was asked for (`crawl/walk.py`).
+
 ### Map and sitemaps
 
 `map` reads the start page's links alongside the site's sitemaps (`crawl/sitemaps.py`) and lists
@@ -544,7 +550,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 ### Distill
 
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
-1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
+1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Keep the visible `<time>` elements of a button, or a button whose whole text is one full date, outside date pickers and calendars (`engine/extract/button_dates.py`): a post's timestamp is often a button. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
    A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar.
@@ -563,6 +569,11 @@ ATX headings, absolute links without tracking parameters (a `scrape` or `batch_s
 gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs and alternative text for images, with distinct hover titles for figures. Spaces go between touching inline items
 (`engine/extract/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
+
+A visible `<time>` whose text shows no year ("Nov 9", "3d", "2 hours ago") is followed by the day its
+`datetime` states, as written and in the page's own zone: `Nov 9 (2026-11-09)`
+(`engine/extract/time_dates.py`). Not added when the text has its year, is a clock or a day number,
+when `datetime` is a duration, a clock or no day, inside code, or a second time for one element.
 
 ### Repository homepages
 

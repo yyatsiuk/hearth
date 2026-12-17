@@ -250,12 +250,13 @@ class CrawlOptions(Frozen):
 
 
 class CrawlPage(Frozen):
-    url: str
+    url: str  # the page that was read: where its redirects ended
     status: Status
     title: str | None = None
     words: int = 0
     file: str | None = None
     warnings: tuple[str, ...] = ()
+    requested: str | None = None  # the address the crawl asked for, when the read ended elsewhere
 
 
 class CrawlResult(Frozen):

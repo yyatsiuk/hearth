@@ -14,6 +14,7 @@ from hearth.output.render import write_index
 from hearth.ports import ScrapeEngine
 from hearth.reading.pages import save_page, scrape_page
 from hearth.text.file_names import fit
+from hearth.text.urls import normalize_url
 
 if TYPE_CHECKING:
     from hearth.crawl.run import CrawlContext
@@ -62,6 +63,20 @@ async def fetch_frontier(
         await asyncio.gather(*pending, return_exceptions=True)
 
 
+def read_address(document: Document, url: str) -> str:
+    """Where a read page came from: the address its redirects ended at, else the one asked for.
+
+    A page that failed keeps the address the crawl asked for; its final address can be a
+    login or error page.
+    """
+    if not document.ok or not document.final_url:
+        return url
+    try:
+        return normalize_url(document.final_url)
+    except ValueError:
+        return url
+
+
 async def store_page(
     document: Document,
     url: str,
@@ -71,15 +86,17 @@ async def store_page(
     *,
     overwrite: bool,
 ) -> CrawlPage:
+    address = read_address(document, url)
     saved = await asyncio.to_thread(
         save_page,
         document,
-        Path(result.out_dir) / page_filename(index, url, Path(result.out_dir)),
+        Path(result.out_dir) / page_filename(index, address, Path(result.out_dir)),
         roots,
         overwrite=overwrite,
     )
     return CrawlPage(
-        url=url,
+        url=address,
+        requested=url if address != url else None,
         title=saved.error or saved.title,
         status=saved.status,
         words=saved.stats.words,
@@ -114,8 +131,10 @@ async def store_unique(
     the new text-to-file map and whether the page repeated one already written."""
     key = text_key(document)
     if key is not None and key in written:
+        address = read_address(document, url)
         page = CrawlPage(
-            url=url,
+            url=address,
+            requested=url if address != url else None,
             status=document.status,
             title=document.title,
             words=document.stats.words,
@@ -153,27 +172,34 @@ async def walk_level(
     documents: dict[int, Document] = {}
     expand: list[Document] = []
     texts = dict(written)
+    listed = frozenset(page.url for page in initial.pages)
+    position = 0  # frontier addresses stored or skipped; the next one waits for its read
     result = initial
     async with aclosing(fetch_frontier(engine, frontier, context.workers)) as completions:
         async for index, document in completions:
             documents[index] = document
-            while len(pages) in documents:
-                current = documents[len(pages)]
+            while position in documents:
+                current, asked = documents[position], frontier[position]
+                position += 1
+                # A second address for a page already listed adds nothing; its links were followed.
+                if current.ok and read_address(current, asked) in listed:
+                    continue
                 page, texts, repeated = await store_unique(
                     current,
-                    frontier[len(pages)],
+                    asked,
                     len(initial.pages) + len(pages) + 1,
                     initial,
                     roots,
                     texts,
                     overwrite=context.overwrite,
                 )
+                listed |= {page.url}
                 pages.append(page)
                 expand.append(_leaf(current) if repeated else current)
             result = initial.model_copy(
                 update={
                     "pages": (*initial.pages, *pages),
-                    "queued": len(frontier) - len(pages),
+                    "queued": len(frontier) - position,
                     "failure": initial.failure
                     or route_failure(tuple(documents[key] for key in sorted(documents))),
                 }

@@ -9,6 +9,7 @@ from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.extract.appended_pages import prune_appended_pages
 from hearth.engine.extract.article_chrome import prune_article_chrome
 from hearth.engine.extract.article_tail import prune_article_tail
+from hearth.engine.extract.button_dates import dated_button, is_picker
 from hearth.engine.extract.code.blocks import normalize_code_blocks
 from hearth.engine.extract.code.fields import (
     is_code_contenteditable,
@@ -56,6 +57,7 @@ from hearth.engine.extract.selection.selected import with_selected_state
 from hearth.engine.extract.side_lists import prune_side_lists
 from hearth.engine.extract.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.extract.story_lists import prune_story_lists
+from hearth.engine.extract.time_dates import with_stated_days
 from hearth.engine.extract.widget_chrome import orphan_control_label
 from hearth.engine.snapshot.collapsed_tables import collapsed_table, opened_table
 from hearth.engine.snapshot.dom import revealable, text_content, with_children
@@ -364,6 +366,7 @@ class _VisibleContext:
     in_link: bool = False
     in_cell: bool = False
     in_code: bool = False
+    in_picker: bool = False
     in_form: bool = False
     in_feedback_form: bool = False
     product: bool = False
@@ -407,6 +410,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     # Data cells can put their value inside a button that also opens a definition.
     if node.tag == "button" and (ctx.in_cell or is_cell(node)):
         node = cell_button(node)
+    node = dated_button(node, blocked=ctx.in_picker or ctx.in_code)
     schedule = schedule_label(node, ctx.in_link)
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}
@@ -460,6 +464,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
             in_link=ctx.in_link or node.tag == "a",
             in_cell=ctx.in_cell or is_cell(node),
             in_code=ctx.in_code or node.tag == "pre" or code_editable or is_editor_ancestor(node),
+            in_picker=ctx.in_picker or is_picker(node),
             in_form=ctx.in_form or is_ordinary_form(node),
             in_feedback_form=feedback_form,
             product=ctx.product,
@@ -749,7 +754,9 @@ def distill(
     selected = normalize_key_value_rows(selected, product=bool(product) and mode == "main")
     page = document_page(snapshot.final_url)
     return DistillResult(
-        ContentTree(_content(spaced(selected), base, page), base, snapshot.diagrams),
+        ContentTree(
+            _content(with_stated_days(spaced(selected)), base, page), base, snapshot.diagrams
+        ),
         confidence,
         removed,
         warnings,

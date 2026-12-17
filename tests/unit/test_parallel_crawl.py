@@ -150,6 +150,6 @@ async def test_crawl_scope_and_robots_delay_cover_redirect_discovery(
         assert scopes and all(scope == "crawl" for scope in scopes)
         assert current_job.get() == "scrape"
         assert delays == [(original, 1), (final, 2)]
-        assert [item.url for item in result.pages] == [original, final + "guide"]
+        assert [item.url for item in result.pages] == [final, final + "guide"]
     finally:
         await io.close()
