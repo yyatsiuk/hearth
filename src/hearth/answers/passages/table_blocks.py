@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 from hearth.answers.passages.blocks import Block, Heading
 from hearth.answers.passages.forms import filing_header, form_headings, is_fee_row, is_pdf_page
+from hearth.answers.passages.label_rows import label_scopes
 from hearth.answers.passages.table_headers import table_caption, table_header_end, uniform_cells
 from hearth.text.markdown_cells import cells
 
@@ -25,6 +26,7 @@ class Row:
     label: str
     lines: tuple[str, ...]
     group: str = ""
+    leads: bool = False  # A label row: the rows whose group is its line are what it labels.
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,11 +45,14 @@ class Table:
     def render(self, rows: Sequence[Row], column: int | None, *, compact: bool = False) -> Block:
         body = []
         group = ""
+        rows = self._with_labelled(rows)
         for row in rows:
             if row.group and row.group != group:
                 body.append(row.group)
                 group = row.group
             body.extend(row.lines)
+            if row.leads:
+                group = row.lines[0]
         lines = (*self.headers, *body)
         if column is not None:
             lines = tuple(
@@ -75,6 +80,14 @@ class Table:
             omitted_records=len(self.rows) - len(rows),
         )
 
+    def _with_labelled(self, rows: Sequence[Row]) -> tuple[Row, ...]:
+        """A label row shown brings every row it labels, in table order."""
+        heads = {row.lines[0] for row in rows if row.leads and row.lines}
+        if not heads:
+            return tuple(rows)
+        chosen = set(rows)
+        return tuple(r for r in self.rows if r in chosen or r.group in heads)
+
 
 def _project(line: str, label: int, column: int) -> str:
     row = cells(line)
@@ -93,7 +106,9 @@ def _data_rows(
     grouped = bool(cells and len(cells[0]) >= 3 and sum(_group_label(c) for c in cells) >= 2)
     group = ""
     after_group = False
-    for line, parts in zip(lines, cells, strict=True):
+    scopes = {} if grouped else label_scopes(cells)
+    scope_of = {j: lines[i] for i, kids in scopes.items() for j in kids}
+    for n, (line, parts) in enumerate(zip(lines, cells, strict=True)):
         heading = SUBHEADING.match(parts[0])
         # A field heading across the table is mirrored in every column or written once.
         once = bool(heading) and len(parts) > 1 and not any(parts[1:])
@@ -117,9 +132,11 @@ def _data_rows(
             continue
         # An index can repeat the name of the requested table. Its cells point
         # elsewhere in the same document and do not contain that table's values.
+        here = scope_of.get(n, group)  # a row under a label row carries that label row's line
         if (
             rows
-            and rows[-1].group == group
+            and rows[-1].group == here
+            and not rows[-1].leads
             and (key == rows[-1].label or not key)
             and any(parts)
             and len(rows[-1].lines) < 4
@@ -129,7 +146,7 @@ def _data_rows(
         elif key and not all(
             not cell or (cell.startswith("[") and "#" in cell.partition("](")[2]) for cell in parts
         ):
-            rows.append(Row(key, (line,), group))
+            rows.append(Row(key, (line,), here, leads=n in scopes))
         elif not rows and not key and any(parts) and len(parts) == 2:
             # A two-column question table can start with its first question as the header
             # row and that answer as a body row with an empty first cell (dir.ca.gov's

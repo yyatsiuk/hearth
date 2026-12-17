@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
+from hearth.answers.passages.label_rows import continues
 from hearth.answers.passages.sentences import prose_parts
 from hearth.answers.passages.table_headers import (
     NUMBERED_CAPTION,
@@ -349,30 +350,24 @@ def table_rows(block: Block) -> Iterator[Block]:
         word_start += words
 
 
-_MAX_RECORD_LINES = 4
-
-
 def _records(lines: Sequence[str]) -> Iterator[list[str]]:
     """A row with an empty first cell continues the labelled row above it.
 
     Listings drawn with spanning cells put a vehicle's name on one row and its values on
     the next rows; alone, a values row reads as another vehicle's (fueleconomy.gov, J4).
+    A label row with empty values keeps the bullet rows under it (answers/passages/label_rows.py).
     """
     record: list[str] = []
+    parsed: list[tuple[str, ...]] = []
     for line in lines:
         parts = cells(line)
-        if (
-            record
-            and len(record) < _MAX_RECORD_LINES
-            and not parts[0]
-            and any(parts)
-            and cells(record[0])[0]
-        ):
+        if record and continues(parsed, parts):
             record.append(line)
+            parsed.append(parts)
             continue
         if record:
             yield record
-        record = [line]
+        record, parsed = [line], [parts]
     if record:
         yield record
 

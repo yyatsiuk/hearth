@@ -6,12 +6,13 @@ from itertools import chain
 
 from hearth.answers.evidence.section import accepted_reply
 from hearth.answers.passages.block_choice import _choose, _topic
-from hearth.answers.passages.blocks import Block, assemble, blocks
+from hearth.answers.passages.blocks import Block, assemble, blocks, prefix
 from hearth.answers.passages.budget import Budget as _Budget
 from hearth.answers.passages.budget import reading_size
 from hearth.answers.passages.definitions import with_terms
 from hearth.answers.passages.entries import option_entries
 from hearth.answers.passages.excerpt import Excerpt, Selection
+from hearth.answers.passages.following import following
 from hearth.answers.passages.headed import headed_sections
 from hearth.answers.passages.history import History, previously_shown
 from hearth.answers.passages.hours import hours_lists
@@ -129,7 +130,10 @@ def _named_selection(
     group = named_section(source.original, query, limit, exact=exact)
     if not group:
         return None
-    chosen = _focused_selection(group, seen, source.total, limit=limit)
+    # A date heading and its caption line ("Weekend Chart") name the chart under them.
+    chosen = _focused_selection(
+        following(source.original, group, limit), seen, source.total, limit=limit
+    )
     if _bare(chosen.excerpt):
         return None
     return other_named_matches(chosen, source.markdown, source.original, query, names, seen)
@@ -332,25 +336,50 @@ def _budget_choice(
     return (visible, omitted, neighbors_seen), pinned, shared_left
 
 
+def _cut_block(block: Block, room: int) -> Block:
+    """The start of a block that is longer than the room, cut at a space when it has one."""
+    text = block.text[: max(1, room)]
+    space = text.rfind(" ")
+    if space > len(text) // 2 and len(block.text) > len(text):
+        text = text[:space]
+    return replace(block, text=text, source=text, words=word_count(text), linked_text="")
+
+
+def _clipped(text: str, shown: int, facts: _RankInputs) -> Excerpt:
+    return Excerpt(
+        text,
+        True,
+        shown,
+        facts.source.total,
+        (),
+        clipped=True,
+        budget_limited=True,
+        note="The matching passage exceeds the budget. Showing its start.",
+    )
+
+
 def _indivisible_selection(
-    facts: _RankInputs, visible: tuple[Block, ...], shared_left: list[int]
+    facts: _RankInputs, visible: tuple[Block, ...], shared_left: list[int], ranked: list[Candidate]
 ) -> Selection | None:
-    if not visible and shared_left:
+    if visible:
+        return None
+    if shared_left:
         # A long run without spaces or a fenced example may be one indivisible block.
         body = assemble((facts.page[shared_left[0]],))[0]
         text, _ = page_start(body, blocks(body, facts.max_chars), facts.max_chars)
-        excerpt = Excerpt(
-            text,
-            True,
-            word_count(text),
-            facts.source.total,
-            (),
-            clipped=True,
-            budget_limited=True,
-            note="The matching passage exceeds the budget. Showing its start.",
-        )
-        return Selection(excerpt, blocks(text, facts.max_chars))
-    return None
+        return Selection(_clipped(text, word_count(text), facts), blocks(text, facts.max_chars))
+    if not ranked:
+        return None
+    # The best match is one line longer than the room (a minified JSON body): show its
+    # start in place, so the reply can say where it goes on.
+    block = facts.page[ranked[0].unit.indices[0]]
+    room = facts.max_chars - len(prefix(None, block))
+    # A code block or table too large for the room is offered as a section to read instead.
+    if block.kind != "prose" or not block.text or room <= 0 or len(block.text) <= room:
+        return None
+    cut = _cut_block(block, room)
+    text, shown = assemble((cut,))
+    return Selection(_clipped(text, shown, facts), (cut,))
 
 
 def _final_excerpt(
@@ -365,6 +394,7 @@ def _final_excerpt(
     visible, omitted, neighbors_seen = chosen
     copies = facts.copies
     markdown, page, names = facts.source.markdown, facts.page, facts.names
+    visible = following(page, visible, facts.max_chars)
     eligible = (
         i
         for c in ranked
@@ -438,6 +468,6 @@ def _ranked(
     if not matched:
         return unmatched(markdown, original, total, max_chars, seen, whole=False)
     chosen, pinned, shared_left = _budget_choice(facts, query, required, ranking, pinned, repeats)
-    if clipped := _indivisible_selection(facts, chosen[0], shared_left):
+    if clipped := _indivisible_selection(facts, chosen[0], shared_left, ranked):
         return clipped
     return _final_excerpt(facts, ranking, chosen, pinned, repeats, shared_left)
