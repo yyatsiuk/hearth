@@ -12,6 +12,10 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A page that is only a proof-of-work check (Anubis, Cerberus) or another holding page is
+  reported as blocked, not as an ordinary read. A proof-of-work check that clears by itself is
+  waited for, as a person's browser would. A page whose only words say it needs JavaScript or a
+  supported browser is an error, and a redirect to a site's region-refusal page is blocked.
 - Date filters keep a page when its publication and revision dates disagree about the window.
 - DuckDuckGo Web receives the language indicated by a query’s letters. An empty general search engine suggests setting `lang` when the query’s letters identify a language.
 - Reads name the other tabs whose content was unavailable and include addresses supplied by

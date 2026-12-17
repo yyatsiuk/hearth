@@ -9,8 +9,11 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
+from hearth.engine.detect.check_page import check_page
 from hearth.engine.detect.constants import TEASER_UNITS
 from hearth.engine.detect.facts import SUBSTANTIAL_UNITS, Facts
+from hearth.engine.detect.region_restricted import region_restriction
+from hearth.engine.detect.script_required import script_required
 from hearth.engine.detect.subscription import subscription_preview
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
@@ -332,6 +335,22 @@ def _not_rendered(text: str, content: str, read: int) -> Verdict | None:
     )
 
 
+def _needs_script(text: str, read: int) -> Verdict | None:
+    """A page whose only words say it needs JavaScript or a supported browser."""
+    notice = script_required(text, read)
+    if notice is None:
+        return None
+    return Verdict(
+        "error",
+        BlockInfo(
+            kind="not_rendered",
+            evidence=f"The page showed only a notice that it needs JavaScript or another "
+            f'browser: "{notice}". Its content was not drawn.',
+            suggestion=_NOT_RENDERED_STEP,
+        ),
+    )
+
+
 # A one-line service bulletin can itself be the answer, even when marked as its H1.
 _STATUS_BULLETIN = re.compile(
     r"(?i)\b(?:operational|degraded|out of service|closed|suspended|cancelled|delayed)"
@@ -434,6 +453,22 @@ def _vendor_challenge(page: Facts) -> Verdict | None:
     return None
 
 
+def _check_product_page(page: Facts) -> Verdict | None:
+    # A page that is only a visitor check, by its product's markers or by its shape
+    # (detect/check_page.py). Served as an ordinary 200 page, it was returned as content.
+    if page.http_status not in {None, 200, 202, 403, 503}:
+        return None
+    evidence = check_page(
+        heading=page.heading,
+        text=page.text,
+        dom=page.dom,
+        content=page.content.lower(),
+        units=page.units,
+        headers=page.headers,
+    )
+    return _blocked("waf_generic", evidence) if evidence else None
+
+
 def _gone(page: Facts) -> Verdict | None:
     if page.http_status in {404, 410}:
         return Verdict(
@@ -514,6 +549,25 @@ def _verification_notice(page: Facts) -> Verdict | None:
             "verification_widget", "The page asks the visitor to complete a verification check."
         )
     return None
+
+
+def _region_restricted(page: Facts) -> Verdict | None:
+    # The site sent the read to its own page for refused regions; read as ok, it looked like
+    # an empty page. Nothing a person's window can pass: the region is the refusal.
+    segment = region_restriction(page.requested_url, page.final_url, page.units)
+    if segment is None:
+        return None
+    return Verdict(
+        "blocked",
+        BlockInfo(
+            kind="region_restricted",
+            evidence=(
+                f'The request was redirected to "{segment}", the site\'s page for regions it '
+                "refuses."
+            ),
+            suggestion="The site refuses this region. Do not retry; use another source.",
+        ),
+    )
 
 
 def _plain_rate_limit(page: Facts) -> Verdict | None:
@@ -665,12 +719,14 @@ _BLOCKING: tuple[Rule, ...] = (
     _rate_limited,
     _cloudflare_challenge,
     _vendor_challenge,
+    _check_product_page,
     _gone,
     _timed_verification,
     _human_verification,
     _verification_notice,
     # A login-looking path does not turn a plain rate limit into a sign-in request.
     _plain_rate_limit,
+    _region_restricted,
     _bare_401,
     _login_wall,
     _consent_wall,
@@ -703,6 +759,7 @@ def _warnings(page: Facts) -> Verdict:
             page.heading, page.text, read, page.http_status, page.content.lower(), page.short
         )
         or _not_rendered(page.visible_text, page.content, read)
+        or _needs_script(page.content or page.visible_text, read)
     ):
         return failure
     if (

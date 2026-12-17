@@ -533,7 +533,7 @@ The daemon does not exit idle while the window is open.
 Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
 three samples within 1% suffice for quiet text, or two around a scroll. A rewriting number keeps the read pending. If the counter remains unresolved, the reader marks it and names it in a warning.
 Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. An interstitial is
-waited for up to 15 s unless it is a certain refusal. Then one scroll pass: at most 12 steps
+waited for up to 15 s unless it is a certain refusal. A proof-of-work check page (Anubis, Cerberus) counts as one: a short page carrying a product's markers (`detect/check_page.py`) with no field, button or canvas to act on clears by itself, and the read waits as a person's browser does. One that asks for a click is not waited for. Then one scroll pass: at most 12 steps
 and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. The reply warns when the last step added readable content, the step or time cap stopped the pass short of a growing page’s end, or a list is still loading. It counts observed items when possible. A glance (deep search, `evidence`)
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
 pages was measured and not built: it lost content.
@@ -617,7 +617,7 @@ jobs than were read says so (`board_list_not_read`).
 
 | Status | Kinds | Told |
 |---|---|---|
-| `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `verification_widget`, `http_401`, `http_403`, `http_429` | Needs a human-operated browser |
+| `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `verification_widget`, `region_restricted`, `http_401`, `http_403`, `http_429` | Needs a human-operated browser (`region_restricted`: the site refuses the region; use another source) |
 | `login_wall` | — | Needs an account |
 | `consent_wall` | — | Needs a consent choice |
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
@@ -625,7 +625,11 @@ jobs than were read says so (`board_list_not_read`).
 | `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
 
-A wall's body is empty. A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
+A wall's body is empty. `waf_generic` also covers a page that is only a visitor check: a short page with
+a product's markers and wording (Anubis, Cerberus), or one with a check sentence as title or heading,
+almost no text and a wait or reload (`detect/check_page.py`). A marker alone never decides, so a site
+that loads a check script and serves its content stays `ok`. A rendered page whose only sentences say it
+needs JavaScript or a supported browser is `error` (`not_rendered`, `detect/script_required.py`). A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
 An error screen drawn by scripts over a 2xx page is answered from the served HTML
 (`engine/direct/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
 names `unlock(url="<url>")` on an MCP connection that lists the tool, and `hearth unlock

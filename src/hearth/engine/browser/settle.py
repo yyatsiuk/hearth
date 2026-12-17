@@ -14,6 +14,7 @@ from hearth.engine.browser.reader_world import ReaderWorld, reader_world
 from hearth.engine.browser.scroll_activity import ScrollActivity
 from hearth.engine.browser.scroll_items import OBSERVE_ITEMS, ScrollGrowth, finish_scroll_count
 from hearth.engine.browser.visibility import RevealTracker
+from hearth.engine.detect.check_page import CHECK_SELECTOR
 from hearth.engine.detect.facts import SECURITY_TITLE
 from hearth.engine.detect.verdict import LOADING_TEXT
 from hearth.engine.extract.page_completeness import EMPTY_RESULT, PENDING_MAIN
@@ -186,6 +187,12 @@ _SAMPLE = """(mode) => {
             || (new RegExp('^(?:' + __SECURITY_TITLE__ + ')$', 'iu')
                 .test(document.title.trim().toLowerCase())
                 && (root === null || readableLength(root, 600) < 600))
+            // A proof-of-work check page by its product's markers (detect/check_page.py): its
+            // script solves the work and loads the page, as a person's browser would wait
+            // for it. One that asks for a click or a field cannot clear by waiting. A short
+            // page only: a real page can keep a leftover script id.
+            || (text.length < 3000 && document.querySelector(__CHECK_SELECTOR__) !== null
+                && document.querySelector('canvas,button,input:not([type="hidden"])') === null)
     };
 }"""
 
@@ -193,6 +200,7 @@ _SAMPLE = (
     _SAMPLE.replace("__WATCH_NUMBERS__", WATCH_NUMBERS)
     .replace("__LOADING__", json.dumps(LOADING_TEXT))
     .replace("__SECURITY_TITLE__", json.dumps(SECURITY_TITLE))
+    .replace("__CHECK_SELECTOR__", json.dumps(CHECK_SELECTOR))
     .replace("__EMPTY_RESULT__", json.dumps(EMPTY_RESULT))
     .replace("__PENDING_MAIN__", PENDING_MAIN)
 )

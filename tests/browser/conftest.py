@@ -81,6 +81,21 @@ setTimeout(() => {{
   {clears}
 }}, 600);</script></body></html>"""
 
+# A proof-of-work check page in the shape of the open-source products (script ids and paths,
+# a title that says it is checking, "Loading..."). Its script clears it after {delay} ms, as the
+# product's does once the work is done; the real product also navigates to the guarded page.
+POW = """<!doctype html><html><head><title>Making sure you're not a bot!</title>
+<script id="anubis_challenge" type="application/json">{{}}</script>{head}</head><body>
+<h1 id="title">Making sure you're not a bot!</h1><p id="status">Loading...</p>
+<details open><summary>Why am I seeing this?</summary><p>The site runs a proof-of-work check
+against automated traffic. Your browser solves a small calculation and is then let in.</p>
+</details>{body}</body></html>"""
+POW_CLEARS = "<script>setTimeout(() => location.replace('/article'), {delay});</script>"
+POW_CIRCLE = (
+    '<h2>Click the Circle</h2><canvas id="click-canvas" width="200" height="200"></canvas>'
+    '<form id="circle-form" action="/pass"><input type="hidden" name="id" value="1"></form>'
+)
+
 PAGES = {
     "/article": ARTICLE,
     "/delayed": """<title>Delayed</title><main><p>Loading</p></main><script>
@@ -129,6 +144,12 @@ while the text above was in the response all along.</p></main>
     # stays, the text says it is verified, and a moment later the page it guards loads.
     "/shield-check": SHIELD.format(clears="setTimeout(() => location.assign('/article'), 700);"),
     "/shield-stuck": SHIELD.format(clears=""),
+    "/pow-check": POW.format(head="", body=POW_CLEARS.format(delay=4500)),
+    "/pow-stuck": POW.format(head="", body=""),
+    "/pow-refresh": POW.format(
+        head='<meta http-equiv="refresh" content="4;url=/article">', body=""
+    ),
+    "/pow-circle": POW.format(head="", body=POW_CIRCLE),
     # Nothing but a script that draws nothing.
     "/blank": "<!doctype html><html><head><title></title></head><body>"
     "<script>window.ready = true;</script></body></html>",
