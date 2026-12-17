@@ -6,7 +6,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import NamedTuple
 
-from hearth.engine.table.bind import Binding, bindings
+from hearth.engine.table.bind import Binding, resolve
+from hearth.engine.table.header import Stacked
 from hearth.engine.table.keyed_rows import parts
 from hearth.text.match_text import compatible
 
@@ -223,6 +224,7 @@ class Columns:
     units: tuple[int, ...] = ()  # shown beside a measure: "t" says the value is in tonnes
     times: tuple[int, ...] = ()  # a period or date key, which dates the value
     bindings: tuple[Binding, ...] = ()  # a column named with a value: RTE 101
+    implied: tuple[str, ...] = ()  # bare numbers before a column, held back: "50 Rank"
     naming: tuple[int, ...] = ()  # a column that names or describes the row
 
     @classmethod
@@ -232,6 +234,8 @@ class Columns:
         first: Sequence[object],
         query: Query,
         dropped: frozenset[str] = frozenset(),
+        *,
+        implicit: bool = False,
     ) -> "Columns":
         names = [" ".join(_words(str(v))) if v is not None else "" for v in header]
         ids = frozenset(i for i, k in enumerate(names) if _KEY.search(k) or k.endswith("year"))
@@ -249,6 +253,13 @@ class Columns:
             i for i, v in enumerate(header) if year_column(v) in query.digits and i not in keys
         ]
         selected += [i for i in periods if i not in selected]
+        # A year the second row of a two-row header labels names its column too ("Estimate 2023").
+        stacked = [
+            i
+            for i, v in enumerate(header)
+            if isinstance(v, Stacked) and v.year in query.digits and i not in keys
+        ]
+        selected += [i for i in stacked if i not in selected]
         if not set(selected) - keys:
             selected += _value_column(names, keys)
         # In an all-text table the first value alone cannot distinguish keys from measures.
@@ -264,6 +275,13 @@ class Columns:
             ()
             if measure_indices.intersection(selected)
             else tuple(measures or [str(v) for v in header if v not in (None, "")])
+        )
+        direct, implied = resolve(
+            [tuple(n.split()) for n in names],
+            query.whole.split(),
+            dropped,
+            query.source,
+            question=query.question,
         )
         return cls(
             len(header),
@@ -281,13 +299,8 @@ class Columns:
                     key=lambda i: (names[i] not in _TIME_NAMES, i),
                 )
             ),
-            bindings(
-                [tuple(n.split()) for n in names],
-                query.whole.split(),
-                dropped,
-                query.source,
-                question=query.question,
-            ),
+            (*direct, *implied) if implicit else direct,
+            tuple(b.label for b in implied),
             tuple(i for i, name in enumerate(names) if _NAMING.search(name))[:1],
         )
 

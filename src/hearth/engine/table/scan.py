@@ -80,6 +80,8 @@ def select(
     encoding: str,
     plan: Scan,
     dropped: frozenset[str] = frozenset(),
+    *,
+    implicit: bool = False,
 ) -> Selection:
     """The file's matching rows, every sheet scanned once."""
     workbook, archive = layout(path)
@@ -92,6 +94,7 @@ def select(
             start=plan.start,
             capacity=plan.capacity,
             dropped=dropped,
+            implicit=implicit,
         )
 
     if not workbook:
@@ -107,22 +110,41 @@ def select(
     return selection
 
 
+def _found(selection: Selection) -> bool:
+    return bool(selection.matches or selection.keys.groups or selection.timed_out)
+
+
+def _unbound(labels: frozenset[str], read: Selection) -> list[str]:
+    """Bindings whose value no row holds even as a loose word: "RTE 999"."""
+    rows = [*read.sample, *(item for group in read.keys.groups.values() for item in group.rows)]
+    held = frozenset().union(*(item.found for item in rows))
+    return sorted(label for label in labels if not set(label.casefold().split()[1:]) & held)
+
+
 def select_bound(path: Path, parsed: Query, limit: int, encoding: str, plan: Scan) -> Selection:
     """Rows with the question's bindings; again without those no row held, if none matched.
 
     "TOT_TRK_AADT QZ" names a numeric column followed by a county: no row's TOT_TRK_AADT
-    is QZ, so the words are read as row values in a second scan.
+    is QZ, so the words are read as row values in a second scan. A bare number before a
+    column name ("50 Rank") binds only in a last scan, when neither reading found a row, so
+    a question that already finds its rows (a year before a measure) keeps its answer.
     """
-    selection = select(path, parsed, limit, encoding, plan)
-    dead = frozenset(selection.seen - selection.held_bindings)
-    if not dead or selection.matches or selection.keys.groups or selection.timed_out:
-        return selection
-    again = select(path, parsed, limit, encoding, plan, dropped=dead)
-    rows = [*again.sample, *(item for group in again.keys.groups.values() for item in group.rows)]
-    held = frozenset().union(*(item.found for item in rows))
-    # Name a binding whose value no row holds even as a loose word: "RTE 999".
-    again.unbound = sorted(label for label in dead if not set(label.casefold().split()[1:]) & held)
-    return again
+    first = select(path, parsed, limit, encoding, plan)
+    dead = frozenset(first.seen - first.held_bindings)
+    if _found(first):
+        return first
+    again = select(path, parsed, limit, encoding, plan, dropped=dead) if dead else first
+    if _found(again):
+        again.unbound = _unbound(dead, again)
+        return again
+    if not again.implied:
+        again.unbound = _unbound(dead, again)
+        return again
+    last = select(path, parsed, limit, encoding, plan, dropped=dead, implicit=True)
+    held = frozenset(last.seen - last.held_bindings)
+    result = last if _found(last) else again
+    result.unbound = _unbound(dead | held, result)
+    return result
 
 
 def scan(

@@ -52,6 +52,8 @@ class Selection:
     seen: set[str] = field(default_factory=set)  # bindings that applied to a sheet
     held_bindings: set[str] = field(default_factory=set)  # bindings some row held
     unbound: list[str] = field(default_factory=list)  # bindings to report as held by none
+    implicit: bool = False  # also bind the bare numbers before a column name: "50 Rank"
+    implied: set[str] = field(default_factory=set)  # those candidates a sheet offered
     current: Columns | None = None  # the sheet being scanned
     scanned: int = 0  # rows matched against the question, across sheets
     last: Match | None = None  # separate first-page preview for a single matching key
@@ -132,13 +134,14 @@ class Selection:
             raise ValueError("Too many columns")
         self.units[name] = unit
         first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
-        columns = Columns.infer(header, first, self.query, self.dropped)
+        columns = Columns.infer(header, first, self.query, self.dropped, implicit=self.implicit)
         taken = frozenset().union(*(binding.positions for binding in columns.bindings))
         # A bound column's name and value are not loose words a row's labels can hold.
         names = frozenset(word for value in header for word in words(str(value)))
         query = self.query.for_sheet(taken, names)
         self.current, self.words = columns, tuple(dict.fromkeys(query.whole.split()))
         self.seen.update(binding.label for binding in columns.bindings)
+        self.implied.update(columns.implied)
         # The punctuation in "Total Population, as of 1 July" took "population" for a row name.
         self.columns.update(word for value in header for word in words(str(value)))
         self.wanted = self._names()

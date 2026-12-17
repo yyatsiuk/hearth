@@ -1004,7 +1004,11 @@ body received. A site adapter's own view is not JSON content and reads as it is.
 `engine/table/bind.py`, `engine/table/keyed_rows.py`). A text body is a table when most of its first 200 records
 share one width under `,`, tab, `;` or `|` (2 when the server calls it CSV, 3 otherwise, so a
 log is not a table). The header is the first of the top 64 rows filling half the widest row,
-so a title block above it is skipped. A read with a question streams the whole file to a
+so a title block above it is skipped. A row right below it that only labels blank or spanned
+header cells, fills every cell of a span it touches with distinct labels (text, or a year) and
+leaves cells the rows after it fill is a second header row: "Population Estimate (as of July 1)"
+over 2020 to 2023 names four columns "Population Estimate (as of July 1) 2023" and so on, with no
+group label the year alone. A data row with blank first cells is not one. A read with a question streams the whole file to a
 private temporary file (up to 96 MiB; a declared length over that is refused with
 `size_limit` before any byte is read) and a subprocess scans every record within the deadline:
 
@@ -1013,8 +1017,12 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
   names: Fresno."). Lowercase function words are ignored, as is question phrasing; file-order requests show matches in source order.
 - A column name followed by a value binds it ("RTE 205 CNTY QZ" is the rows whose RTE is 205
   and CNTY is QZ); bindings on one column are alternatives, on different columns all hold; a
-  value no row has is said ("No row has RTE 999.").
-- A year the question asks for selects its column, and asked columns come first; a row too
+  value no row has is said ("No row has RTE 999."). The value may follow a link word ("Rank is
+  50", "Rank: 50"), or come before a column with no value after it when a link joins them ("50 in
+  column Rank", "50 in the Rank column"; a word needs "in column"). A bare number right before
+  a column name ("50 Rank", "48 49 50 Rank", "50th Rank") binds only when the reading without
+  it found no row, so a question that already finds its rows ("2020 Population") keeps its answer.
+- A year the question asks for selects its column (also one a two-row header labels), and asked columns come first; a row too
   wide for 12 columns comes as `column: value` lines; a long table shows its value column with the series unit when declared.
 - At most 12 rows and 12 columns within the smaller of `max_chars` and 2,400 characters by
   default; a larger `max_chars` shows more rows (up to 1,000), and `offset` continues the
