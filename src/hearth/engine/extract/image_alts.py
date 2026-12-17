@@ -1,7 +1,7 @@
 """Image descriptions the reader already has in the text, or does not need.
 
 Without `images=true` an image becomes one `[Image: alt]` line, so that a picture's
-description is not lost. Three kinds of line only repeat or pad what the reader has, and are
+description is not lost. Five kinds of line only repeat or pad what the reader has, and are
 left out:
 
 1. A line whose words are already in the text (a caption that repeats the alt, a hero image
@@ -16,11 +16,18 @@ left out:
 3. A long description (12 words or more) of an unlinked picture that is not in a figure and
    not large (`long_descriptions`): photo descriptions of a paragraph, written for search
    engines, which an agent cannot use to answer anything the text does not.
+4. The later photos of a numbered gallery: three or more small pictures close together whose
+   descriptions differ only in a one- or two-digit number that counts up from 0 or 1 ("Ridge
+   Tent 0", "Ridge Tent 1", ...). The first names the product (`numbered_photos`).
+5. A linked picture whose link goes to the same address as a text link beside it that already
+   holds the picture's words: the usual product card, a photo link and a title link
+   (`twin_links.py`).
 
 What stays: a linked picture whose link has no text of its own (the alt is the link's only
 name; a linked image never loses its line for repeating nearby words, since the link is the
 way to the picture), a picture in a `<figure>`, and a large picture standing in the text (a
-chart, a diagram, a photo in an article).
+chart, a diagram, a photo in an article, the numbered steps of a manual). Model numbers
+("phone 16, 15, 14") and years are not photo numbers.
 
 Measured on the 1,497 development pages of a public benchmark of saved pages, each rule alone
 against the build before it (mean page F1, study and check parts): links with text +0.23 and
@@ -29,12 +36,16 @@ fell by 0.01 to 0.02 points in all. Keeping the short alt of every linked pictur
 0.12 points. The words of a linked picture without text were found in the reference 47% of the
 time (23% for a linked picture with text), which is why that one stays. Image lines were 86%
 unwanted words before; dropping all of them would have gained 1.68 points and left an agent
-without its charts and its linked tiles.
+without its charts and its linked tiles. Numbered galleries: +0.16 and +0.11 points, no recall
+lost (17 pages changed; 1,226 of 5,720 image lines on the study part). Photo link beside a
+title link: +0.19 and +0.08 more, recall -0.04 and -0.02 (collection pages -0.37; every word lost
+is a second copy of a word the text link still holds).
 """
 
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 
 from hearth.engine.content import ContentNode
 
@@ -52,6 +63,17 @@ _NAMED_MIN = 2
 _LONG = 12
 _ITEM_MAX = 60
 _LINK_MAX = 10_000
+# Rendered width and height from which an image is a figure; the size a diagram needs too.
+FIGURE_MIN = (200.0, 100.0)
+# A numbered gallery: one or two digits in a description (not a year), three photos or more
+# within this many words of each other. The first stays and names the product.
+_PHOTO_NUMBER = re.compile(r"(?<!\w)\d{1,2}(?!\w)")
+_SERIES_MIN = 3
+# A rating or a score counts up too, but it is not a photo: "Rated 3 out of 5 stars", "4/5".
+_RATING = re.compile(
+    r"\bout of\b|\d\s*/\s*\d|\bstars?\b|\brat(?:ed|ing|ings)\b|\bscor(?:e|es|ed)\b", re.I
+)
+_SERIES_GAP = 40
 _ITEM_TAGS = frozenset({"li", "article"})
 _CARD = re.compile(
     r"(?:^|[\s_-])(?:card|tile|teaser|item|product|result|post|entry)(?:$|[\s_-])", re.I
@@ -179,3 +201,81 @@ def image_links(root: ContentNode) -> tuple[set[int], set[int]]:
         else:
             stack.extend((c, href, in_figure or node.tag == "figure") for c in node.children)
     return linked, figures
+
+
+def _squash(text: str) -> str:
+    """Letters and digits only, so that words glued or split in a title still compare equal."""
+    return re.sub(r"[\W_]+", "", text.casefold())
+
+
+def _photo_numbers(alt: str) -> list[tuple[tuple[str, str], int]]:
+    """Each one- or two-digit number of a description, with the description around it."""
+    if _RATING.search(alt):
+        return []
+    return [
+        ((_squash(alt[: m.start()]), _squash(alt[m.end() :])), int(m[0]))
+        for m in _PHOTO_NUMBER.finditer(alt)
+    ]
+
+
+def _small_photos(node: ContentNode, in_figure: bool, out: list[int | ContentNode]) -> None:
+    """Words (as counts) and the small, shown, described pictures outside figures, in order."""
+    if node.tag == "img":
+        try:
+            large = (
+                float(node.attrs.get("rendered-width", "0")) >= FIGURE_MIN[0]
+                and float(node.attrs.get("rendered-height", "0")) >= FIGURE_MIN[1]
+            )
+        except ValueError:
+            return
+        if _shown(node) and not large and not in_figure:
+            out.append(node)
+        return
+    out.append(len(node.text.split()))
+    for child in node.children:
+        _small_photos(child, in_figure or node.tag == "figure", out)
+
+
+def _is_gallery(numbers: list[int]) -> bool:
+    """Photo numbers count up one by one from 0 or 1 (a repeat or a restart is allowed).
+
+    Model numbers ("phone 16, 15, 14") and a rating's values (1, 3, 5) skip or run down.
+    """
+    return (
+        len(set(numbers)) >= _SERIES_MIN
+        and min(numbers) <= 1
+        and all(b in {a, a + 1} or b <= 1 for a, b in pairwise(numbers))
+    )
+
+
+def numbered_photos(root: ContentNode) -> frozenset[int]:
+    """Later small photos of a gallery whose descriptions differ from the first only in a number.
+
+    One product's photos read "Ridge Tent 0", "Ridge Tent 1", "Ridge Tent 2": the first names
+    the product, the rest repeat it. A series needs three photos close together, whose numbers
+    count up from 0 or 1; model numbers ("phone 16", "phone 15", "phone 14"), years and the
+    steps or figures of a manual (large pictures, or in a `<figure>`) are different pictures.
+    """
+    stream: list[int | ContentNode] = []
+    _small_photos(root, False, stream)
+    groups: dict[tuple[str, str], list[tuple[int, int, ContentNode]]] = {}
+    words = 0
+    for item in stream:
+        if isinstance(item, int):
+            words += item
+            continue
+        alt = item.attrs.get("alt", "")
+        if len(alt.split()) >= _MIN_WORDS:
+            for key, number in _photo_numbers(alt):
+                groups.setdefault(key, []).append((words, number, item))
+    dropped: set[int] = set()
+    for members in groups.values():
+        chain: list[tuple[int, int, ContentNode]] = []
+        for member in (*members, None):
+            if chain and (member is None or member[0] - chain[-1][0] > _SERIES_GAP):
+                if _is_gallery([number for _, number, _ in chain]):
+                    dropped.update(id(photo) for _, _, photo in chain[1:])
+                chain = []
+            if member is not None:
+                chain.append(member)
+    return frozenset(dropped)

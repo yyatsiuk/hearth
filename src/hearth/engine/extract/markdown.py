@@ -14,9 +14,11 @@ from hearth.engine.extract.code.diff import (
 from hearth.engine.extract.data_dumps import mark_dumps
 from hearth.engine.extract.definition_headings import definition_headings
 from hearth.engine.extract.image_alts import (
+    FIGURE_MIN,
     image_links,
     long_descriptions,
     named_pictures,
+    numbered_photos,
     repeated_descriptions,
 )
 from hearth.engine.extract.markdown_math import (
@@ -29,6 +31,7 @@ from hearth.engine.extract.markdown_math import (
 from hearth.engine.extract.markdown_scripts import ScriptDelimiter, mark_scripts
 from hearth.engine.extract.markdown_tables import table
 from hearth.engine.extract.markdown_tex import mark_tex
+from hearth.engine.extract.twin_links import twin_links
 from hearth.engine.extract.value_slots import unfilled_value
 from hearth.models import ScrapeOptions
 from hearth.text.links import clean_url
@@ -71,8 +74,6 @@ _FORMATTED = _CONTAINERS | {
     "input",
     "hr",
 }
-# Rendered width and height from which an image is a figure; the size a diagram needs too.
-_FIGURE_MIN = (200.0, 100.0)
 
 
 def _walk(node: ContentNode) -> Iterator[ContentNode]:
@@ -149,7 +150,11 @@ class _Emitter:
         # keeps its line: the link is the way to the picture (math-wiki-fourier's File:
         # pages, long-wiki-ww2's flag links).
         self.repeated = repeated_descriptions(tree.root) - self.linked
-        self.named = named_pictures(tree.root)
+        self.named = (
+            named_pictures(tree.root)
+            | numbered_photos(tree.root)
+            | twin_links(tree.root, self.base)
+        )
         self.long = long_descriptions(tree.root)
 
     def children(self, node: ContentNode, *, heading: bool = False) -> str:
@@ -244,8 +249,8 @@ class _Emitter:
         if width <= 1 or height <= 1:
             return ""
         figure = (
-            width >= _FIGURE_MIN[0]
-            and height >= _FIGURE_MIN[1]
+            width >= FIGURE_MIN[0]
+            and height >= FIGURE_MIN[1]
             and (id(node) not in self.linked or id(node) in self.linked_figures)
         )
         # A figure's hover text can be its caption, even when its alt is repeated in the page.
