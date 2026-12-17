@@ -17,10 +17,11 @@ from hearth.engine.extract.content_images import content_images
 from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
 from hearth.engine.extract.hidden_text import (
-    FEW_WORDS,
     SOURCE_META,
     enough,
+    prose_units,
     readings,
+    reveals_enough,
 )
 from hearth.engine.extract.hidden_text import (
     WARNING as HIDDEN_TEXT,
@@ -105,14 +106,17 @@ def _prepare(
     # Before every reader below: a shop page's own choice of the reader's store or ZIP.
     snapshot, withheld = _without_own_place(snapshot)
     page = _reading(snapshot, options, include_selections, withheld)
-    # A page that shows almost nothing may hold its text in noscript or behind a script
-    # (hidden_text.py). Detection has run on what is shown and keeps its status: only an
-    # `ok` reading is tried again, and the new text must pass detection too.
-    if page.verdict.status != "ok" or page.words > FEW_WORDS:
+    # A page that shows little compared with its noscript or what a script would show may
+    # hold its text there (hidden_text.py). Detection has run on what is shown and keeps its
+    # status: only an `ok` reading is tried again, and the new text must pass detection too.
+    if page.verdict.status != "ok":
         return page
     for hidden in readings(snapshot):
+        if not reveals_enough(page.words, hidden.words):
+            continue
         second = _reading(hidden.snapshot, options, include_selections, withheld)
-        if second.verdict.status == "ok" and enough(page.words, second.words):
+        prose = prose_units(second.result.tree.root) - prose_units(page.result.tree.root)
+        if second.verdict.status == "ok" and enough(page.words, second.words, prose):
             marked = (*second.result.warnings, HIDDEN_TEXT)
             return replace(
                 second,

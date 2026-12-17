@@ -25,9 +25,14 @@ def read(
     meta: dict[str, str] | None = OG_ARTICLE,
     itemtype: str = "",
     title: str = "",
+    body_class: str = "",
 ) -> str:
     head = n("head", "", *([n("meta", "", **meta)] if meta else []))
-    body = n("body", "", *nodes, **({"itemtype": itemtype} if itemtype else {}))
+    attrs = {
+        **({"itemtype": itemtype} if itemtype else {}),
+        **({"class": body_class} if body_class else {}),
+    }
+    body = n("body", "", *nodes, **attrs)
     snap = PageSnapshot(url=URL, final_url=URL, root=n("html", "", head, body), title=title)
     return to_markdown(distill(snap).tree, ScrapeOptions())
 
@@ -240,3 +245,60 @@ def test_document_attachments_in_an_article_are_kept_beside_a_separate_story_lis
     output = read(article(downloads), *more_stories())
     assert "## Permit attachments" in output and output.count("[Download permit form") == 4
     assert "Council approves" not in output
+
+
+def test_an_archive_page_that_calls_itself_an_article_keeps_its_list() -> None:
+    # A category page can declare og:type article; its cards are the page, whatever its intro.
+    intro = n(
+        "div", "", n("h1", "Air fryer recipes"), *(n("p", f"{SENTENCE} ({i})") for i in range(3))
+    )
+    output = read(
+        intro, n("section", "", *(card(i) for i in range(6))), body_class="archive category"
+    )
+    assert output.count("Council approves") == 6
+    # The same page as a single story loses its list.
+    story = read(intro, n("section", "", *(card(i) for i in range(6))), body_class="single")
+    assert "Council approves" not in story
+
+
+def test_lists_many_times_longer_than_the_text_beside_them_are_the_page() -> None:
+    # An awards roll with one paragraph of introduction: 60 linked entries with a teaser each.
+    entries = [
+        n(
+            "div",
+            "",
+            n("h3", "", n("a", f"Winner {i} of the harbour prize", href=f"/winners/{i}")),
+            n("p", f"The jury praised entry {i} for its use of timber and glass in the old yard."),
+        )
+        for i in range(60)
+    ]
+    intro = n("div", "", n("h1", "Prize winners"), *(n("p", f"{SENTENCE} ({i})") for i in range(3)))
+    assert read(intro, n("section", "", *entries)).count("Winner") == 60
+
+
+def test_a_staff_or_service_list_on_a_page_that_calls_itself_an_article_stays() -> None:
+    # Many sites declare og:type article on every page; names are short, headlines are not.
+    for names in (
+        ("Dr Ann Reed", "Dr Bo Lind Hansen", "Prof Cy Dale", "Mr Eli Stone Ward"),
+        ("Pump repair at home", "Yearly pond cleaning", "Pump hire by week"),
+    ):
+        cards = [
+            n("div", "", n("h3", "", n("a", name, href=f"/about/{i}")), n("p", "In the main hall"))
+            for i, name in enumerate(names)
+        ]
+        output = read(article(), n("section", "", *cards))
+        assert all(name in output for name in names)
+
+
+def test_a_price_list_on_a_page_that_calls_itself_an_article_stays() -> None:
+    rows = [
+        n(
+            "div",
+            "",
+            n("a", f"Aster garden pump for ponds, size {i}", href=f"/pumps/{i}"),
+            n("span", f"$ {i}9.00"),
+        )
+        for i in range(1, 5)
+    ]
+    output = read(article(), n("section", "", *rows))
+    assert "size 4" in output and "$ 49.00" in output

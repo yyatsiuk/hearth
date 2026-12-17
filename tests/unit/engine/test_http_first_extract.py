@@ -97,6 +97,21 @@ def test_a_plain_read_of_hidden_text_goes_to_the_browser() -> None:
     assert document_verdict(document) == "hidden_text"
 
 
+def test_a_plain_read_of_an_article_hidden_below_a_banner_goes_to_the_browser() -> None:
+    # The banner shows 30 words, the article waits at opacity 0 for a script: a plain read
+    # may use the text but must not stand for the page.
+    banner = "<p>" + " ".join(f"banner{i}" for i in range(30)) + "</p>"
+    article = "".join(
+        f"<p>Reply {i}: the pump was replaced and runs again after the filter was cleaned "
+        "and the seals were greased by the owner on a quiet weekend afternoon.</p>"
+        for i in range(12)
+    )
+    body = f"{banner}<section style='opacity:0'><h1>Garden pumps</h1>{article}</section>"
+    document = read_plain(response(page(body)), ScrapeOptions())
+    assert document.ok and "Reply 11" in document.markdown
+    assert document_verdict(document) == "hidden_text"
+
+
 def test_declared_and_sniffed_charsets_are_honoured() -> None:
     latin = page("<h1>Café crème</h1>" + PROSE).encode("latin-1")
     declared = read_plain(

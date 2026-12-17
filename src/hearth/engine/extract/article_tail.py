@@ -21,13 +21,12 @@ from __future__ import annotations
 
 import re
 
-from hearth.engine.extract.article_body import is_article_body
+from hearth.engine.extract.article_body import declares_article, is_article_body
 from hearth.engine.extract.story_lists import (
     _BODY_MIN,
     _may_contain_replies,
     _prose,
     _title,
-    declares_article,
 )
 from hearth.engine.snapshot.dom import with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk

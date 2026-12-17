@@ -7,9 +7,10 @@ the reader would return an empty page although the publisher sent the text.
 
 This module builds the snapshot of the page as if that text were shown, for the caller to read
 with the ordinary distiller (menus, footers and chrome still go). The caller uses it only when
-the ordinary reading has almost no words, so hidden text beside visible text stays out, and it
-marks the result `hidden_text`: text that is hidden on a page that shows little is also what a
-page plants for an agent to read, so the warning travels with the text.
+the page shows little compared with what the script would reveal (`enough`): hidden text beside
+a visible article, or about as long as the visible page, stays out. It marks the result
+`hidden_text`: text that is hidden on a page that shows little is also what a page plants for an
+agent to read, so the warning travels with the text.
 
 Never revealed: `display:none` menus, dialogs, templates and consent panels (a hidden holder of a
 streamed segment is the one exception, and only when its placeholder shows where it belongs).
@@ -21,7 +22,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from hearth.engine.content import HIDDEN_STYLE, ContentNode, content_units
+from hearth.engine.content import HIDDEN_STYLE, Block, ContentNode, content_units, plain
 from hearth.engine.html import html_fragment
 from hearth.engine.snapshot.dom import with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
@@ -31,11 +32,20 @@ SOURCE_META = "hidden_text_source"
 FROM_NOSCRIPT = "noscript"
 FROM_SCRIPT = "script"
 
-# The ordinary reading must have this few words, and the hidden one must add at least
-# MIN_WORDS and GROWTH times as many (the 26 empty pages of the study set had 0 to 9).
+# A page with at most FEW_WORDS shows almost nothing: the hidden reading must have at least
+# MIN_WORDS and GROWTH times as many words (the 26 empty pages of the study set had 0 to 9).
 FEW_WORDS = 20
 MIN_WORDS = 60
 GROWTH = 5
+# A page that shows more (a menu, a banner, a heading) is replaced only by a reading with
+# SOME_GROWTH times its words, and the words it adds must be paragraphs (at least MIN_WORDS of
+# them, and a third of all added). The articles that wait at opacity 0 for a scroll script had
+# 8 to 3,000 times the visible words; a mega-menu is short lines; a planted instruction is about
+# as long as the page it sits on.
+SOME_GROWTH = 8
+PROSE_SHARE = 3
+# A block of this many words or more, with no block inside it, is a paragraph and not a label.
+PROSE_BLOCK = 15
 # A noscript block with less text is a notice ("Please enable JavaScript"), a tracking pixel
 # or a stylesheet link, not a page.
 NOSCRIPT_WORDS = 30
@@ -56,19 +66,50 @@ class HiddenReading:
 
     snapshot: PageSnapshot
     source: str
+    # The words this reading shows that the page did not (an upper bound: nested text twice).
+    words: int
 
 
 def readings(snapshot: PageSnapshot) -> Iterator[HiddenReading]:
     """The ways to show hidden text, publisher's noscript first; each only if it finds some."""
     if (shown := _with_noscript(snapshot)) is not None:
-        yield HiddenReading(shown, FROM_NOSCRIPT)
+        yield HiddenReading(shown[0], FROM_NOSCRIPT, shown[1])
     if (revealed := _with_revealed(snapshot)) is not None:
-        yield HiddenReading(revealed, FROM_SCRIPT)
+        yield HiddenReading(revealed[0], FROM_SCRIPT, revealed[1])
 
 
-def enough(few: int, more: int) -> bool:
-    """Whether a reading with `more` words is the page's text and not a few more words."""
-    return few <= FEW_WORDS and more >= max(MIN_WORDS, GROWTH * few)
+def reveals_enough(few: int, shown: int) -> bool:
+    """Whether a reading that shows `shown` more words could pass `enough`, before it is read."""
+    if few <= FEW_WORDS:
+        return True
+    # What the page shows plus what the reading adds is at most what the reading has.
+    return few + shown >= max(MIN_WORDS, SOME_GROWTH * few)
+
+
+def enough(few: int, more: int, prose: int) -> bool:
+    """Whether a reading with `more` words, `prose` of them new paragraphs, is the page's text.
+
+    A page that shows almost nothing needs `more` to be many times `few`. One that shows more
+    needs it to be many more times, and what it adds to be paragraphs and not lists of labels.
+    """
+    if few <= FEW_WORDS:
+        return more >= max(MIN_WORDS, GROWTH * few)
+    added = max(MIN_WORDS, (more - few) // PROSE_SHARE)
+    return more >= max(MIN_WORDS, SOME_GROWTH * few) and prose >= added
+
+
+def prose_units(root: ContentNode) -> int:
+    """The words in paragraphs: blocks of PROSE_BLOCK words or more with no block inside."""
+    total = 0
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        inner = [child for child in node.children if isinstance(child, Block)]
+        pending.extend(node.children)
+        if isinstance(node, Block) and not inner:
+            words = content_units(plain(node))
+            total += words if words >= PROSE_BLOCK else 0
+    return total
 
 
 def _units(node: Node) -> int:
@@ -76,6 +117,8 @@ def _units(node: Node) -> int:
     words = 0
     while pending:
         item = pending.pop()
+        if item.tag in _INERT:
+            continue
         if item.text:
             words += content_units(item.text)
         pending.extend(item.children)
@@ -85,26 +128,26 @@ def _units(node: Node) -> int:
 # --- noscript ---------------------------------------------------------------------------------
 
 
-def _with_noscript(snapshot: PageSnapshot) -> PageSnapshot | None:
-    root, found = _unwrap(snapshot.root, rendered=True)
-    return replace(snapshot, root=root) if found else None
+def _with_noscript(snapshot: PageSnapshot) -> tuple[PageSnapshot, int] | None:
+    root, words = _unwrap(snapshot.root, rendered=True)
+    return (replace(snapshot, root=root), words) if words else None
 
 
-def _unwrap(node: Node, *, rendered: bool) -> tuple[Node, bool]:
-    """The tree with each substantial noscript block shown as a div; whether any was."""
+def _unwrap(node: Node, *, rendered: bool) -> tuple[Node, int]:
+    """The tree with each substantial noscript block shown as a div, and the words shown."""
     if node.tag in _INERT:
-        return node, False
+        return node, 0
     if node.tag == "noscript":
         shown = _shown(node) if rendered else None
-        return (shown, True) if shown is not None else (node, False)
+        return (shown, _units(shown)) if shown is not None else (node, 0)
     below = rendered and node.rect is not None
     children: list[Node] = []
-    found = False
+    words = 0
     for child in node.children:
-        kept, was = _unwrap(child, rendered=below)
+        kept, found = _unwrap(child, rendered=below)
         children.append(kept)
-        found = found or was
-    return (with_children(node, tuple(children)), found) if found else (node, False)
+        words += found
+    return (with_children(node, tuple(children)), words) if words else (node, 0)
 
 
 def _shown(noscript: Node) -> Node | None:
@@ -165,9 +208,9 @@ class _Stream:
     places: frozenset[str]
 
 
-def _with_revealed(snapshot: PageSnapshot) -> PageSnapshot | None:
-    root, changed = _revealed(snapshot.root, _stream(snapshot.root))
-    return replace(snapshot, root=root) if changed else None
+def _with_revealed(snapshot: PageSnapshot) -> tuple[PageSnapshot, int] | None:
+    root, words = _revealed(snapshot.root, _stream(snapshot.root))
+    return (replace(snapshot, root=root), words) if words else None
 
 
 def _stream(root: Node) -> _Stream:
@@ -189,41 +232,45 @@ def _stream(root: Node) -> _Stream:
     return _Stream(holders, frozenset(places))
 
 
-def _revealed(node: Node, stream: _Stream) -> tuple[Node, bool]:
-    """The tree with script-hidden text shown; whether anything was."""
+def _revealed(node: Node, stream: _Stream) -> tuple[Node, int]:
+    """The tree with script-hidden text shown, and the words that were hidden."""
     if node.tag in {"script", "style", "head"}:
-        return node, False
+        return node, 0
     if segment := _segment(node, stream):
         return segment
-    changed = False
+    words = 0
     styles = node.styles
     if _script_hidden(node):
         styles = {k: v for k, v in node.styles.items() if k not in {"opacity", "visibility"}}
-        changed = True
+        # At least one, so that a hidden punctuation mark is shown too (a colon after a label).
+        words = max(_units(node), 1)
     children: list[Node] = []
     for child in node.children:
-        kept, was = _revealed(child, stream)
+        kept, found = _revealed(child, stream)
         children.append(kept)
-        changed = changed or was
-    if not changed:
-        return node, False
-    return replace(node, styles=styles, children=tuple(children)), True
+        words += found
+    if not words:
+        return node, 0
+    return replace(node, styles=styles, children=tuple(children)), words
 
 
-def _segment(node: Node, stream: _Stream) -> tuple[Node, bool] | None:
+def _segment(node: Node, stream: _Stream) -> tuple[Node, int] | None:
     """A streamed segment's placeholder becomes its content; the holder is emptied."""
     if node.tag == "template" and (place := _STREAM_PLACE.fullmatch(node.attrs.get("id", ""))):
         holder = stream.holders.get(place[1])
         if holder is None:
-            return node, False
+            return node, 0
         # A holder inside another is placed by the segment that contains its placeholder.
-        return _revealed(_shown_holder(holder), stream)[0], True
+        shown, found = _revealed(_shown_holder(holder), stream)
+        return shown, _units(holder) + found
     held = _STREAM_HOLDER.fullmatch(node.attrs.get("id", "")) if node.tag == "div" else None
     if not (held and "hidden" in node.attrs and node.rect is None and held[1] in stream.holders):
         return None
     if held[1] in stream.places:
-        return replace(node, children=()), True  # its content moved to the placeholder
-    return _revealed(_shown_holder(node), stream)[0], True
+        # Its content moved to the placeholder, which counted it.
+        return replace(node, children=()), 0
+    shown, found = _revealed(_shown_holder(node), stream)
+    return shown, _units(node) + found
 
 
 def _shown_holder(holder: Node) -> Node:

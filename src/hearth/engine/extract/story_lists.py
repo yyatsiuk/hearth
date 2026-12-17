@@ -16,7 +16,12 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from hearth.engine.extract.article_body import element_names, is_article_body
+from hearth.engine.extract.article_body import (
+    declares_article,
+    element_names,
+    is_archive,
+    is_article_body,
+)
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.text.links import clean_url
@@ -65,7 +70,6 @@ _CONTAINERS = frozenset(
 _FLOW = frozenset({"ul", "ol", "dl", "table", "p"})
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _SUBHEADINGS = _HEADINGS - {"h1"}
-_ARTICLE_TYPES = re.compile(r"schema\.org/(?:News|Blog|Tech|Scholarly|Opinion)?(?:Article|Posting)")
 _RELATED_POSTS = re.compile(
     r"\b(?:related|suggested|recommended)[-_]?(?:posts|stories|articles)(?:[-_]*(?:title|heading))?\b"
 )
@@ -75,7 +79,18 @@ _COMMENTS = re.compile(r"comment|discussion|disqus|\brepl(?:y|ies)\b|conversatio
 _PROSE_MIN = 80
 # An article keeps at least this much prose once its lists are set aside.
 _BODY_MIN = 300
+# Lists more than this many times longer than the text beside them are the page (an awards
+# roll, a catalogue with an introduction), not further reading: the longest further reading
+# measured beside an article was eight times its text (Scrapinghub set), the roll 80 times.
+_LISTS_PAGE = 12
 _CARD_MAX_WORDS = 80
+_PRICE = re.compile(r"[$\u20ac\u00a3\u00a5]\s?\d|\d\s?(?:usd|eur|gbp)\b", re.I)
+# A headline is close to a sentence; a colleague, a service or a product has a name of a few
+# words. Many sites declare og:type article on every page, so a team or service list is as
+# likely there as "more stories". The middle headline must have this many words: five keeps
+# such lists and costs 0.1 points of F1 on the development pages of a public benchmark
+# (short titles of other posts stay), four kept none of them.
+_MIN_HEADLINE = 5
 _MIN_CARDS = 3
 # A row of topic tags or a breadcrumb is the article's own; a site menu is longer
 # (article-devto-eventloop, article-medium-airbnb).
@@ -131,20 +146,6 @@ def _open(root: Node, snapshot: PageSnapshot, base: str) -> _Page:
     return _Page(url, base, _page_key(url), frozenset(in_heading), _title(root, snapshot))
 
 
-def declares_article(root: Node) -> bool:
-    """Whether the page's own metadata calls it an article (Open Graph, schema.org)."""
-    for node in walk(root):
-        if node.tag == "meta":
-            key = (node.attrs.get("property") or node.attrs.get("name") or "").strip().lower()
-            if key == "og:type" and node.attrs.get("content", "").strip().lower() == "article":
-                return True
-            if key in {"article:published_time", "article:modified_time"}:
-                return True
-        elif _ARTICLE_TYPES.search(node.attrs.get("itemtype", "")):
-            return True
-    return False
-
-
 def _words(node: Node, page: _Page) -> int:
     count = page.words.get(id(node))
     if count is None:
@@ -177,6 +178,11 @@ def _prose(node: Node, skip: frozenset[int] = frozenset()) -> int:
         total += _run_prose(run) + _prose(child, skip)
         run = []
     return total + _run_prose(run)
+
+
+def prose_chars(node: Node) -> int:
+    """Characters of running text under ``node``: unlinked lines of a paragraph's length."""
+    return _prose(node)
 
 
 def _page_key(url: str) -> str:
@@ -263,6 +269,20 @@ def _cards(node: Node, page: _Page) -> list[tuple[Node, str]]:
     return found
 
 
+def _offers(cards: list[tuple[Node, str]]) -> bool:
+    """Whether most cards state a price: a price list or a catalogue, which no story has."""
+    return 2 * sum(_PRICE.search(text_content(card)) is not None for card, _ in cards) > len(cards)
+
+
+def _headline_words(cards: list[tuple[Node, str]], page: _Page) -> int:
+    """The middle length, in words, of the cards' headlines."""
+    lengths = sorted(
+        max(link.words for link in _links(card, page) if link.target == target)
+        for card, target in cards
+    )
+    return lengths[len(lengths) // 2]
+
+
 def _story_list(node: Node, page: _Page) -> bool:
     cards = _cards(node, page)
     targets = {target for _, target in cards}
@@ -270,6 +290,8 @@ def _story_list(node: Node, page: _Page) -> bool:
         return False
     own = sum(_same_site(target, page.url) for target in targets)
     in_cards = sum(_words(card, page) for card, _ in cards)
+    if _offers(cards) or _headline_words(cards, page) < _MIN_HEADLINE:
+        return False
     return (
         own * 5 >= len(targets) * 4
         and in_cards * 2 >= _words(node, page)
@@ -388,11 +410,13 @@ def _remove(node: Node, found: frozenset[int], title: int | None) -> tuple[Node,
 
 def prune_story_lists(root: Node, snapshot: PageSnapshot, base: str) -> tuple[Node, int]:
     """Drop the story lists and menus around an article; any other page is returned as is."""
-    if not declares_article(snapshot.root):
+    if not declares_article(snapshot.root) or is_archive(snapshot.root):
         return root, 0
     page = _open(root, snapshot, base)
     found = _collect(root, page)
+    prose = _prose(root, found) if found else 0
     # Without a body beside them the lists are the page (a section front, a digest).
-    if not found or _prose(root, found) < _BODY_MIN:
+    if prose < _BODY_MIN:
         return root, 0
-    return _remove(root, found, page.title)
+    listed = sum(len(text_content(node).strip()) for node in walk(root) if id(node) in found)
+    return (root, 0) if listed > _LISTS_PAGE * prose else _remove(root, found, page.title)

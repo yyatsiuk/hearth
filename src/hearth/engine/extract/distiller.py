@@ -39,6 +39,7 @@ from hearth.engine.extract.key_value_rows import normalize_key_value_rows
 from hearth.engine.extract.main_table import table_landmark
 from hearth.engine.extract.markdown_headings import clean_block_controls, document_page
 from hearth.engine.extract.odometer import reel_value
+from hearth.engine.extract.outside_main import with_outside_prose
 from hearth.engine.extract.page_chrome import prune_page_chrome
 from hearth.engine.extract.page_controls import prune_page_controls
 from hearth.engine.extract.place.open_times import as_lists, open_time_groups, time_items
@@ -581,7 +582,8 @@ def _select_main(root: Node) -> tuple[Node, float]:
     if not candidates:
         return root, 0.5
     best = max(candidates, key=lambda n: subtree_stats(n).chars / subtree_stats(n).nodes)
-    return with_adjacent_heading(root, best), subtree_stats(best).stripped / total
+    selected = with_adjacent_heading(root, best)
+    return with_outside_prose(root, best, selected), subtree_stats(best).stripped / total
 
 
 def _non_heading_text(node: Node) -> str:
