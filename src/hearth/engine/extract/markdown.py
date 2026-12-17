@@ -12,7 +12,12 @@ from hearth.engine.extract.code.diff import (
     is_section_list,
 )
 from hearth.engine.extract.definition_headings import definition_headings
-from hearth.engine.extract.image_alts import image_links, repeated_descriptions
+from hearth.engine.extract.image_alts import (
+    image_links,
+    long_descriptions,
+    named_pictures,
+    repeated_descriptions,
+)
 from hearth.engine.extract.markdown_math import (
     equation_blocks,
     inline_math,
@@ -142,6 +147,8 @@ class _Emitter:
         # keeps its line: the link is the way to the picture (math-wiki-fourier's File:
         # pages, long-wiki-ww2's flag links).
         self.repeated = repeated_descriptions(tree.root) - self.linked
+        self.named = named_pictures(tree.root)
+        self.long = long_descriptions(tree.root)
 
     def children(self, node: ContentNode, *, heading: bool = False) -> str:
         parts: list[str] = []
@@ -245,7 +252,13 @@ class _Emitter:
             title = ""
         if self.options.include_images:
             image = f"![{_escape(alt)}]({url})" if url else ""
-        elif alt and (figure or len(alt.split()) >= 3) and id(node) not in self.repeated:
+        elif (
+            alt
+            and (figure or len(alt.split()) >= 3)
+            and id(node) not in self.repeated
+            and id(node) not in self.named
+            and not (id(node) in self.long and not figure)
+        ):
             image = f"[Image: {_escape(alt)}]"
         else:
             image = ""

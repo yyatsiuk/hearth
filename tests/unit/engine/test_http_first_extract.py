@@ -88,6 +88,15 @@ def test_a_shell_that_shows_no_text_goes_to_the_browser() -> None:
     assert document_verdict(document) == "not_rendered"
 
 
+def test_a_plain_read_of_hidden_text_goes_to_the_browser() -> None:
+    # The noscript view is a last resort: the browser may show the page itself.
+    view = "".join(f"<p>Reply {i}: the pump was replaced and runs again.</p>" for i in range(12))
+    body = f"<main><h1>Garden pumps</h1><p>Forum home</p></main><noscript>{view}</noscript>"
+    document = read_plain(response(page(body)), ScrapeOptions())
+    assert document.ok and "Reply 11" in document.markdown
+    assert document_verdict(document) == "hidden_text"
+
+
 def test_declared_and_sniffed_charsets_are_honoured() -> None:
     latin = page("<h1>Café crème</h1>" + PROSE).encode("latin-1")
     declared = read_plain(

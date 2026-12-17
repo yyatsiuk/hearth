@@ -23,6 +23,8 @@ class SnapshotReading:
     prompt: str | None
     withheld: int
     verdict: Verdict
+    # Where text the page did not show was read from (hidden_text.py); empty for an ordinary read.
+    hidden_source: str = ""
 
 
 def reading_warnings(

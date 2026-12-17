@@ -16,6 +16,15 @@ from hearth.engine.document.snapshot_reading import SnapshotReading, reading_war
 from hearth.engine.extract.content_images import content_images
 from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
+from hearth.engine.extract.hidden_text import (
+    FEW_WORDS,
+    SOURCE_META,
+    enough,
+    readings,
+)
+from hearth.engine.extract.hidden_text import (
+    WARNING as HIDDEN_TEXT,
+)
 from hearth.engine.extract.markdown import page_markdown
 from hearth.engine.extract.page_dates import page_dates
 from hearth.engine.extract.place.facts import place_reading
@@ -95,6 +104,27 @@ def _prepare(
 ) -> SnapshotReading:
     # Before every reader below: a shop page's own choice of the reader's store or ZIP.
     snapshot, withheld = _without_own_place(snapshot)
+    page = _reading(snapshot, options, include_selections, withheld)
+    # A page that shows almost nothing may hold its text in noscript or behind a script
+    # (hidden_text.py). Detection has run on what is shown and keeps its status: only an
+    # `ok` reading is tried again, and the new text must pass detection too.
+    if page.verdict.status != "ok" or page.words > FEW_WORDS:
+        return page
+    for hidden in readings(snapshot):
+        second = _reading(hidden.snapshot, options, include_selections, withheld)
+        if second.verdict.status == "ok" and enough(page.words, second.words):
+            marked = (*second.result.warnings, HIDDEN_TEXT)
+            return replace(
+                second,
+                result=replace(second.result, warnings=marked),
+                hidden_source=hidden.source,
+            )
+    return page
+
+
+def _reading(
+    snapshot: PageSnapshot, options: ScrapeOptions, include_selections: bool, withheld: int
+) -> SnapshotReading:
     nodes = tuple(walk(snapshot.root))
     cleaned = without_consent(snapshot, nodes)
     had_dialog = cleaned is not snapshot
@@ -179,6 +209,8 @@ def _read_snapshot(
             fetched_at=snapshot.captured_at,
         )
     meta = metadata(snapshot)
+    if page.hidden_source:
+        meta[SOURCE_META] = page.hidden_source
     markdown, unfilled = page_markdown(result.tree, options, language=meta.get("lang", ""))
     images = content_images(result.tree, page.words) if verdict.status == "ok" else None
     if images:

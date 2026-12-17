@@ -114,6 +114,11 @@ def _declined() -> None:
         slot.declined()
 
 
+_NOT_A_REFERENCE = frozenset(
+    {"thin_content", "hidden_text", "archived_copy", "open_copy", "script_error_screen"}
+)
+
+
 def comparable(document: Document, url: str) -> bool:
     """A browser reading worth comparing with: the live page itself, read in full."""
     warnings = set(document.diagnostics.warnings)
@@ -123,7 +128,8 @@ def comparable(document: Document, url: str) -> bool:
         and document.content_type == "html"
         and document.stats.words >= MIN_WORDS
         # A served reading in place of a rendered error screen is not a browser reading.
-        and not warnings & {"thin_content", "archived_copy", "open_copy", "script_error_screen"}
+        # Nor is text the browser did not show (hidden_text.py).
+        and not warnings & _NOT_A_REFERENCE
         and not any(w.startswith(INCOMPLETE) for w in warnings)
         and host_of(document.final_url) == host_of(url)
     )

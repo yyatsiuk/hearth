@@ -3,6 +3,7 @@
 import re
 
 from hearth.engine.direct.client import RawResource, public_rate_limit
+from hearth.engine.extract.hidden_text import WARNING as HIDDEN_TEXT
 from hearth.engine.extract.value_slots import unfilled_value
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.shell import shell_reading
@@ -51,6 +52,9 @@ def document_verdict(document: Document) -> str | None:
         return document.block.kind if document.block else document.status
     if "thin_content" in document.diagnostics.warnings or document.stats.words < MIN_WORDS:
         return "thin"
+    if HIDDEN_TEXT in document.diagnostics.warnings:
+        # The response shows almost nothing; a browser may show the page its scripts build.
+        return HIDDEN_TEXT
     if UNFILLED_VALUES in document.diagnostics.warnings or unfilled_value(document.markdown):
         return "unfilled_value"
     if shell_reading(document):

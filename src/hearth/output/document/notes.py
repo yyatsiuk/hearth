@@ -39,6 +39,12 @@ _WARNING_NOTES = {
     ),
     # A closed posting must not pass for an open job (posting_facts.py).
     "posting_expired": 'Posting expired: the page says "{posting_expired}"',
+    # The text is in the page's document but was not on screen (engine/extract/hidden_text.py);
+    # a page can plant text no person sees, so the note travels with the text.
+    "hidden_text": (
+        "Hidden text: the page showed almost nothing. {hidden_where} It was read from the "
+        "document, not from what the page displays; a person looking at the page may not see it."
+    ),
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."
@@ -90,6 +96,12 @@ def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
     }
 
 
+_HIDDEN_WHERE = {
+    "noscript": "This is the page's noscript block, which a browser shows only with scripts off.",
+    "script": "This text stays hidden until the page's script runs.",
+}
+
+
 def _ocr_pages(meta: dict[str, str]) -> str:
     count = meta.get("pdf_ocr_pages", "")
     if not count.isdecimal() or len(count) > 12:
@@ -122,6 +134,7 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
             if outline
             else f"For a longer fresh read, use {longer}."
         ),
+        "hidden_where": _HIDDEN_WHERE.get(meta.get("hidden_text_source", ""), ""),
         "ocr_pages": _ocr_pages(meta),
         "error_screen": untrusted_line(meta.get("error_screen", "an error message"), 300),
         "posting_expired": untrusted_line(meta.get("posting_expired", "it has closed"), 300),

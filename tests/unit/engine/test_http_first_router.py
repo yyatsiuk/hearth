@@ -53,12 +53,11 @@ def browser_document(url: str, html: str = ARTICLE) -> Document:
     return plain.model_copy(update={"tier": "browser", "meta": {"lang": "en"}})
 
 
-def test_incomplete_browser_capture_is_not_a_reference_for_http_first() -> None:
+@pytest.mark.parametrize("warning", ["incomplete: the list has not loaded", "hidden_text"])
+def test_incomplete_browser_capture_is_not_a_reference_for_http_first(warning: str) -> None:
     document = browser_document(HOST + "/article")
     assert comparable(document, document.url)
-    diagnostics = document.diagnostics.model_copy(
-        update={"warnings": ("incomplete: the list has not loaded",)}
-    )
+    diagnostics = document.diagnostics.model_copy(update={"warnings": (warning,)})
     assert not comparable(document.model_copy(update={"diagnostics": diagnostics}), document.url)
 
 

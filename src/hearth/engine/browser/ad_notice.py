@@ -26,6 +26,10 @@ _NOTICE = re.compile(
 )
 
 
+# A page that showed only the notice may still have hidden text (hidden_text.py).
+_SHOWS_LITTLE = frozenset({"thin_content", "hidden_text"})
+
+
 def ad_block_notice(document: Document) -> str | None:
     """The notice's words when a thin `ok` reading that refused requests asks for its ads.
 
@@ -35,7 +39,7 @@ def ad_block_notice(document: Document) -> str | None:
     if (
         document.status != "ok"
         or not document.meta.get("blocked_requests")
-        or "thin_content" not in document.diagnostics.warnings
+        or not _SHOWS_LITTLE.intersection(document.diagnostics.warnings)
     ):
         return None
     found = _NOTICE.search(f"{document.title or ''}\n{document.markdown}")

@@ -76,6 +76,8 @@ def _method(doc: Document | None) -> str:
         method = "rendered"
     if _PREVIEWS.intersection(doc.diagnostics.warnings):
         method += " · subscription preview"
+    if "hidden_text" in doc.diagnostics.warnings:
+        method += " · hidden text"  # read from the document, not shown (hidden_text.py)
     if doc.meta.get("read_instead"):
         method += " · copy " + _line(doc.meta["read_instead"])
     if doc.cached:

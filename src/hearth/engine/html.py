@@ -91,5 +91,13 @@ def html_tree(text: str, base: str) -> ContentTree:
     return replace(tree, root=heading_fragment(tree.root, base, document_page(base)))
 
 
+def html_fragment(text: str) -> tuple[ContentNode, ...]:
+    """The top-level nodes of an HTML fragment, with active content dropped (no heading rewrite)."""
+    parser = _Fragment()
+    parser.feed(text)
+    parser.close()
+    return parser.tree("").root.children
+
+
 def html_markdown(text: str, base: str) -> str:
     return to_markdown(html_tree(text, base))

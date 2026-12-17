@@ -59,6 +59,15 @@ def test_only_an_ok_reading_that_refused_requests_can_hold_a_notice() -> None:
     assert ad_block_notice(_doc(notice, status="blocked")) is None
 
 
+def test_a_notice_over_hidden_text_is_still_a_notice() -> None:
+    # The page hid its text behind the notice: reading it with ads shows the page itself.
+    text = "Please turn off your ad blocker.\n\n" + "The whole biography. " * 40
+    hidden = _doc(text, thin=False).model_copy(
+        update={"diagnostics": Diagnostics(warnings=("hidden_text",))}
+    )
+    assert ad_block_notice(hidden) is not None
+
+
 def test_a_reading_with_its_text_beside_the_notice_stands() -> None:
     # Three of the four pages that showed a notice kept all their text (ad_notice.py).
     article = "# Character\n\n" + "The whole biography. " * 40

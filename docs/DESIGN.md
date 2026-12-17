@@ -547,7 +547,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
    A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them.
-3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
+3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar.
 4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
 5. Remove appended pages (`engine/extract/appended_pages.py`); choose a main container only if it
@@ -555,6 +555,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text.
 7. On an article naming its body, remove what follows it (`engine/extract/article_tail.py`).
 8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
+9. A reading of 20 words or fewer that detection passed as `ok` is read again with the page's `<noscript>` text, else with text a script would reveal (opacity 0, `visibility:hidden`, a streamed segment's hidden holder), and kept only if it adds 60 words and five times as many (`engine/extract/hidden_text.py`). Detection runs on the new text as well. The reply says `hidden_text`. `display:none` is never revealed; a page with more visible text keeps hidden text out. A plain HTTP reading of hidden text still goes to the browser, which may show the page itself.
 
 ### Markdown
 

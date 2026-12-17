@@ -194,12 +194,20 @@ def _hints(node: Node) -> str:
     return re.sub(r"[-_]", " ", " ".join(kept))
 
 
+def _holds_main(node: Node) -> bool:
+    return any(
+        n.tag == "main" or n.attrs.get("role") == "main" for n in walk(node) if n is not node
+    )
+
+
 def _boilerplate(
     node: Node, snapshot: PageSnapshot, in_content: bool = False, flow_rect: Rect | None = None
 ) -> bool:
     # Require multiple weak signals; semantic navigation alone is definitive.
     role = node.attrs.get("role", "")
-    aside = node.tag == "aside" or role == "complementary"
+    # A main region cannot sit inside a complementary one: an aside left open around the
+    # page is a wrapper, and removing it removed the whole page (an article behind a banner).
+    aside = (node.tag == "aside" or role == "complementary") and not _holds_main(node)
     if aside:
         bounds = _aside_bounds(node)
         outside_flow = (
