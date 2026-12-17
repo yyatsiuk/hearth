@@ -78,9 +78,9 @@ def _text(node: Node) -> str | None:
 
 def _kinds(node: Node) -> frozenset[str]:
     """The class words of an element, without the numbers sites append to them."""
-    return frozenset(
-        w for w in (_DIGITS.sub("", c) for c in node.attrs.get("class", "").split()) if w
-    )
+    if not (classes := node.attrs.get("class", "")):
+        return frozenset()
+    return frozenset(w for w in (_DIGITS.sub("", c) for c in classes.split()) if w)
 
 
 # Elements that are items of a list by their tag alone.
@@ -94,6 +94,8 @@ def _traits(node: Node) -> frozenset[str]:
 
 def _grouped(children: tuple[Node, ...]) -> frozenset[int]:
     """The children that are items of a list: alike siblings, by tag or by a shared class word."""
+    if len(children) < 2:
+        return frozenset()
     counts = Counter((child.tag, trait) for child in children for trait in _traits(child))
     return frozenset(
         id(child)

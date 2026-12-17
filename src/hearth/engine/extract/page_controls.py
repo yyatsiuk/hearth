@@ -74,9 +74,7 @@ def _is_menu(node: Node, parent: Node, total: int) -> bool:
     """A list of links a site calls its menu, inside the main text."""
     if node.tag not in _MENU_TAGS or node.attrs.get("role") in {"tablist", "tab"}:
         return False
-    # A menu beside running text in the same element is the author's example, not the site's.
-    if _prose(parent, frozenset({id(node)})) > 0:
-        return False
+    # The name rules out almost every element, so it comes before any look at what is inside.
     names = _names(node)
     if not names & _MENU_NAMES or names & _NOT_MENU:
         return False
@@ -87,6 +85,8 @@ def _is_menu(node: Node, parent: Node, total: int) -> bool:
         and stats.anchor_chars >= stats.stripped * MENU_LINK_SHARE
         and not _has_prose(node)
         and _PRICE.search(text_content(node)) is None
+        # A menu beside running text in the same element is the author's example, not the site's.
+        and _prose(parent, frozenset({id(node)})) == 0
     )
 
 
@@ -94,18 +94,16 @@ def _is_small_box(node: Node, total: int) -> bool:
     """A box that the site names as one of its own parts and that holds little text."""
     if node.tag not in _BOX_TAGS:
         return False
-    size = subtree_stats(node).stripped
     names = _names(node)
     if names & _FOOTERS and names & _PART_NAMES:
         names -= _FOOTERS
     limit = max((SMALL_BOXES.get(name, 0) for name in names), default=0)
-    # Comments, notes and code are kept wherever they sit (article_tail._kept).
-    if any(_kept(item, None) for item in walk(node)):
-        return False
+    size = subtree_stats(node).stripped if limit else 0
     return (
         0 < size <= limit
         and size < total * _BOX_SHARE
-        and not any(item.tag == "h1" for item in walk(node))
+        # Comments, notes and code are kept wherever they sit (article_tail._kept).
+        and not any(item.tag == "h1" or _kept(item, None) for item in walk(node))
     )
 
 

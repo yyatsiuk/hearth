@@ -42,6 +42,8 @@ _CHOICE_ROLES = frozenset({"option", "radio", "tab", "menuitem", "menuitemradio"
 
 def is_picker(node: Node) -> bool:
     """Whether the element holds a calendar, a date picker or another set of choices."""
+    if not node.attrs:
+        return False
     if node.attrs.get("role") in _PICKER_ROLES:
         return True
     names = " ".join(node.attrs.get(k, "") for k in ("class", "id", "aria-label"))
