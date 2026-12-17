@@ -132,6 +132,25 @@ while the text above was in the response all along.</p></main>
     # Nothing but a script that draws nothing.
     "/blank": "<!doctype html><html><head><title></title></head><body>"
     "<script>window.ready = true;</script></body></html>",
+    # A wiki script's collapsible table: the toggle goes in the first header cell, every other
+    # row is hidden, and a navigation box of the same kind stays closed.
+    "/collapsed-table": """<!doctype html><title>Harbour</title><main><h1>Harbour</h1>
+<p>The harbour opened in spring and has grown ever since, according to the town record.</p>
+<table id="growth"><tbody><tr><th colspan="2">History of expansion</th></tr>
+<tr><th>Year</th><th>Berths</th></tr><tr><td>1990</td><td>12</td></tr>
+<tr><td>2005</td><td>15</td></tr></tbody></table>
+<p>The quay opened later and has been busy ever since, according to the same town record.</p>
+<div role="navigation" id="box"><table><tbody><tr><th>Harbour towns</th></tr>
+<tr><td>Westquay</td></tr></tbody></table></div></main><script>
+for (const id of ['growth', 'box']) {
+  const table = document.querySelector('#' + id + ' table, table#' + id);
+  const rows = table.querySelectorAll('tr');
+  const toggle = document.createElement('span');
+  toggle.setAttribute('role', 'button'); toggle.setAttribute('aria-expanded', 'false');
+  toggle.innerHTML = '<a href="#">show</a>';
+  rows[0].firstElementChild.prepend(toggle);
+  rows.forEach((row, i) => { if (i) row.style.display = 'none'; });
+}</script>""",
     "/thin": "<!doctype html><title>Opening hours</title><main><p>Closed today.</p></main>",
 }
 

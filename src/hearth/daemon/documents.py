@@ -25,6 +25,18 @@ if TYPE_CHECKING:
 from hearth.reading.pages import _route_failure, failed_document, scrape_page
 
 
+def _absolute_advice(url: str) -> str:
+    """A link from a reply that wrote its own host once starts with `/` (output/link_text.py)."""
+    if url.startswith("//"):
+        return f"Add the scheme: https:{url}"
+    if url.startswith("/"):
+        return (
+            f"Add the host: https://HOST{url} (HOST is the host that the header of the page "
+            "it came from names for links starting with /)."
+        )
+    return "Use an absolute http:// or https:// URL."
+
+
 def for_caller(document: Document) -> Document:
     """A job board's line names the call that reads the whole board as this caller can make
     it: the `offers` tool when its MCP session lists it, otherwise the command, and nothing
@@ -78,7 +90,7 @@ class AdmittedEngine:
         if "Private or non-public" in reason:
             kind, step = "private_address", PRIVATE_ADDRESS_GUIDANCE
         elif "Only absolute http and https" in reason:
-            kind, step = "unsupported_scheme", "Use an absolute http:// or https:// URL."
+            kind, step = "unsupported_scheme", _absolute_advice(url)
         elif "DNS resolution" in reason:
             kind, step = "dns", "Check the hostname and DNS resolver."
         else:

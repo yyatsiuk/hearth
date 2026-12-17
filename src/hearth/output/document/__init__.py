@@ -9,7 +9,12 @@ from hearth.answers.passages.more import selector_names
 from hearth.engine.adapters.official_view import record_view
 from hearth.models import Document
 from hearth.output.document.notes import _plain_note, _warning_notes
-from hearth.output.document.passages import PassageLimits, _passage_lines, _record_content
+from hearth.output.document.passages import (
+    UNCHANGED,
+    PassageLimits,
+    _passage_lines,
+    _record_content,
+)
 from hearth.output.document.status import (
     _cached_line,
     _failure,
@@ -17,7 +22,8 @@ from hearth.output.document.status import (
     _status_routes,
     archive_label,
 )
-from hearth.output.paging import _slice
+from hearth.output.link_text import PageLinks, Shortened, link_edits, link_note
+from hearth.output.paging import _slice, slice_shortened
 from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.output.saved_body import html_at_pdf_address, writes_body
 from hearth.output.sections import locate, render_outline, section_view, sections
@@ -162,7 +168,20 @@ def _outline_block(content: str) -> list[str]:
     return [opening, content, closing]
 
 
-def render_document(
+def _page_links(doc: Document, shorten: bool) -> PageLinks | None:
+    # Records and data files keep their addresses: their text is not the page's.
+    if shorten and doc.ok and record_view(doc) is None:
+        return PageLinks.of(doc.url, doc.final_url)
+    return None
+
+
+def _links_note(links: PageLinks | None, used: Shortened) -> list[str]:
+    if links and (used.rooted or used.same_page):
+        return [_bounded(link_note(links.origin, used))]
+    return []
+
+
+def render_document(  # noqa: PLR0913 - one keyword for each way the reply is shaped
     doc: Document,
     max_chars: int | None = None,
     offset: int | None = None,
@@ -171,15 +190,22 @@ def render_document(
     query: str | None = None,
     seen: History | None = None,
     default_max_chars: int = 30_000,
+    shorten_links: bool = False,
 ) -> str:
+    """The reply for one read; `shorten_links` writes this page's own addresses shorter."""
     requested_chars = max_chars
     max_chars = max_chars if max_chars is not None else default_max_chars
     validate_offset(query, offset)
     original = doc
     section_lines: list[str] = []
 
-    def framed(*body: str, count_words: bool = True) -> str:
-        return "\n".join([*_head(original, query, count_words=count_words), *section_lines, *body])
+    links = _page_links(original, shorten_links)
+
+    def framed(*body: str, count_words: bool = True, used: Shortened = UNCHANGED) -> str:
+        note = _links_note(links, used)
+        return "\n".join(
+            [*_head(original, query, count_words=count_words), *section_lines, *note, *body]
+        )
 
     if not doc.ok:
         return framed()
@@ -206,16 +232,7 @@ def render_document(
             else _bounded(untrusted_line(where))
         )
     if saved_path:
-        if summary := doc.meta.get("saved_summary"):
-            # A data file's rows: how many, of how many sheets, and whether all (table_export).
-            size = summary
-        elif writes_body(doc, saved_path, section):
-            kind = doc.content_type.upper()
-            size = f"{len(doc.markdown.encode()):,} bytes, the {kind} body as received"
-        else:
-            # save_section wrote exactly this text, so its length is the size on disk.
-            size = f"{len(doc.markdown):,} characters"
-        return framed(_bounded(f"Saved: {_line(saved_path)} ({size})"))
+        return framed(_saved_line(doc, saved_path, section))
     embedded_xml = (
         query is not None
         and doc.content_type == "text"
@@ -232,29 +249,65 @@ def render_document(
             return framed(data.label, "", opening, data.body, closing, data.footer)
     if query is not None and doc.meta.get("focused_read") != "true":
         limits = PassageLimits.for_read(requested_chars, default_max_chars)
-        passages = _passage_lines(doc, query, limits, seen, names, record, section)
+        passages, used = _passage_lines(
+            doc, query, limits, seen, names, record, section, links=links
+        )
         # The default passage count already gives the total for the same document.
         counted = (
             limits.use_defaults and section is None and passages[0].startswith("Passages for ")
         )
-        return framed(*passages, count_words=not counted)
+        return framed(*passages, count_words=not counted, used=used)
     if record and record.body and section is None and offset is None:
-        body_lines = ["", *_record_content(record.navigation(max_chars), record)]
+        body, used = ["", *_record_content(record.navigation(max_chars), record)], UNCHANGED
     else:
-        markdown = doc.markdown
-        if not offset and doc.meta.get("table_lookup") == "true" and len(markdown) > max_chars:
-            from hearth.engine.table.excerpt import excerpt  # noqa: PLC0415 - table output only
-
-            markdown = excerpt(markdown, max_chars)
-        body_lines = _sequential(
-            markdown, max_chars, offset or 0, table=doc.meta.get("table_lookup") == "true"
-        )
-    return framed(*body_lines)
+        body, used = _whole_reply(doc, max_chars, offset or 0, links)
+    return framed(*body, used=used)
 
 
-def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = False) -> list[str]:
+def _whole_reply(
+    doc: Document, max_chars: int, offset: int, links: PageLinks | None
+) -> tuple[list[str], Shortened]:
+    table = doc.meta.get("table_lookup") == "true"
+    markdown = doc.markdown
+    if not offset and table and len(markdown) > max_chars:
+        from hearth.engine.table.excerpt import excerpt  # noqa: PLC0415 - table output only
+
+        markdown = excerpt(markdown, max_chars)
+    return _sequential(markdown, max_chars, offset, table=table, links=None if table else links)
+
+
+def _saved_line(doc: Document, saved_path: str, section: str | None) -> str:
+    if summary := doc.meta.get("saved_summary"):
+        # A data file's rows: how many, of how many sheets, and whether all (table_export).
+        size = summary
+    elif writes_body(doc, saved_path, section):
+        kind = doc.content_type.upper()
+        size = f"{len(doc.markdown.encode()):,} bytes, the {kind} body as received"
+    else:
+        # save_section wrote exactly this text, so its length is the size on disk.
+        size = f"{len(doc.markdown):,} characters"
+    return _bounded(f"Saved: {_line(saved_path)} ({size})")
+
+
+def _sequential(
+    markdown: str,
+    max_chars: int,
+    offset: int,
+    *,
+    table: bool = False,
+    links: PageLinks | None = None,
+) -> tuple[list[str], Shortened]:
+    """The page from `offset`, and which short link forms it uses.
+
+    `max_chars` counts the characters shown; every printed offset and total counts the stored
+    text, so an agent that continues from a printed offset misses and repeats nothing.
+    """
     lines = []
-    body, end = _slice(markdown, max_chars, offset)
+    used = UNCHANGED
+    if links and (edits := link_edits(markdown, links)):
+        body, end, used = slice_shortened(markdown, max_chars, offset, edits)
+    else:
+        body, end = _slice(markdown, max_chars, offset)
     row_step = None
     if table and not offset:
         row = next_row(body)
@@ -300,16 +353,21 @@ def _sequential(markdown: str, max_chars: int, offset: int, *, table: bool = Fal
                 + f", or pass {arg('save_to')} to write the whole document to a file.",
             ]
         )
-    return lines
+    return lines, used
 
 
 def aggregate_document(
-    doc: Document, max_chars: int, query: str | None, seen: History | None
+    doc: Document,
+    max_chars: int,
+    query: str | None,
+    seen: History | None,
+    *,
+    shorten_links: bool = False,
 ) -> str:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
     try:
-        return render_document(doc, max_chars, query=query, seen=seen)
+        return render_document(doc, max_chars, query=query, seen=seen, shorten_links=shorten_links)
     except ValueError as exc:
         return "\n".join(
             (

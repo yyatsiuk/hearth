@@ -3,6 +3,7 @@
 import json
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from hearth.answers.passages.blocks import Block, context_copies, prefix
@@ -19,6 +20,7 @@ from hearth.engine.content import has_cjk
 from hearth.models import Document
 from hearth.output.document.notes import _match_notes, _passage_footer, _section_choices
 from hearth.output.document.status import _whole_read_line, cache_age
+from hearth.output.link_text import PageLinks, Room, Shortened
 from hearth.output.page_downloads import downloads_line
 from hearth.output.paging import _slice
 from hearth.output.reply_text import _bounded, _delimiters, _line
@@ -236,7 +238,36 @@ def _record_field_lines(
     return ["", opening, body, closing, *note]
 
 
-def _passage_lines(
+UNCHANGED = Shortened("", False, False)
+
+
+def _grown(
+    baseline: Selection,
+    limit: int,
+    room: Room,
+    select: Callable[[int], Selection],
+) -> tuple[Selection, Room]:
+    """The baseline, or a selection that fills the same budget with more of the page.
+
+    The budget (and its widening) was decided on the stored text, as it always was. Passages
+    are ranked on the stored text too, so only the room they fill grows: by the page's own ratio
+    of stored to shown characters, then corrected up to twice when the chosen passages carry more
+    or fewer addresses than the page as a whole. What is shown never exceeds the budget.
+    """
+    best, best_room, best_size = baseline, Room(room.links), room.size(baseline.excerpt.text)
+    current: Room | None = room
+    for _ in range(3):
+        if current is None or best_size * 100 >= limit * 92:
+            break
+        trial = select(current.grow(limit))
+        shown = current.size(trial.excerpt.text)
+        if best_size < shown <= limit:
+            best, best_room, best_size = trial, current, shown
+        current = current.adjusted(shown, limit)
+    return best, best_room
+
+
+def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the reply is shaped
     doc: Document,
     query: str,
     limits: PassageLimits,
@@ -244,14 +275,29 @@ def _passage_lines(
     names: dict[int, str] | None,
     record: RecordView | None = None,
     section: str | None = None,
-) -> list[str]:
+    *,
+    links: PageLinks | None = None,
+) -> tuple[list[str], Shortened]:
+    """The reply's lines, and which short link forms they use."""
     limit = limits.initial
     if section is None and (field_lines := _record_field_lines(doc, query, limit, record)):
-        return field_lines
+        return field_lines, UNCHANGED
     citation = record.reference if record else ""
     if len(citation) + 2 >= limit:
         citation = ""
+
     chosen, limit = query_selection(doc.markdown, query, limits, citation, names, seen)
+    # A record's citation is charged in shown characters; its pages are not shortened.
+    room = Room.for_page(doc.markdown, None if citation else links)
+    if room.links and chosen.excerpt.text != doc.markdown:
+        chosen, room = _grown(
+            chosen,
+            limit,
+            room,
+            lambda chars: _cited_selection(
+                doc.markdown, query, chars, "", names, seen, use_miss_budget=not limits.use_defaults
+            ),
+        )
     excerpt = chosen.excerpt
     if seen is not None:
         remember(seen, chosen.visible, _line(doc.url))
@@ -262,6 +308,7 @@ def _passage_lines(
         else ""
     )
     body, quoted = with_citation(excerpt.text, citation, section=section is not None)
+    shown = room.show(body)
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
     total = doc.stats.words if section is None else visible_words(doc.markdown)
     absence = _TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1)
@@ -274,7 +321,7 @@ def _passage_lines(
             why = (
                 f"Nothing matched the query: {absence}" if absence else "Nothing matched the query."
             )
-        lines = [_whole_read_line(doc, section, total, copy, why, query, limit)]
+        lines = [_whole_read_line(doc, section, total, copy, why, query, room.grow(limit))]
     else:
         counted = _excerpt_count(quoted, chosen, total)
         budget = f" Passage budget {limit:,} characters." if excerpt.budget_limited else ""
@@ -292,7 +339,7 @@ def _passage_lines(
         lines.append(_bounded(downloads))
     if excerpt.note:
         lines.append(excerpt.note)
-    lines.extend(_quoted_passage(body, chosen.outside_gaps))
+    lines.extend(_quoted_passage(shown.text, chosen.outside_gaps))
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more or excerpt.more_sections:
@@ -303,7 +350,7 @@ def _passage_lines(
     lines.extend(
         _read_on(doc, chosen, limits, section, whole=whole, omitted=_omitted(chosen, scope))
     )
-    return lines
+    return lines, shown
 
 
 def _read_on(

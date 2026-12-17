@@ -20,7 +20,7 @@ from hearth.engine.extract.code.fields import (
     promote_textarea,
 )
 from hearth.engine.extract.code.lines import code_lines
-from hearth.engine.extract.collapsed_panels import Panels, reading_panels
+from hearth.engine.extract.collapsed_panels import Panels, is_furniture, reading_panels
 from hearth.engine.extract.drawn_tables import (
     cell_button,
     citation_summary,
@@ -57,6 +57,7 @@ from hearth.engine.extract.side_lists import prune_side_lists
 from hearth.engine.extract.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.extract.story_lists import prune_story_lists
 from hearth.engine.extract.widget_chrome import orphan_control_label
+from hearth.engine.snapshot.collapsed_tables import collapsed_table, opened_table
 from hearth.engine.snapshot.dom import revealable, text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, subtree_stats, walk
 from hearth.models import Mode
@@ -348,6 +349,8 @@ def _disclosure(node: Node, heading: bool) -> bool:
 class _VisibleContext:
     panels: Panels | None = None
     reveal: bool = False
+    # Inside navigation, a menu, a dialog or a consent panel: its closed tables stay closed.
+    furniture: bool = False
     deferred_layout: bool = False
     heading: bool = False
     in_link: bool = False
@@ -360,6 +363,20 @@ class _VisibleContext:
     trim_labels: bool = False
 
 
+def _opening(node: Node, ctx: _VisibleContext, panel: bool, furniture: bool) -> tuple[Node, bool]:
+    """Whether `node` is read with its hidden content, and the node to read."""
+    if ctx.reveal or panel:
+        return node, True
+    if node.tag == "details":
+        return node, _details_rendered(node, deferred_layout=ctx.deferred_layout)
+    if node.tag == "table":
+        # Rows behind a visible "show" control, outside navigation (collapsed_tables.py).
+        if not furniture and (opened := opened_table(node)):
+            return opened, True
+        return node, revealable(node) and not (furniture and collapsed_table(node))
+    return node, revealable(node)
+
+
 def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     node: Node, ctx: _VisibleContext = _VisibleContext()
 ) -> tuple[Node | None, int]:
@@ -369,15 +386,8 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         if body is None:
             return None, 1
         node = body
-    reveal = (
-        ctx.reveal
-        or panel
-        or (
-            _details_rendered(node, deferred_layout=ctx.deferred_layout)
-            if node.tag == "details"
-            else revealable(node)
-        )
-    )
+    furniture = ctx.furniture or is_furniture(node)
+    node, reveal = _opening(node, ctx, panel, furniture)
     if (opened := weekday_rows(node)) is not None:
         # A week of hours showing only today's row keeps every day (schedule_rows.py).
         node, reveal = opened, True
@@ -436,6 +446,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         _VisibleContext(
             panels=ctx.panels,
             reveal=reveal or semantic,
+            furniture=furniture,
             deferred_layout=deferred_layout,
             heading=heading,
             in_link=ctx.in_link or node.tag == "a",

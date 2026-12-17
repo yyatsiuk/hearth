@@ -198,7 +198,13 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         return await call.model_reply(
             doc,
             lambda: render_document(
-                doc, rows_limit, paged, section, query=query, default_max_chars=max_chars
+                doc,
+                rows_limit,
+                paged,
+                section,
+                query=query,
+                default_max_chars=max_chars,
+                shorten_links=True,
             ),
             failed=not doc.ok,
         )

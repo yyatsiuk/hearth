@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 
 from hearth.models import Document
@@ -32,10 +32,22 @@ def _code_span_end(text: str, start: int) -> int:
     return close + len(fence) if close != -1 else end_ticks
 
 
-def _match_inline_link(text: str, start: int) -> tuple[str, int] | None:
-    """If an inline Markdown link/image starts at `start`, return `(label, end_index)`."""
+@dataclass(frozen=True, slots=True)
+class InlineLink:
+    """One inline Markdown link or image: its span, label and the text in its parentheses."""
+
+    start: int
+    end: int
+    label: str
+    target: str
+    image: bool
+
+
+def _match_inline_link(text: str, start: int) -> InlineLink | None:
+    """If an inline Markdown link/image starts at `start`, describe it."""
     n = len(text)
-    label_start = start + 2 if text[start] == "!" else start + 1
+    image = text[start] == "!"
+    label_start = start + 2 if image else start + 1
     j = label_start
     while j < n:
         if text[j] == "\\" and j + 1 < n:
@@ -59,36 +71,44 @@ def _match_inline_link(text: str, start: int) -> tuple[str, int] | None:
             continue
         depth += (text[k] == "(") - (text[k] == ")")
         k += 1
-    return (text[label_start:j], k) if depth == 0 else None
+    if depth:
+        return None
+    return InlineLink(start, k, text[label_start:j], text[j + 2 : k - 1], image)
 
 
-def strip_links(text: str, *, keep_labels: bool = True) -> str:
-    """Replace inline Markdown links with their labels without crossing escapes or code spans.
+def inline_links(text: str) -> Iterator[InlineLink]:
+    """Inline links and images in order, never inside a code span or after an escape.
 
     A naive `\\[([^\\]]*)\\]\\([^)]*\\)` regex starts on an escaped `\\[` before a real link
     (`\\&\\[Self::[Item](url)`) and moves `[` into the middle of the signature.
     """
-    out: list[str] = []
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
         if ch == "\\" and i + 1 < n:
-            out.append(text[i : i + 2])
             i += 2
         elif ch == "`":
-            end = _code_span_end(text, i)
-            out.append(text[i:end])
-            i = end
+            i = _code_span_end(text, i)
         elif (ch == "[" or (ch == "!" and i + 1 < n and text[i + 1] == "[")) and (
             matched := _match_inline_link(text, i)
         ):
-            if keep_labels:
-                out.append(matched[0])
-            i = matched[1]
+            yield matched
+            i = matched.end
         else:
-            out.append(ch)
             i += 1
+
+
+def strip_links(text: str, *, keep_labels: bool = True) -> str:
+    """Replace inline Markdown links with their labels without crossing escapes or code spans."""
+    out: list[str] = []
+    at = 0
+    for link in inline_links(text):
+        out.append(text[at : link.start])
+        if keep_labels:
+            out.append(link.label)
+        at = link.end
+    out.append(text[at:])
     return "".join(out)
 
 

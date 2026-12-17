@@ -69,6 +69,15 @@ def _chrome(node: Node) -> bool:
     )
 
 
+# Navigation boxes are tables with a "show" control and links: not the page's reading material.
+_NAVBOX = re.compile(r"(?:^|[\s_-])(?:navbox|sidebar)(?:$|[\s_-])", re.I)
+
+
+def is_furniture(node: Node) -> bool:
+    """Navigation, menus, dialogs, consent panels and navigation boxes."""
+    return _chrome(node) or bool(_NAVBOX.search(node.attrs.get("class", "")))
+
+
 def _clean(
     node: Node,
     *,

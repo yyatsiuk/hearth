@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from hearth.engine.snapshot.collapsed_tables import collapsed_table
+
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import Node
 
@@ -72,9 +74,11 @@ def flatten_dom(root: Node) -> Node:
 
 
 def revealable(node: Node) -> bool:
-    # Hidden panels are still reading material; never click to reveal them.
+    # Hidden panels are still reading material; never click to reveal them. A table whose
+    # rows wait behind a visible "show" control is one too (collapsed_tables.py).
     return (
         node.tag == "details"
         or node.attrs.get("role") == "tabpanel"
         or "accordion" in node.attrs.get("class", "").lower()
+        or collapsed_table(node) is not None
     )

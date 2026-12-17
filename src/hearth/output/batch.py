@@ -49,7 +49,7 @@ def render_batch(
             pages.append(
                 _left_out(head, doc, query)
                 if limit is None
-                else head + aggregate_document(doc, limit, query, seen)
+                else head + aggregate_document(doc, limit, query, seen, shorten_links=True)
             )
         text = "\n\n".join(pages)
         if len(text) <= BATCH_CHARS:
@@ -64,7 +64,8 @@ def _limits(
     shortened = 0
     measured: History = {}
     sizes = [
-        len(f"## {i}\n") + len(aggregate_document(doc, max_chars_each, query, measured))
+        len(f"## {i}\n")
+        + len(aggregate_document(doc, max_chars_each, query, measured, shorten_links=True))
         for i, doc in enumerate(documents, 1)
     ]
     if sum(sizes) + 2 * (len(sizes) - 1) > BATCH_CHARS:
@@ -148,7 +149,7 @@ def _render(
 ) -> tuple[str, History, int]:
     # Passages shown are remembered only once the page that shows them is kept.
     history = seen.copy()
-    return head + aggregate_document(doc, size, query, history), history, size
+    return head + aggregate_document(doc, size, query, history, shorten_links=True), history, size
 
 
 def _fit(

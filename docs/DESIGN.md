@@ -546,6 +546,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
+   A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints.
 4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
@@ -557,7 +558,7 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 
 ### Markdown
 
-ATX headings, absolute links without tracking parameters, code with its whitespace and no
+ATX headings, absolute links without tracking parameters (a `scrape` or `batch_scrape` reply writes some of them shorter, section 8, Links in replies), code with its whitespace and no
 gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs and alternative text for images, with distinct hover titles for figures. Spaces go between touching inline items
 (`engine/extract/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
@@ -975,6 +976,18 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   in the document header. A cached copy states its age, and a "latest" question
   on a copy over a day old names the caller’s refresh option. `offset` conflicts with `query`; `section` narrows
   before ranking. `evals/tools/focused_reads.py` checks stored replies offline.
+
+### Links in replies
+
+Over 124 real `scrape` replies 37% of the characters were link addresses: 8% were links back to the page itself (footnote marks such as `[\[38\]](https://host/page#cite_note-38)`) and 12% were the page's own `https://host` before every link. On link-heavy reference pages addresses were 45 to 60% of the text, and a reply with a query has 4,600 characters. So the inline text of a `scrape` or `batch_scrape` reply (with or without `query` or `section`) writes links shorter, and only there:
+
+- A link to the page itself keeps its label and loses its address (`[38]`). A link to the page's own origin, the one in `final_url`, is written from the root (`[Kyiv](/wiki/Kyiv)`). Links to other hosts, schemes and ports stay as they are, and so do images (`images=true` lists them with full addresses), anything inside a code span or fenced code, and a link whose label is empty or would start a heading or list once its brackets were gone.
+- When at least one address was shortened the header says it once: `Links starting with / are on https://host; links to this page show only their text.`
+- The stored document, the cache, `save_to` and `-o` files, JSON output, `outline`, `map`, crawls, the library, records, data files, `search` and `evidence` keep absolute links (section 5).
+- `max_chars` and the 4,600 and 8,500 character budgets count the characters shown. Without a query a page ends where its shown text fills `max_chars`, never inside a shortened link. `offset`, the printed range ("Characters 2,093-10,468 of 41,739") and the total always count the stored document, so continuing from a printed offset misses and repeats nothing. With a query the budget (4,600, or 8,500 when the rules above widen it) is decided on the stored text exactly as before, and the passages are ranked on the stored text, so ranking sees the words it always saw. If the page has shortened links, the selection is then repeated with room grown by the page's own ratio of stored to shown characters, and kept when it shows more than the first one and no more than the budget (at most three more selections, `output/link_text.py`). Where the passages already fit, as on most documentation pages, the content is the same and the reply is shorter. "In context" offsets point into the stored page.
+- A root-relative address passed back to `scrape` fails with `unsupported_scheme` and advice to add the host (`https://HOST/wiki/Page`); the host is the one named in the reply's header.
+
+The rules are in `output/link_text.py`; they reuse the matcher of `strip_links` (`output/sections.py`).
 
 ### Structured reads
 
