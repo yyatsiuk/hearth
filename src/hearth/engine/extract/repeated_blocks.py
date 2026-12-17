@@ -11,6 +11,8 @@ it is data and not a copy:
   copy wherever it sits;
 * a line in two items of a list built alike whose other text differs (the same dates on two
   cards);
+* the same line three or more times side by side (the warm-up of each workout in a plan); a
+  whole container that many times is a slide cloned for a carousel;
 * inside a quote: its body is dropped only when it is a full copy of a post on the page, and
   "X said:" stays, so that a short quote still tells what the reply answers.
 
@@ -23,6 +25,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
+from hearth.engine.content import content_units
 from hearth.engine.extract.story_lists import _is_inline
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, subtree_stats, walk
@@ -39,6 +42,24 @@ _QUOTE = re.compile(r"quote|cite", re.IGNORECASE)
 _DIGITS = re.compile(r"\d+")
 # Shorter than this is a label ("Add to cart", "Reply to this comment").
 MIN_WORDS = 8
+# A desktop line and its mobile copy make two. The same line this many times side by side is
+# the page's own text (a drill, a form to print, a generated list) and is read as it stands.
+SERIES = 3
+
+
+@dataclass(frozen=True, slots=True)
+class Repeats:
+    """The page with its copies dropped, and what they were.
+
+    A page is judged (blocked, empty, an error screen) by all it showed, so by its words and
+    `dropped_words`. How much it says is its words without `series_words`, the equal neighbours
+    read again and again: a template's placeholder text three times over is still placeholder.
+    """
+
+    root: Node
+    blocks: int
+    dropped_words: int
+    series_words: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,12 +73,23 @@ class _First:
 class _Seen:
     first: dict[str, _First] = field(default_factory=dict)
     section: int = 0
+    dropped_words: int = 0
+    series_words: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class _Where:
     record: Node | None = None  # the nearest enclosing item of a group of alike items
     quote: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Where a block stands among its siblings."""
+
+    grouped: bool = False  # an item of a group of alike siblings
+    alone: bool = False  # all the text of its parent
+    series: bool = False  # one of SERIES or more equal siblings
 
 
 def _normalized(node: Node) -> str:
@@ -139,37 +171,53 @@ def _is_copy(node: Node, key: str, seen: _Seen, where: _Where) -> bool:
     return not any(item.tag in _KEPT for item in walk(node))
 
 
+def _key(node: Node) -> str | None:
+    """What a later copy of this block would share with it; None when it cannot be one."""
+    return _text(node) if node.tag in _BLOCKS and not node.frame_url else None
+
+
 def _read(
-    node: Node, seen: _Seen, where: _Where, in_group: bool = False, alone: bool = False
+    node: Node, key: str | None, seen: _Seen, where: _Where, place: _Place
 ) -> tuple[Node | None, int]:
     if _HEADING.fullmatch(node.tag):
         seen.section += 1
         return node, 0
     if node.tag in _KEPT or node.frame_url:
         return node, 0
-    key = _text(node) if node.tag in _BLOCKS else None
-    if key is not None and _is_copy(node, key, seen, where):
+    if place.series and key in seen.first:
+        seen.series_words += content_units(text_content(node))
+        return node, 0
+    if key is not None and not place.series and _is_copy(node, key, seen, where):
+        seen.dropped_words += content_units(text_content(node))
         return None, 1
     inner = _Where(
-        node if in_group else where.record,
+        node if place.grouped else where.record,
         where.quote or node.tag == "blockquote" or bool(_QUOTE.search(node.attrs.get("class", ""))),
     )
     grouped = _grouped(node.children)
     children: list[Node] = []
     removed = 0
     texts = [subtree_stats(child).stripped > 0 for child in node.children]
+    keys = [_key(child) for child in node.children]
+    times = Counter(keys)
     for index, child in enumerate(node.children):
-        alone_child = sum(texts) == 1 and texts[index]
-        kept, count = _read(child, seen, inner, id(child) in grouped, alone_child)
+        own = keys[index]
+        there = _Place(
+            grouped=id(child) in grouped,
+            alone=sum(texts) == 1 and texts[index],
+            series=own is not None and times[own] >= SERIES and _leaf(child),
+        )
+        kept, count = _read(child, own, seen, inner, there)
         removed += count
         if kept is not None:
             children.append(kept)
     if key is not None:
-        seen.first.setdefault(key, _First(where.record, alone, seen.section))
+        seen.first.setdefault(key, _First(where.record, place.alone, seen.section))
     return with_children(node, tuple(children)), removed
 
 
-def drop_repeated_blocks(root: Node) -> tuple[Node, int]:
+def drop_repeated_blocks(root: Node) -> Repeats:
     """Drop every block whose whole text already appeared earlier, and count them."""
-    kept, removed = _read(root, _Seen(), _Where())
-    return (kept or root), removed
+    seen = _Seen()
+    kept, removed = _read(root, _key(root), seen, _Where(), _Place())
+    return Repeats(kept or root, removed, seen.dropped_words, seen.series_words)

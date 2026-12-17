@@ -111,12 +111,13 @@ def _prepare(
     # status: only an `ok` reading is tried again, and the new text must pass detection too.
     if page.verdict.status != "ok":
         return page
+    says = page.words - page.result.series_words
     for hidden in readings(snapshot):
-        if not reveals_enough(page.words, hidden.words):
+        if not reveals_enough(says, hidden.words):
             continue
         second = _reading(hidden.snapshot, options, include_selections, withheld)
         prose = prose_units(second.result.tree.root) - prose_units(page.result.tree.root)
-        if second.verdict.status == "ok" and enough(page.words, second.words, prose):
+        if second.verdict.status == "ok" and enough(says, second.words, prose):
             marked = (*second.result.warnings, HIDDEN_TEXT)
             return replace(
                 second,
@@ -145,6 +146,8 @@ def _reading(
     )
     readable = readable_text(result.tree.root)
     read = content_units(readable)
+    # A copy left out of the reading was still on the page (repeated_blocks.Repeats).
+    shown = read + result.dropped_words
     prompt = visitor_check_prompt(snapshot, visible)
     verdict = detect(
         snapshot.http_status,
@@ -153,7 +156,7 @@ def _reading(
         snapshot.title,
         visible,
         markers,
-        read,
+        shown,
         rendered=True,
         content=readable,
         button_prompt=prompt,
@@ -166,7 +169,7 @@ def _reading(
         and not options.screenshots
         and "distill_low_confidence" in result.warnings
     ):
-        verdict = unrendered_article(snapshot, result.tree.root, read) or verdict
+        verdict = unrendered_article(snapshot, result.tree.root, shown) or verdict
     return SnapshotReading(
         snapshot, nodes, visible, result, readable, read, prompt, withheld, verdict
     )

@@ -1,6 +1,8 @@
 """A block whose whole text already appeared on the page is read once."""
 
-from hearth.engine.snapshot.page import Node
+from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot
+from hearth.models import ScrapeOptions
 from tests.unit.engine.test_story_lists import SENTENCE, n, read
 
 OTHER = (
@@ -96,3 +98,33 @@ def test_the_same_list_under_two_headings_is_each_ones_own() -> None:
 
     output = page(plan("Home", "Ninety a year"), plan("Farm", "Two hundred a year"))
     assert output.count("Fitting by our own staff") == 2
+
+
+WARM_UP = "Warm up for ten minutes with easy jogging and then five short strides."
+
+
+def test_the_same_line_in_every_workout_of_a_plan_is_read_each_time() -> None:
+    plan = [
+        step
+        for day in ("Hills", "Tempo", "Long run", "Rest and stretch")
+        for step in (n("p", f"{day}: the main part of this day."), n("p", WARM_UP))
+    ]
+    assert page(*plan).count("Warm up for ten minutes") == 4
+
+
+def test_a_slide_cloned_for_a_carousel_is_read_once() -> None:
+    slides = [n("div", "", n("p", SENTENCE), n("p", OTHER)) for _ in range(3)]
+    output = page(n("div", "", *slides))
+    assert output.count("harbour bridge") == 1 and output.count("twenty minutes") == 1
+
+
+def test_a_page_is_judged_by_all_it_showed_and_not_by_what_is_left_after_its_copies() -> None:
+    cards = [n("div", "", n("p", SENTENCE), n("p", OTHER)) for _ in range(6)]
+    root = n("html", "", n("body", "", n("main", "", n("p", "Something went wrong."), *cards)))
+    url = "https://example.com/story"
+    document = from_snapshot(
+        PageSnapshot(url=url, final_url=url, root=root, title="A story", http_status=200),
+        ScrapeOptions(),
+    )
+    assert document.status == "ok", document.block
+    assert document.markdown.count("harbour bridge") == 1

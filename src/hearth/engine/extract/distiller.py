@@ -49,7 +49,7 @@ from hearth.engine.extract.product.options import explicit_option_group, with_op
 from hearth.engine.extract.product.price import without_duplicate_prices
 from hearth.engine.extract.product.sections import prune_empty_product_sections
 from hearth.engine.extract.product.summaries import place_product_summaries
-from hearth.engine.extract.repeated_blocks import drop_repeated_blocks
+from hearth.engine.extract.repeated_blocks import Repeats, drop_repeated_blocks
 from hearth.engine.extract.result_cards import (
     CARD_LIST,
     bind_result_cards,
@@ -129,6 +129,9 @@ class DistillResult:
     links: tuple[str, ...]
     # Other pages the site appended below this one, removed (appended_pages.py).
     appended_pages: int = 0
+    # Words of the copies left out, and of equal neighbours kept (repeated_blocks.Repeats).
+    dropped_words: int = 0
+    series_words: int = 0
 
 
 def _details_rendered(node: Node, *, deferred_layout: bool) -> bool:
@@ -682,15 +685,15 @@ def _links(root: Node, base: str) -> tuple[str, ...]:
     return tuple(result)
 
 
-def _normalized(selected: Node, mode: Mode, *, product: bool) -> tuple[Node, int]:
+def _normalized(selected: Node, mode: Mode, *, product: bool) -> Repeats:
     selected = normalize_code_blocks(selected)
-    removed = 0
-    if mode == "main":
-        selected, removed = prune_page_controls(selected)
-        # After code is recognised, so a repeated line of code is never taken for a copy.
-        selected, copies = drop_repeated_blocks(selected)
-        removed += copies
-    return normalize_key_value_rows(selected, product=product and mode == "main"), removed
+    if mode != "main":
+        return Repeats(normalize_key_value_rows(selected, product=False), 0, 0, 0)
+    selected, removed = prune_page_controls(selected)
+    # After code is recognised, so a repeated line of code is never taken for a copy.
+    unique = drop_repeated_blocks(selected)
+    rows = normalize_key_value_rows(unique.root, product=product)
+    return replace(unique, root=rows, blocks=unique.blocks + removed)
 
 
 def distill(
@@ -765,16 +768,17 @@ def distill(
         warnings += (notice,)
     if include_selections:
         selected = with_selected_state(snapshot, selected)
-    selected, count = _normalized(selected, mode, product=bool(product))
-    removed += count
+    repeats = _normalized(selected, mode, product=bool(product))
     page = document_page(snapshot.final_url)
     return DistillResult(
         ContentTree(
-            _content(with_stated_days(spaced(selected)), base, page), base, snapshot.diagrams
+            _content(with_stated_days(spaced(repeats.root)), base, page), base, snapshot.diagrams
         ),
         confidence,
-        removed,
+        removed + repeats.blocks,
         warnings,
         links,
         appended,
+        repeats.dropped_words,
+        repeats.series_words,
     )

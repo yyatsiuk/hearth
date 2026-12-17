@@ -33,11 +33,11 @@ def frame_race_server() -> Iterator[tuple[str, Event]]:
                 )
                 protected = "".join(
                     f'<{tag} {attributes}><iframe style="display:none" '
-                    f'src="http://localhost:{port}/protected-child"></iframe></{tag}>'
-                    for tag, attributes in (
-                        ("details", ""),
-                        ("section", 'role="tabpanel" style="display:none"'),
-                        ("section", 'class="accordion" style="display:none"'),
+                    f'src="http://localhost:{port}/protected-child?{panel}"></iframe></{tag}>'
+                    for panel, tag, attributes in (
+                        ("folded", "details", ""),
+                        ("tabbed", "section", 'role="tabpanel" style="display:none"'),
+                        ("accordion", "section", 'class="accordion" style="display:none"'),
                     )
                 )
                 body = (
@@ -53,13 +53,15 @@ def frame_race_server() -> Iterator[tuple[str, Event]]:
                     '<iframe srcdoc="<p>Hidden nested frame.</p>"></iframe>'
                 )
             elif path == "/protected-child":
+                panel = urlsplit(self.path).query
                 body = (
-                    "<p>Protected panel frame text remains readable.</p>"
+                    f"<p>Protected {panel} frame text remains readable.</p>"
                     f'<iframe style="display:none" '
-                    f'src="http://127.0.0.1:{port}/protected-nested"></iframe>'
+                    f'src="http://127.0.0.1:{port}/protected-nested?{panel}"></iframe>'
                 )
             elif path == "/protected-nested":
-                body = "<p>Nested protected target text also remains readable.</p>"
+                panel = urlsplit(self.path).query
+                body = f"<p>Nested {panel} target text also remains readable.</p>"
             elif path == "/visible-child":
                 body = (
                     "<p>The readable cross-origin child stays in the captured article.</p>"
@@ -147,6 +149,8 @@ async def test_hidden_frame_branches_are_skipped_but_revealable_panels_survive(
     assert doc.ok, doc.error
     assert "The main article is complete." in doc.markdown
     assert "readable cross-origin child stays" in doc.markdown
-    assert doc.markdown.count("Protected panel frame text remains readable.") == 3
-    assert doc.markdown.count("Nested protected target text also remains readable.") == 3
+    # Each panel has a sentence of its own: equal ones are read once (repeated_blocks.py).
+    for panel in ("folded", "tabbed", "accordion"):
+        assert doc.markdown.count(f"Protected {panel} frame text remains readable.") == 1
+        assert doc.markdown.count(f"Nested {panel} target text also remains readable.") == 1
     assert hidden_reads == [], "Computed-hidden nonrevealable frame branches cannot be content"

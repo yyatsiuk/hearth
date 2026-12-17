@@ -220,3 +220,10 @@ def test_a_menu_that_is_display_none_stays_hidden_under_a_banner() -> None:
     document = read(BANNER, menu)
     assert "harbour0x0-word0" not in document.markdown
     assert "hidden_text" not in document.diagnostics.warnings
+
+
+def test_placeholder_text_shown_three_times_does_not_outweigh_the_hidden_article() -> None:
+    filler = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor. " * 4
+    boxes = [n("p", filler) for _ in range(4)]
+    document = read(n("header", "The Gazette"), *boxes, faded(*paragraphs(12)))
+    assert "harbour" in document.markdown
