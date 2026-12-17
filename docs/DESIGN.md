@@ -570,6 +570,15 @@ gutters, GFM tables with their captions and cell boundaries, marked mathematical
 SVGs and alternative text for images, with distinct hover titles for figures. Spaces go between touching inline items
 (`engine/extract/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
 
+A formula a page leaves as raw TeX (`\(..\)`, `\[..\]`, `$$..$$`, a `\begin{..}` equation, or `$..$` whose inside is
+clearly TeX) is written as `$..$` or a `$$` block with the inside untouched (`engine/extract/markdown_tex.py`); a price
+stays text. MathML without TeX of its own is written as TeX (`engine/extract/mathml_tex.py`), and one element it does
+not know keeps the plain reading of the whole formula.
+
+A JSON document or markup source of 2,000 characters or more in one visible text node, outside code, is one line that
+says what it was, its length and that mode full keeps it (`engine/extract/data_dumps.py`). A page that is only that
+document keeps it.
+
 A visible `<time>` whose text shows no year ("Nov 9", "3d", "2 hours ago") is followed by the day its
 `datetime` states, as written and in the page's own zone: `Nov 9 (2026-11-09)`
 (`engine/extract/time_dates.py`). Not added when the text has its year, is a clock or a day number,

@@ -93,7 +93,7 @@ def test_mixed_equation_row_keeps_every_operand() -> None:
         "<math><msup><mi>x</mi><mi>k</mi></msup></math></td>"
         '<td class="ltx_eqn_eqno">(1)</td></tr></table>'
     )
-    assert html_markdown(html, BASE) == "$a=b$ and x<sup>k</sup> (1)"
+    assert html_markdown(html, BASE) == "$a=b$ and $x^{k}$ (1)"
 
 
 def test_simple_atom_inside_authored_display_equation_stays_tex() -> None:
@@ -120,7 +120,8 @@ def test_compound_mathml_operands_keep_their_structure() -> None:
         "<mn>2</mn></msup></math>, "
         "<math><msup><mn>10</mn><mfrac><mn>1</mn><mn>2</mn></mfrac></msup></math>"
     )
-    assert html_markdown(html, BASE) == "(a+b)², 10<sup>(1)/(2)</sup>"
+    # A base or exponent that is more than a simple atom is written as TeX from the MathML tree.
+    assert html_markdown(html, BASE) == r"${a+b}^{2}$, $10^{\frac{1}{2}}$"
 
 
 def test_currency_decimals_keep_the_price_contiguous() -> None:

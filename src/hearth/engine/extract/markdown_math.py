@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable, Iterator
 
 from hearth.engine.content import ContentNode, plain
+from hearth.engine.extract.mathml_tex import mathml_tex
 
 # LaTeXML lays out numbered and aligned equations as tables (ar5iv, arXiv HTML editions).
 _EQUATION_TABLES = frozenset({"ltx_eqn_table", "ltx_equation", "ltx_equationgroup"})
@@ -27,7 +28,8 @@ def is_math_node(node: ContentNode) -> bool:
     )
 
 
-def tex(node: ContentNode) -> str | None:
+def author_tex(node: ContentNode) -> str | None:
+    """The TeX a page's author wrote for this math, if there is any."""
     for child in _walk(node):
         if (
             child.tag == "annotation"
@@ -36,6 +38,14 @@ def tex(node: ContentNode) -> str | None:
         ):
             return source
     return node.attrs.get("data-tex") or node.attrs.get("alttext")
+
+
+def tex(node: ContentNode) -> str | None:
+    if (source := author_tex(node)) is not None:
+        return source
+    # MathML with no TeX of its own (also inside a MathJax or KaTeX shell): write it as TeX,
+    # or leave the whole formula to the plain reading.
+    return next((t for n in _walk(node) if n.tag == "math" and (t := mathml_tex(n))), None)
 
 
 def inline_math(source: str) -> str:
@@ -62,7 +72,7 @@ def _cell_tex(cell: ContentNode) -> str:
 def _untranslated_script(node: ContentNode) -> bool:
     # A presentation-only script has no TeX for the display block. Render the row as inline
     # math and text so an authored equation in the same cell cannot hide the missing operand.
-    if is_math_node(node) and tex(node) is not None:
+    if is_math_node(node) and author_tex(node) is not None:
         return False
     return node.tag in {"sub", "sup", "msub", "msup", "msubsup"} or any(
         _untranslated_script(c) for c in node.children

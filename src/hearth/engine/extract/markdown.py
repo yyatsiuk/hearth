@@ -11,6 +11,7 @@ from hearth.engine.extract.code.diff import (
     is_code_heading,
     is_section_list,
 )
+from hearth.engine.extract.data_dumps import mark_dumps
 from hearth.engine.extract.definition_headings import definition_headings
 from hearth.engine.extract.image_alts import (
     image_links,
@@ -27,6 +28,7 @@ from hearth.engine.extract.markdown_math import (
 )
 from hearth.engine.extract.markdown_scripts import ScriptDelimiter, mark_scripts
 from hearth.engine.extract.markdown_tables import table
+from hearth.engine.extract.markdown_tex import mark_tex
 from hearth.engine.extract.value_slots import unfilled_value
 from hearth.models import ScrapeOptions
 from hearth.text.links import clean_url
@@ -392,7 +394,10 @@ def render_marked_inline(node: ContentNode, tree: ContentTree) -> str:
 
 
 def _emit(tree: ContentTree, options: ScrapeOptions, language: str) -> str:
-    root = mark_scripts(tree.root, language=language)
+    # After the scripts: raw TeX stays TeX and is not turned into x² like a rendered atom.
+    root = mark_tex(mark_scripts(tree.root, language=language))
+    if options.mode != "full":
+        root = mark_dumps(root)
     return _Emitter(ContentTree(root, tree.base_url, tree.diagrams), options).render(root)
 
 
