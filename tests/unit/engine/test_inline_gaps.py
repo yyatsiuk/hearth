@@ -103,6 +103,25 @@ def test_thai_text_that_wraps_is_not_split() -> None:
     )
 
 
+def test_two_numbers_on_two_lines_or_far_apart_are_two_numbers() -> None:
+    # A version over its age ("Version 12.52" / "2d ago") read "Version 12.522d ago".
+    for display in ("block", "flex"):
+        version, below = word("Version 12.52", 0, w=90), word("2d ago", 0, y=22)
+        assert read(box("span", version), box("time", below), display=display) == (
+            "Version 12.52 2d ago"
+        )
+        beside = word("2d ago", 300)
+        assert read(box("span", version), box("time", beside), display=display) == (
+            "Version 12.52 2d ago"
+        )
+
+
+def test_the_boxed_digits_of_one_number_stay_one_number() -> None:
+    for display in ("block", "flex"):
+        digits = [box("span", word(d, 28.0 * i, w=20, h=24)) for i, d in enumerate("1984")]
+        assert read(*digits, display=display) == "1984"
+
+
 def test_prices_and_percentages_in_parts_are_not_touched() -> None:
     assert (
         read(

@@ -26,6 +26,9 @@ _GAP = 3.0
 # A text box is at least this many times its height wide per letter (the first four letters).
 _LETTER = 0.1
 _GAP_SHARE = 0.2
+# Two digits may be one number with each digit in a box of its own (a counter), so they need a
+# gap as wide as the text is high to be two numbers ("Version 12.52" and "2d ago").
+_NUMBER_GAP = 1.0
 _MARKS = frozenset({"sub", "sup"})
 _BLOCKY = frozenset({"block", "flow-root", "list-item"})
 _FLEX = frozenset({"flex", "inline-flex", "grid", "inline-grid"})
@@ -53,12 +56,10 @@ def _edge(node: Node, *, last: bool) -> str:
 
 
 def _touch(left: str, right: str) -> bool:
-    """Two letters or a letter and a digit would read as one word."""
+    """Two letters, two digits or one of each would read as one word or one number."""
     if not left or not right or not (left.isalnum() and right.isalnum()):
         return False
-    if max(ord(left), ord(right)) >= _SPACED_SCRIPT_END:
-        return False
-    return left.isalpha() or right.isalpha()
+    return max(ord(left), ord(right)) < _SPACED_SCRIPT_END
 
 
 def _inline(node: Node) -> bool:
@@ -85,7 +86,7 @@ def _real(node: Node) -> Rect | None:
     return rect if rect.width >= _LETTER * rect.height * min(len(node.text.strip()), 4) else None
 
 
-def _shown_apart(left: Node, right: Node) -> bool:
+def _shown_apart(left: Node, right: Node, *, numbers: bool) -> bool:
     """Whether the page puts the two touching items on different lines or leaves a gap.
 
     A page read without boxes has no evidence, and neither have boxes that abut on one line
@@ -102,7 +103,13 @@ def _shown_apart(left: Node, right: Node) -> bool:
         return True
     if any(node.styles.get("display") in _BLOCKY for node in nodes):
         return False
-    return b.x - (a.x + a.width) > max(_GAP, _GAP_SHARE * min(a.height, b.height))
+    share = _NUMBER_GAP if numbers else _GAP_SHARE
+    return b.x - (a.x + a.width) > max(_GAP, share * min(a.height, b.height))
+
+
+def _apart(left: Node, right: Node, *, flex: bool, numbers: bool) -> bool:
+    """Items of a flex row are apart, except two digits: a counter boxes each digit."""
+    return (flex and not numbers) or _shown_apart(left, right, numbers=numbers)
 
 
 def _gapped(children: tuple[Node, ...], *, flex: bool) -> tuple[Node, ...]:
@@ -113,8 +120,8 @@ def _gapped(children: tuple[Node, ...], *, flex: bool) -> tuple[Node, ...]:
             previous is not None
             and _inline(previous)
             and _inline(child)
-            and _touch(_edge(previous, last=True), _edge(child, last=False))
-            and (flex or _shown_apart(previous, child))
+            and _touch(end := _edge(previous, last=True), start := _edge(child, last=False))
+            and _apart(previous, child, flex=flex, numbers=end.isdigit() and start.isdigit())
         ):
             result.append(Node("#text", text=" ", rect=child.rect))
         result.append(child)
