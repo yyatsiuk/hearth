@@ -12,11 +12,17 @@ from functools import partial
 import httpx
 
 from hearth.cleanup import finish_cleanup
+from hearth.egress.good_addresses import GoodAddresses
 from hearth.policy.gate import Resolver, resolve_host
 from hearth.ports import Gatekeeper
 
 # Each daemon client keeps a small working set across origins, plus live responses.
 _MAX_IDLE_ORIGINS = 16
+# Connect limit of every attempt that has another address behind it. RFC 8305 puts the
+# fallback to the next address at 250 ms to 2 s; without a limit a family that drops packets
+# cost the OS connect timeout (about 75 s on macOS) and, under the default 30 s read budget,
+# the read ended with a ConnectTimeout before the other family was tried.
+_ATTEMPT_CONNECT_S = 2.0
 _Origin = tuple[str, str, int | None]
 
 
@@ -50,6 +56,17 @@ class LeasedStream(httpx.AsyncByteStream):
             await self._release()
 
 
+def _short_attempt(extensions: dict[str, object]) -> dict[str, object]:
+    """The request's extensions with a connect limit of at most `_ATTEMPT_CONNECT_S`."""
+    timeout = extensions.get("timeout")
+    limits = dict(timeout) if isinstance(timeout, dict) else {}
+    connect = limits.get("connect")
+    limits["connect"] = (
+        _ATTEMPT_CONNECT_S if connect is None else min(float(connect), _ATTEMPT_CONNECT_S)
+    )
+    return {**extensions, "timeout": limits}
+
+
 class GuardedTransport(httpx.AsyncBaseTransport):
     def __init__(self, gate: Gatekeeper, *, resolver: Resolver = resolve_host) -> None:
         self._gate, self._resolver = gate, resolver
@@ -58,6 +75,7 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         self._idle: OrderedDict[_Origin, None] = OrderedDict()
         self._ssl: ssl.SSLContext | None = None
         self._closed = False
+        self._good = GoodAddresses()
 
     def _acquire(self, origin: _Origin) -> _OriginPool:
         if self._closed:
@@ -135,29 +153,38 @@ class GuardedTransport(httpx.AsyncBaseTransport):
             response.stream = LeasedStream(response.stream, partial(self._release, origin, pool))
         return response
 
-    @staticmethod
     async def _send(
+        self,
         transport: httpx.AsyncHTTPTransport,
         request: httpx.Request,
         addresses: tuple[str, ...],
         extensions: dict[str, object],
         before_send: Callable[[], Awaitable[None]] | None,
     ) -> httpx.Response:
-        for index, address in enumerate(addresses):
+        """Try the host's addresses in order; the one that connects is tried first next time."""
+        host = request.url.host
+        ordered = self._good.order(host, addresses)
+        for index, address in enumerate(ordered):
+            last = index == len(ordered) - 1
             pinned = httpx.Request(
                 request.method,
                 request.url.copy_with(host=address),
                 headers=request.headers,
                 stream=request.stream,
-                extensions=extensions,
+                extensions=extensions if last else _short_attempt(extensions),
             )
             if before_send is not None:
                 await before_send()
             try:
-                return await transport.handle_async_request(pinned)
-            except httpx.ConnectError:
-                if index == len(addresses) - 1:
+                response = await transport.handle_async_request(pinned)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                self._good.failed(host, address)
+                if last:
                     raise
+                continue
+            if len(ordered) > 1:
+                self._good.worked(host, address)
+            return response
         raise AssertionError("Non-empty address list exhausted without response or error")
 
     async def aclose(self) -> None:

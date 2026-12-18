@@ -16,7 +16,7 @@ type Connected = tuple[str, asyncio.StreamReader, asyncio.StreamWriter]
 _DELAY = 0.25
 
 
-def _interleaved(addresses: tuple[str, ...]) -> deque[str]:
+def interleaved(addresses: tuple[str, ...]) -> deque[str]:
     families: dict[int, list[str]] = {}
     for address in addresses:
         families.setdefault(ip_address(address).version, []).append(address)
@@ -30,7 +30,7 @@ async def open_admitted(
     gate: Gatekeeper,
     connect: Connect,
 ) -> Connected:
-    candidates = _interleaved(addresses[:1] if route.proxy else addresses)
+    candidates = interleaved(addresses[:1] if route.proxy else addresses)
     if not candidates:
         raise ValueError("No admitted target address")
     if len(candidates) == 1:

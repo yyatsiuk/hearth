@@ -75,12 +75,13 @@ def test_a_rule_the_reader_cannot_evaluate_hides_nothing() -> None:
     assert "Also kept" in text
 
 
-def test_text_outside_a_cell_is_left_as_it_was() -> None:
+def test_text_outside_a_cell_follows_the_style_sheet_too() -> None:
     text = read(
         "<p>Intro <span class='short'>short copy</span> <span class='full'>full copy</span></p>"
     )
-    assert "short copy" in text
+    # At the plain read's screen width the sheet shows `full` and hides `short`, as Chrome does.
     assert "full copy" in text
+    assert "short copy" not in text
 
 
 def test_an_ordinary_cell_reads_the_same() -> None:

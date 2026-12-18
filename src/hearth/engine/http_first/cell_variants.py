@@ -1,16 +1,17 @@
-"""Which parts of a table cell a style sheet hides at the plain read's one screen size.
+"""Which parts of a page a style sheet hides at the plain read's one screen size.
 
 A plain response has no layout, so the reader cannot see that a league table's team cell holds a
 code, a short name and a full name in sibling elements and shows one of them by width
-(bundesliga.com: "B04Bayer 04Bayer 04 Leverkusen", a header "Won-Draw-LostW-D-L"). The browser
-read drops the hidden ones through their computed `display`. This module recovers the same
-answer from what the response itself carries, for nodes inside a table cell only: the page's
-inline `<style>` rules for a single class, and Bootstrap's `d-none` / `d-{breakpoint}-*`
+(bundesliga.com: "B04Bayer 04Bayer 04 Leverkusen", a header "Won-Draw-LostW-D-L"), or that an
+encyclopedia's hidden categories, "retrieved from" footer and coordinate downloads are not shown.
+The browser read drops them through their computed `display`. This module recovers the same
+answer from what the page carries: the `<style>` rules inline and in the page's linked
+same-host sheets (sheets.py), for a single class, and Bootstrap's `d-none` / `d-{breakpoint}-*`
 utilities. The screen is the layout-free snapshot's own: `VIEWPORT` wide, and a container as
-wide as that, because every node gets the same full-width box. A condition this module cannot
-evaluate (another feature, a unit other than px, `or`, `not`) leaves its rule out, so such a
-cell reads as before. Outside table cells nothing changes: text a style sheet hides is still
-kept in a plain read.
+wide as that, because every node gets the same full-width box. A bare `screen` or `all`
+media query holds. A condition this module cannot evaluate (another feature, a unit other than
+px, `or`, `not`) leaves its rule out, so such an element reads as before. Rules with a
+compound selector, and anything a script does to the page, are not read.
 """
 
 from __future__ import annotations
@@ -19,9 +20,12 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-_MAX_SHEET_CHARS = 2_000_000
+MAX_SHEET_CHARS = 2_000_000
 _COMMENT = re.compile(r"/\*.*?\*/", re.S)
 _SELECTOR = re.compile(r"\.(-?[_a-zA-Z][\w-]*)(?:\[[^\]]*\])*")
+_CLASS = re.compile(r"\.(-?[_a-zA-Z][\w-]*)")
+# Combinators between compound selectors; the last compound is the element the rule styles.
+_COMBINATOR = re.compile(r"\s*[>+~]\s*|\s+")
 _DISPLAY = re.compile(r"(?:^|[;{\s])display\s*:\s*([\w-]+)\s*(!important)?\s*(?=;|$)", re.I)
 _COMPARE = re.compile(r"\(\s*(min-|max-)?width\s*(<=|>=|<|>|:)\s*(\d+(?:\.\d+)?)px\s*\)", re.I)
 _ANDS = re.compile(r"\s+and\s+", re.I)
@@ -53,6 +57,9 @@ def _holds(prelude: str, width: float) -> bool | None:
     if name and not re.fullmatch(r"[\w-]+", name):
         return None
     body = paren + rest
+    # A bare `screen` or `all` holds on every screen (`print` and the rest stay unknown).
+    if not body.strip() and re.fullmatch(r"(?:only\s+)?(?:screen|all)", head.strip(), re.I):
+        return True
     comparisons = list(_COMPARE.finditer(body))
     leftover = _ANDS.sub(" ", _COMPARE.sub("", body))
     if not comparisons or leftover.strip("() \t\n"):
@@ -85,7 +92,14 @@ def _block_end(text: str, start: int) -> int:
     return len(text)
 
 
-def _rules(text: str, width: float, counter: list[int]) -> Iterable[tuple[str, _Rule]]:
+def _subject_classes(selector: str) -> list[str]:
+    """The classes of the element a compound selector styles (its last compound)."""
+    return _CLASS.findall(_COMBINATOR.split(selector.strip())[-1])
+
+
+def _rules(text: str, width: float, counter: list[int]) -> Iterable[tuple[str, _Rule | None]]:
+    """Single-class rules with their display, and (class, None) for a class that a compound
+    rule may show: an open accordion (`.collapse.in`), a state set by script (`.js .x`)."""
     position = 0
     while position < len(text):
         brace = text.find("{", position)
@@ -110,6 +124,9 @@ def _rules(text: str, width: float, counter: list[int]) -> Iterable[tuple[str, _
             if single:
                 counter[0] += 1
                 yield single[1], _Rule(bool(important), counter[0], rule_hidden)
+            elif not rule_hidden:
+                for name in _subject_classes(selector):
+                    yield name, None
 
 
 def _utility_hidden(classes: list[str], width: float) -> bool | None:
@@ -132,18 +149,22 @@ class CellStyles:
     width: float
     sheets: list[str] = field(default_factory=list)
     _classes: dict[str, _Rule] | None = None
+    # Classes some compound rule may show; their single-class `display: none` is not trusted.
+    _showable: set[str] = field(default_factory=set)
 
     def _table(self) -> dict[str, _Rule]:
         if self._classes is None:
             table: dict[str, _Rule] = {}
             counter = [0]
-            budget = _MAX_SHEET_CHARS
+            budget = MAX_SHEET_CHARS
             for sheet in self.sheets:
                 budget -= len(sheet)
                 if budget < 0:
                     break
                 for name, rule in _rules(_COMMENT.sub("", sheet), self.width, counter):
-                    if name not in table or rule.rank >= table[name].rank:
+                    if rule is None:
+                        self._showable.add(name)
+                    elif name not in table or rule.rank >= table[name].rank:
                         table[name] = rule
             self._classes = table
         return self._classes
@@ -157,8 +178,10 @@ class CellStyles:
             return utility
         table = self._table()
         winner = max(
-            (table[name] for name in classes if name in table),
-            key=lambda rule: rule.rank,
+            ((table[name], name) for name in classes if name in table),
+            key=lambda found: found[0].rank,
             default=None,
         )
-        return winner is not None and winner.hidden
+        # A class that another rule can show (a state class, a script's mark on an ancestor)
+        # is shown in some state the plain read cannot know: keep the element, as before.
+        return winner is not None and winner[0].hidden and winner[1] not in self._showable

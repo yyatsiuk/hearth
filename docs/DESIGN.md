@@ -428,6 +428,23 @@ refusing plain requests is skipped for ten minutes (`http_first/refusals.py`). T
 a table in the cache database (`http_first_hosts`). The plain response is parsed with lxml
 into a layout-free `PageSnapshot` and read by the same `from_snapshot`.
 
+**Style sheets.** A plain response has no computed style, so a block that a linked sheet hides
+was kept: on one large encyclopedia the hidden categories, a "retrieved from" footer and
+coordinate downloads, which put its agreement with the browser below 0.95 so that the host never
+earned plain HTTP. The plain read therefore applies the page's own style sheets: up to 4 same-host
+screen sheets linked in the head (`extract.stylesheet_links`), each fetched once per daemon
+through the same client, address rules and pacing as the page (`http_first/sheets.py`), within
+2 s and 1 MiB, a quarter of the time left at most, and not at all when that is under half a
+second. A sheet that fails (or is not CSS) only leaves its rules out and is not asked for again
+for 5 minutes; the texts are kept in a table of 256. Rules with a single class and
+`display: none` (and Bootstrap's `d-none` utilities) hide a node page-wide, not only inside table
+cells, and a bare `screen` or `all` media query holds (`http_first/cell_variants.py`). A class that a compound rule can show (an open accordion's `.collapse.in`, a
+script's mark such as `.js .x`) is not hidden, since the plain read cannot know the state; the
+page's own `<style>` blocks get the 2-million-character budget first and linked sheets the rest. On 20
+pages compared with their browser readings, those agreeing at 0.95 or more went from 14 to 17
+(no page lost text it had);
+comparisons by a daemon on 24 pages scored 0.968 or more.
+
 #### Rescue
 
 `[http_rescue] after_s` (8; 0 off) answers a page Chrome cannot finish in time with its plain
@@ -812,6 +829,19 @@ caches its own answers longer); failed lookups are not. The paid fallback's publ
 check applies even when private hosts are allowed. `file://` is CLI-only
 (`--allow-local`), never through MCP. A crawl respects robots.txt; a single `scrape` is a
 user-directed read and does not.
+
+**Connection attempts.** Direct HTTP requests (the plain client and every other direct reader)
+connect to an admitted address (`egress/guarded.py`), trying first the address that last
+connected for the host, then the rest with IPv6 and IPv4 alternating (RFC 8305). Every attempt
+but the last may take 2 s to connect (the request's own connect limit if shorter), and a
+connect timeout counts as a refusal: the next address is tried. The memory is a
+least-recently-used table of 256 hosts (`egress/good_addresses.py`); it forgets a host whose
+remembered address fails. Before this, addresses were tried one after another, IPv6 first, with
+no limit of their own: a host whose IPv6 did not answer cost the OS connect timeout (about 75 s
+on macOS), and under the default 30 s read the `ConnectTimeout` ended the read before IPv4 was
+tried. On one such host a read that took 79.8 s (under the default 30 s it ended in an error)
+took 3.3 s, and 1.0 s on the next read, with identical Markdown. Chrome's connections through the
+relay already stagger the families (`egress/addresses.py`).
 
 ### Daemon identity
 

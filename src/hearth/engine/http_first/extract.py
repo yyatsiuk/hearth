@@ -5,10 +5,12 @@ computed styles. A plain response has neither, so this builds a layout-free snap
 every rendered node gets the same full-width box, which leaves the geometry rules neutral
 (no node is a narrow side column or a short top or bottom bar), and the styles come from
 what the markup itself says (`hidden`, inline `display`, `visibility`, `opacity`,
-`position`). What the distiller then decides from tags, roles, classes, link density and
-text is the same as for a rendered page. What only rendering knows (style sheets, scripts,
-frames, measured image sizes) is missing; a host's record of agreeing comparisons with the
-browser is what makes that acceptable (docs/DESIGN.md section 5, HTTP first).
+`position`) and what the page's style sheets say about a single class's `display`
+(cell_variants.py; the linked ones are fetched by sheets.py). What the distiller then decides
+from tags, roles, classes, link density and text is the same as for a rendered page. What only
+rendering knows (scripts, frames, measured image sizes, and any rule beyond a single class's
+`display: none`) is missing; a host's record of agreeing comparisons with the browser is what
+makes that acceptable (docs/DESIGN.md section 5, HTTP first).
 """
 
 from __future__ import annotations
@@ -17,13 +19,14 @@ import codecs
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
 
 import lxml.etree
 import lxml.html
 
 from hearth.engine.direct.client import RawResource
 from hearth.engine.document.assemble import from_snapshot
-from hearth.engine.http_first.cell_variants import CellStyles
+from hearth.engine.http_first.cell_variants import MAX_SHEET_CHARS, CellStyles
 from hearth.engine.snapshot.dom import flatten_dom
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document, ScrapeOptions
@@ -150,9 +153,10 @@ def _open(
     in_cell: bool = False,
 ) -> _Open:
     styles = _styles(element)
-    # A cell's screen-size variants: the one the page's own style hides is not shown
-    # (bundesliga.com team names; cell_variants.py). Elsewhere the markup alone decides.
-    if in_cell and "display" not in styles and sheet.hidden(element.get("class", "")):
+    # What the page's own style sheets hide is not shown: a cell's screen-size variants
+    # (bundesliga.com team names) and, page-wide, blocks such as a wiki's hidden categories
+    # and "retrieved from" footer (cell_variants.py).
+    if "display" not in styles and sheet.hidden(element.get("class", "")):
         styles["display"] = "none"
     shown = rendered and tag not in _NOT_RENDERED and styles.get("display") != "none"
     return _Open(
@@ -166,9 +170,22 @@ def _open(
     )
 
 
-def _build(root: lxml.html.HtmlElement) -> Node:
+def _fitting(texts: tuple[str, ...], room: int) -> list[str]:
+    """The linked sheets, in order, while they fit beside the page's own: those come first."""
+    kept: list[str] = []
+    for text in texts:
+        room -= len(text)
+        if room < 0:
+            break
+        kept.append(text)
+    return kept
+
+
+def _build(root: lxml.html.HtmlElement, linked: tuple[str, ...] = ()) -> Node:
     """Convert lxml's tree depth first without recursion; hidden subtrees have no boxes."""
-    sheet = CellStyles(float(VIEWPORT[0]), [style.text_content() for style in root.iter("style")])
+    inline = [style.text_content() for style in root.iter("style")]
+    room = MAX_SHEET_CHARS - sum(len(text) for text in inline)
+    sheet = CellStyles(float(VIEWPORT[0]), [*_fitting(linked, room), *inline])
     stack = [_open(root, _tag(root) or "html", True, sheet)]
     count = 1
     while True:
@@ -220,8 +237,11 @@ def _close_head(document: lxml.html.HtmlElement) -> None:
         body.insert(index, child)
 
 
-def layout_free_snapshot(raw: RawResource) -> PageSnapshot:
-    """The response as a snapshot the distiller can read; raises ValueError if unparsable."""
+def layout_free_snapshot(raw: RawResource, linked: tuple[str, ...] = ()) -> PageSnapshot:
+    """The response as a snapshot the distiller can read; raises ValueError if unparsable.
+
+    `linked` is the text of the page's linked style sheets (sheets.py).
+    """
     # libxml2 drops everything below depth 256 by default; Chrome keeps such pages, and
     # the input is already capped (client.HTML_CAP), so the larger limits are bounded.
     parser = lxml.html.HTMLParser(
@@ -243,7 +263,7 @@ def layout_free_snapshot(raw: RawResource) -> PageSnapshot:
                     script.tail = None
                     document.append(script)
     title = document.findtext(".//title") or ""
-    root = flatten_dom(_build(document))
+    root = flatten_dom(_build(document, linked))
     return PageSnapshot(
         url=raw.url,
         final_url=raw.final_url,
@@ -258,9 +278,48 @@ def layout_free_snapshot(raw: RawResource) -> PageSnapshot:
     )
 
 
-def read_plain(raw: RawResource, options: ScrapeOptions) -> Document:
+# How much of the response is looked at for the head's links, and how many sheets are used.
+_HEAD_BYTES = 256 * 1024
+MAX_SHEETS = 4
+
+
+def stylesheet_links(raw: RawResource, limit: int = MAX_SHEETS) -> tuple[str, ...]:
+    """The same-host screen style sheets the page links in its head, in order, at most `limit`."""
+    head = raw.body[:_HEAD_BYTES]
+    if (end := head.lower().find(b"</head>")) >= 0:
+        head = head[:end]
+    parser = lxml.html.HTMLParser(recover=True, remove_comments=True, no_network=True)
+    try:
+        document = lxml.html.document_fromstring(
+            head.decode(_encoding(raw), errors="replace"), parser=parser
+        )
+    except (lxml.etree.ParserError, lxml.etree.XMLSyntaxError):
+        return ()
+    page = urlsplit(raw.final_url)
+    found: list[str] = []
+    for link in document.findall("head/link"):
+        media = (link.get("media") or "all").lower()
+        # `alternate stylesheet` is off until chosen; print-only sheets do not apply on screen.
+        if (
+            "stylesheet" not in (link.get("rel") or "").lower().split()
+            or "alternate" in (link.get("rel") or "").lower().split()
+            or not link.get("href")
+            or ("print" in media and "screen" not in media)
+        ):
+            continue
+        url = urljoin(raw.final_url, link.get("href", "").strip())
+        target = urlsplit(url)
+        if (target.scheme, target.hostname, target.port) != (page.scheme, page.hostname, page.port):
+            continue
+        found.append(url)
+        if len(found) >= limit:
+            break
+    return tuple(found)
+
+
+def read_plain(raw: RawResource, options: ScrapeOptions, linked: tuple[str, ...] = ()) -> Document:
     """Extract like the browser tier does; the caller decides whether to trust the result."""
-    snapshot = layout_free_snapshot(raw)
+    snapshot = layout_free_snapshot(raw, linked)
     document = from_snapshot(snapshot, options)
     return replace_meta(document)
 

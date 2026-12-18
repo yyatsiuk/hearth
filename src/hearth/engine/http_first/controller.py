@@ -53,6 +53,7 @@ from hearth.engine.http_first.rescue import (
     timed_out,
     wait_for_browser,
 )
+from hearth.engine.http_first.sheets import LinkedSheets
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.engine.impersonate.controller import BrowserHTTP
@@ -151,6 +152,8 @@ class HTTPFirst:
         self.refusals = PlainRefusals()
         self._date_refusals = PlainRefusals()
         self._client: DirectClient | None = None
+        # The page's linked style sheets, fetched once per daemon through `_client` (sheets.py).
+        self._sheets = LinkedSheets()
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Cancelled work still ending: browser reads given up for a rescue (closing their
         # page) and rescues no longer needed. close() joins them before Chrome is closed.
@@ -599,8 +602,9 @@ class HTTPFirst:
                     self.refusals.refused(url)
             return PlainRead(fetched, None, reason)
         extracting = time.monotonic()
+        linked = await self._linked_sheets(fetched, deadline)
         try:
-            document = await asyncio.to_thread(read_plain, fetched, options)
+            document = await asyncio.to_thread(read_plain, fetched, options, linked)
         except (ValueError, RecursionError) as exc:
             return PlainRead(fetched, None, f"extract_{type(exc).__name__}")
         if reason := document_verdict(document):
@@ -614,6 +618,13 @@ class HTTPFirst:
             }
         )
         return PlainRead(fetched, document.model_copy(update={"diagnostics": timed}), "")
+
+    async def _linked_sheets(self, fetched: RawResource, deadline: float) -> tuple[str, ...]:
+        """What the page's style sheets hide, from the plain client the page itself came by."""
+        # A date probe reads a dateline, which no style sheet changes.
+        if self._client is None or checking_page_date.get():
+            return ()
+        return await self._sheets.read(self._client, fetched, deadline)
 
     async def _distrust(self, url: str) -> None:
         """A template served for a page says the host's plain responses are not its pages.
