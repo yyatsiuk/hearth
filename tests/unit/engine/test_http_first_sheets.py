@@ -151,28 +151,50 @@ def serving(
     return serve
 
 
-async def test_a_trusted_hosts_plain_read_applies_its_sheet_through_the_same_client(
+async def compared(engine: Engine, *paths: str) -> None:
+    """Browser reads of `paths`, each followed by its background comparison, finished."""
+    for path in paths:
+        await read(engine, path)
+    await engine.http_first.drain()
+
+
+async def test_a_trusted_read_applies_a_sheet_a_comparison_fetched_and_asks_for_nothing_more(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = Site(monkeypatch, serving())  # Site checks the user agent and the absence of cookies
+    site.browser_html = page(body="")
     async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        await compared(engine, "/one")
         await trust(engine)
+        site.requests.clear()
         document = await read(engine, "/four")
     assert document.tier == "direct" and document.meta["html_source"] == "http_first"
     assert "Hidden categories" not in document.markdown
     assert "promotes the standby" in document.markdown
-    assert site.requests == [HOST + "/four", HOST + "/site.css"]
-    assert site.renders == []
+    assert site.requests == [HOST + "/four"]
+
+
+async def test_a_read_someone_waits_for_never_waits_for_a_sheet_it_has_not_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Sheets share the host's pacing with its pages: fetched on a waited-for read, each one
+    # held the page behind it (about a second a read in a replay of real calls).
+    site = Site(monkeypatch, serving())
+    async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        await trust(engine)
+        document = await read(engine, "/four")
+    assert document.tier == "direct"
+    assert "Hidden categories" in document.markdown  # as before sheets were read at all
+    assert site.requests == [HOST + "/four"]
 
 
 async def test_a_sheet_is_fetched_once_for_every_page_of_the_daemon(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = Site(monkeypatch, serving())
+    site.browser_html = page(body="")
     async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
-        await trust(engine)
-        for path in ("/a", "/b", "/c"):
-            assert "Hidden categories" not in (await read(engine, path)).markdown
+        await compared(engine, "/a", "/b", "/c")
     assert [url for url in site.requests if url.endswith(".css")] == [HOST + "/site.css"]
 
 
@@ -181,11 +203,12 @@ async def test_a_sheet_that_fails_leaves_its_rules_out_and_the_page_is_still_rea
 ) -> None:
     site = Site(monkeypatch, serving(httpx.Response(404, text="gone")))
     async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        await compared(engine, "/one")
         await trust(engine)
         document = await read(engine, "/four")
     assert document.tier == "direct"
     assert "Hidden categories" in document.markdown
-    assert HOST + "/site.css" in site.requests
+    assert [url for url in site.requests if url.endswith(".css")] == [HOST + "/site.css"]
 
 
 async def test_a_sheet_from_another_host_is_never_requested(
@@ -194,9 +217,8 @@ async def test_a_sheet_from_another_host_is_never_requested(
     head = "<link rel='stylesheet' href='https://cdn.example.org/site.css'>"
     site = Site(monkeypatch, serving(head=head))
     async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
-        await trust(engine)
-        await read(engine, "/four")
-    assert site.requests == [HOST + "/four"]
+        await compared(engine, "/one")
+    assert site.requests == [HOST + "/one"]
 
 
 async def test_the_background_comparison_asks_for_the_sheet_and_agrees_with_the_browser(

@@ -433,8 +433,11 @@ was kept: on one large encyclopedia the hidden categories, a "retrieved from" fo
 coordinate downloads, which put its agreement with the browser below 0.95 so that the host never
 earned plain HTTP. The plain read therefore applies the page's own style sheets: up to 4 same-host
 screen sheets linked in the head (`extract.stylesheet_links`), each fetched once per daemon
-through the same client, address rules and pacing as the page (`http_first/sheets.py`), within
-2 s and 1 MiB, a quarter of the time left at most, and not at all when that is under half a
+by a background comparison, which no one waits for, through the same client, address rules and
+pacing as the page (`http_first/sheets.py`); a read someone waits for applies only the sheets
+already fetched, since a sheet shares the host's pacing with its pages and held the page behind
+it (in a replay of 308 real tool calls, plain reads waited 17 s for pacing against 3 s). A sheet
+gets at most 2 s, 1 MiB and a quarter of the time left, and no request when that is under half a
 second. A sheet that fails (or is not CSS) only leaves its rules out and is not asked for again
 for 5 minutes; the texts are kept in a table of 256. Rules with a single class and
 `display: none` (and Bootstrap's `d-none` utilities) hide a node page-wide, not only inside table

@@ -60,11 +60,19 @@ class LinkedSheets:
         self._size = size
         self._sheets: OrderedDict[str, _Remembered] = OrderedDict()
 
-    async def read(self, client: SheetClient, raw: RawResource, deadline: float) -> tuple[str, ...]:
-        """Text of the page's linked sheets that could be had; a failed sheet is left out."""
+    async def read(
+        self, client: SheetClient, raw: RawResource, deadline: float, *, fetch: bool = True
+    ) -> tuple[str, ...]:
+        """Text of the page's linked sheets that could be had; a failed sheet is left out.
+
+        Without `fetch` only sheets already known are used: a sheet shares the host's pacing
+        with its pages, so fetching it on a read someone waits for holds the page behind it.
+        """
         texts: list[str] = []
         for link in stylesheet_links(raw):
             text = self._known(link)
+            if text is None and not fetch:
+                continue
             if text is None:
                 text = await self._fetch(client, link, deadline)
             if text is None:

@@ -548,7 +548,7 @@ class HTTPFirst:
             return
         # Waiting for the host's pacing slot is not the host's answer time.
         async with RequestBudget(self.config.timeout_s * 2, exclude_queue=True) as budget:
-            plain = await self._plain(url, options, budget.deadline)
+            plain = await self._plain(url, options, budget.deadline, fetch_sheets=True)
         await self._record(url, browser, plain)
 
     async def _record(self, url: str, browser: Document, plain: PlainRead) -> None:
@@ -586,7 +586,13 @@ class HTTPFirst:
         )
 
     async def _plain(
-        self, url: str, options: ScrapeOptions, deadline: float, share: float = 0.5
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        share: float = 0.5,
+        *,
+        fetch_sheets: bool = False,
     ) -> PlainRead:
         started = time.monotonic()
         fetched = await self._fetch(url, deadline, share)
@@ -602,7 +608,7 @@ class HTTPFirst:
                     self.refusals.refused(url)
             return PlainRead(fetched, None, reason)
         extracting = time.monotonic()
-        linked = await self._linked_sheets(fetched, deadline)
+        linked = await self._linked_sheets(fetched, deadline, fetch=fetch_sheets)
         try:
             document = await asyncio.to_thread(read_plain, fetched, options, linked)
         except (ValueError, RecursionError) as exc:
@@ -619,12 +625,18 @@ class HTTPFirst:
         )
         return PlainRead(fetched, document.model_copy(update={"diagnostics": timed}), "")
 
-    async def _linked_sheets(self, fetched: RawResource, deadline: float) -> tuple[str, ...]:
-        """What the page's style sheets hide, from the plain client the page itself came by."""
+    async def _linked_sheets(
+        self, fetched: RawResource, deadline: float, *, fetch: bool
+    ) -> tuple[str, ...]:
+        """What the page's style sheets hide, from the plain client the page itself came by.
+
+        Only a background comparison, which no one waits for, fetches a sheet; a read someone
+        waits for applies the sheets comparisons already fetched (sheets.py).
+        """
         # A date probe reads a dateline, which no style sheet changes.
         if self._client is None or checking_page_date.get():
             return ()
-        return await self._sheets.read(self._client, fetched, deadline)
+        return await self._sheets.read(self._client, fetched, deadline, fetch=fetch)
 
     async def _distrust(self, url: str) -> None:
         """A template served for a page says the host's plain responses are not its pages.
