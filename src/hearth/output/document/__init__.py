@@ -8,13 +8,15 @@ from hearth.answers.passages.history import History
 from hearth.answers.passages.more import selector_names
 from hearth.engine.adapters.official_view import record_view
 from hearth.models import Document
-from hearth.output.document.notes import _plain_note, _warning_notes
+from hearth.output.document.from_offset import from_offset
+from hearth.output.document.notes import _plain_note, _warning_notes, twins_note
 from hearth.output.document.passages import (
     UNCHANGED,
     PassageLimits,
     _passage_lines,
     _record_content,
 )
+from hearth.output.document.section_twins import twins
 from hearth.output.document.status import (
     _cached_line,
     _failure,
@@ -195,7 +197,6 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
     """The reply for one read; `shorten_links` writes this page's own addresses shorter."""
     requested_chars = max_chars
     max_chars = max_chars if max_chars is not None else default_max_chars
-    validate_offset(query, offset)
     original = doc
     section_lines: list[str] = []
 
@@ -231,6 +232,8 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
             if record
             else _bounded(untrusted_line(where))
         )
+        if same := twins(outline, part, section):
+            section_lines.append(twins_note(part, same))
     if saved_path:
         return framed(_saved_line(doc, saved_path, section))
     embedded_xml = (
@@ -248,6 +251,10 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
             opening, closing = _delimiters("page content")
             return framed(data.label, "", opening, data.body, closing, data.footer)
     if query is not None and doc.meta.get("focused_read") != "true":
+        if offset:
+            # Passages from the text after an offset: a caller reading on can name what it wants.
+            doc = from_offset(doc, offset)
+            section_lines.append(f"Passages chosen from the text after offset {offset:,}.")
         limits = PassageLimits.for_read(requested_chars, default_max_chars)
         passages, used = _passage_lines(
             doc, query, limits, seen, names, record, section, links=links
@@ -375,12 +382,4 @@ def aggregate_document(
                 f"Status: {doc.status}",
                 _bounded(f"Content omitted: {_line(str(exc))}"),
             )
-        )
-
-
-def validate_offset(query: str | None, offset: int | None) -> None:
-    if query is not None and offset is not None:
-        raise ValueError(
-            f"{arg('offset')} and {arg('query')} cannot be used together. "
-            f"Omit {arg('offset')} to select passages."
         )

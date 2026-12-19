@@ -15,6 +15,7 @@ IMAGE = re.compile(r"\[\[Image: [^\]]*\]\](?:\([^)]*\))?")
 _GFM_SEPARATOR = re.compile(r":?-+:?")
 SUBHEADING = re.compile(r"^#{1,6}\s+")
 _YEAR = re.compile(r"(?:19|20)\d{2}")
+_RUN = 4  # lines one row holds; a longer run continues in further rows
 
 
 def _line(row: Sequence[str]) -> str:
@@ -133,20 +134,24 @@ def _data_rows(
         # An index can repeat the name of the requested table. Its cells point
         # elsewhere in the same document and do not contain that table's values.
         here = scope_of.get(n, group)  # a row under a label row carries that label row's line
-        if (
+        continues = bool(
             rows
             and rows[-1].group == here
             and not rows[-1].leads
             and (key == rows[-1].label or not key)
             and any(parts)
-            and len(rows[-1].lines) < 4
-        ):
+        )
+        if continues and len(rows[-1].lines) < _RUN:
             last = rows[-1]
             rows[-1] = replace(last, lines=(*last.lines, line))
         elif key and not all(
             not cell or (cell.startswith("[") and "#" in cell.partition("](")[2]) for cell in parts
         ):
             rows.append(Row(key, (line,), here, leads=n in scopes))
+        elif continues:
+            # A run of unlabelled lines longer than a row holds goes on as further rows under
+            # the same label, as a repeated label does. They were dropped without a mark.
+            rows.append(Row(rows[-1].label, (line,), here))
         elif not rows and not key and any(parts) and len(parts) == 2:
             # A two-column question table can start with its first question as the header
             # row and that answer as a body row with an empty first cell (dir.ca.gov's

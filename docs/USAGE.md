@@ -164,7 +164,7 @@ it sees. Page content in every result sits between delimiters that mark it as un
 
 | Tool | What it does |
 |---|---|
-| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read, and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
+| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read (with `query`, passages come from the text after it), and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
 | `offers` | Finds and compares priced offers behind search forms: flights and fare calendars, hotels, holiday rentals, airport rental cars, a London–Paris train, US cars for sale and their public price and history, US homes for rent or sale, one product's offers across stores, and job postings. It lists the sources and gaps. Listed only in the `all` set. [Travel options](#travel-availability) · [Car options](#us-cars-for-sale) · `hearth offers --help` lists every kind |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |

@@ -2,10 +2,12 @@
 
 import json
 import shlex
+from collections.abc import Sequence
 
 from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.models import Document
 from hearth.output.reply_text import _bounded, _line
+from hearth.output.sections import Section
 from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import (
     ABSTRACT_PREVIEW,
@@ -294,3 +296,21 @@ def _save_step(*, rows: bool = False) -> str:
         return "Use " + scrape_step('save_to="p.md"', "-o FILE")
     step = f"Use {arg('save_to')} without {arg('section')}"
     return step + f" or {arg('query')}" if rows else step
+
+
+_TWINS_SHOWN = 6
+
+
+def twins_note(section: Section, twins: Sequence[Section]) -> str:
+    """The sections that share the title a caller asked for, so it can choose one by number."""
+    choices = [
+        f"{words('section=' + json.dumps(str(s.number)), '--section ' + str(s.number))} "
+        f"({untrusted_line(' > '.join(s.path), 90)})"
+        for s in twins[:_TWINS_SHOWN]
+    ]
+    more = len(twins) - len(choices)
+    if more > 0:
+        choices.append(f"{more} more")
+    count = len(twins)
+    head = f"{count} other section{'s' if count != 1 else ''} share this title"
+    return _bounded(f"{head}; the first was read. Read another with " + ", ".join(choices) + ".")

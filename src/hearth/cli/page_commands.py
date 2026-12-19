@@ -91,7 +91,12 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     full: bool = False,
     fresh: bool = False,
     max_chars: Annotated[int | None, typer.Option(min=1)] = None,
-    offset: Annotated[int | None, typer.Option(min=0)] = None,
+    offset: Annotated[
+        int | None,
+        typer.Option(
+            min=0, help="Where to start; with --query, passages come from the text after it"
+        ),
+    ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
     output: Annotated[Path | None, typer.Option("-o", "--output")] = None,
     allow_local: Annotated[
@@ -171,15 +176,12 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         )
         return
     from hearth.config import Settings  # noqa: PLC0415
-    from hearth.output.document import validate_offset  # noqa: PLC0415
     from hearth.output.files import save_section  # noqa: PLC0415
     from hearth.output.paths import allowed_roots  # noqa: PLC0415
     from hearth.output.render import render_document  # noqa: PLC0415
     from hearth.reading.continuation import paginating  # noqa: PLC0415
     from hearth.tools.caller import replying  # noqa: PLC0415
 
-    with replying("cli", "scrape"):
-        _guard(lambda: validate_offset(query, offset))
     settings = _guard(Settings)
     if browser == "connected":
         raise typer.BadParameter("Connected browser reads require HTTP(S)")

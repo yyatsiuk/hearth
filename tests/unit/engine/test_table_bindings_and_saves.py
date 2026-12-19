@@ -308,7 +308,8 @@ async def test_paging_uses_the_downloaded_type(
     assert f"rows {start + 1}-" in page and f"| S{start} | blue | {start} |" in page
     plain = url + "?view=plain"
     daemon_with[plain] = (b"The blue station opens soon.", "text/plain")
-    assert "offset and query cannot" in await _tool(url=plain, query="blue", offset=1)
+    text = await _tool(url=plain, query="blue", offset=1)
+    assert "offset and query cannot" not in text and "blue station opens soon" in text
 
 
 @pytest.mark.slow

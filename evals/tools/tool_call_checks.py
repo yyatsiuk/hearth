@@ -23,7 +23,6 @@ from hearth.daemon.offer_products import product_query
 from hearth.offers import tool as offer_tools
 from hearth.offers.availability.query import Lookup
 from hearth.offers.schema import CAR_TOPICS, offer_arguments, offer_family
-from hearth.output.document import validate_offset
 from hearth.tools.registration import tool_manager
 
 tool_registry.load_tools()
@@ -59,8 +58,6 @@ def problem(name: str, arguments: dict[str, Any]) -> str:
         if registered is None:
             return f"unknown tool {name}"
         registered.fn_metadata.validate_arguments(arguments)
-        if name == "scrape":
-            validate_offset(arguments.get("query"), arguments.get("offset"))
         if name == "crawl_status":
             _job_path(arguments["job_id"])
         if name == "changes" and runtime_name(arguments["target"]) is None:

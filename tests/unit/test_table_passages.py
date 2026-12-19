@@ -556,3 +556,36 @@ X-191 Application for Relief Under Former Section 212(c) (example.gov/x-191)
     for reply in replies(page, "X-140 Immigrant Petition for Alien Workers filing fee"):
         assert "Paper Filing: $715" in reply and "Online Filing: $665" in reply
         assert "a. $600 b. $0" in reply and "$930" not in reply
+
+
+def _renewal_fees(continuations: int, services: int = 0) -> str:
+    rows = ["| Renewal | Paper | $21 |"]
+    rows += [f"|  | Option {chr(66 + n)} | ${30 + n} |" for n in range(continuations)]
+    rows += [f"| Service {n} | Mail | ${40 + n} |" for n in range(services)]
+    return (
+        "## Processing charges\n\n| Service | Condition | Price |\n| --- | --- | --- |\n"
+        + "\n".join(rows)
+        + "\n\n## About\n\nEnd of the page.\n"
+    )
+
+
+def test_a_row_with_a_long_run_of_continuation_lines_keeps_every_line() -> None:
+    page = _renewal_fees(7, services=6)
+
+    options = [f"| Option {chr(66 + n)} | ${30 + n} |" for n in range(7)]
+    tight = select(page, "Renewal option H price", 300)
+    assert all(option in tight.text for option in options)
+    assert tight.omitted_rows == 6  # only the six other services are left out
+    roomy = select(page, "Renewal option H price", 3000)
+    assert all(option in roomy.text for option in options) and roomy.omitted_rows == 0
+
+
+def test_continuation_lines_that_do_not_fit_are_counted_as_omitted() -> None:
+    page = _renewal_fees(30)
+
+    excerpt = select(page, "Renewal price", 400)
+
+    # Lines of the run that are not shown are part of what the reply says it left out.
+    assert excerpt.omitted_rows > 0
+    shown = sum(1 for line in excerpt.text.splitlines() if "| Option " in line)
+    assert 3 < shown < 30 and len(excerpt.text) <= 400

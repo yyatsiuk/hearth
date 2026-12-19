@@ -71,7 +71,7 @@ def test_batch_header_cap_keeps_delimiters_and_attributions_complete() -> None:
     assert "(truncated)" in text and text.count("Repeated passages already shown in:") == 9
 
 
-async def test_query_is_section_relative_and_refused_with_offset(
+async def test_query_is_section_relative_and_offset_reads_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     other = "Archive answer first."
@@ -90,16 +90,15 @@ async def test_query_is_section_relative_and_refused_with_offset(
 
     installed_replies(monkeypatch, scrape=scrape)
     args = {"url": URL, "query": "answer", "section": "Live", "max_chars": 90}
-    for payload in (args, dict(args, offset=0)):
+    for payload in (args, dict(args, offset=3)):
         result = await mcp_server.server.call_tool("scrape", payload)
         assert isinstance(result, CallToolResult) and not result.is_error
         text = "\n".join(item.text for item in result.content if item.type == "text")
-        if "offset" in payload:
-            assert "offset and query cannot be used together" in text
-        else:
-            assert "Answer: two days." in BODY.findall(text)[0][1] and other not in text
+        assert "Answer: two days." in BODY.findall(text)[0][1] and other not in text
+        assert "cannot be used together" not in text
+        if "offset" not in payload:
             assert 'section="Live > Notes > Table"' in text and "save_to" in text
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_no_query_keeps_the_sequential_reply_and_save_receipt(

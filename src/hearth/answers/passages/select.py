@@ -8,6 +8,7 @@ from hearth.answers.passages.blocks import Block, assemble, blocks
 from hearth.answers.passages.budget import reading_size
 from hearth.answers.passages.citation import passage_question
 from hearth.answers.passages.column_runs import column_tables
+from hearth.answers.passages.complete_rows import complete_tables
 from hearth.answers.passages.directive import missing_default
 from hearth.answers.passages.entries import entry_answer
 from hearth.answers.passages.excerpt import Excerpt, Selection
@@ -103,6 +104,9 @@ def selection(
         markdown, query, max_chars, names, seen
     )
     chosen = _recover_printed_value(chosen, markdown, query, max_chars, names, seen, asked)
+    if any(b.kind == "table" for b in chosen.visible):
+        page = _source_blocks(markdown, matching_query, max_chars)
+        chosen = complete_tables(chosen, page, matching_query, max_chars)
     if (
         use_miss_budget
         and max_chars > MAP_CHARS

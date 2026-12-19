@@ -30,7 +30,6 @@ from hearth.models import (
     TimeRange,
 )
 from hearth.output.batch import MAX_CHARS_EACH
-from hearth.output.document import validate_offset
 from hearth.output.files import write_confined
 from hearth.output.paths import allowed_roots, preflight_mcp_output
 from hearth.output.render import (
@@ -113,8 +112,8 @@ _EVIDENCE_BROWSER = (
         "query selects passages (initially up to 4,600 chars), JSON/XML fields or a "
         "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name "
         "(RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. "
-        "Use section for a heading, offset without "
-        "query for paging, or save_to for the full text. "
+        "Use section for a heading, offset for paging (with query, passages come from the "
+        "text after it), or save_to for the full text. "
         "fresh=true bypasses cache. mode='full' includes surrounding page content. "
         "images=true lists links. fallback=false disables paid Firecrawl. "
         "browser_http=false forces rendering for HTML. " + _CONNECTED_BROWSER
@@ -139,10 +138,6 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     query: str | None = None,
 ) -> Reply:
     call = current.get()
-    # A CSV can arrive at a URL without a file suffix. Its reader decides whether
-    # the offset counted rows. A section or save never runs that focused reader.
-    if save_to or section is not None:
-        validate_offset(query, offset)
     if "max_chars" not in call.body.arguments:
         max_chars = call.reads.service.gate.settings.output.default_max_chars
     request = await asyncio.to_thread(
@@ -191,7 +186,6 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     preview = doc.meta.get("table_preview") == "true"
     row_page = query is not None and doc.meta.get("table_lookup") == "true"
     paged = None if preview or row_page or not doc.ok else offset
-    validate_offset(query, paged)
     with paginating(
         url, request.options, section=section, query=query, max_chars=rows_limit, browser=browser
     ):

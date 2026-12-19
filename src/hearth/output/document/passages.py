@@ -18,6 +18,7 @@ from hearth.engine.adapters.official_view import RecordView
 from hearth.engine.adapters.release_fields import release_field_answer
 from hearth.engine.content import has_cjk
 from hearth.models import Document
+from hearth.output.document.from_offset import base_offset
 from hearth.output.document.notes import _match_notes, _passage_footer, _section_choices
 from hearth.output.document.status import _whole_read_line, cache_age
 from hearth.output.link_text import PageLinks, Room, Shortened
@@ -375,7 +376,7 @@ def _read_on(
         and doc.meta.get(PDF_SEARCH) != "true"
     )
     if combined:
-        offset = _passage_offset(doc.markdown, chosen.visible[0])
+        offset = _passage_offset(doc, chosen.visible[0])
         return [_passage_footer(excerpt, offset=offset)]
     lines = [] if whole else _passage_continuation(doc, chosen)
     if sizing() or (not whole and omitted):
@@ -383,14 +384,18 @@ def _read_on(
     return lines
 
 
-def _passage_offset(markdown: str, block: Block) -> int:
+def _passage_offset(doc: Document, block: Block) -> int:
+    markdown = doc.markdown
     # Row projections and link labels can differ from the line in the original page.
     anchor = block.read_anchor or block.linked_text or block.text
     if not anchor:
         # A heading with no body is emitted when the next heading starts (or at EOF).
-        return markdown[: block.start].rstrip().rfind("\n") + 1
-    offset = markdown.find(anchor, block.start)
-    return offset if offset >= 0 else max(0, markdown.find(anchor))
+        offset = markdown[: block.start].rstrip().rfind("\n") + 1
+    else:
+        offset = markdown.find(anchor, block.start)
+        offset = offset if offset >= 0 else max(0, markdown.find(anchor))
+    # A read from an offset numbers its text from the page's start.
+    return max(0, offset + base_offset(doc))
 
 
 def _passage_continuation(doc: Document, chosen: Selection) -> list[str]:
@@ -398,19 +403,19 @@ def _passage_continuation(doc: Document, chosen: Selection) -> list[str]:
         return []
     excerpt = chosen.excerpt
     if excerpt.next_offset is not None:
-        offset = excerpt.next_offset
+        offset = excerpt.next_offset + base_offset(doc)
         if step := next_read(offset=offset, without_query=True):
             return ["Next: " + step]
         return [f"Read on with {arg('offset', offset)} and omit {arg('query')}."]
     if not excerpt.matched or not chosen.visible:
         return []
-    offset = _passage_offset(doc.markdown, chosen.visible[0])
+    offset = _passage_offset(doc, chosen.visible[0])
     pointer = arg("offset", offset)
     if doc.meta.get(PDF_SEARCH) == "true":
         # The page marker itself can be the first shown block, including on an OCR page.
         first = doc.meta.get("pdf_first_page", "1")
         for marker in re.finditer(r"^<!-- page (\d+)(?: \(OCR\))? -->$", doc.markdown, re.M):
-            if marker.start() > offset:
+            if marker.start() > offset - base_offset(doc):
                 break
             first = marker[1]
         if (

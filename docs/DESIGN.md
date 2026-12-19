@@ -898,7 +898,7 @@ left alone, because it is a file name and a registrable domain at once.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `save_to`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `save_to`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows, from the text after `offset` when one is given; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
@@ -1033,8 +1033,61 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   A release number at the start can identify a changelog section. A mathematical variable can
   match a printed subscript or a spaced numeric assignment. A page-title request reads the title
   in the document header. A cached copy states its age, and a "latest" question
-  on a copy over a day old names the caller’s refresh option. `offset` conflicts with `query`; `section` narrows
-  before ranking. `evals/tools/focused_reads.py` checks stored replies offline.
+  on a copy over a day old names the caller’s refresh option. `offset` with `query` chooses the
+  passages from the text after that offset (a position inside a table starts at its row and
+  repeats the header lines), says so, and prints every offset it gives counting from the page
+  start; it used to be refused. `section` narrows before ranking. When it names a title the
+  page uses for several sections, the first is read and the reply lists the others with their
+  selectors (`output/document/section_twins.py`); it used to be silent.
+  `evals/tools/focused_reads.py` checks stored replies offline.
+
+  **Whole lists** (`answers/passages/complete_rows.py`). A question that counts, ranks or
+  compares ("rivers longer than 500 km", "stations opened") cannot be answered from the rows a
+  word match picked: one row missing changes the answer, and the reply said only "N words
+  skipped", never that rows were left out. When the selection shows part of such a table
+  (or tables that share their column names, one per year, which are one list) and the whole
+  list fits the budget with its prose columns left out, the list is shown whole: every row, the
+  column that names a row, the label column, the columns the question names and every short
+  column, then `[All N rows shown; columns left out: ...]`. It never fires when the question asks for some rows (a count such as "top 10", or "latest", or one date), names a
+  row (a word that is no heading or column but is a short cell value, or a number beside a word for
+  the rows, as in "holding 10"), shares no word with the heading, caption or column names, when the table is a grid of long
+  cells, or when fitting the list would leave only its names; and a list that does not fit keeps the selection as it
+  was. A cell of a shown list is written as its text (`[Name](https://host/page)` is `Name`, a
+  picture is dropped); widths are still counted with the link marks, because that is where the
+  long-cell test was tuned and a list of dates and places stays a grid when its links are
+  written as text. The list is read from the source table lines. The row parser keeps four
+  lines under a row; it used to drop a longer run of lines with an empty first cell without a
+  mark, in a focused read and in the omitted-rows count. Such a run now continues as further
+  rows under the same label, so what does not fit is counted in "N table rows omitted" and the
+  reply names `save_to`.
+
+  Measured on 2026-12-18 with the final code, against main as it stood that day, each run on a copy
+  of one stored cache and no network unless said.
+
+  - 43 calls from 11 cases (9 scored, on their decisive calls): the answer was present in 2 of 9
+    on main and in 5 of 9 with this change; none lost it. Gained: `9d5b346b1a:1` (a table cut to
+    its opening rows), `ff122a53d1:0` (a batch read of 23,688 characters holding 44 of 81 rows,
+    now 9,269 holding all 81) and `b9d6a33038:4` (a title used by three sections now lists the
+    other two). The median reply of the 43 grew from 4,149 to 5,029 characters.
+  - 119 cached controls: answer present 74 in the recorded run of main, 73 in a run of main made
+    at the same time, 73 with this change; the one difference is a call whose stored copy had
+    expired and whose re-read failed to resolve the host in both builds (`b2f7cbd143:1`), so
+    against the same-time run no answer was lost or gained. Median reply 3,459 characters in the
+    recorded run, 3,453 in the new run of main, 3,309 with this change (-4.3% and -4.2%); 9 of
+    119 replies differ from the new run of main.
+  - 8 controls with no stored copy, read live and alternating the builds: answer present 2 and 2,
+    median 378 and 379 characters. One consent-gated page was read four times (a consent
+    wall once, 1,228 words once and 1,090 words twice), so its length is not a clean comparison
+    of the builds; the answer was present in all four reads.
+  - The bar set beforehand was +3 answers on the 9 scored cases. The count reported was +2 (the
+    two answers recovered from rows, `9d5b346b1a:1` and `ff122a53d1:0`); the anchor of
+    `b9d6a33038:4`, which lists the other sections of a repeated title, also passes in the final
+    replay and is not in that +2. The bar was not met on the +2; the owner decided to ship it.
+
+  Two live runs of the base build differ in 33 of 150 replies. A first version lost two
+  controls: it kept no column of names when the first column was a rank, and it left a grid of
+  long cells as a column of names only. Both are fixed, each with a test. Writing links as text
+  re-opened the second (the link marks had been counted in the width of a cell); a test pins it.
 
 ### Links in replies
 
