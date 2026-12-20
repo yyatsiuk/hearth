@@ -199,3 +199,22 @@ async def test_batch_retries_caller_urls_through_disposable_chrome(
             assert Handler.protected_sessions == [False, True]
     finally:
         await stop_fixture_daemon()
+
+
+async def test_a_get_form_check_navigates_and_a_post_form_stays(
+    profile: Path, signed_in_site: str
+) -> None:
+    (paths().home / "config.toml").write_text(MODE, encoding="utf-8")
+    extension = install(paths(), profile)
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, signed_in_site):
+            await wait_broad((extension.parent / "build").read_text(encoding="utf-8"))
+            solved = await cli_read(signed_in_site + "/js-check", connected=True)
+            assert solved.ok and "Session-only sentence" in solved.markdown, solved.model_dump()
+            assert "/js-check solved" in Handler.hits
+            posted = await cli_read(signed_in_site + "/post-form", connected=True)
+            assert posted.ok and "Session-only sentence" in posted.markdown, posted.model_dump()
+            assert "POST:/post-form" not in Handler.hits
+    finally:
+        await stop_fixture_daemon()

@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A connected read follows a page's automatic GET form, as Reddit's visitor check uses, instead
+  of returning the empty check page. A POST form is still never sent.
 - A page that answers 200 with a `Retry-After` header is read, not reported as rate limited,
   and a redirect whose `Retry-After` asks for no wait is followed. Reddit sends
   `retry-after: 0` on every page and redirect, so every Reddit read was refused.

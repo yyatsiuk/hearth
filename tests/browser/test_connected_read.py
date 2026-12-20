@@ -162,6 +162,27 @@ class Handler(BaseHTTPRequestHandler):
                 else b"<title>Fixture note</title><main><h1>Fixture report</h1><p>First paragraph "
                 b"of the fixture report.</p><p>Subscribe to continue reading.</p></main>"
             )
+        elif path == "/js-check":
+            # Reddit's visitor check: an empty page whose script submits a hidden GET form.
+            solved = "solution=solved" in urlsplit(self.path).query
+            self.hits.append("/js-check solved" if solved else "/js-check")
+            self.send_response(200)
+            body = (
+                b"<title>Fixture check result</title><main>" + DATA + b"</main>"
+                if solved
+                else b'<title>Fixture</title><form hidden method="GET" action="/js-check">'
+                b'<input type="hidden" name="solution"></form><script>'
+                b'document.addEventListener("DOMContentLoaded", () => {'
+                b'const form = document.forms[0]; form.elements.namedItem("solution").value ='
+                b' "solved"; form.requestSubmit();});</script>'
+            )
+        elif path == "/post-form":
+            self.send_response(200)
+            body = (
+                b"<title>Fixture form</title><main>" + DATA + b'</main><form method="POST" '
+                b'action="/post-form"></form><script>document.addEventListener('
+                b'"DOMContentLoaded", () => document.forms[0].requestSubmit());</script>'
+            )
         elif path == "/visitor-prompt":
             self.send_response(200)
             body = ("<title>Fixture shop</title><main>" + PROMPT + FORM + "</main>").encode()
@@ -240,10 +261,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/orders")
             body = b""
-        elif path == "/limited-redirect":
+        elif path in {"/limited-redirect", "/zero-wait-redirect"}:
+            # A redirect asks for a wait only with a positive Retry-After; Reddit sends 0.
             self.send_response(302)
             self.send_header("Location", "/rate-follow")
-            self.send_header("Retry-After", "0")
+            self.send_header("Retry-After", "60" if path == "/limited-redirect" else "0")
             body = b""
         elif path == "/redirect":
             self.send_response(302)
@@ -682,6 +704,12 @@ async def _failure_paths(driver: Driver, origin: str, tabs: object) -> None:
             limited.status == "blocked" and limited.block and limited.block.kind == "rate_limited"
         )
         assert "/rate-follow" not in Handler.hits
+        followed = await client.scrape(
+            ScrapeRequest(
+                cwd=str(Path.cwd()), url=origin + "/zero-wait-redirect", browser="connected"
+            )
+        )
+        assert followed.ok and "/rate-follow" in Handler.hits, followed.error
         slow = await client.scrape(
             ScrapeRequest(
                 cwd=str(Path.cwd()),

@@ -588,7 +588,10 @@ remain available under a separate host permission. The paid provider uses `fallb
 `connected_browser=false` or `deny=true` to prohibit this reader for a host.
 
 The tab's added CSP allows scripts and same-origin behavior but prevents popups, downloads,
-form submissions, frames and embedded objects. Service-worker interception of the document
+frames and embedded objects. A GET form may navigate the tab like a link, through the same
+origin check and authorization; every other form request is answered with 204 inside Chrome,
+so the page stays and nothing is sent. Reddit's visitor check submits a hidden GET form on
+load; with all forms blocked the read stayed on its empty page (2026-12-19). Service-worker interception of the document
 is bypassed so a synthesized response cannot skip this CSP. Offline or service-worker-only
 applications, embedded document content, PDFs/downloads and screenshots are
 unsupported in this first version. Very deeply nested DOMs and Unicode hostnames with
@@ -638,7 +641,8 @@ article rendered through animation frames, IntersectionObserver and fetch. Asser
 check an exact passage, code, a table, form-value exclusion, blocked cross-origin redirect,
 timeout cleanup, grant removal and extension-worker restart cleanup. Expanded cases
 cover strict cookies, an expired session, inputs and editable drafts, static form text,
-blocked automatic form submission and popups, omitted frames, unfinished image loads,
+an automatic GET-form check that navigates to the content, an automatic POST form that is
+never sent, blocked popups, omitted frames, unfinished image loads,
 and uncached repeat reads. The native protocol rejects stale extensions with an update
 message before opening a daemon connection. Unit tests also prove MCP is disabled by
 default and that connected reads do not call the public engine or cache.

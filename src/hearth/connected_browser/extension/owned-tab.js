@@ -18,7 +18,11 @@ const RENDER_MS = 1000;
 // near 4.5 s, and settling needs two more samples.
 const DATA_CAP_MS = 6000;
 const RULE_ID = 1;
-const CSP = "sandbox allow-scripts allow-same-origin; frame-src 'none'; object-src 'none'";
+// `allow-forms` lets a GET form navigate like a link; the navigation is paused and authorized
+// like any other, and paused() answers every non-GET one in Chrome, so no form data is sent.
+// Reddit's visitor check submits a hidden GET form on load (2026-12-19); without it the
+// read stayed on the empty check page.
+const CSP = "sandbox allow-scripts allow-same-origin allow-forms; frame-src 'none'; object-src 'none'";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // A returned heading or navigation can be the entire first paint of a loading page.
@@ -126,8 +130,8 @@ export class OwnedTab {
     await chrome.storage.session.set({ownedTabId: tab.id});
     if (this.reason) return;
     await chrome.debugger.attach({tabId: tab.id}, '1.3');
-    // The policy adds to the site's existing CSP. Prevent page-initiated popups,
-    // downloads, form submissions and embedded documents while letting ordinary JS run.
+    // The policy adds to the site's existing CSP. Prevent page-initiated popups, downloads
+    // and embedded documents while letting ordinary JS run and GET forms navigate.
     await chrome.declarativeNetRequest.updateSessionRules({addRules: [{
       id: RULE_ID, priority: 1,
       action: {type: 'modifyHeaders', responseHeaders: [
@@ -195,8 +199,17 @@ export class OwnedTab {
       await this.command('Fetch.continueRequest', {requestId});
       return;
     }
+    if (request.method !== 'GET') {
+      // A submitted form's request never leaves Chrome. A 204 answer to a navigation keeps
+      // the current page (HTML navigation), so the read goes on with the page it has.
+      await this.command('Fetch.fulfillRequest', {requestId, responseCode: 204});
+      // Starting the form's navigation stopped the parser of a page still loading, so its
+      // DOMContentLoaded never fires; settle on what it parsed (measured in Chromium).
+      if (this.response) this.domAt ||= Date.now();
+      return;
+    }
     const origin = webOrigin(request.url);
-    if (!origin || request.method !== 'GET' || request.url.length > 8192) return this.cancel('policy_denied');
+    if (!origin || request.url.length > 8192) return this.cancel('policy_denied');
     this.used.add(origin);
     if (!await this.granted(origin)) return this.cancel('origin_not_granted');
     if (this.reason) return;
@@ -226,11 +239,12 @@ export class OwnedTab {
   async event(method, event) {
     if (this.reason || this.closing) return;
     if (method === 'Fetch.requestPaused') return this.paused(event);
+    // The 204 that answers a kept form request never becomes the document.
     if (method === 'Network.responseReceived' && event.type === 'Document' &&
-        event.frameId === this.mainFrame) this.response = event.response;
+        event.frameId === this.mainFrame && event.response.status !== 204) this.response = event.response;
     if (method === 'Page.domContentEventFired' && this.response) this.domAt = Date.now();
     if (method === 'Network.requestWillBeSent' && event.type === 'Document' &&
-        event.frameId === this.mainFrame && !event.redirectResponse) {
+        event.frameId === this.mainFrame && !event.redirectResponse && event.request.method === 'GET') {
       this.requests?.reset(event.timestamp);
     }
     if (method === 'Network.requestWillBeSent' && event.frameId === this.mainFrame &&
