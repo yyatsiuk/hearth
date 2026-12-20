@@ -92,15 +92,24 @@ def _table_at(lines: list[str], i: int) -> bool:
     return all(_TABLE_CELL.fullmatch(cell.strip()) for cell in cells)
 
 
-def _unaligned_at(lines: list[str], start: int) -> bool:
-    # PDF headers and records each end in a Markdown hard break. Check only this
-    # paragraph; a note on a later table must not attach to the preceding prose.
+def _unaligned_end(lines: list[str], start: int) -> int | None:
+    """Where the PDF records of the paragraph at `start` end, or None without the alignment note.
+
+    PDF headers and records each end in a Markdown hard break, and the last one has none. The
+    paragraph ends at a blank line, including an empty PDF row (only the hard break): a note
+    beyond it is a later table's and must not attach to the preceding prose. One function
+    answers both questions so a paragraph taken for records always holds the note
+    `_unaligned_rows` looks for.
+    """
+    noted = False
     for i in range(start, len(lines)):
-        if not lines[i].rstrip("\r\n").endswith("  "):
-            break
-        if lines[i].rstrip() == ALIGNMENT_NOTE:
-            return True
-    return False
+        line = lines[i].rstrip("\r\n")
+        if not line.strip():
+            return i if noted else None
+        if not line.endswith("  "):
+            return i + 1 if noted else None
+        noted = noted or line.rstrip() == ALIGNMENT_NOTE
+    return len(lines) if noted else None
 
 
 def _passage_heading(line: str) -> tuple[int, str] | None:
@@ -128,11 +137,8 @@ def _spans(
             yield start, i, "code"
         elif parsed := _passage_heading(line):
             yield start, i, parsed
-        elif line.rstrip("\r\n").endswith("  ") and _unaligned_at(lines, start):
-            while (
-                i < len(lines) and lines[i].strip() and lines[i - 1].rstrip("\r\n").endswith("  ")
-            ):
-                i += 1
+        elif (end := _unaligned_end(lines, start)) is not None:
+            i = end
             yield start, i, "unaligned"
         elif _table_at(lines, start):
             i += 1
