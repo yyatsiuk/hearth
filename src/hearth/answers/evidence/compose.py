@@ -42,6 +42,7 @@ from hearth.engine.content import word_count
 from hearth.models import Document, SearchResponse
 from hearth.output.reply_text import _line
 from hearth.output.table_hints import row_hints
+from hearth.search.result_copies import LeftOut
 from hearth.tools.caller import replying
 
 
@@ -186,6 +187,7 @@ def _readings(
     max_chars: int,
     page_limit: int,
     named: bool,
+    left_out: Sequence[LeftOut] = (),
 ) -> _Readings:
     # A record the call named that is not what was asked is never a source (evidence_checks).
     response, documents = drop_unmatched(response, documents)
@@ -199,7 +201,7 @@ def _readings(
             response, docs, limit, max_chars=max_chars, question=question, amounts=False
         )
     total = sum(s.words for s in items)
-    read = receipt(response, docs)
+    read = receipt(response, docs, left_out)
     indexes = lookup_pages(items, question)
     advice = _advice(response, docs, question, items, bool(indexes))
 
@@ -389,12 +391,14 @@ def _render(
     *,
     page_limit: int = 5,
     named: bool = False,
+    left_out: Sequence[LeftOut] = (),
 ) -> str:
     """The reply from the readings of the first `page_limit` results, `documents[i]` of
     `response.results[i]`. A capture may hold readings of all ten results; an evidence
     call's spares can read past the fifth, and the client then raises the limit to them.
-    `named`: the caller named the pages; those that fit together are shown whole."""
-    facts = _readings(response, documents, question, max_chars, page_limit, named)
+    `named`: the caller named the pages; those that fit together are shown whole.
+    `left_out`: addresses not read because they copy a result shown; the receipt names them."""
+    facts = _readings(response, documents, question, max_chars, page_limit, named, left_out)
     room = _passage_room(facts)
     if isinstance(room, str):
         return room
@@ -433,9 +437,18 @@ def render(
     *,
     page_limit: int = 5,
     named: bool = False,
+    left_out: Sequence[LeftOut] = (),
 ) -> str:
     def pack(limit: int) -> str:
-        return _render(response, documents, question, limit, page_limit=page_limit, named=named)
+        return _render(
+            response,
+            documents,
+            question,
+            limit,
+            page_limit=page_limit,
+            named=named,
+            left_out=left_out,
+        )
 
     reply = pack(max_chars)
     # The usual notice replaces the budgeted generic advice. Only recut the passages if

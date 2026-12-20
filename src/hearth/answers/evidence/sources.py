@@ -48,7 +48,7 @@ from hearth.policy.host_pause import pause_receipt
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.search.health import PARTIAL_PREFIX, SLOW_PREFIX, coverage_issues, engine_choice_note
 from hearth.search.output import _health, format_warning
-from hearth.search.result_copies import page_key
+from hearth.search.result_copies import LeftOut, page_key
 from hearth.temporal import (
     RequestPeriod,
     document_dates,
@@ -331,6 +331,7 @@ def _standing(
         page_date=page_date,
         markdown=read.markdown if read else "",
         today=today,
+        site_name=read.meta.get("site_name", "") if read else "",
     )
     primary = stand.own or marked
     marks = _archive_marks(stand.marks, doc, item.url)
@@ -573,7 +574,26 @@ def _reason(doc: Document) -> str:
     return f"{doc.status} ({detail})" if detail and detail != doc.status else doc.status
 
 
-def receipt(response: SearchResponse, docs: Sequence[Document]) -> str:
+# Copies left out of a reply are named, up to this many; the rest are counted.
+_LEFT_OUT_NAMED = 3
+
+
+def _left_out(response: SearchResponse, left_out: Sequence[LeftOut]) -> str:
+    """The addresses left out as copies of a result shown, each with the result it copies."""
+    places = {result.url: i for i, result in enumerate(response.results, 1)}
+
+    def of(url: str) -> str:
+        return f"[{places[url]}]" if url in places else _short(_line(url), 60)
+
+    named = [f"{_short(_line(c.url), 100)} (of {of(c.of)})" for c in left_out[:_LEFT_OUT_NAMED]]
+    if len(left_out) > _LEFT_OUT_NAMED:
+        named.append(f"+{len(left_out) - _LEFT_OUT_NAMED} more")
+    return " · copies left out: " + ", ".join(named)
+
+
+def receipt(
+    response: SearchResponse, docs: Sequence[Document], left_out: Sequence[LeftOut] = ()
+) -> str:
     total = len(response.results)
     read = sum(doc.ok for doc in docs)
     groups: dict[str, list[str]] = defaultdict(list)
@@ -597,7 +617,7 @@ def receipt(response: SearchResponse, docs: Sequence[Document]) -> str:
     text = f"{total} results · {read} page{'s' if read != 1 else ''} read"
     if unread:
         text += " · unread: " + ", ".join(unread)
-    return text
+    return text + (_left_out(response, left_out) if left_out else "")
 
 
 def health(response: SearchResponse) -> str:

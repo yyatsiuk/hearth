@@ -7,7 +7,7 @@ daemon from before it, the search and then the reads (`/v1/evidence-read`).
 import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from pydantic import ValidationError
 
@@ -17,7 +17,7 @@ from hearth.answers.evidence.official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.reading.window import NAMED_PACING_S
 from hearth.search.parsing import site_filter
-from hearth.search.result_copies import collapse
+from hearth.search.result_copies import LeftOut, collapse_noted, request_key
 from hearth.text.urls import with_https
 from hearth.tools.reply import Reply
 from hearth.tools.requests import (
@@ -39,6 +39,12 @@ GRACE_S = 1.0
 CANDIDATES = 10
 
 
+class _Shown(NamedTuple):
+    response: SearchResponse
+    documents: tuple[Document, ...]
+    left_out: tuple[LeftOut, ...]
+
+
 class EvidenceReader(Protocol):
     async def evidence(self, request: EvidenceRequest, /) -> EvidenceAnswer: ...
     async def evidence_read(
@@ -57,12 +63,18 @@ async def answer(
     extend: bool = False,
 ) -> str:
     """`extend`: the caller left `wait_s` at its default (`EvidenceRequest.extend`)."""
-    shown, documents = await search_and_read(
+    shown, documents, left_out = await _search_and_read(
         client, request, pages=pages, wait_s=wait_s, extend=extend
     )
     # A spare can read a result below the fifth: every reading the daemon returned is used.
     return await asyncio.to_thread(
-        render, shown, documents, request.query, max_chars, page_limit=len(documents)
+        render,
+        shown,
+        documents,
+        request.query,
+        max_chars,
+        page_limit=len(documents),
+        left_out=left_out,
     )
 
 
@@ -78,6 +90,20 @@ async def search_and_read(
 
     A failed search fails the call, as it did when the search was its own request.
     """
+    shown, documents, _ = await _search_and_read(
+        client, request, pages=pages, wait_s=wait_s, extend=extend
+    )
+    return shown, documents
+
+
+async def _search_and_read(
+    client: EvidenceReader,
+    request: SearchRequest,
+    *,
+    pages: int,
+    wait_s: float,
+    extend: bool,
+) -> _Shown:
     body = EvidenceRequest(
         cwd=request.cwd,
         source=request.source,
@@ -94,16 +120,16 @@ async def search_and_read(
             raise
         # A daemon from before `/v1/evidence`.
         response = with_companion(await client.search(request), request.options)
-        return await read_results(
+        return await _read_results(
             client, request, response, pages=pages, wait_s=wait_s, enough=enough(request)
         )
-    results = collapse(reply.search.results)
+    results, left_out = collapse_noted(reply.search.results)
     candidates = tuple(result.url for result in results[:CANDIDATES])
     read = reply.pages
     if tuple(page.url for page in read) != candidates:
         log.warning("Evidence reads do not match the search results; shown as unread")
         read = _failed(candidates, min(pages, len(candidates)), "error")
-    return _shown(reply.search, results, read)
+    return _shown(reply.search, results, read, left_out)
 
 
 def enough(request: SearchRequest) -> bool:
@@ -126,29 +152,53 @@ async def answer_pages(
     max_chars: int,
     named: bool = False,
 ) -> Reply:
-    """Read every distinct named address. Only a default wait excludes local queueing."""
-    results = collapse(tuple(SearchResult(title=url, url=url) for url in map(with_https, urls)))
+    """Read every address the caller named. Only a default wait excludes local queueing.
+
+    An address is another's copy only when it asks for the same thing (`request_key`). The
+    other order of a repeated parameter or a `.md` suffix can show other content, and the
+    caller named it: it is read. An address left out of the reading is named in the reply.
+    """
+    distinct, repeated = _distinct(tuple(map(with_https, urls)))
+    results = tuple(SearchResult(title=url, url=url) for url in distinct)
     read = await _read(
         client,
         request,
-        tuple(r.url for r in results),
+        distinct,
         len(results),
         wait_s,
         enough=False,
         named=named,
     )
-    distinct = [
+    shown = [
         (r.url, p.document or _unread(r.url, "error"))
         for r, p in zip(results, read, strict=True)
         if p.copy_of is None
     ]
     response = SearchResponse(
         query=request.query,
-        results=tuple(SearchResult(title=doc.title or url, url=url) for url, doc in distinct),
+        results=tuple(SearchResult(title=doc.title or url, url=url) for url, doc in shown),
     )
     return await asyncio.to_thread(
-        named_reply, response, tuple(doc for _, doc in distinct), max_chars, source=request.source
+        named_reply,
+        response,
+        tuple(doc for _, doc in shown),
+        max_chars,
+        source=request.source,
+        left_out=(*repeated, *_landed_copies(results, read)),
     )
+
+
+def _distinct(urls: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[LeftOut, ...]]:
+    """The addresses that each ask for something, and those that repeat an earlier request."""
+    first: dict[str, str] = {}
+    repeated = []
+    for url in urls:
+        key = request_key(url)
+        if key in first:
+            repeated.append(LeftOut(url, first[key]))
+        else:
+            first[key] = url
+    return tuple(first.values()), tuple(repeated)
 
 
 async def read_results(
@@ -163,25 +213,61 @@ async def read_results(
 ) -> tuple[SearchResponse, tuple[Document, ...]]:
     """The results as the reply shows them, and the readings of the first `pages` of them.
 
-    Copies of a result are left out before reading (result_copies.py), and so is a result
-    the daemon found to be another result's page, so the next result takes the slot. The
-    documents are those of the first results shown, in order. The paid fallback is refused:
-    one question must not spend credits on five pages. With `enough` the daemon may answer
-    once it holds fewer readings than `pages` (`[evidence_enough]`); pages the caller named
-    are all waited for.
+    Probable copies of a result are left out before reading (result_copies.py), and so is a
+    result the daemon found to be another result's page, so the next result takes the slot.
+    The documents are those of the first results shown, in order. The paid fallback is
+    refused: one question must not spend credits on five pages. With `enough` the daemon may
+    answer once it holds fewer readings than `pages` (`[evidence_enough]`); pages the caller
+    named are all waited for.
     """
-    results = collapse(response.results)
+    shown, documents, _ = await _read_results(
+        client, request, response, pages=pages, wait_s=wait_s, enough=enough, named=named
+    )
+    return shown, documents
+
+
+async def _read_results(
+    client: EvidenceReader,
+    request: SearchRequest,
+    response: SearchResponse,
+    *,
+    pages: int,
+    wait_s: float,
+    enough: bool,
+    named: bool = False,
+) -> _Shown:
+    results, left_out = collapse_noted(response.results)
     candidates = tuple(result.url for result in results[:CANDIDATES])
     if not candidates:
-        return response.model_copy(update={"results": results}), ()
+        return _Shown(response.model_copy(update={"results": results}), (), left_out)
     pages = min(pages, len(candidates))
     read = await _read(client, request, candidates, pages, wait_s, enough=enough, named=named)
-    return _shown(response, results, read)
+    return _shown(response, results, read, left_out)
+
+
+def _landed_copies(
+    results: tuple[SearchResult, ...], read: tuple[EvidencePage, ...]
+) -> tuple[LeftOut, ...]:
+    """The results the reads found to be another result's page, each with that result."""
+    copies = []
+    for index, page in enumerate(read):
+        if page.copy_of is None:
+            continue
+        kept = page.copy_of
+        # A copy of a copy is the page of the result it ended on.
+        while 0 <= kept < len(read) and read[kept].copy_of is not None:
+            kept = read[kept].copy_of or 0
+        if 0 <= kept < len(results):
+            copies.append(LeftOut(results[index].url, results[kept].url))
+    return tuple(copies)
 
 
 def _shown(
-    response: SearchResponse, results: tuple[SearchResult, ...], read: tuple[EvidencePage, ...]
-) -> tuple[SearchResponse, tuple[Document, ...]]:
+    response: SearchResponse,
+    results: tuple[SearchResult, ...],
+    read: tuple[EvidencePage, ...],
+    left_out: tuple[LeftOut, ...] = (),
+) -> _Shown:
     """Results less those the reads found to be another's page; the documents in order."""
     copies = {index for index, page in enumerate(read) if page.copy_of is not None}
     shown = tuple(result for index, result in enumerate(results) if index not in copies)
@@ -190,7 +276,11 @@ def _shown(
         for index, page in enumerate(read)
         if index not in copies and page.document is not None
     )
-    return response.model_copy(update={"results": shown}), documents
+    return _Shown(
+        response.model_copy(update={"results": shown}),
+        documents,
+        (*left_out, *_landed_copies(results, read)),
+    )
 
 
 async def _read(

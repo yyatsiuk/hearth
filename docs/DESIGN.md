@@ -1655,12 +1655,20 @@ original reply.
 ### Evidence for a question
 
 `evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`search/result_copies.py`:
-the same address but for a referral parameter, plain anchor, scheme, trailing slash, a `.md` twin
-or an index file; `?ref=main`, `?amp=`, a client-side route (`#/north`) and a value written with
-other bytes (`q=East%20Bay` and `q=East+Bay`) stay distinct), and reads up to `pages` (5) of them,
+the same address but for a referral parameter, plain anchor, scheme, trailing slash, the `.md`
+twin of a page without a file extension or an index file; `?ref=main`, `?amp=`, a client-side
+route (`#/north`) and a value written with other bytes (`q=East%20Bay` and `q=East+Bay`) stay
+distinct, and so do the other order of a repeated parameter's values, which a server reads in
+order (`?stop=Reno&stop=Boise`), and a `.md` after a file extension (`fare.txt.md` is a file
+beside `fare.txt`)). The receipt names each address left out (`copies left out: URL (of [2])`),
+so that a twin the rule got wrong can be read; an address that differs from its original by a
+tracking parameter alone is not named. The reply then reads up to `pages` (5) of the rest,
 recognized publisher and government listings first, then search order, within the same deadline
 (`/v1/evidence`, `answers/evidence/read_set.py`). With `urls` there is no search and the given order is the
-rank. The reply spends one character limit across all sources, the receipt included:
+rank. Each address the caller names is its own request: it is read, whatever its query order
+or `.md` suffix, and is left out only when it repeats an earlier request (a tracking parameter
+aside, `request_key`) or its read lands on another named address; the receipt names it. The reply
+spends one character limit across all sources, the receipt included:
 
 - Readings prioritize a named section or an accepted or top answer to the page's question (section 8).
   Across sources a term weighs more the fewer blocks contain it, and a new term is worth more than a
@@ -1672,7 +1680,9 @@ rank. The reply spends one character limit across all sources, the receipt inclu
   paragraph that refers back keeps its antecedent. Requested value blocks keep their field labels and list conditions when they fit.
 - **The publishing body's own page first** (`answers/evidence/bodies.py`, `answers/evidence/subjects.py`):
   decided from the result alone, never from a list of sites, by the question naming the
-  domain, an acronym equal to the site's name, or the page's own site name. It says
+  domain, an acronym equal to the site's name, or the page's own site name when its title's
+  signature (`| Name`) is confirmed by the page's `og:site_name`, a government host or a host
+  that spells it; a signature alone only ranks the page for reading. It says
   `publisher's own page`; a government page the question does not name says `government
   page` and leads only when it states an answer; an archive says `archived copy` and follows
   a live page; for a current question a page over a year old says so and follows a fresher
@@ -1726,8 +1736,12 @@ often a later result. Only a client that sends `X-Hearth-Evidence-Enough: 1` get
 and the reads in one request. Each time an engine answers, the lists so far are fused, and a
 page within the first `top` (3) results of `engines` (2) lists begins to be read, at most
 `most` (5) a call (one per host for a site-restricted search). When the search ends the final
-order decides which listings take the slots; an early read of a chosen page (matched by
-`search.result_copies.page_key`) keeps its place, the others stop. The reads' deadline is `wait_s`
+order decides which listings take the slots; an early read keeps the place of the listing it was
+begun for, or of the address its read landed on (`search.result_copies.request_key`: the same
+request, tracking parameters aside), the others stop and the listing is read for itself. An
+address that only looks like the one begun (the other order of a repeated parameter, a `.md`
+twin) can show other content, and a document is never quoted under another address's URL.
+The reads' deadline is `wait_s`
 after the search ends. For a general search a second stop applies `[evidence_reply] after_s`
 (0.6 s) after the final order: the first-ranked page has a usable reading and the top ranks
 supply three; a question for a measurement, a release date or a named subdivision also needs

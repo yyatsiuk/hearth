@@ -4,7 +4,10 @@ docs/DESIGN.md section 10, Evidence for a question, Reading while the search run
 waits for its slowest engine. Once the first engines agree on a page (search/agreement.py)
 its read begins, as any page of the call is read (read_set.py). When the search ends, its
 final order puts primary listings first for reading. A page begun early that takes one of
-the `pages` slots keeps its read. Other speculative reads end at once. The deadline is
+the `pages` slots keeps its read, when the slot's address is the one it was begun for (the same
+request, `result_copies.request_key`) or the one that read landed on. Another address of what
+looks like the same page (the other order of `?stop=A&stop=B`, a `.md` twin) is read for itself:
+what a server shows for it is not known. Other speculative reads end at once. The deadline is
 `wait_s` from the end of the search. Pending site-scoped reads may get bounded extra
 time after a requested page from that host has finished successfully. The preference
 window opens when the first read begins.
@@ -29,7 +32,7 @@ from hearth.changes.runtime_releases import SPECS
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.search.result_copies import page_key
+from hearth.search.result_copies import copy_key, page_key, request_key
 
 log = logging.getLogger(__name__)
 
@@ -79,19 +82,26 @@ class EarlyReadSet(ReadSet):
         self._work_keys: dict[int, frozenset[str]] = {}
         self._claims: dict[int, list[Citation]] = {}
         self._reply_at = math.inf
-        self._early: dict[tuple[str, str, str], _Page] = {}
+        self._early: dict[str, _Page] = {}
         self._window_open = self._ordered = False
         self._primary_listings = watch_primary_listings()
         self.begun = self.kept_early = 0
 
     def begin(self, url: str) -> bool:
         """Begin reading a page the first engines agree on; False when it is not begun."""
-        key = page_key(url)
+        key = request_key(url)
         left = self.deadline - self.clock()
         if self._ordered or key in self._early or len(self._early) >= self._most or left <= 0:
             return False
+        # Speculation need not read both of two addresses that look like one page: the one
+        # the final order lists is read then, and takes this read only if it is the same request.
+        if any(copy_key(early.url) == copy_key(url) for early in self._early.values()):
+            return False
         # Once the final rank is known, the remaining slots go to the requested ranks.
-        if self._queue_allowance_s and any(early[0] == key[0] for early in self._early):
+        host = page_key(url)[0]
+        if self._queue_allowance_s and any(
+            page_key(early.url)[0] == host for early in self._early.values()
+        ):
             return False
         self._open_window()
         page = _Page(self, -1, url)
@@ -102,7 +112,7 @@ class EarlyReadSet(ReadSet):
 
     def reading(self, url: str) -> asyncio.Task[Document] | None:
         """The read begun early for this address, while the order is not yet known."""
-        page = self._early.get(page_key(url))
+        page = self._early.get(request_key(url))
         return page.task if page is not None else None
 
     def order(
@@ -142,7 +152,7 @@ class EarlyReadSet(ReadSet):
         self._open_window()
         self._prefer_until = min(self._prefer_until, deadline - NEED_MARGIN_S)
         for page in first:
-            if (early := self._early.pop(page_key(page.url), None)) is not None:
+            if (early := self._adopt(page.url)) is not None:
                 early.index, early.url = page.index, page.url
                 early.priority = page.priority
                 self._pages[page.index] = early
@@ -157,6 +167,28 @@ class EarlyReadSet(ReadSet):
                 # A speculative spare can win the same host slot as a requested page.
                 # Terminal failures and copies can still be replaced before the cutoff.
                 self._spares = self._spares.model_copy(update={"after_s": 0, "pending_after_s": 0})
+
+    def _adopt(self, url: str) -> _Page | None:
+        """The read begun early that is this address's own, taken out of the early reads.
+
+        It is the read of the same request, or of one that has ended on this address: the
+        document then is the page this address shows, and no other.
+        """
+        if (early := self._early.pop(request_key(url), None)) is not None:
+            return early
+        wanted = request_key(url)
+        for key, early in self._early.items():
+            task = early.task
+            if (
+                task is not None
+                and task.done()
+                and not task.cancelled()
+                and task.exception() is None
+                and (document := task.result()).ok
+                and request_key(document.final_url) == wanted
+            ):
+                return self._early.pop(key)
+        return None
 
     async def _read_page(self, page: _Page, url: str, options: ScrapeOptions) -> Document:
         """A runtime's release data file is read as its record (runtime_reading.py)."""

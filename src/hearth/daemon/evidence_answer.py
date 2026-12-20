@@ -3,9 +3,11 @@
 docs/DESIGN.md section 10, Evidence for a question, Reading while the search runs. The
 search is the one `/v1/search` runs. While its engines answer, the pages the first of them
 agree on begin to be read (search/agreement.py, early_reads.py); when it ends, its first ten
-distinct results (result_copies.py) are read as `/v1/evidence-read` reads them, the reads
-begun early keeping their place. The read budget starts at the end of the search and adds
-a bounded allowance for requested site-scoped reads delayed at a host that has already
+distinct results (result_copies.py) are read as `/v1/evidence-read` reads them, a read begun
+early keeping its place only for the address it was begun for or one it landed on
+(early_reads.py): another address of what looks like the same page is read for itself. The
+read budget starts at the end of the search and adds a bounded allowance for requested
+site-scoped reads delayed at a host that has already
 answered. A caller that goes away ends the search and the reads at once.
 """
 

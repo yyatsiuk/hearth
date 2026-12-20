@@ -19,8 +19,12 @@ running; a page still being read then is given up and reads as not read in time.
 waits past its deadline, counted on the wall clock from when the call began, queue time
 included. Then, or when the caller goes away, every read still running is cancelled.
 
-A read that lands on another result's page (a redirect) is that page: the later-ranked of
-the two is a copy, its read is cancelled and the next result takes its slot.
+A read that lands on another result's address (a redirect) is that page: the later-ranked of
+the two is a copy, its read is cancelled and the next result takes its slot. Two results are
+the same page only when they ask a server for the same thing (`result_copies.request_key`): an
+address that merely looks like another's (the other order of a repeated parameter, a `.md`
+twin) can show other content, and a caller who named it wants it read. A listing's likely
+copies are left out before the reads (`result_copies.collapse_noted`).
 """
 
 from __future__ import annotations
@@ -45,7 +49,7 @@ from hearth.reading.focus import TABLE_RESULT_LIMIT, Focus, current_focus, table
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE, ReadTiming, timing_scope
 from hearth.reading.window import NAMED_PACING_S, TOP, Standing, named_until, waited_for
 from hearth.request_context import current_job, glancing, host_place, standing_in
-from hearth.search.result_copies import page_key
+from hearth.search.result_copies import page_key, request_key
 
 log = logging.getLogger(__name__)
 # Plain readings standing in are taken this long before the deadline, so that they come back
@@ -232,10 +236,10 @@ class ReadSet:
 
     def _set_order(self, urls: Sequence[str]) -> None:
         self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
-        first: dict[tuple[str, str, str], int] = {}
+        first: dict[str, int] = {}
         for page in self._pages:
-            # Copies the addresses already show (result_copies.py) are never read.
-            page.copy_of = first.setdefault(page_key(page.url), page.index)
+            # An address that repeats an earlier request is never read again (result_copies.py).
+            page.copy_of = first.setdefault(request_key(page.url), page.index)
             if page.copy_of == page.index:
                 page.copy_of = None
 
@@ -539,7 +543,7 @@ class ReadSet:
     def _find_copies(self) -> None:
         """A read that landed on another result's page makes the later-ranked one a copy."""
         landed = {
-            page.index: page_key(final)
+            page.index: request_key(final)
             for page in self._pages
             if page.copy_of is None and (final := page.final_url()) is not None
         }
@@ -547,7 +551,7 @@ class ReadSet:
             for other in self._pages:
                 if other.index == index or other.copy_of is not None or other.expired is not None:
                     continue
-                if key in (page_key(other.url), landed.get(other.index)):
+                if key in (request_key(other.url), landed.get(other.index)):
                     keep, copy = sorted(
                         (index, other.index), key=lambda i: (-self._pages[i].priority, i)
                     )

@@ -11,7 +11,12 @@ The body's own page is decided from the result alone, never from a list of sites
 - a capitalised acronym of three to six letters in the question equal to the site's name
   (CMS, CDC, USPS), unless it is an acronym for a thing;
 - the page's own site name, the last part of its title, written out in the question
-  ("| Washington Department of Revenue").
+  ("| Washington Department of Revenue"), when something other than the title agrees: the
+  site's declared name (`og:site_name`), a government host, or a host that spells the name.
+  A title is written by whoever owns the page: "Independent visitor guide | Weekend tickets"
+  and "Independent visitor guide | Cobalt Transit" sign a third party's page with a topic and
+  with a name, and the label `publisher's own page` is not given for them (2026-12-19). The
+  signature alone is a hint that ranks the page for reading (`likely_own_body`).
 A name counts only on an ordinary or country-code domain: `sales.tax` and `medicare.tools`
 spell a word of the question and are
 third parties. An archive host is never the live body's page.
@@ -89,8 +94,21 @@ def government(url: str) -> bool:
     return bool(_GOVERNMENT.search(page_key(url)[0]))
 
 
-def own_body(url: str, title: str, question: str) -> bool:
-    """Whether the result is a page on the site of the body the question names."""
+def own_body(url: str, title: str, question: str, *, site_name: str = "") -> bool:
+    """Whether the result is a page on the site of the body the question names.
+
+    `site_name`: the page's own declared name (`og:site_name`), known once it is read.
+    """
+    return _own_body(url, title, question, site_name=site_name, signed=False)
+
+
+def likely_own_body(url: str, title: str, question: str) -> bool:
+    """`own_body`, or a title signed with a name the question writes out: a hint that
+    ranks a page for reading, never a reason to say whose page it is."""
+    return _own_body(url, title, question, site_name="", signed=True)
+
+
+def _own_body(url: str, title: str, question: str, *, site_name: str, signed: bool) -> bool:
     host, path, _ = page_key(url)
     domain = publisher(host)
     suffix = domain.rsplit(".", 1)[-1]
@@ -101,9 +119,31 @@ def own_body(url: str, title: str, question: str) -> bool:
     if suffix not in _ORDINARY and len(suffix) != 2:
         return False
     acronyms = body_acronyms(question)
-    if named_publisher(url, question, acronyms=acronyms) or _site_named(title, question):
+    if named_publisher(url, question, acronyms=acronyms):
+        return True
+    if (site := _site_named(title, question)) and (signed or _site_agrees(host, site, site_name)):
         return True
     return _agency_or_store(host, path, domain, title, question, acronyms)
+
+
+def _words(name: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKD", name.casefold()) if ch.isalnum())
+
+
+def _site_agrees(host: str, site: str, site_name: str) -> bool:
+    """Whether something other than the title says the title's signature is the site's.
+
+    The page's own `og:site_name`; a government host (the body's pages carry its name); or
+    the host's first label spelling the name or its initials ("cobalttransit", "mta").
+    """
+    name = _words(site)
+    if site_name and _words(site_name) == name:
+        return True
+    if _GOVERNMENT.search(host):
+        return True
+    label = _words(host.removeprefix("www.").split(".", 1)[0])
+    initials = "".join(word[0] for word in site.split() if word[:1].isalnum())
+    return label == name or (len(label) >= 3 and label == initials.casefold())
 
 
 def _agency_or_store(
@@ -151,24 +191,31 @@ class ReadPriority(IntEnum):
 
 
 def read_priority(url: str, title: str, question: str) -> ReadPriority:
-    """A named body's own page has a stronger claim than a government page about the topic."""
-    if own_body(url, title, question):
+    """A named body's own page has a stronger claim than a government page about the topic.
+
+    A title that is signed with the body's name ranks a page for reading (`likely_own_body`)."""
+    if likely_own_body(url, title, question):
         return ReadPriority.OWNER
     if government_page(url, question):
         return ReadPriority.GOVERNMENT
     return ReadPriority.SECONDARY
 
 
-def _site_named(title: str, question: str) -> bool:
-    """The title's last part, the site's own name, written out in the question (two words
-    or more: a one-word part is often a place, "| Washington")."""
+def _site_named(title: str, question: str) -> str:
+    """The title's last part as written, when the question writes it out; otherwise empty.
+
+    It is the signature a site puts on its pages (two words or more: a one-word part is often
+    a place, "| Washington"). The signature is only what the title says.
+    """
     parts = _SEPARATORS.split(title)
     if len(parts) < 2:
-        return False
-    site = re.sub(r"^the\s+", "", parts[-1].strip().casefold())
+        return ""
+    signature = parts[-1].strip()
+    site = re.sub(r"^the\s+", "", signature.casefold())
     if len(site.split()) < 2:
-        return False
-    return re.search(rf"(?<!\w){re.escape(site)}(?!\w)", question.casefold()) is not None
+        return ""
+    found = re.search(rf"(?<!\w){re.escape(site)}(?!\w)", question.casefold()) is not None
+    return signature if found else ""
 
 
 def asks_current(question: str, today: date) -> bool:
@@ -237,7 +284,7 @@ class Standing:
     marks: str = ""  # what its header line says about it
 
 
-def standing(
+def standing(  # noqa: PLR0913 - the page's reading and its declared name beside the listing
     url: str,
     title: str,
     question: str,
@@ -246,9 +293,11 @@ def standing(
     page_date: str,
     markdown: str,
     today: date,
+    site_name: str = "",
 ) -> Standing:
-    """`record`: a publisher record the call added, already titled as the publisher's own."""
-    own = not record and own_body(url, title, question)
+    """`record`: a publisher record the call added, already titled as the publisher's own;
+    `site_name`: the page's own declared name, when it was read."""
+    own = not record and own_body(url, title, question, site_name=site_name)
     official = not record and not own and government_page(url, question)
     copy = archived(url)
     old = asks_current(question, today) and stale(page_date, today)

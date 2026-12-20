@@ -245,12 +245,31 @@ async def test_a_read_that_lands_on_another_results_page_frees_its_slot() -> Non
     assert engine.cancelled == engine.closed == [names[1]]
 
 
-async def test_copies_the_addresses_show_are_never_read() -> None:
+async def test_an_address_that_asks_for_what_an_earlier_one_asked_is_never_read_again() -> None:
+    # A listing's likely copies (a `.md` twin) are left out before this call (result_copies.py);
+    # here only a request that is the same as an earlier one is a copy.
     names = [HOST + "a/", HOST + "a/?utm_source=x", HOST + "a.md", HOST + "b/"]
     engine = Engine({url: Script() for url in names})
     pages = await call(engine, names, pages=2, wait_s=5, prefer_s=0.2).read()
-    assert engine.started == [names[0], names[3]]
-    assert [p.copy_of for p in pages] == [None, 0, 0, None]
+    assert engine.started == [names[0], names[2]]
+    assert [p.copy_of for p in pages] == [None, 0, None, None]
+
+
+async def test_pages_named_in_another_order_of_a_repeated_parameter_are_both_read() -> None:
+    names = [HOST + "trip?stop=Reno&stop=Boise", HOST + "trip?stop=Boise&stop=Reno"]
+    engine = Engine({url: Script() for url in names})
+    pages = await call(engine, names, pages=2, wait_s=5, prefer_s=0.2).read()
+    assert sorted(engine.started) == sorted(names) and [p.copy_of for p in pages] == [None, None]
+    assert [p.document.markdown for p in pages if p.document] == ["Rendered " + n for n in names]
+
+
+async def test_a_read_is_another_pages_copy_only_where_it_landed_on_that_address() -> None:
+    # A redirect to `a/` is not a landing on `a.md`, which a server can show differently.
+    names = [HOST + "a", HOST + "a.md"]
+    engine = Engine({names[0]: Script(final=HOST + "a/"), names[1]: Script()})
+    pages = await call(engine, names, pages=2, wait_s=5, prefer_s=0.2).read()
+    assert [p.copy_of for p in pages] == [None, None]
+    assert all(p.document and p.document.ok for p in pages)
 
 
 async def test_a_caller_that_goes_away_cancels_every_read() -> None:

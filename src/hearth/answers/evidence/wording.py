@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from hearth.answers.evidence.bodies import own_body
+from hearth.answers.evidence.bodies import likely_own_body
 from hearth.engine.content import has_cjk
 from hearth.models import SearchResult
 from hearth.search.result_copies import page_key
@@ -65,7 +65,7 @@ class Wording:
     preference: str = ""
 
     def prefers(self, result: SearchResult) -> bool:
-        if own_body(result.url, result.title, self.preference):
+        if likely_own_body(result.url, result.title, self.preference):
             return True
         # EU institutions use europa.eu subdomains. An arbitrary .eu site is not an EU body.
         if re.search(

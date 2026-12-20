@@ -7,7 +7,7 @@ from hearth.answers.evidence.query import words
 from hearth.engine.adapters.official_urls import target
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.search.parsing import prefer_phrases, site_content_words, site_filter, site_word_match
-from hearth.search.result_copies import page_key
+from hearth.search.result_copies import copy_key, page_key
 
 _FILING = re.compile(
     r"https://www\.sec\.gov(/Archives/edgar/data/(\d{1,10})/(\d{18}))/[\w.-]+\.html?"
@@ -168,8 +168,9 @@ def _model_recalls(response: SearchResponse) -> SearchResult | None:
 def with_primary(
     response: SearchResponse, options: SearchOptions, source: SearchResult, *, slot: int = 0
 ) -> SearchResponse:
-    key = page_key(source.url)
-    existing = next((r for r in response.results if page_key(r.url) == key), None)
+    # The listing's snippet and date move to the record only when it is the record's own page.
+    key = copy_key(source.url)
+    existing = next((r for r in response.results if copy_key(r.url) == key), None)
     # Keep page reads and engine provenance when the publisher's document was already listed.
     result = source.model_copy(
         update={
@@ -185,7 +186,7 @@ def with_primary(
     if not _matches_scope(response.query, options, result):
         return response
     result = result.model_copy(update={"title": PRIMARY_MARK + result.title})
-    others = tuple(r for r in response.results if page_key(r.url) != key)
+    others = tuple(r for r in response.results if copy_key(r.url) != key)
     position = min(slot, options.max_results - 1)
     candidates = (*others[:position], result, *others[position:])
     results = prefer_phrases(response.query, candidates)[: options.max_results]

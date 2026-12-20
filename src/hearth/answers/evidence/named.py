@@ -9,6 +9,7 @@ from hearth.answers.evidence.compose import render
 from hearth.answers.evidence.reply_notes import behind_check, unlock_note
 from hearth.answers.evidence.sources import receipt, usable
 from hearth.models import Document, SearchResponse
+from hearth.search.result_copies import LeftOut
 from hearth.tools.reply import Reply
 
 type _Source = Literal["cli", "mcp"]
@@ -35,8 +36,14 @@ def _retries(urls: Sequence[str], query: str, source: _Source, room: int) -> str
 
 
 def named_reply(
-    response: SearchResponse, documents: Sequence[Document], max_chars: int, *, source: _Source
+    response: SearchResponse,
+    documents: Sequence[Document],
+    max_chars: int,
+    *,
+    source: _Source,
+    left_out: Sequence[LeftOut] = (),
 ) -> Reply:
+    """`left_out`: named addresses that are another named address's page; the receipt says so."""
     docs = usable(documents, named=True)
     urls = [r.url for r in response.results]
     # A page behind a check is named with its unlock step; a plain retry meets the check again.
@@ -45,7 +52,14 @@ def named_reply(
     ]
     # Reserve space for a retry without allowing a long question to crowd out good readings.
     retry = _retries(unread, response.query, source, max_chars // 3) if unread else ""
-    text = render(response, docs, response.query, max_chars - len(retry) - bool(retry), named=True)
+    text = render(
+        response,
+        docs,
+        response.query,
+        max_chars - len(retry) - bool(retry),
+        named=True,
+        left_out=left_out,
+    )
     if text:
         return Reply(text="\n".join(filter(None, (text, retry))))
     reason = (
@@ -53,7 +67,9 @@ def named_reply(
         if any(doc.ok for doc in docs)
         else "No passages from the named pages."
     )
-    status = "\n".join(filter(None, (reason, receipt(response, docs), unlock_note(response, docs))))
+    status = "\n".join(
+        filter(None, (reason, receipt(response, docs, left_out), unlock_note(response, docs)))
+    )
     others = [url for url, doc in zip(urls, docs, strict=True) if not behind_check(doc)]
     retry = _retries(others, response.query, source, max_chars - len(status) - 1) if others else ""
     text = "\n".join(filter(None, (status, retry)))
