@@ -1,25 +1,33 @@
 """Choose the reply for a typed document: records, fields by path, a selection or a shape."""
 
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from hearth.answers.data import sdmx_json
 from hearth.answers.data.json_cells import dotted
+from hearth.answers.data.json_facts import Facts, OtherList, facts, lists_note
 from hearth.answers.data.json_object import names_a_field as object_names_a_field
 from hearth.answers.data.json_object import object_view
-from hearth.answers.data.json_records import NoRecords, Records, facts, find_records, weight
-from hearth.answers.data.json_rows import names_a_field, rows_view
+from hearth.answers.data.json_records import (
+    NoRecords,
+    Records,
+    empty_lists,
+    find_records,
+    weight,
+)
+from hearth.answers.data.json_rows import RowsReply, names_a_field, rows_view
 from hearth.answers.data.xml_lists import harmonized
 from hearth.reading.continuation import next_read
 from hearth.structured.fields import Question, matching_reply
 from hearth.structured.json_terms import Ask
 from hearth.structured.shape import MAX_ROWS, PREVIEW_CHARS, at_path, preview
-from hearth.structured.tree import Data, exact_path, parse, requested_path
+from hearth.structured.tree import Data, Path, exact_path, parse, requested_path
 from hearth.tools.caller import arg, command, data_body, scrape_step, sizing, words
 
 # Short JSON responses often contain only a handful of complete records.
 _SMALL_JSON_CHARS = 8 * 1024
+_OTHER_ROOM = 80  # the least room worth laying out another list of records in
 EMPTY = "The source answered with an empty list: no record matched this request."
 
 
@@ -116,19 +124,26 @@ def _json(  # noqa: PLR0911 - ordered projections of JSON data
     if isinstance(found, Records):
         single = _single(found, value, limit, None) if not offset else None
         return single or _rows(found, value, limit, offset or 0, None)
-    if offset is not None or len(text) <= min(limit, PREVIEW_CHARS):
+    # An empty list under a records name in a document that is not a result is one field.
+    empties = empty_lists(value) if offset is None else ()
+    if offset is not None or (len(text) <= min(limit, PREVIEW_CHARS) and not empties):
         return None
-    return _whole(value, text, limit)
+    return _whole(value, text, limit, empties)
 
 
-def _whole(value: Data, text: str, limit: int) -> DataReply | None:
+def _whole(value: Data, text: str, limit: int, empties: tuple[Path, ...] = ()) -> DataReply | None:
     """A document without records: its fields by path, or the shape when too irregular."""
-    if isinstance(value, dict) and (view := object_view(value, limit, None)):
-        return DataReply("Fields by path:", view.body, _object_footer(view.example))
+    note = " ".join(f"{dotted(path)} is an empty list." for path in empties)
+    room = limit - len(note) - 1 if note else limit
+    said = frozenset(".".join(map(str, path)) for path in empties)
+    if isinstance(value, dict) and (view := object_view(value, room, None, None, said)):
+        body = "\n".join(filter(None, (view.body, note)))
+        return DataReply("Fields by path:", body, _object_footer(view.example))
     small = len(text) <= _SMALL_JSON_CHARS and _few(value)
-    if small and len(text) <= limit:
+    if small and len(text) <= limit and not note:
         return None
-    return DataReply("Data shape:", preview(value, limit, show_values=small))
+    shape = preview(value, room, show_values=small)
+    return DataReply("Data shape:", "\n".join(filter(None, (shape, note))))
 
 
 def _few(value: Data) -> bool:
@@ -180,12 +195,13 @@ def _rows(
 ) -> DataReply:
     body = body or data_body()
     where = dotted(found.path)
+    info = facts(value, found.path, len(found.items))
     if start and start >= len(found.items):
         past = (
             f"{arg('offset', start)} is past the last record: {where} holds {len(found.items):,}."
         )
-        return DataReply("Records:", past, body)
-    reply = rows_view(found, value, limit, start, ask)
+        return DataReply("Records:", " ".join(filter(None, (past, lists_note(info.lists)))), body)
+    reply, shown = _rows_text(found, info, limit, start, ask)
     if ask:
         step = (
             f"Omit {arg('query')} to list the records in order; " if command() == "scrape" else ""
@@ -206,7 +222,42 @@ def _rows(
     else:
         step = ""
     label = "Records, one line each, the asked fields first:" if ask else "Records, one line each:"
-    return DataReply(label, reply.body, step + body)
+    return DataReply(label, shown, step + body)
+
+
+def _rows_text(
+    found: Records, info: Facts, limit: int, start: int, ask: Ask | None
+) -> tuple[RowsReply, str]:
+    """The rows' lines and the other lists beside them, within `limit`."""
+    # The note naming the other lists keeps its room whatever the rows take.
+    reserve = len(lists_note(info.lists)) + 1 if info.lists else 0
+    reply = rows_view(found, info, limit - reserve, start, ask)
+    if reply.retry_chars is not None:
+        reply = replace(reply, retry_chars=reply.retry_chars + reserve)
+    text = _with_lists(reply.body, info.lists, limit, start) if reply.body else reply.body
+    return reply, text
+
+
+def _with_lists(text: str, lists: tuple[OtherList, ...], limit: int, start: int) -> str:
+    """The other lists beside the records: a small list of records is shown, any other named.
+
+    docs/DESIGN.md section 8: nothing is dropped silently. A later page of the first list
+    only names them: they were shown with its first page.
+    """
+    parts, left = [text], list(lists)
+    for other in lists if not start else ():
+        rest = [item for item in left if item is not other]
+        room = limit - len("\n".join(parts)) - 1 - (len(lists_note(rest)) + 1 if rest else 0)
+        # A list that cannot fit is named without the work of laying it out.
+        if not other.records or room < _OTHER_ROOM or weight(other.items) > room * 3:
+            continue
+        reply = rows_view(Records(other.path, other.items), Facts(), room, 0, None)
+        if reply.shown == len(other.items) and not reply.body.endswith("…"):
+            parts.append(reply.body)
+            left = rest
+    if left:
+        parts.append(lists_note(left))
+    return "\n".join(parts)
 
 
 def _single(found: Records, value: Data, limit: int, ask: Ask | None) -> DataReply | None:
@@ -214,23 +265,28 @@ def _single(found: Records, value: Data, limit: int, ask: Ask | None) -> DataRep
     item = found.items[0]
     if len(found.items) != 1 or not isinstance(item, dict) or weight(item) <= PREVIEW_CHARS:
         return None
-    source, paging, _ = facts(value, found.path)
-    view = object_view(item, limit - len(source) - len(paging) - 2, ask, (*found.path, 0))
+    info = facts(value, found.path, 1)
+    note = lists_note(info.lists)
+    room = limit - len(info.source) - len(info.paging) - len(note) - 3
+    view = object_view(item, room, ask, (*found.path, 0))
     if view is None:
         return None
-    body = "\n".join(filter(None, (" ".join(filter(None, (source, paging))), view.body)))
+    lead = " ".join(filter(None, (info.source, info.paging)))
+    body = "\n".join(filter(None, (lead, view.body, note)))
     label = "The only record, fields by path" + (", the asked ones first:" if ask else ":")
     # In a record list, offset counts records, so the footer offers no raw paging here.
     return DataReply(label, body, _object_footer(view.example, raw=False))
 
 
 def _empty(value: Data, found: NoRecords) -> DataReply:
-    source, paging, _ = facts(value, found.path)
+    info = facts(value, found.path, 0)
     where = f" ({dotted(found.path)})" if found.path else ""
     body = EMPTY.replace("empty list:", f"empty list{where}:")
     footer = "Check the request's filters (spelling, letter case, dates) before concluding "
     footer += "that no such record exists."
-    return DataReply("No records.", " ".join(filter(None, (body, source, paging))), footer)
+    note = lists_note(info.lists)
+    said = " ".join(filter(None, (body, info.source, info.paging, note)))
+    return DataReply("No records.", said, footer)
 
 
 def _object_footer(example: str, *, raw: bool = True) -> str:

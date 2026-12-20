@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from hearth.answers.data.json_cells import NAMING_KEYS, cut, dotted, scalar_text
+from hearth.answers.data.json_cells import NAMING_KEYS
 from hearth.structured.dates import key_words
 from hearth.structured.tree import Data, Number, Path
 
@@ -46,12 +46,13 @@ _RECORD_KEYS = {
     "url",
 }
 # The source's own total (OpenAlex meta.count, Crossref total-results, Socrata resultSetSize).
-_COUNT_KEYS = {
+COUNT_KEYS = {
     "count",
     "found",
     "hitcount",
     "nbhits",
     "numfound",
+    "odatacount",
     "recordcount",
     "resultcount",
     "resultsetsize",
@@ -65,7 +66,7 @@ _COUNT_KEYS = {
     "totalsize",
 }
 # The controls a source names for the next page.
-_PAGING_KEYS = {
+PAGING_KEYS = {
     "after",
     "continuationtoken",
     "currentpage",
@@ -81,6 +82,7 @@ _PAGING_KEYS = {
     "nextpagetoken",
     "nexttoken",
     "nexturl",
+    "odatanextlink",
     "offset",
     "page",
     "pagenumber",
@@ -94,7 +96,6 @@ _PAGING_KEYS = {
     "startindex",
     "totalpages",
 }
-_CONTROL_CHARS = 300  # a cursor is useless when cut; longer ones are named by path
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,22 +127,28 @@ def weight(value: Data) -> int:
     return total
 
 
-def _is_records(value: Data) -> bool:
+def is_records(value: Data) -> bool:
     items = [item for item in value if item is not None] if isinstance(value, list) else []
     return bool(items) and all(isinstance(item, dict) for item in items)
 
 
-def _envelope(value: Data, path: Path = ()) -> Iterator[tuple[Path, Data]]:
+def envelope(value: Data, path: Path = ()) -> Iterator[tuple[Path, Data]]:
     """Each value reached through envelope objects, including list members of a root pair."""
-    if isinstance(value, dict) and len(value) <= _RECORDS_ENVELOPE_FIELDS and len(path) < _DEPTH:
+    if opens(value, path):
+        assert isinstance(value, dict)
         for key, child in value.items():
             yield (*path, key), child
-            yield from _envelope(child, (*path, key))
-    elif isinstance(value, list) and not path and len(value) <= 3 and not _is_records(value):
+            yield from envelope(child, (*path, key))
+    elif isinstance(value, list) and not path and len(value) <= 3 and not is_records(value):
         # World Bank style: [paging metadata, [records]].
         for index, child in enumerate(value):
             yield (index,), child
-            yield from _envelope(child, (index,))
+            yield from envelope(child, (index,))
+
+
+def opens(value: Data, path: Path) -> bool:
+    """Whether `envelope` looks inside the object `value` at `path`."""
+    return isinstance(value, dict) and len(value) <= _RECORDS_ENVELOPE_FIELDS and len(path) < _DEPTH
 
 
 def _describes(value: dict[str, Data]) -> bool:
@@ -153,7 +160,7 @@ def _describes(value: dict[str, Data]) -> bool:
 
 def _wrapped(value: Data, path: Path) -> bool:
     """Whether every object around the list at `path` is an envelope, not a record."""
-    named = _named(path, _RECORD_KEYS)
+    named = named_as(path, _RECORD_KEYS)
     limit = _RECORDS_ENVELOPE_FIELDS if named else _ENVELOPE_FIELDS
     parent = value
     for key in path:
@@ -167,21 +174,21 @@ def _wrapped(value: Data, path: Path) -> bool:
 
 
 def find_records(value: Data) -> Records | NoRecords | None:
-    if _is_records(value):
+    if is_records(value):
         assert isinstance(value, list)
         return Records((), value)
     if value == []:
         return NoRecords(())
-    found = [(path, child) for path, child in _envelope(value) if isinstance(child, list)]
+    found = [(path, child) for path, child in envelope(value) if isinstance(child, list)]
     lists = [
         (weight(child), path, child)
         for path, child in found
-        if _is_records(child) and _wrapped(value, path)
+        if is_records(child) and _wrapped(value, path)
     ]
     # A list under a records name is the records whatever the metadata beside it weighs:
     # OpenAlex's 463-character API-key notice outweighed two small author records, and the
     # third member of a batch came back as raw JSON (2026-11-26 research re-run).
-    named = [entry for entry in lists if _named(entry[1], _RECORD_KEYS)]
+    named = [entry for entry in lists if named_as(entry[1], _RECORD_KEYS)]
     if named or lists:
         size, path, items = max(named or lists, key=lambda entry: entry[0])
         # Otherwise the records are the one list that holds most of the document.
@@ -189,61 +196,144 @@ def find_records(value: Data) -> Records | NoRecords | None:
             assert isinstance(items, list)
             return Records(path, items)
         return None
-    empty = [path for path, child in found if child == [] and _named(path, _RECORD_KEYS)]
+    empty = [
+        path
+        for path, child in found
+        if child == [] and named_as(path, _RECORD_KEYS) and _empty_result(value, path)
+    ]
     return NoRecords(empty[0]) if empty else None
 
 
-def _named(path: Path, keys: set[str]) -> bool:
+def empty_lists(value: Data) -> tuple[Path, ...]:
+    """Empty lists under records names in a document that is not an empty result.
+
+    `{"title": ..., "notes": []}` is a record whose child is empty; nothing was searched.
+    """
+    return tuple(
+        path
+        for path, child in envelope(value)
+        if child == [] and named_as(path, _RECORD_KEYS) and not _empty_result(value, path)
+    )
+
+
+# Words in the name of a part of a search answer that describes the answer, not a thing it
+# found: `_links`, `request_params`, `responseHeader`, `_shards`.
+_BOOKKEEPING = {
+    "aggregations",
+    "aggs",
+    "debug",
+    "errors",
+    "facet",
+    "facets",
+    "header",
+    "headers",
+    "info",
+    "links",
+    "messages",
+    "meta",
+    "metadata",
+    "notices",
+    "pagination",
+    "paging",
+    "params",
+    "parameters",
+    "query",
+    "request",
+    "shards",
+    "stats",
+    "status",
+    "suggestions",
+    "timing",
+    "warnings",
+}
+# Scalars only a search answer carries: whether it worked, how long it took, the words asked,
+# whether more is coming.
+_ECHOES = {
+    "hasmore",
+    "hasnext",
+    "incompleteresults",
+    "ok",
+    "q",
+    "qtime",
+    "query",
+    "quotamax",
+    "quotaremaining",
+    "search",
+    "success",
+    "timedout",
+    "took",
+}
+_CONTROLS = COUNT_KEYS | PAGING_KEYS
+
+
+def _flat(key: str | int) -> str:
+    return "".join(key_words(key)) if isinstance(key, str) else ""
+
+
+def _kept(value: Data, depth: int = 3) -> bool:
+    """Whether `value` holds a thing: a describing field or a list of objects."""
+    if isinstance(value, dict):
+        return _describes(value) or (
+            depth > 0 and any(_kept(child, depth - 1) for child in value.values())
+        )
+    return is_records(value)
+
+
+def _controls(value: Data, depth: int = 3) -> bool:
+    """Whether a total or a paging control sits in `value`."""
+    if not isinstance(value, dict) or depth < 0:
+        return False
+    return any(
+        _flat(key) in _CONTROLS or _controls(child, depth - 1) for key, child in value.items()
+    )
+
+
+def _signal(key: str | int, child: Data) -> bool:
+    """Whether a field says its document is a search answer: a total, paging, links, an echo."""
+    flat = _flat(key)
+    if isinstance(child, (dict, list)):
+        named = bool(set(key_words(key) if isinstance(key, str) else ()) & _BOOKKEEPING)
+        return bool(child) and (named or flat in _CONTROLS or _controls(child))
+    # OData answers carry `@odata.context` beside their `value`.
+    return flat in _CONTROLS or flat in _ECHOES or flat.startswith("odata")
+
+
+def _bookkeeping(key: str | int, child: Data) -> bool:
+    """Whether a field beside an empty list says something about the answer, not a thing."""
+    if not isinstance(child, (dict, list)) or not child:
+        return True
+    return not _kept(child) and _signal(key, child)
+
+
+def _empty_result(value: Data, path: Path) -> bool:
+    """Whether the empty list at `path` is the whole answer of a search.
+
+    The objects around it must be envelopes, nothing beside it may be a thing, and the
+    document must show it is a result: a total, a paging control, links, a search echo, or
+    nothing else at all (`{"results": []}`). `{"id": "R-402", "title": ..., "notes": []}` and
+    `{"product": {...}, "history": {"entries": []}}` hold records with an empty child
+    (2026-12-19 review): "no record matched this request" would be false there.
+    """
+    parent: Data = value
+    blank, evident = True, False
+    for key in path:
+        if isinstance(parent, dict) and isinstance(key, str):
+            if len(parent) > _RECORDS_ENVELOPE_FIELDS or _describes(parent):
+                return False
+            around = [(name, child) for name, child in parent.items() if name != key]
+            parent = parent[key]
+        elif isinstance(parent, list) and isinstance(key, int):
+            around = [("", child) for index, child in enumerate(parent) if index != key]
+            parent = parent[key]
+        else:
+            return False
+        if not all(_bookkeeping(name, child) for name, child in around):
+            return False
+        blank = blank and all(not child for _, child in around)
+        evident = evident or any(_signal(name, child) for name, child in around)
+    return blank or evident
+
+
+def named_as(path: Path, keys: set[str]) -> bool:
     name = path[-1] if path and isinstance(path[-1], str) else ""
     return "".join(key_words(name)) in keys
-
-
-def _parent_named(path: Path, keys: set[str]) -> bool:
-    # Elasticsearch: hits.total.value.
-    return bool(path) and path[-1] == "value" and _named(path[:-1], keys)
-
-
-def facts(value: Data, records: Path) -> tuple[str, str, tuple[str, ...]]:
-    """The source's total, its paging controls, and the other fields beside the records."""
-    totals: list[str] = []
-    paging: list[str] = []
-    others: list[str] = []
-    for path, child in _envelope(value):
-        if path[: len(records)] == records or isinstance(child, (dict, list)):
-            continue
-        label = dotted(path).removeprefix("$.").removeprefix("$")
-        if child is None or child == "":
-            continue
-        text = scalar_text(child)
-        if (_named(path, _COUNT_KEYS) or _parent_named(path, _COUNT_KEYS)) and text.isdecimal():
-            totals.append(f"{int(text):,} ({label})")
-            continue
-        if _named(path, _PAGING_KEYS):
-            if len(text) > _CONTROL_CHARS:
-                text = f"{len(text):,} characters; query $.{label} for it"
-            paging.append(f"{label} {text}")
-            continue
-        others.append(label)
-    total = f"The source reports {', '.join(totals)} in all." if totals else ""
-    controls = f"Paging: {', '.join(paging)}." if paging else ""
-    return total, controls, tuple(others)
-
-
-def beside(others: tuple[str, ...], size: int = 240) -> str:
-    """Names of the other fields beside the records, nested groups counted, within `size`."""
-    groups: dict[str, int] = {}
-    for name in others:
-        parts = name.split(".")
-        key = ".".join(parts[:2]) + ".*" if len(parts) > 2 else name
-        groups[key] = groups.get(key, 0) + 1
-    names = [f"{key} ({count})" if count > 1 else key for key, count in groups.items()]
-    if not names:
-        return ""
-    kept: list[str] = []
-    for name in names:
-        if len("Beside the records: ") + len(", ".join([*kept, name])) + 12 > size:
-            break
-        kept.append(name)
-    left = len(names) - len(kept)
-    tail = f" (+{left:,} more)" if left else ""
-    return cut("Beside the records: " + ", ".join(kept) + tail + ".", size)

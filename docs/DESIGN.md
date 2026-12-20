@@ -1144,21 +1144,33 @@ The rules are in `output/link_text.py`; they reuse the matcher of `strip_links` 
 
 ### Structured reads
 
-**JSON and XML** (`answers/data/reply.py`, `answers/data/json_records.py`, `answers/data/json_rows.py`, `answers/data/json_object.py`,
-`answers/data/xml_lists.py`). A reply shows the records, not a shape with one sample. The records are the
+**JSON and XML** (`answers/data/reply.py`, `answers/data/json_records.py`, `answers/data/json_facts.py`, `answers/data/json_rows.py`,
+`answers/data/json_object.py`, `answers/data/xml_lists.py`). A reply shows the records, not a shape with one sample. The records are the
 top-level array or the one array of objects holding most of the document, under envelopes at
 any depth (`results`, `message.items`, `features`, a `[metadata, records]` pair); an object
 with many fields or a title-like field is a record itself. One line per record in source
 order with its position, under a header naming `N of M records shown`, the source's stated
-total and its paging controls. The record's name leads, then what it is about, then the
+totals and its paging controls. A total keeps the qualifier beside it: `hits.total` with
+`relation: "gte"` reads "at least 10,000 (hits.total.value; relation gte)"; `approximate`,
+`estimated`, `lower_bound`, `accuracy`, `exact` and `exhaustive` fields and names such as
+`estimatedTotalHits` are read the same way, and any qualifier is printed literally. "in all" is said only
+for one total; several numbers (`count` and `total`) are named by path as "several counts", and a number equal to the records
+shown while the source offers a next page is not given as the total. The record's name leads, then what it is about, then the
 other fields as `key: value`, nested ones by path; lists show three items and a count. Epoch
 times in time-named fields are shown as ISO UTC and the header says which. Fields present in
 most records win the room; fields empty everywhere or left out are named, nothing is dropped
 silently. A question naming fields leads each line with them; a question that picks records
 (an identifier, a quoted value, a glob, a date window, `newest`, a `$` path such as
 `$.results[0]`) gets the selection reply. A resolved path such as `info.requires_dist` returns its value before sibling arrays are considered. One large object is
-shown as labelled leaves by path within 3,000 characters. An empty list is said in words
-("The source answered with an empty list ($.results): no record matched this request.").
+shown as labelled leaves by path within 3,000 characters. Every other list in the answer is
+named with its path and length (`Other lists: $.items (40 records), $.tags (3 values)`), and a
+small list of records is shown under its own header when it fits the room left; a later page of the
+first list only names them. An empty list is said in words ("The source answered with an empty list
+($.results): no record matched this request.") only when the document is a result envelope: a
+total, paging controls, links or a search echo beside it, nothing that describes a thing, and no
+other content. An empty list under a records name in a record (`{"title": ..., "notes": []}`) or
+beside other content (`{"product": {...}, "history": {"entries": []}}`) is one field of that
+document: it is shown as an object and the empty child is named ("$.notes is an empty list.").
 XML lists (Atom entries, RSS items) use the same rows. **SDMX-JSON** data messages
 (`answers/data/sdmx_json.py`) are one row per observation with the varying dimensions' labels, period,
 value and unit, and what is the same in every row said once. `offset` counts records

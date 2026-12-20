@@ -14,7 +14,8 @@ from hearth.answers.data.json_cells import (
     naming_rank,
     upkeep,
 )
-from hearth.answers.data.json_records import Records, beside, facts
+from hearth.answers.data.json_facts import Facts, beside
+from hearth.answers.data.json_records import Records
 from hearth.answers.data.json_times import time_note
 from hearth.structured.json_terms import Ask, Hit, chosen, field_hit, terms
 from hearth.structured.tree import Data
@@ -268,13 +269,13 @@ def _times(rows: list[Row], labels: list[str]) -> str:
     )
 
 
-def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask | None) -> RowsReply:
+def rows_view(found: Records, info: Facts, limit: int, start: int, ask: Ask | None) -> RowsReply:
     total = len(found.items)
     rows = [_row(start + i, item) for i, item in enumerate(found.items[start : start + _READ])]
     columns = _columns(rows)
     position = {label: i for i, label in enumerate(columns)}
     matched = matching(columns, ask)
-    source, paging, others = facts(envelope, found.path)
+    source, paging, others = info.source, info.paging, info.others
     estimate = _head(found, total, start, (source, paging, _times(rows, list(columns))))
     plan = _plan(limit, len(estimate), len(rows), ask)
     order = sorted(

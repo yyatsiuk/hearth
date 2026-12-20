@@ -55,11 +55,16 @@ def _note(title: str, names: list[str], size: int = 240) -> str:
 
 
 def object_view(
-    value: dict[str, Data], limit: int, ask: Ask | None, at: Path | None = None
+    value: dict[str, Data],
+    limit: int,
+    ask: Ask | None,
+    at: Path | None = None,
+    said: frozenset[str] = frozenset(),
 ) -> ObjectReply | None:
     """None when the labelled lines would show less than half of the leaves.
 
-    `at` names the source path of a lone record shown this way.
+    `at` names the source path of a lone record shown this way. `said` holds the labels of
+    empty fields the caller already names, so the note on empty fields leaves them out.
     """
     key = None if at is not None else _base(value)
     target = value[key] if key is not None else value
@@ -90,7 +95,7 @@ def object_view(
     long = any(len(c.text) > TEXT_CUT and not c.items for c in rest if c.label in shown)
     notes = (
         _note("Left out to fit: ", left),
-        _note("Empty: ", [cell.label for cell in found if cell.empty and cell.label]),
+        _note("Empty: ", [c.label for c in found if c.empty and c.label and c.label not in said]),
         f"Text over {TEXT_CUT} characters is cut (…)." if long else "",
     )
     times = time_note((c.label, c.unit) for c in filled if c.label in hits or c.label in shown)
