@@ -9,6 +9,7 @@ from hearth.engine.detect.verdict import standalone_verification
 from hearth.models import Document
 from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, ReadTarget, Ref
 from hearth.offers.cars.guides._evidence import MAKES, Status, batch, model_claims, slug
+from hearth.offers.cars.read_limits import limit_note
 
 type Parser = Callable[[CarQuery, Ref, str], Batch]
 type AutoURL = Callable[[CarQuery], str | None]
@@ -22,9 +23,17 @@ _CHECK = re.compile(
 )
 
 
-def _unavailable(doc: Document) -> tuple[Status, str] | None:
+def _unavailable(doc: Document) -> tuple[Status, str, str | None] | None:
+    """The status, the reason and the person's next step (None: the status's usual one)."""
+    if note := limit_note(doc):
+        return note.status, note.reason, note.action
+    failed = _page_state(doc)
+    return (*failed, None) if failed else None
+
+
+def _page_state(doc: Document) -> tuple[Status, str] | None:
     code = doc.http_status
-    if doc.status in {"blocked", "login_wall", "consent_wall"} or code in {401, 403, 406, 429}:
+    if doc.status in {"blocked", "login_wall", "consent_wall"} or code in {401, 403, 406}:
         return "refused", f"HTTP {code}" if code else "Access requires a human reader."
     if code == 402 or "possible_paywall" in doc.diagnostics.warnings:
         return "paywall", "Publisher restricts access to this page."
@@ -137,7 +146,8 @@ class ValueProvider:
                 ref, status="unsupported", reason="Document does not match the supplied source."
             )
         if unavailable := _unavailable(doc):
-            return batch(ref, status=unavailable[0], reason=unavailable[1])
+            status, reason, action = unavailable
+            return batch(ref, status=status, reason=reason, action=action)
         if not self._same_page(target.url, doc.final_url):
             return batch(
                 ref,

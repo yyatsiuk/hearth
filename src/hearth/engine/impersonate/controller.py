@@ -69,8 +69,8 @@ class BrowserHTTP:
             or document.status != "blocked"
             or not document.block
             or document.block.kind not in BOT_CHALLENGES
-            or raw.status in {401, 429}
-            or "retry-after" in raw.headers
+            or raw.status == 401
+            or asks_to_wait(raw.status, raw.headers.get("retry-after"), raw.headers)
         ):
             return None
         if not await self.allowed(document) or not self.enabled(options):
@@ -109,7 +109,9 @@ class BrowserHTTP:
                 ),
                 raw,
             )
-        limited = asks_to_wait(candidate.status, candidate.headers.get("retry-after"))
+        limited = asks_to_wait(
+            candidate.status, candidate.headers.get("retry-after"), candidate.headers
+        )
         if limited:
             parsed = Document(
                 url=candidate.url,

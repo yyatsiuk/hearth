@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from hearth.models import Document
 from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Coverage, ReadTarget, Ref, Row
+from hearth.offers.cars.read_limits import LimitNote, limit_note
 
 type Unit = Literal["USD", "mi", "MPG_US", "percent", "months", "days", "stars", "count", "L"]
 type Status = Literal[
@@ -156,12 +157,17 @@ def record_query(q: CarQuery, target: ReadTarget) -> CarQuery:
     raise ValueError("An official VIN decode must precede a model-level record")
 
 
-def _unavailable(target: ReadTarget, doc: Document) -> Batch | None:
-    if doc.status in {"blocked", "login_wall", "consent_wall"} or doc.http_status in {
-        401,
-        403,
-        429,
-    }:
+def _limited(target: ReadTarget, doc: Document, note: LimitNote) -> Batch:
+    """A rate limit or a proxy 407 (read_limits.py): its own coverage wording and next step."""
+    limited = batch(target, doc, status=note.status, reason=note.reason)
+    coverage = limited.coverage[0].model_copy(update={"human_action": note.action})
+    return limited.model_copy(update={"coverage": (coverage,)})
+
+
+def _unavailable(target: ReadTarget, doc: Document) -> Batch | None:  # noqa: PLR0911 - one per outcome
+    if note := limit_note(doc):
+        return _limited(target, doc, note)
+    if doc.status in {"blocked", "login_wall", "consent_wall"} or doc.http_status in {401, 403}:
         return batch(target, doc, status="refused", reason="The publisher refused this read.")
     if not doc.ok or (doc.http_status is not None and doc.http_status >= 400):
         status: Status = "unsupported" if doc.status == "unsupported" else "error"

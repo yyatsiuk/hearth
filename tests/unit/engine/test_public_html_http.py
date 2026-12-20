@@ -129,8 +129,11 @@ async def test_independent_config_defaults_use_the_matching_explicit_cache_parti
         (401, {"www-authenticate": 'Basic realm="members"'}, "login_wall"),
         (403, {}, "blocked"),
         (429, {}, "blocked"),
-        (200, {"ratelimit-remaining": "0"}, "blocked"),
+        # A 403 or 503 that asks to wait is a rate limit (policy/throttle.py asks_to_wait).
+        (403, {"retry-after": "0"}, "blocked"),
+        (403, {"ratelimit-remaining": "0"}, "blocked"),
         (503, {"retry-after": "0"}, "blocked"),
+        (503, {"retry-after": "30"}, "blocked"),
         (200, {"cf-mitigated": "challenge"}, "blocked"),
         (404, {}, "not_found"),
     ],
@@ -148,6 +151,62 @@ async def test_explicit_refusal_never_triggers_another_origin_read(
         read = await engine.scrape(URL, ScrapeOptions(browser_http=True, browser_recovery=True))
     assert read.status == expected and read.http_status == status and not read.markdown
     assert len(requests) == 1 and not renders
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"ratelimit-remaining": "0"},
+        {"x-ratelimit-remaining": "0"},
+        {"retry-after": "0"},
+        {"retry-after": "120"},
+    ],
+)
+async def test_a_success_is_the_page_whatever_its_rate_headers(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str]
+) -> None:
+    requests, renders = routes(
+        monkeypatch,
+        lambda _: httpx.Response(
+            200, text=ARTICLE, headers={"content-type": "text/html", **headers}
+        ),
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        read = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert read.ok and read.tier == "direct" and read.http_status == 200
+    assert "Inspectors surveyed" in read.markdown
+    assert len(requests) == 1 and not renders
+
+
+@pytest.mark.parametrize("wait", ["0", "5"])
+async def test_a_redirect_with_retry_after_is_followed_to_the_page(
+    monkeypatch: pytest.MonkeyPatch, wait: str
+) -> None:
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/bridge"):
+            return httpx.Response(302, headers={"location": "/report", "retry-after": wait})
+        return httpx.Response(200, text=ARTICLE, headers={"content-type": "text/html"})
+
+    requests, renders = routes(monkeypatch, serve)
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        read = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert read.ok and read.final_url == ORIGIN + "/report"
+    assert "Inspectors surveyed" in read.markdown
+    assert len(requests) == 2 and not renders
+
+
+async def test_a_503_that_names_a_wait_is_not_called_a_rate_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    routes(
+        monkeypatch,
+        lambda _: httpx.Response(503, text="Down for maintenance", headers={"retry-after": "60"}),
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        read = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert read.status == "blocked" and read.block and read.block.kind == "rate_limited"
+    assert "rate limit" not in read.block.evidence.lower()
+    assert read.meta["retry_after"] == "60"
 
 
 async def test_javascript_shell_falls_through_to_normal_browser(
@@ -534,3 +593,15 @@ async def test_private_redirect_peer_is_never_contacted(monkeypatch: pytest.Monk
         doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
     assert not doc.ok and doc.block and doc.block.kind == "private_address"
     assert [str(request.url) for request in requests] == [URL] and not renders
+
+
+@pytest.mark.parametrize("status", [202, 204])
+async def test_a_data_url_that_answers_with_no_content_is_an_empty_success(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    requests, renders = routes(monkeypatch, lambda _: httpx.Response(status))
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        read = await engine.scrape(ORIGIN + "/jobs/7.json")
+    assert read.ok and read.http_status == status and not read.markdown and not read.block
+    assert read.diagnostics.warnings == (f"http_{status}_no_content",)
+    assert len(requests) == 1 and not renders

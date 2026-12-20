@@ -17,7 +17,7 @@ import pytest
 
 from hearth.config import Settings
 from hearth.engine.browser.fetch import _refused_response
-from hearth.engine.direct.client import DirectClient, RawResource, public_rate_limit
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.engine.direct.public_html_http import read_response
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
@@ -67,7 +67,6 @@ def test_a_response_asks_to_wait_by_status_and_retry_after(
     retry = _header(retry)
     assert asks_to_wait(status, retry) is limited
     headers = {"retry-after": retry} if retry is not None else {}
-    assert public_rate_limit(status, headers) is limited
     assert _refused_response(status, headers) is (limited or status in PUBLIC_REFUSALS)
 
 

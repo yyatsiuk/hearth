@@ -136,3 +136,35 @@ def test_the_location_note_names_the_chain_and_never_the_place() -> None:
     target = ReadTarget(source="target", url=url, role="inventory")
     (note,) = service.notes(None, [(target, page, None)])  # type: ignore[list-item]
     assert "Target" in note and "the store and ZIP are not shown" in note
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "word", "action"),
+    [
+        (429, "refused", "rate limit", "Wait, then read this public page again."),
+        (407, "error", "proxy", None),
+    ],
+)
+async def test_a_store_that_answers_429_or_407_is_a_wait_or_a_proxy_problem(
+    monkeypatch: pytest.MonkeyPatch, code: int, status: str, word: str, action: str | None
+) -> None:
+    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+
+    async def read(target: ReadTarget) -> Document:
+        url = target.url
+        if "walmart.com" in url:
+            block = BlockInfo(kind=f"http_{code}", evidence=f"HTTP {code}", suggestion="")
+            return Document(
+                url=url,
+                final_url=url,
+                status="blocked" if code == 429 else "error",
+                http_status=code,
+                block=block,
+                fetched_at=AT,
+            )
+        return await _read(target)
+
+    report = await research(ProductQuery(model="Sony WH-1000XM6", features=("black",)), read)
+    (walmart,) = [c for c in report.coverage if c.source == "walmart"]
+    assert walmart.status == status and word in walmart.reason.lower()
+    assert walmart.human_action == action

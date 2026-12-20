@@ -162,8 +162,11 @@ def test_image_and_svg_boxes_come_from_their_attributes() -> None:
         (200, {}, "application/xhtml+xml", PROSE, None),
         (403, {}, "text/html", PROSE, "http_403"),
         (429, {}, "text/html", PROSE, "http_429"),
-        # Retry-After asks for nothing on a 2xx; Reddit sends it on every page (asks_to_wait).
+        # A 2xx is the page whatever its rate headers say; Reddit sends Retry-After on every
+        # page (policy/throttle.py asks_to_wait).
         (200, {"retry-after": "30"}, "text/html", PROSE, None),
+        (200, {"x-ratelimit-remaining": "0"}, "text/html", PROSE, None),
+        (503, {"retry-after": "30"}, "text/html", PROSE, "http_503"),
         (200, {"cf-mitigated": "challenge"}, "text/html", PROSE, "challenge"),
         (200, {}, "application/json", "{}", "not_html"),
         (200, {}, "text/html", "   ", "empty"),

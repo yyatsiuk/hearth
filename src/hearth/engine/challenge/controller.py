@@ -11,6 +11,7 @@ from hearth.engine.challenge.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import RECOVERY_RATE_LIMIT_STEP
+from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import current_budget, request_deadline
 from hearth.request_context import copies_allowed, current_job, glancing
@@ -79,8 +80,7 @@ class BrowserRecovery:
             or document.status != "blocked"
             or not document.block
             or document.block.kind not in BOT_CHALLENGES
-            or document.http_status == 429
-            or document.meta.get("retry_after")
+            or _asks_to_wait(document)
         ):
             return None
         if not await self.allowed(document) or not self.enabled(options):
@@ -131,7 +131,7 @@ class BrowserRecovery:
                 options=options,
             )
         candidate = recovered.document
-        if candidate.http_status == 429 or candidate.meta.get("retry_after"):
+        if _asks_to_wait(candidate):
             return RecoveryRead(
                 candidate.model_copy(
                     update={
@@ -175,6 +175,12 @@ def landed_elsewhere(document: Document) -> bool:
         and document.block is not None
         and document.block.kind in {"home_redirect", "error_redirect"}
     )
+
+
+def _asks_to_wait(document: Document) -> bool:
+    """A 429, or a 403 or 503 whose Retry-After the recovery browser saw on the final response."""
+    retry = document.meta.get("retry_after")
+    return asks_to_wait(document.http_status, retry or None)
 
 
 def failed_recovery(document: Document) -> bool:

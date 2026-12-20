@@ -33,6 +33,7 @@ from hearth.engine.table.read import fetch_table, refused_download
 from hearth.engine.video import reader as video
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.host_pause import HostCooldown
+from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Gatekeeper
 from hearth.reading.focus import current_focus
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
@@ -230,7 +231,7 @@ class PublicLadder:
                 raw.status in {401, 403, 406}
                 and retry_on_block
                 and not limited
-                and "retry-after" not in raw.headers
+                and not asks_to_wait(raw.status, raw.headers.get("retry-after"), raw.headers)
             )
             if document is not None and not retry:
                 return ScrapeResult(document, raw=raw)

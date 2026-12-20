@@ -149,7 +149,7 @@ The host scheduler (`policy/throttle.py`) is shared by every job and session:
 | Ten successes with a stable median latency | One more concurrent request and half the interval, up to 4 and 0.25 s |
 | Median 50% above the previous window, HTTP 429 or 503, a timeout, a blocked result | Half the concurrency, twice the interval, up to 8 s |
 | Ten minutes without a failure signal after a slowdown | Back to the start values; speed earned since is kept |
-| `Retry-After` | A pause shared across jobs |
+| `Retry-After` on a 429, an error or a redirect that names a wait | A pause shared across jobs, at most an hour; a 2xx never pauses |
 
 Comparing medians keeps normal latency variation from slowing a host. The 8-second ceiling
 is four doublings from the start, so a ten-page batch on a slowed host still starts its last
@@ -691,12 +691,21 @@ jobs than were read says so (`board_list_not_read`).
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N`, `http_202_no_content`, `http_204_no_content` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
 
 A short page (under 1,000 units) whose visible body, outside navigation, header, footer and
 sidebars, holds one element whose whole label asks the reader to log in to read more ("Log in to
 read more", "Sign in to continue reading") is a preview: `ok` with `possible_paywall`, like a
 subscription preview. A masthead "Log in" or "Log in to comment" is not (`engine/detect/login_teaser.py`).
+
+A 503 that names a wait is `blocked (rate_limited)`; its reply says "service unavailable" and
+names the wait, not a "rate limit". A 204, or a 202 that carries no body, is `ok` with an empty
+text and an `http_204_no_content` or `http_202_no_content` warning: the server answered, with nothing to
+read. A 200 with no body stays `error (empty_body)`. An error kind comes from the error's own code,
+such as Chrome's `net::ERR_TIMED_OUT` or `ERR_CONNECTION_RESET`, never from words in the address.
+A car, home or job read that ends on a 429 reports `refused` with "wait, then read again", not "open
+this page in your browser"; a 407 is hearth's own proxy asking for credentials, so it is `error` and
+names the proxy settings, never a publisher's refusal.
 
 A wall's body is empty. `waf_generic` also covers a page that is only a visitor check: a short page with
 a product's markers and wording (Anubis, Cerberus), or one with a check sentence as title or heading,
@@ -744,7 +753,8 @@ A GitHub quota refusal names the credential setting and any failed lookup. A
 (`engine/adapters/cooldown.py`). Per endpoint host, per daemon: started by HTTP 429, a 403
 with `x-ratelimit-remaining: 0` or `retry-after`, a Stack Exchange `throttle_violation`, an
 adapter's "quota exhausted", or three timeouts in a row from one host. It lasts as long as
-the server says, at most an hour, otherwise ten minutes. While it lasts, adapter requests to
+the server says, at most an hour, otherwise ten minutes; a `Retry-After` of 0 or a date in the past
+cools it for one second. While it lasts, adapter requests to
 that host fail at once with the remembered failure, so the ladder reads the page instead of
 spending the deadline on a refused API. The key is the endpoint host, not the page host:
 `raw.githubusercontent.com` keeps working while `api.github.com` cools down. A 404 never
@@ -859,12 +869,22 @@ the daemon, so it holds across sessions. Single reads wait inside the page deadl
 their own budget. A request marked urgent (an `evidence` call's plain request beside a
 render) goes first in its host's queue; concurrency and spacing still apply.
 
-**Rate limits.** A positive `Retry-After` on HTTP 429 pauses the hostname for the stated
-time; on another status it pauses the responding address. The host then waits 2, 4, 8, 16
+**Rate limits.** One rule, `policy/throttle.asks_to_wait`, says whether a response asks the client
+to wait: a 429; an error status with `Retry-After`; a 403 or 503 whose quota headers
+(`X-RateLimit-Remaining`, `RateLimit-Remaining`) say nothing remains; or a redirect with a positive
+`Retry-After`. Every reader (plain HTTP, native HTTP, Chrome, the visitor-check recovery browser,
+the detector) uses it. A positive `Retry-After` on HTTP 429 pauses the hostname for the stated
+time, at most an hour; on another status it pauses the responding address. The host then waits 2, 4, 8, 16
 and 32 seconds after one to five distinct paused addresses (2 s exceeds the default interval
 plus jitter), never past the latest reset; a 2xx clears it. A 2xx carrying `Retry-After` asks for
 no wait (RFC 9110 defines it on 503 and redirects, RFC 6585 on 429; Reddit sends `retry-after: 0`
-on every page and redirect), and a redirect asks for one only when it names a positive delay. At most
+on every page and redirect), as does an empty quota on a 2xx: it only says the next request may be
+refused. A redirect asks for a wait only when it names a positive delay, and plain and native HTTP
+follow it after that wait: the redirect's target is paused, so the next request waits inside its
+deadline, or returns `blocked (rate_limited)` when the wait outlasts the read. Chrome follows redirects
+itself and cannot wait first: a car read's single anonymous attempt stops at such a redirect, and any
+other browser read pauses the redirecting address. In the visitor-check recovery browser only the final
+main response can ask for a wait; a step the redirects passed does not. At most
 4,096 paused addresses are kept; past that the wait falls on the hostname, so pressure never
 causes an early retry. When a pause reaches past the time a request has left, the request
 returns `blocked (rate_limited)` at once, naming who asked to wait, the UTC reset and the
@@ -918,7 +938,7 @@ What hearth does past an ordinary read, its default, and what supports it:
 
 | Feature | Default | Evidence and limits |
 |---|---|---|
-| Stop after a rate limit | On | HTTP 429, or `Retry-After` (including 0) on an error status, ends escalation; native HTTP and connected redirects also stop at response headers when `Retry-After` names a positive wait. A 2xx with `Retry-After` is read (`policy/throttle.asks_to_wait`). |
+| Stop after a rate limit | On | HTTP 429, `Retry-After` (including 0) on an error status, or an empty quota on a 403 or 503, ends escalation; native HTTP and connected redirects also stop at response headers when `Retry-After` names a positive wait. A 2xx with `Retry-After` is read (`policy/throttle.asks_to_wait`). |
 | Browser recovery after a detected check | On for single reads | A held-out comparison credited gains on one kind of check; see [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md). Interactive checks stay blocked. |
 | Kept recovery cookies (`profile = "persistent"`) | Off | Local tests prove reuse; a live clearance gain is unmeasured. |
 | A different automation driver or a delayed inspection | Not adopted | A driver comparison found no repeatable gain; stock Playwright stays. |

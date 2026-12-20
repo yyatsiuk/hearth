@@ -74,6 +74,32 @@ async def test_check_by_attributes_gives_the_position(monkeypatch: pytest.Monkey
     assert "Nearest comparables:" in text
 
 
+@pytest.mark.parametrize(
+    ("code", "status", "said"),
+    [
+        (429, "blocked", "the listing page is rate limiting reads; read it again later (HTTP 429)"),
+        (407, "error", "the listing page could not be read (HTTP 407)"),
+    ],
+)
+async def test_a_rate_limited_listing_page_says_wait_not_refused(
+    monkeypatch: pytest.MonkeyPatch, code: int, status: str, said: str
+) -> None:
+    installed_replies(monkeypatch)
+    url = "https://www.zumper.com/listings/1p/x"
+    limited = Document(url=url, final_url=url, status=status, http_status=code, fetched_at=STAMP)
+    _reader(monkeypatch, 3, (limited, None))
+    arguments = {
+        "kind": "home_check",
+        "urls": [url],
+        "destination": "Fernbrook Yards, Chicago, IL",
+        "beds": 2,
+        "max_price": 5200,
+    }
+    text = (await server.call_tool("offers", arguments)).content[0].text
+    assert f"Listing: {said}; checked from the attributes given." in text
+    assert "was refused" not in text
+
+
 async def test_a_refused_listing_page_is_named_and_the_check_goes_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

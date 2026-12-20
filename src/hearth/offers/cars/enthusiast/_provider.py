@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from hearth.models import Document
 from hearth.offers.cars.contracts import Batch, CarQuery, Coverage, ReadTarget, Row
 from hearth.offers.cars.privacy import contact_path
+from hearth.offers.cars.read_limits import limit_note
 
 Role = Literal["inventory", "record", "detail"]
 Status = Literal[
@@ -43,22 +44,27 @@ def _markers(doc: Document) -> tuple[str, ...]:
     )
 
 
-def _page_failure(doc: Document) -> tuple[Status, str, bool] | None:
+def _page_failure(  # noqa: PLR0911 - one per outcome
+    doc: Document,
+) -> tuple[Status, str, str | None] | None:
+    """The status, the reason and what a person can do about it (None when nothing)."""
+    if note := limit_note(doc):
+        return note.status, note.reason, note.action
     markers = _markers(doc)
     if (
         doc.status in {"blocked", "login_wall", "consent_wall"}
-        or doc.http_status in {401, 403, 405, 407, 429}
+        or doc.http_status in {401, 403, 405}
         or any(_REFUSAL.fullmatch(line) for line in markers)
     ):
-        return "refused", "Publisher refused this public read.", True
+        return "refused", "Publisher refused this public read.", _MANUAL
     if doc.http_status == 402 or any(_PAYWALL.fullmatch(line) for line in markers):
-        return "paywall", "Publisher requires paid access.", True
+        return "paywall", "Publisher requires paid access.", _MANUAL
     if doc.status == "not_found" or doc.http_status in {404, 410}:
-        return "not_found", "Publisher could not find this public page.", False
+        return "not_found", "Publisher could not find this public page.", None
     if doc.status == "unsupported":
-        return "unsupported", "The read did not supply usable public text.", False
+        return "unsupported", "The read did not supply usable public text.", None
     if not doc.ok or (doc.http_status is not None and doc.http_status >= 400):
-        return "error", "Auction page read failed.", False
+        return "error", "Auction page read failed.", None
     return None
 
 
@@ -137,8 +143,8 @@ class AuctionSource:
 
     def failure(self, target: ReadTarget, doc: Document) -> Batch | None:
         if failed := _page_failure(doc):
-            status, reason, manual = failed
-            return self.batch(target, doc, status, reason, manual=manual)
+            status, reason, action = failed
+            return self.batch(target, doc, status, reason, action=action)
         landed_url = doc.final_url
         if self.key == "copart" and self.role(target.url) == "inventory":
             # The inventory redirect adds an ephemeral qId. It never enters input or evidence.
@@ -171,7 +177,7 @@ class AuctionSource:
         reason: str,
         *,
         rows: tuple[Row, ...] = (),
-        manual: bool = False,
+        action: str | None = None,
         source_total: int | None = None,
     ) -> Batch:
         return Batch(
@@ -183,7 +189,7 @@ class AuctionSource:
                     read_at=doc.fetched_at,
                     status=status,
                     reason=reason,
-                    human_action=_MANUAL if manual else None,
+                    human_action=action,
                     source_total=source_total,
                 ),
             ),

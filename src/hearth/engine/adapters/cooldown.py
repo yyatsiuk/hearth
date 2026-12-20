@@ -21,12 +21,13 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 from hearth.engine.direct.client import RawResource
+from hearth.policy.throttle import MAX_WAIT_S
 from hearth.reading.request_budget import current_budget
 
 log = logging.getLogger(__name__)
 
 DEFAULT_S = 600.0
-MAX_S = 3600.0
+MAX_S = MAX_WAIT_S
 # One slow answer must not switch an API off; three in a row with no answer between them
 # means the endpoint, not one request, is the problem.
 TIMEOUTS_TO_COOL = 3
@@ -144,7 +145,9 @@ class EndpointCooldown:
             resource.status == 403
             and (headers.get("x-ratelimit-remaining") == "0" or "retry-after" in headers)
         ):
-            return self._hint(headers) or DEFAULT_S
+            # A hint of 0 means "retry now"; only a missing hint falls back to ten minutes.
+            hint = self._hint(headers)
+            return DEFAULT_S if hint is None else hint
         if resource.status == 400:
             return _throttle_hint(resource.body)
         return None

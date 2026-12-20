@@ -138,16 +138,16 @@ async def test_no_proxy_wildcard_cannot_bypass_selected_route(monkeypatch):
             assert "proxy-hearth-dispatch" not in received[0].headers
 
 
-async def test_retry_after_on_redirect_is_terminal():
+async def test_retry_after_on_redirect_is_followed_after_its_wait():
     with serve() as origin:
         origin.html["/first.txt"] = ""
         origin.statuses["/first.txt"] = 302
         origin.headers["/first.txt"] = {"Location": "/next.txt", "Retry-After": "0"}
-        origin.html["/next.txt"] = "Must not be read"
+        origin.html["/next.txt"] = "Followed"
         async with BrowserHTTPClient(PolicyGate(local_settings())) as client:
             raw = await client.fetch(origin.url("/first.txt", host="127.0.0.1"), timeout=3)
-        assert raw.status == 302 and raw.headers["retry-after"] == "0"
-        assert [path for path, _ in origin.requests] == ["/first.txt"]
+        assert raw.status == 200 and raw.body == b"Followed"
+        assert [path for path, _ in origin.requests] == ["/first.txt", "/next.txt"]
 
 
 @pytest.mark.parametrize("status", [429, 503])

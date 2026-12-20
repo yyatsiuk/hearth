@@ -6,6 +6,7 @@ from typing import Literal
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, ReadTarget
+from hearth.offers.cars.read_limits import limit_note
 from hearth.offers.cars.source_reads import REDIRECT_LEFT, wall_status
 from hearth.offers.jobs.contracts import JobQuery
 from hearth.offers.jobs.pages import Found, Page
@@ -17,7 +18,12 @@ _JSON = frozenset(("greenhouse", "ashby", "lever", "smartrecruiters", "remoteok"
 
 
 def _coverage(
-    target: ReadTarget, status: _Status, reason: str, doc: Document | None, total: int | None = None
+    target: ReadTarget,
+    status: _Status,
+    reason: str,
+    doc: Document | None,
+    total: int | None = None,
+    action: str | None = None,
 ) -> Coverage:
     return Coverage(
         source=target.source,
@@ -25,15 +31,17 @@ def _coverage(
         read_at=doc.fetched_at if doc else None,
         status=status,
         reason=reason,
-        human_action="Open this public page in your browser."
-        if status in {"refused", "paywall"}
-        else None,
+        human_action=action
+        or ("Open this public page in your browser." if status in {"refused", "paywall"} else None),
         source_total=total if total is not None and total >= 0 else None,
     )
 
 
 def _failure(source: Source, target: ReadTarget, doc: Document) -> Coverage:
     code = f" (HTTP {doc.http_status})" if doc.http_status else ""
+    if note := limit_note(doc):
+        reason = doc.meta.get("remembered_refusal") or note.reason
+        return _coverage(target, note.status, reason, doc, action=note.action)
     if wall := wall_status(doc):
         parts = [f"HTTP {doc.http_status}"] if doc.http_status else []
         if doc.block and doc.block.kind:

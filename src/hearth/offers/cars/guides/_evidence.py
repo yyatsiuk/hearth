@@ -28,9 +28,15 @@ def claim(
 
 
 def batch(
-    ref: Ref, rows: tuple[Row, ...] = (), *, status: Status = "ok", reason: str = ""
+    ref: Ref,
+    rows: tuple[Row, ...] = (),
+    *,
+    status: Status = "ok",
+    reason: str = "",
+    action: str | None = None,
 ) -> Batch:
-    action = "Open this public page in your browser." if status in {"refused", "paywall"} else None
+    if action is None and status in {"refused", "paywall"}:
+        action = "Open this public page in your browser."
     return Batch(
         rows=rows,
         coverage=(

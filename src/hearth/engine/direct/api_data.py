@@ -16,11 +16,11 @@ from hearth.engine.direct.client import (
     UnusablePublicBody,
     content_kind,
     looks_direct,
-    public_rate_limit,
 )
 from hearth.engine.direct.public_html_http import PublicRead, read_response, render_required
 from hearth.engine.direct.resources import from_raw
 from hearth.models import Document, ScrapeOptions
+from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import RequestBudget, request_deadline
 
@@ -76,7 +76,7 @@ class APIData:
 async def _typed_document(
     raw: RawResource, options: ScrapeOptions, deadline: float
 ) -> Document | None:
-    if raw.status >= 300 and public_rate_limit(raw.status, raw.headers):
+    if asks_to_wait(raw.status, raw.headers.get("retry-after"), raw.headers):
         return read_response(raw, options, deadline)
     if raw.status == 404 and raw.body:
         document = read_response(raw, options, deadline)

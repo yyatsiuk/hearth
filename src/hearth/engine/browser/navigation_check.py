@@ -12,6 +12,7 @@ from hearth.engine.detect.checks import passable
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Document, ScrapeOptions
+from hearth.policy.throttle import asks_to_wait
 from hearth.request_context import map_landing
 
 log = logging.getLogger(__name__)
@@ -54,7 +55,8 @@ async def _inspect(
         snapshot = await capture(page, url)
         status, headers = reader.response
         snapshot = replace(snapshot, http_status=status, headers=headers)
-        if snapshot.final_url != page.url or "retry-after" in snapshot.headers or status == 429:
+        waits = asks_to_wait(status, snapshot.headers.get("retry-after"), snapshot.headers)
+        if snapshot.final_url != page.url or waits:
             return None
         doc = await asyncio.to_thread(from_snapshot, snapshot, options)
         if passable(doc) and (

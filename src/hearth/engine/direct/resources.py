@@ -15,6 +15,10 @@ from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.reading.focus import searching_pdf
 from hearth.structured.tree import compact, parse
 
+# The 2xx statuses whose defined meaning is an empty body: 204 is success with no content
+# (RFC 9110 15.3.5) and 202 is "accepted, not done" (15.3.3).
+NO_CONTENT_STATUSES = frozenset({202, 204})
+
 
 def decode_text(raw: RawResource) -> str:
     match = re.search(r'charset=["\']?([\w-]+)', raw.headers.get("content-type", ""), re.I)
@@ -75,7 +79,15 @@ def _error_reply(raw: RawResource, kind: str, text: str) -> str | None:
     return f"{where}. JSON body: " + (body[:300] + "…" if len(body) > 300 else body)
 
 
-def from_raw(
+def _no_content(raw: RawResource, base: Document) -> Document:
+    """The read succeeded and is empty: a note says so, and no error or block is raised."""
+    warnings = (*base.diagnostics.warnings, f"http_{raw.status}_no_content")
+    return base.model_copy(
+        update={"content_type": "text", "diagnostics": Diagnostics(warnings=warnings)}
+    )
+
+
+def from_raw(  # noqa: PLR0911 - one return for each kind of response
     raw: RawResource, *, deadline: float | None = None, first_page: int = 1
 ) -> Document | None:
     kind = content_kind(raw.body, raw.headers.get("content-type", ""))
@@ -99,6 +111,8 @@ def from_raw(
         block=verdict.block,
         diagnostics=Diagnostics(warnings=verdict.warnings),
     )
+    if base.ok and raw.status in NO_CONTENT_STATUSES and not raw.body:
+        return _no_content(raw, base)
     if base.ok and 200 <= raw.status < 300 and not raw.body:
         base = base.model_copy(
             update={

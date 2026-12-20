@@ -1,11 +1,16 @@
 """Adaptive host limits. Immutable samples; one scheduler-owned state per hostname."""
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from statistics import median
 
+# No Retry-After makes hearth wait longer than an hour: a larger value is a mistake or an
+# attack on the caller's deadline, not a plan (audit 2026-12-19: 999999999 on a 429).
+MAX_WAIT_S = 3600.0
+_QUOTA_PREFIXES = ("x-ratelimit-", "ratelimit-", "x-rate-limit-")
 # Leave a gap longer than the default single-read spacing plus jitter before a sibling can try.
 _FIRST_ADDRESS_PAUSE_S = 2
 _ADDRESS_PAUSE_LIMIT = 4096
@@ -18,6 +23,7 @@ QUIET_S = 600.0
 
 
 def retry_after_seconds(value: str | None, *, now: datetime | None = None) -> float:
+    """Seconds a `Retry-After` value asks for, at most `MAX_WAIT_S`; 0 when it asks for none."""
     if not value:
         return 0
     try:
@@ -28,10 +34,21 @@ def retry_after_seconds(value: str | None, *, now: datetime | None = None) -> fl
             seconds = (date - (now or datetime.now(UTC))).total_seconds()
         except (TypeError, ValueError, OverflowError):
             return 0
-    return seconds if math.isfinite(seconds) and seconds > 0 else 0
+    return min(seconds, MAX_WAIT_S) if math.isfinite(seconds) and seconds > 0 else 0
 
 
-def asks_to_wait(http_status: int | None, retry_after: str | None) -> bool:
+def _quota_spent(headers: Mapping[str, str]) -> bool:
+    return any(
+        name.lower().startswith(_QUOTA_PREFIXES)
+        and name.lower().endswith("remaining")
+        and value.strip() == "0"
+        for name, value in headers.items()
+    )
+
+
+def asks_to_wait(
+    http_status: int | None, retry_after: str | None, headers: Mapping[str, str] | None = None
+) -> bool:
     """Whether a response is a rate limit: a 429, or a Retry-After that asks for a wait.
 
     RFC 9110 section 10.2.3 defines Retry-After on 503 and on redirects, RFC 6585 on 429;
@@ -39,8 +56,14 @@ def asks_to_wait(http_status: int | None, retry_after: str | None) -> bool:
     on its 301 and 302 redirects (2026-12-19), so a redirect is a limit only when it names a
     positive wait. Any other error with the header stays a limit: GitHub's secondary rate
     limit answers 403 with Retry-After. The extension's owned-tab.js applies the same rule.
+
+    Pass `headers` to also count a 403 or 503 whose quota headers say nothing remains
+    (`X-RateLimit-Remaining: 0`). Those headers on a success only say the next request may be
+    refused, so a 2xx never counts, whatever they say.
     """
     if http_status == 429:
+        return True
+    if http_status in {403, 503} and headers is not None and _quota_spent(headers):
         return True
     if retry_after is None or (http_status is not None and http_status < 300):
         return False
@@ -142,9 +165,10 @@ class AdaptiveThrottle:
         now: float,
     ) -> bool:
         self._expire_addresses(now)
-        # A 2xx asks for no wait whatever its Retry-After says (asks_to_wait).
+        # A 2xx asks for no wait whatever its Retry-After says (asks_to_wait), and clears the
+        # backoff; the wait is at most MAX_WAIT_S.
         ok = http_status is not None and 200 <= http_status < 300
-        seconds = 0 if ok else retry_after_seconds(retry_after)
+        seconds = retry_after_seconds(retry_after) if asks_to_wait(http_status, retry_after) else 0
         if not seconds:
             if ok:
                 return self._reset_backoff(host, now)

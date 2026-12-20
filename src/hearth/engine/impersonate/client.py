@@ -16,7 +16,7 @@ from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import record_route
 from hearth.egress.dispatch import DISPATCH_HEADER, OriginDispatch
 from hearth.engine.detect.verdict import detect
-from hearth.engine.direct.client import DirectClient, RawResource, content_kind
+from hearth.engine.direct.client import DirectClient, RawResource, content_kind, redirect_target
 from hearth.engine.impersonate.body import HeaderBody, HeadersComplete
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import current_budget, network_slot
@@ -39,7 +39,11 @@ class BrowserHTTPClient(DirectClient):
             if not lease.admission.allowed or not lease.admission.retry_on_block:
                 raise PermissionError(lease.admission.reason or "Redirect denied by policy")
             feedback = RequestFeedback(self.gate, url, current_budget.get())
-            body = HeaderBody(max_bytes, feedback.headers)
+
+            def headers_seen(status: int, seen: dict[str, str]) -> None:
+                feedback.headers(status, seen, responding_url=redirect_target(url, status, seen))
+
+            body = HeaderBody(max_bytes, headers_seen)
             bridge = await ProxyBridge(self.gate).start()
             dispatched = False
 

@@ -123,17 +123,44 @@ def network_kind(message: str) -> str:
         message,
     ):
         return "script_error"
+    # The address is never evidence: a host or path that contains "ssl" or "timeout" says
+    # nothing about the failure. Playwright quotes it after "at" and again in its call log.
+    message = _ADDRESS.sub(" ", message)
+    if code := _CHROME_CODE.search(message.partition("\n")[0]):
+        return _chrome_kind(code[1])
     message = message.lower()
-    for kind, signals in [
-        ("browser_closed", (BROWSER_CLOSED.lower(),)),
-        ("browser_refused", ("browser_refused", "err_blocked_by_client")),
-        ("egress_unavailable", ("egress_unavailable",)),
-        ("private_address", ("private_address", "private or non-public")),
-        ("timeout", ("timeout", "timed out")),
-        ("dns", ("name_not_resolved", "name or service", "nodename")),
-        ("tls", ("ssl", "certificate", "cert_", "tls")),
-        ("refused", ("refused", "connection reset")),
+    tls = bool(_TLS_WORD.search(message)) or "certificate" in message or "cert_" in message
+    for kind, found in [
+        ("browser_closed", BROWSER_CLOSED.lower() in message),
+        ("browser_refused", "browser_refused" in message or "err_blocked_by_client" in message),
+        ("egress_unavailable", "egress_unavailable" in message),
+        ("private_address", "private_address" in message or "private or non-public" in message),
+        ("timeout", "timeout" in message or "timed out" in message),
+        ("dns", any(s in message for s in ("name_not_resolved", "name or service", "nodename"))),
+        ("tls", tls),
+        ("refused", "refused" in message or "connection reset" in message),
     ]:
-        if any(s in message for s in signals):
+        if found:
+            return kind
+    return "network"
+
+
+# Chrome words a failure `net::ERR_<CODE>`; the code is the whole evidence (egress/browser_errors.py
+# lists them).
+_CHROME_CODE = re.compile(r"net::ERR_([A-Z][A-Z_0-9]*)")
+_ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
+_TLS_WORD = re.compile(r"(?<![a-z])(?:ssl|tls)")
+_CHROME_KINDS = (
+    ("browser_refused", ("BLOCKED_BY_CLIENT",)),
+    ("timeout", ("TIMED_OUT", "TIMEOUT")),
+    ("dns", ("NAME_NOT_RESOLVED", "NAME_RESOLUTION_FAILED", "DNS_")),
+    ("tls", ("SSL_", "CERT_", "BAD_SSL_", "TLS13_", "CERTIFICATE_TRANSPARENCY")),
+    ("refused", ("CONNECTION_REFUSED", "CONNECTION_RESET")),
+)
+
+
+def _chrome_kind(code: str) -> str:
+    for kind, markers in _CHROME_KINDS:
+        if any(marker in code for marker in markers):
             return kind
     return "network"

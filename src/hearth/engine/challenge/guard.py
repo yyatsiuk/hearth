@@ -141,8 +141,10 @@ class NetworkGuard:
         main = event.get("resourceType") == "Document" and event.get("frameId") == self.main_frame
         if main:
             self.rate_limited |= status == 429
-            if asks_to_wait(status, values.get("retry-after")):
-                self.retry_after = values.get("retry-after") or self.retry_after
+            # Only the final main response asks for a wait: a redirect step's Retry-After is
+            # spent before the page it leads to, and a 2xx asks for nothing (asks_to_wait).
+            retry = values.get("retry-after")
+            self.retry_after = (retry or "") if asks_to_wait(status, retry, values) else ""
             if self.dispatch is not None:
                 await self.dispatch.acknowledge()
             self.response = status, values

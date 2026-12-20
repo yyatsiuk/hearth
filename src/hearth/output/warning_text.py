@@ -26,6 +26,12 @@ _NOTES = {
     "pdf_pages_without_text": "Some of the PDF pages read supplied no text.",
     "pdf_time_limit": "PDF parsing stopped at the time limit.",
     "no_transcript": "The video supplied no transcript.",
+    "http_202_no_content": (
+        "The server accepted the request (HTTP 202) and sent no content; it may be unfinished."
+    ),
+    "http_204_no_content": (
+        "The server answered HTTP 204: the request succeeded and there is no content to read."
+    ),
     "browser_http": "The browser's HTTP transport supplied this response.",
     "browser_http_failed": "The browser's HTTP transport failed to read the page.",
     "browser_http_unavailable": "The browser's HTTP transport was unavailable.",

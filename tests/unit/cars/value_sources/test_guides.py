@@ -96,7 +96,6 @@ def test_guide_never_turns_an_aggregate_range_into_a_point_or_a_vin_appraisal() 
     "change",
     [
         {"status": "blocked", "http_status": 403},
-        {"http_status": 429},
         {"title": "Verification failed"},
         {"markdown": PAGE + "\n## Access denied\nPlease complete verification."},
         {"markdown": "Please verify you are human to continue"},
@@ -106,6 +105,13 @@ def test_wall_precedes_values_even_on_ok_document(change: dict[str, object]) -> 
     result = _parse("kbb", KBB, PAGE, **change)
     assert not result.rows and result.coverage[0].status == "refused"
     assert result.coverage[0].human_action == "Open this public page in your browser."
+
+
+def test_a_429_on_an_ok_document_says_wait_not_open_in_your_browser() -> None:
+    result = _parse("kbb", KBB, PAGE, http_status=429)
+    assert not result.rows and result.coverage[0].status == "refused"
+    assert "rate limit" in result.coverage[0].reason.lower()
+    assert result.coverage[0].human_action == "Wait, then read this public page again."
 
 
 def test_identity_drift_or_unrelated_table_cannot_supply_model_prices() -> None:

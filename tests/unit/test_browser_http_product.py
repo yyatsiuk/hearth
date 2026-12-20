@@ -125,7 +125,9 @@ async def test_terminal_original_never_attempts_transport(monkeypatch, status, h
     )
 
 
-@pytest.mark.parametrize("status,headers", [(429, {}), (200, {"retry-after": "0"})])
+@pytest.mark.parametrize(
+    "status,headers", [(429, {}), (403, {"retry-after": "0"}), (503, {"retry-after": "30"})]
+)
 async def test_native_rate_limit_can_never_be_empty_success(monkeypatch, status, headers):
     async def fetch(*args, **kwargs):
         return raw(status, headers)
@@ -141,6 +143,26 @@ async def test_native_rate_limit_can_never_be_empty_success(monkeypatch, status,
         and result.document.block.kind == "rate_limited"
     )
     assert not result.document.markdown
+
+
+async def test_a_native_success_is_the_file_whatever_its_retry_after(monkeypatch):
+    async def fetch(*args, **kwargs):
+        return RawResource(
+            "https://example-forum.com/file.txt",
+            "https://example-forum.com/file.txt",
+            200,
+            {"content-type": "text/plain", "retry-after": "30"},
+            b"Readable file text",
+            datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(BrowserHTTPClient, "fetch", fetch)
+    source = raw()
+    result = await BrowserHTTP(Settings(), SchemeGate()).recover(
+        from_raw(source), source, ScrapeOptions(browser_http=True), time.monotonic() + 10
+    )
+    assert result and result.document.ok and result.document.markdown == "Readable file text"
+    assert result.document.tier == "browser_http" and "retry_after" not in result.document.meta
 
 
 async def test_native_401_keeps_existing_browser_with_passes_path(monkeypatch):

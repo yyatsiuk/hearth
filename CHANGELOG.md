@@ -17,6 +17,14 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - A page that answers 200 with a `Retry-After` header is read, not reported as rate limited,
   and a redirect whose `Retry-After` asks for no wait is followed. Reddit sends
   `retry-after: 0` on every page and redirect, so every Reddit read was refused.
+- A 200, 202 or 204 is never a rate limit, whatever `Retry-After` or `X-RateLimit-Remaining: 0`
+  it carries, in plain HTTP, native HTTP, Chrome and the visitor-check recovery browser; a page
+  that passed through a redirect with a wait is no longer reported as rate limited. A redirect
+  with `Retry-After` is followed after its wait, and a pause is never longer than an hour.
+- A 204, or a 202 with no body, is an empty successful read, not `empty_body`. A 503 that names a
+  wait says "service unavailable", and a `Retry-After` of 0 on a 429 cools an endpoint for a second,
+  not ten minutes. A failure kind comes from the error itself, not from words in the address.
+  Car, home and job reads say "wait, then read again" on a 429, and name the proxy settings on a 407.
 - A page that is only a proof-of-work check (Anubis, Cerberus) or another holding page is
   reported as blocked, not as an ordinary read. A proof-of-work check that clears by itself is
   waited for, as a person's browser would. A page whose only words say it needs JavaScript or a

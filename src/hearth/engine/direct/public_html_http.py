@@ -16,7 +16,6 @@ from hearth.engine.direct.client import (
     RawResource,
     UnusablePublicBody,
     content_kind,
-    public_rate_limit,
     varies_on_accept,
 )
 from hearth.engine.direct.resources import from_raw
@@ -24,6 +23,7 @@ from hearth.engine.direct.static_html import read_html
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.origin import normalize_origin
+from hearth.policy.throttle import asks_to_wait
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 
 
@@ -48,7 +48,7 @@ def read_response(
     raw: RawResource, options: ScrapeOptions, deadline: float | None = None
 ) -> Document | None:
     """Interpret an ordinary public HTTP response, retaining refusals for offline replay."""
-    if public_rate_limit(raw.status, raw.headers):
+    if asks_to_wait(raw.status, raw.headers.get("retry-after"), raw.headers):
         return Document(
             url=raw.url,
             final_url=raw.final_url,
@@ -58,7 +58,10 @@ def read_response(
             tier="direct",
             block=BlockInfo(
                 kind="rate_limited",
-                evidence=f"HTTP {raw.status} rate limit",
+                # A 503 that names a wait is an outage, not a rate limit (RFC 9110 15.6.4).
+                evidence="HTTP 503 service unavailable"
+                if raw.status == 503
+                else f"HTTP {raw.status} rate limit",
                 suggestion="Wait before retrying.",
             ),
             meta={"retry_after": raw.headers["retry-after"]}

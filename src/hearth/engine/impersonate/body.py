@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 from hearth.engine.direct.client import PDF_CAP, TEXT_CAP
+from hearth.policy.throttle import asks_to_wait
 
 
 class HeadersComplete(Exception):
@@ -46,10 +47,9 @@ class HeaderBody:
                 == "application/pdf"
             ):
                 self._cap = PDF_CAP
-            if (
-                self.status == 429
-                or "retry-after" in self.headers
-                or (300 <= self.status < 400 and "location" in self.headers)
+            # A rate limit or a redirect needs no body; a 2xx is read whatever its headers.
+            if asks_to_wait(self.status, self.headers.get("retry-after"), self.headers) or (
+                300 <= self.status < 400 and "location" in self.headers
             ):
                 raise HeadersComplete
         return len(line)

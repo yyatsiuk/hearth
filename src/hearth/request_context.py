@@ -54,7 +54,8 @@ def live_only() -> Iterator[None]:
 original_redirect: ContextVar[Callable[[str], bool] | None] = ContextVar(
     "hearth_original_redirect", default=None
 )
-PUBLIC_REFUSALS = frozenset({401, 403, 405, 406, 407, 429, 451})
+# 407 is not here: it is hearth's own proxy asking for credentials, never the publisher's refusal.
+PUBLIC_REFUSALS = frozenset({401, 403, 405, 406, 429, 451})
 # A JSON feed a topic asks for by name may be larger than an ordinary page's text cap; an
 # employer's whole posting board is one such feed (jobs/reader.py states the measurement).
 FEED_CAP_LIMIT = 24 * 1024 * 1024

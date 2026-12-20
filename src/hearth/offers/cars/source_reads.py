@@ -22,6 +22,7 @@ from hearth.offers.cars.marketplaces.addresses import address as marketplace_add
 from hearth.offers.cars.marketplaces.addresses import dropped_model
 from hearth.offers.cars.marketplaces.listings import merge_inventory
 from hearth.offers.cars.marketplaces.structured import InventoryDocument
+from hearth.offers.cars.read_limits import limit_note
 from hearth.offers.cars.retailers import carvana_detail
 from hearth.request_context import PUBLIC_REFUSALS
 
@@ -53,6 +54,7 @@ def _coverage(
     status: Literal["error", "not_found", "refused", "paywall", "skipped", "unsupported", "empty"],
     reason: str,
     at: datetime | None = None,
+    action: str | None = None,
 ) -> Batch:
     return Batch(
         rows=(),
@@ -63,7 +65,8 @@ def _coverage(
                 read_at=at,
                 status=status,
                 reason=reason,
-                human_action=(
+                human_action=action
+                or (
                     "Open this public page in your browser."
                     if status in {"refused", "paywall"}
                     else None
@@ -117,6 +120,9 @@ def _public_result(  # noqa: PLR0911 - each read outcome has its own coverage re
     q: CarQuery, provider: Provider, target: ReadTarget, doc: Document
 ) -> Batch:
     code = f" (HTTP {doc.http_status})" if doc.http_status is not None else ""
+    if note := limit_note(doc):
+        reason = doc.meta.get(REMEMBERED_REFUSAL) or note.reason
+        return _coverage(target, note.status, reason, doc.fetched_at, note.action)
     if wall := wall_status(doc):
         # A refusal the daemon remembers from an earlier call says so instead of a new read.
         reason = doc.meta.get(REMEMBERED_REFUSAL) or f"Public source refused this read{code}."

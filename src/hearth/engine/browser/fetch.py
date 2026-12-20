@@ -44,7 +44,7 @@ def _refused_response(status: int, headers: Mapping[str, str]) -> bool:
     return (
         status in PUBLIC_REFUSALS
         or headers.get("cf-mitigated", "").lower() == "challenge"
-        or asks_to_wait(status, headers.get("retry-after"))
+        or asks_to_wait(status, headers.get("retry-after"), headers)
     )
 
 

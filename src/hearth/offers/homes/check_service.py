@@ -12,6 +12,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.offers.cars.contracts import ReadTarget, Row
+from hearth.offers.cars.read_limits import limit_note
 from hearth.offers.cars.source_reads import wall_status
 from hearth.offers.homes.analysis import listing_key
 from hearth.offers.homes.check import Standing, Subject, standing
@@ -69,6 +70,9 @@ async def _listing(ask: CheckAsk, read: ReadPage) -> tuple[Facts | None, Row | N
     target = ReadTarget(source=source, url=ask.url, role="detail")
     doc, snapshot = await read(target)
     code = f" (HTTP {doc.http_status})" if doc.http_status else ""
+    if note := limit_note(doc):
+        said = "is rate limiting reads; read it again later" if note.action else "could not be read"
+        return None, None, f"the listing page {said}{code}"
     if wall := wall_status(doc):
         return (
             None,

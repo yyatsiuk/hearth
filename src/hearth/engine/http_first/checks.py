@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.engine.direct.client import RawResource, public_rate_limit
+from hearth.engine.direct.client import RawResource
 from hearth.engine.extract.hidden_text import WARNING as HIDDEN_TEXT
 from hearth.engine.extract.value_slots import unfilled_value
 from hearth.engine.http_first.shell import REASON as SHELL
@@ -33,9 +33,11 @@ def shell_plain_read(document: Document) -> bool:
 def plain_verdict(raw: RawResource) -> str | None:
     """None when the response can be extracted; otherwise why it goes to the browser."""
     content_type = raw.headers.get("content-type", "").partition(";")[0].strip().lower()
+    # Only a 200 reaches the checks below, and a 200 is the page whatever rate headers it
+    # carries (policy/throttle.py asks_to_wait); a 429, or a 403 or 503 that asks to wait, is
+    # `http_N`.
     reasons = (
         (raw.status != 200, f"http_{raw.status}"),
-        (public_rate_limit(raw.status, raw.headers), "rate_limited"),
         (raw.headers.get("cf-mitigated", "").lower() == "challenge", "challenge"),
         (content_type not in _HTML_TYPES, "not_html"),
         (not raw.body.strip(), "empty"),

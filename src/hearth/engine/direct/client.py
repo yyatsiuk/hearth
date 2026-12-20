@@ -44,15 +44,6 @@ class UnusablePublicBody(ValueError):
     """A successful document response cannot be used for static extraction or browser replay."""
 
 
-def public_rate_limit(status: int, headers: Mapping[str, str]) -> bool:
-    return asks_to_wait(status, headers.get("retry-after")) or any(
-        name.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-"))
-        and name.endswith("remaining")
-        and value.strip() == "0"
-        for name, value in headers.items()
-    )
-
-
 def varies_on_accept(status: int, headers: Mapping[str, str]) -> bool:
     return (
         status == 406
@@ -195,16 +186,14 @@ class DirectClient:
                 if same_origin or k.lower() not in {"authorization", "cookie"}
             }
             raw = await self._request(current, timeout, max_bytes, request_headers)
+            # A redirect with Retry-After is followed after its wait: _transfer paused the
+            # address it names, so the next request waits inside its deadline or is refused
+            # as a pause that outlasts the read (policy/throttle.py asks_to_wait).
             if (
                 300 <= raw.status < 400
                 and raw.headers.get("location")
-                and not asks_to_wait(raw.status, raw.headers.get("retry-after"))
                 and not (
-                    self._public_html
-                    and (
-                        public_rate_limit(raw.status, raw.headers)
-                        or raw.headers.get("cf-mitigated", "").lower() == "challenge"
-                    )
+                    self._public_html and raw.headers.get("cf-mitigated", "").lower() == "challenge"
                 )
             ):
                 current = urljoin(current, raw.headers["location"])
@@ -284,7 +273,8 @@ class DirectClient:
             # Custom transports may omit trace events; a response also proves dispatch.
             await lease.acknowledge()
             self.check_peer(response)
-            feedback.headers(response.status_code, response.headers)
+            target = redirect_target(url, response.status_code, response.headers)
+            feedback.headers(response.status_code, response.headers, responding_url=target)
             body = await self._body(response, max_bytes)
             return RawResource(
                 url,
@@ -322,6 +312,17 @@ class DirectClient:
         check_response_peer(self.gate, response)
 
 
+def _asks_to_wait(response: httpx.Response) -> bool:
+    headers = response.headers
+    return asks_to_wait(response.status_code, headers.get("retry-after"), headers)
+
+
+def redirect_target(url: str, status: int, headers: Mapping[str, str]) -> str | None:
+    """The address a redirect sends the client to: its Retry-After is a wait before that request."""
+    location = headers.get("location")
+    return urljoin(url, location) if location and 300 <= status < 400 else None
+
+
 async def _judge(raw: RawResource) -> str:
     kind = content_kind(raw.body, raw.headers.get("content-type", ""))
     text = raw.body.decode("utf-8", errors="replace") if kind not in {"pdf", "binary"} else ""
@@ -331,7 +332,7 @@ async def _judge(raw: RawResource) -> str:
 
 
 async def _json_error_body(response: httpx.Response, max_bytes: int | None) -> bytes:
-    if public_rate_limit(404, response.headers) or response.headers.get("cf-mitigated"):
+    if _asks_to_wait(response) or response.headers.get("cf-mitigated"):
         return b""
     try:
         return await _read_body(response, min(max_bytes or JSON_ERROR_CAP, JSON_ERROR_CAP))
@@ -410,9 +411,7 @@ async def _public_body(
     response: httpx.Response, max_bytes: int | None, html_cap: int = PUBLIC_HTML_CAP
 ) -> bytes:
     headers = response.headers
-    if varies_on_accept(response.status_code, headers) and not public_rate_limit(
-        response.status_code, headers
-    ):
+    if varies_on_accept(response.status_code, headers) and not _asks_to_wait(response):
         # A short "Not Acceptable" response can mean our HTML Accept header was declined.
         try:
             return await _read_body(response, 1024)
@@ -420,7 +419,7 @@ async def _public_body(
             return b""
     if (
         (response.status_code >= 400 and response.status_code not in {400, 405, 415})
-        or public_rate_limit(response.status_code, headers)
+        or _asks_to_wait(response)
         or headers.get("cf-mitigated", "").lower() == "challenge"
     ):
         return b""  # Explicit HTTP refusals are recorded even when their bodies cannot be decoded.

@@ -78,7 +78,7 @@ Production modules may import their own layer and lower layers.
 | `engine/table/` | Table detection, storage, query, export and scan workers |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `engine/adapters/errors.py` | Endpoint failure shared by adapter readers and their dispatcher |
-| `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
+| `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes; `policy/throttle.py` holds `asks_to_wait`, the one rule for what a status and its `Retry-After` or quota headers ask of the client |
 | `cache/freshness.py` | Record lifetime metadata and stock freshness for cached documents |
 | `raw_resource.py` | The stored HTTP response shared by direct readers, replay and the cache |
 | `text/file_names.py` | Names made from a URL that Windows can store and that fit its path limit |
@@ -141,6 +141,7 @@ Production modules may import their own layer and lower layers.
 | `offers/tool.py` | Offer tool definition, dispatch by family and argument errors |
 | `offers/cars/contracts.py` | Car queries, providers, read callbacks and attributed evidence types |
 | `offers/cars/scheduler.py` | Per-request queue, host pacing, deadlines and read budgets |
+| `offers/cars/read_limits.py` | How a 429 or a proxy's 407 reads as coverage, shared by every offer reader: wait, or fix the proxy, never "open it in your browser" |
 | `offers/cars/market_reads.py` | Selects and schedules market evidence for the car research paths |
 | `offers/cars/history/values.py` | Reads claim values and interprets dated auction facts |
 | `connected_browser/` | Reads through the user's own signed-in Chrome (an extension and a native host): sites the user grants, or any unprotected site in any-site mode; off by default |

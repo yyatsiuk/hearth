@@ -16,7 +16,6 @@ from hearth.engine.direct.client import (
     decoded,
     decoded_headers,
     looks_direct,
-    public_rate_limit,
     varies_on_accept,
 )
 
@@ -36,6 +35,5 @@ __all__ = [
     "decoded",
     "decoded_headers",
     "looks_direct",
-    "public_rate_limit",
     "varies_on_accept",
 ]

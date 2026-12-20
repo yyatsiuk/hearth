@@ -13,6 +13,7 @@ from hearth.offers.cars.contracts import Batch, CarQuery, Claim, Coverage, ReadT
 from hearth.offers.cars.dealers.addresses import Address, Source, address, model_slug, slug, targets
 from hearth.offers.cars.dealers.cards import LINK, Card, cards, plain
 from hearth.offers.cars.dealers.fields import NUMBER, claim, identifiers, mileage, vehicle_fields
+from hearth.offers.cars.read_limits import limit_note
 from hearth.offers.cars.vin import normalize_vin
 
 type PriceReader = Callable[[Card, Ref], tuple[Claim, ...]]
@@ -30,11 +31,15 @@ _TOTAL = re.compile(
 
 
 def _failure(doc: Document, coverage: Coverage) -> Coverage | None:
+    if note := limit_note(doc):
+        return coverage.model_copy(
+            update={"status": note.status, "reason": note.reason, "human_action": note.action}
+        )
     if doc.http_status == 402 or (doc.block and doc.block.kind == "paywall"):
         return coverage.model_copy(update={"status": "paywall", "reason": "Paid access required."})
     if (
         doc.status in {"blocked", "login_wall", "consent_wall"}
-        or doc.http_status in {401, 403, 429}
+        or doc.http_status in {401, 403}
         or _WALL.search((doc.title or "") + "\n" + doc.markdown[:2000])
     ):
         return coverage.model_copy(

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from hearth.engine.snapshot.page import PageSnapshot
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, ReadTarget, Row
+from hearth.offers.cars.read_limits import limit_note
 from hearth.offers.cars.source_reads import wall_status
 from hearth.offers.homes.addresses import NAMES, NEEDS_CITY, Town, search_address, sources
 from hearth.offers.homes.analysis import homes as checked_homes
@@ -52,6 +53,7 @@ def _coverage(
     reason: str,
     doc: Document | None = None,
     total: int | None = None,
+    action: str | None = None,
 ) -> Coverage:
     return Coverage(
         source=target.source,
@@ -59,9 +61,8 @@ def _coverage(
         read_at=doc.fetched_at if doc else None,
         status=status,
         reason=reason,
-        human_action="Open this public page in your browser."
-        if status in {"refused", "paywall"}
-        else None,
+        human_action=action
+        or ("Open this public page in your browser." if status in {"refused", "paywall"} else None),
         source_total=total if total is None or total >= 0 else None,
     )
 
@@ -105,6 +106,9 @@ def _outcome(  # noqa: PLR0911 - each read outcome has its own coverage record
     reading: "Reading",
 ) -> tuple[Page, Coverage]:
     code = f" (HTTP {doc.http_status})" if doc.http_status else ""
+    if note := limit_note(doc):
+        reason = doc.meta.get("remembered_refusal") or note.reason
+        return Page(()), _coverage(target, note.status, reason, doc, action=note.action)
     if wall := wall_status(doc):
         reason = (
             doc.meta.get("remembered_refusal")

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, Read, ReadTarget
+from hearth.offers.cars.read_limits import limit_note
 from hearth.offers.cars.scheduler import _SPACING_S, _Queue, host_key
 from hearth.offers.cars.source_reads import _coverage, wall_status
 from hearth.offers.products.contracts import Listing, ProductPage, ProductReport
@@ -89,6 +90,11 @@ def _outcome(
     queue: _Queue, target: ReadTarget, host: str, doc: Document
 ) -> tuple[Document | None, Coverage]:
     code = f" (HTTP {doc.http_status})" if doc.http_status else ""
+    if note := limit_note(doc):
+        if note.status == "refused":  # a rate limit ends this store for the call, as a refusal does
+            queue.stopped.update((target.source, host))
+        reason = doc.meta.get("remembered_refusal") or note.reason
+        return None, _coverage(target, note.status, reason, doc.fetched_at, note.action).coverage[0]
     if wall := wall_status(doc):
         # A refusal ends this store for the call; the daemon's memory keeps it ten minutes.
         queue.stopped.update((target.source, host))

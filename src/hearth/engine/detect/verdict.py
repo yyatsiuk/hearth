@@ -19,6 +19,7 @@ from hearth.engine.detect.script_required import script_required
 from hearth.engine.detect.subscription import subscription_preview
 from hearth.models import BlockInfo, Document, Status
 from hearth.policy.host_pause import RATE_LIMIT_STEP
+from hearth.policy.throttle import retry_after_seconds
 from hearth.text.links import clean_url, home_landing
 
 if TYPE_CHECKING:
@@ -411,18 +412,33 @@ def _rate_limited(page: Facts) -> Verdict | None:
             "blocked",
             BlockInfo(
                 kind="rate_limited",
-                evidence=f"HTTP {page.http_status}; "
-                + "; ".join(f"{k}: {v}" for k, v in page.rate_headers.items()),
-                suggestion=(
-                    "Do not retry before the reported reset or retry-after time."
-                    if any(
-                        key == "retry-after" or key.endswith("reset") for key in page.rate_headers
-                    )
-                    else RATE_LIMIT_STEP
-                ),
+                evidence=_limit_evidence(page),
+                suggestion=_limit_step(page),
             ),
         )
     return None
+
+
+def _limit_evidence(page: Facts) -> str:
+    # A 503 is an outage or maintenance that names a wait (RFC 9110 15.6.4), not a rate limit:
+    # the kind stays `rate_limited` because every reader stops and pauses on it alike.
+    status = (
+        "HTTP 503 service unavailable" if page.http_status == 503 else f"HTTP {page.http_status}"
+    )
+    return f"{status}; " + "; ".join(f"{k}: {v}" for k, v in page.rate_headers.items())
+
+
+def _limit_step(page: Facts) -> str:
+    # Retry-After: 0 and a reset of 0 say the wait is over, so they name no time to wait for.
+    named = any(
+        retry_after_seconds(value) > 0 if key == "retry-after" else value.strip() not in {"", "0"}
+        for key, value in page.rate_headers.items()
+        if key == "retry-after" or key.endswith("reset")
+    )
+    wait = "Do not retry before the reported reset or retry-after time."
+    if page.http_status == 503:
+        return "The service is unavailable. " + (wait if named else "Try again later.")
+    return wait if named else RATE_LIMIT_STEP
 
 
 def _cloudflare_challenge(page: Facts) -> Verdict | None:

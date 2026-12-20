@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hearth.engine.content import content_units
+from hearth.policy.throttle import asks_to_wait
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import PageSnapshot
@@ -52,11 +53,7 @@ class Facts:
             if key.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-"))
             or key == "retry-after"
         }
-        exhausted = any(
-            key.endswith("remaining") and value.strip() == "0"
-            for key, value in rate_headers.items()
-        )
-        limited = exhausted or "retry-after" in rate_headers or self.http_status == 429
+        limited = asks_to_wait(self.http_status, headers.get("retry-after"), headers)
         object.__setattr__(self, "headers", MappingProxyType(headers))
         object.__setattr__(self, "rate_headers", MappingProxyType(rate_headers))
         object.__setattr__(self, "limited", limited)

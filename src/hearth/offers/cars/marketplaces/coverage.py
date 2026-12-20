@@ -6,6 +6,7 @@ from typing import Literal
 from hearth.engine.detect.verdict import standalone_verification
 from hearth.models import Document
 from hearth.offers.cars.contracts import Coverage, ReadTarget
+from hearth.offers.cars.read_limits import limit_note
 
 _OPEN = "Open this public page in your browser."
 _REFUSAL = re.compile(
@@ -33,7 +34,6 @@ _HTTP_FAILURE: dict[int, FailureStatus] = {
     404: "not_found",
     406: "refused",
     410: "not_found",
-    429: "refused",
     451: "refused",
     999: "refused",
 }
@@ -96,6 +96,7 @@ def coverage(
     ],
     reason: str,
     total: int | None = None,
+    action: str | None = None,
 ) -> Coverage:
     read_at = doc.fetched_at if doc.fetched_at.utcoffset() is not None else None
     return Coverage(
@@ -104,12 +105,14 @@ def coverage(
         read_at=read_at,
         status=status,
         reason=reason,
-        human_action=_OPEN if status in {"refused", "paywall", "partial"} else None,
+        human_action=action or (_OPEN if status in {"refused", "paywall", "partial"} else None),
         source_total=total,
     )
 
 
 def failure_coverage(doc: Document, target: ReadTarget) -> Coverage | None:
+    if note := limit_note(doc):
+        return coverage(doc, target, status=note.status, reason=note.reason, action=note.action)
     if status := _failure_status(doc):
         return coverage(doc, target, status=status, reason=_FAILURES[status])
     return None
