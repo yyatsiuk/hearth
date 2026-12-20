@@ -6,6 +6,7 @@ from dataclasses import replace
 from itertools import pairwise
 
 from hearth.answers.passages.blocks import Block, assemble
+from hearth.engine.content import word_count
 from hearth.text.match_text import compatible
 
 _AMOUNT = r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?"
@@ -70,7 +71,7 @@ def _record(block: Block, parts: Sequence[Block], *, omitted: int = 0) -> Block:
         + right.text
         for left, right in pairwise(parts)
     )
-    return replace(block, text=text, source=text, words=len(text.split()), omitted_records=omitted)
+    return replace(block, text=text, source=text, words=word_count(text), omitted_records=omitted)
 
 
 def _same_scope(anchor: Block, following: Block) -> bool:

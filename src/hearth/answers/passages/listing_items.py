@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from hearth.answers.passages.blocks import Block, Heading, assemble
+from hearth.engine.content import word_count
 
 _ASKED = re.compile(
     r"\b(?:times?|when|dates?|prices?|costs?|free|admission|tickets?|locations?|where|"
@@ -53,7 +54,7 @@ def _items(page: Sequence[Block]) -> list[tuple[int, Block]]:
             item = replace(
                 block,
                 text=facts,
-                words=len(facts.split()),
+                words=word_count(facts),
                 source_end_word=block.word_start + block.words,
             )
             runs.setdefault(block.path[:-1], []).append((i, item))

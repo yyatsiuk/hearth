@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from itertools import groupby, islice, pairwise
 
 from hearth.answers.passages.blocks import Block
-from hearth.engine.content import has_cjk, word_count
+from hearth.engine.content import has_cjk, token_count, word_count
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +31,7 @@ def remember(history: History, visible: tuple[Block, ...], url: str) -> None:
         key = _source(b)
         # A fenced excerpt is indivisible. Its deduplication span covers both fence
         # lines even if one or both were reopened for display.
-        words = len(b.text.split()) if b.kind == "code" else b.words
+        words = word_count(b.text) if b.kind == "code" else b.words
         if b.linked_text:
             words = word_count(b.linked_text)
         span = Span(b.source_word, b.source_word + max(1, words), url)
@@ -47,16 +47,23 @@ def _word_spans(text: str) -> Iterator[tuple[int, int]]:
     """Use the same word units as Block.words when slicing a previously shown span."""
     for token in re.finditer(r"\S+", text):
         if not has_cjk(token[0]):
-            yield token.span()
+            if _has_content(token[0]):
+                yield token.span()
             continue
         at = token.start()
         for individual, chars in groupby(token[0], has_cjk):
-            end = at + sum(1 for _ in chars)
+            piece = "".join(chars)
+            end = at + len(piece)
             if individual:
                 yield from ((i, i + 1) for i in range(at, end))
-            else:
+            elif _has_content(piece):
                 yield at, end
             at = end
+
+
+def _has_content(text: str) -> bool:
+    # Rules, pipes and bullets are no words (engine/content.py::content_units).
+    return any(char.isalnum() for char in text)
 
 
 def _overlaps(block: Block, spans: tuple[Span, ...]) -> Iterator[tuple[Block, str | None]]:
@@ -105,7 +112,7 @@ def previously_shown(
         source = _source(block)
         line = source.strip()
         if (
-            word_count(line) <= _SHORT_LINE_WORDS
+            token_count(line) <= _SHORT_LINE_WORDS
             and "\n" not in line
             and not line.endswith((".", "!", "?", "。", "\uff01", "\uff1f"))
         ):

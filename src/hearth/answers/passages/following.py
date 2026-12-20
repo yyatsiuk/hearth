@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 
 from hearth.answers.passages.blocks import Block, assemble, is_list_item, table_rows
-from hearth.engine.content import word_count
+from hearth.engine.content import token_count
 
 # A modest continuation: the label's own answer is the first rows or paragraph below it.
 FOLLOW_CHARS = 2000
@@ -20,7 +20,7 @@ def is_label(block: Block) -> bool:
     return (
         block.kind == "prose"
         and "\n" not in text
-        and word_count(text) <= _LABEL_WORDS
+        and token_count(text) <= _LABEL_WORDS
         and not _SENTENCE.search(text)
         and not is_list_item(text)
     )

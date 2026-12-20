@@ -42,6 +42,7 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
   an incompatible SDK stdin helper, Hearth keeps serving the reconnect message.
 
 - Search puts pages showing all quoted phrases first and warns when none of the returned listings contains them all.
+- Long PDFs: each passage from a PDF names its page (`[page N]`) and a complete search says it searched all pages, with the page and `first_page` to continue when it stopped early. The skipped-word markers of a passage reply count the same words as the page total, so they add up (table pipes, rules and page comments were counted as words). Fully ruled tables stay tables when justified text leaves wide gaps in a cell; a tall row, or a row boxed alone at the top of a page, stays in its table instead of falling out as running text, and a row that cannot join one says its columns are not aligned.
 
 ### Added
 

@@ -8,6 +8,7 @@ from hearth.answers.passages.blocks import Block, Heading
 from hearth.answers.passages.forms import filing_header, form_headings, is_fee_row, is_pdf_page
 from hearth.answers.passages.label_rows import label_scopes
 from hearth.answers.passages.table_headers import table_caption, table_header_end, uniform_cells
+from hearth.engine.content import word_count
 from hearth.text.markdown_cells import cells
 
 LINK_TARGET = re.compile(r"\]\(https?://[^\s)]+\)")
@@ -75,7 +76,7 @@ class Table:
             read_anchor=rows[0].lines[0] if rows and rows[0].lines else "",
             start=self.caption_start.start if self.caption_start else block.start,
             word_start=self.caption_start.word_start if self.caption_start else block.word_start,
-            words=len(text.split()),
+            words=word_count(text),
             # Omitted rows are counted separately from words between source tables.
             source_end_word=block.word_start + block.words,
             omitted_records=len(self.rows) - len(rows),

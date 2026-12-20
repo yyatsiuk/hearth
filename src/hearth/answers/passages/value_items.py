@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 
 from hearth.answers.passages.blocks import Block
+from hearth.engine.content import word_count
 from hearth.text.match_text import compatible
 
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -266,7 +267,7 @@ def _keep(
                     block,
                     text=record,
                     source=record,
-                    words=len(record.split()),
+                    words=word_count(record),
                     source_end_word=last.word_start + last.words,
                     omitted_records=(len(records) - len(keep)) if n == max(keep) else 0,
                 )

@@ -19,6 +19,7 @@ from hearth.answers.passages.latest_rows import dated_question
 from hearth.answers.passages.list_requests import nouns
 from hearth.answers.passages.table_blocks import IMAGE, LINK_TARGET, Table, parse_tables
 from hearth.answers.passages.tables import Question
+from hearth.engine.content import word_count
 from hearth.output.sections import strip_links
 from hearth.text.markdown_cells import cells
 
@@ -188,7 +189,7 @@ def _whole(table: Table, keep: Sequence[int], note: str) -> Block:
         read_anchor=next(iter(_lines(table)), ""),
         start=first.start,
         word_start=first.word_start,
-        words=len(text.split()),
+        words=word_count(text),
         source_end_word=block.word_start + block.words,
         omitted_records=0,
     )

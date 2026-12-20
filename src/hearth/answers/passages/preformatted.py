@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from hearth.answers.passages.blocks import Block, Heading, is_list_item, prefix
 from hearth.answers.passages.sentences import prose_parts
 from hearth.answers.passages.spelling import bounded, grouped_digits, has_attached_number
+from hearth.engine.content import word_count
 from hearth.output.sections import fence_after_line
 from hearth.text.match_text import compatible
 
@@ -31,12 +32,12 @@ class _Line:
 
 
 def _lines(block: Block, start: int, end: int) -> list[_Line]:
-    word = block.word_start + len(block.text[:start].split())
+    word = block.word_start + word_count(block.text[:start])
     lines = []
     for number, raw in enumerate(block.text[start:end].splitlines(keepends=True)):
         text = raw.rstrip("\r\n")
-        words = len(text.split())
-        if words:
+        words = word_count(text)
+        if text.strip():
             lines.append(_Line(number, text, start, word, words))
         start += len(raw)
         word += words
@@ -157,7 +158,7 @@ def _rows(block: Block, header: _Line, rows: Sequence[_Line], room: int) -> Iter
         )
         for at, piece in parts:
             text = ("    … " if at else "    ") + piece
-            words = len(piece.split())
+            words = word_count(piece)
             yield Block(
                 text,
                 "table",
@@ -174,7 +175,7 @@ def _rows(block: Block, header: _Line, rows: Sequence[_Line], room: int) -> Iter
 def _quote(block: Block, marker: str, text: str, start: int, word: int) -> Block:
     fenced = f"{marker}\n{text}\n{marker}"
     return Block(
-        fenced, "code", block.start + start, word, len(text.split()), block.path, source=fenced
+        fenced, "code", block.start + start, word, word_count(text), block.path, source=fenced
     )
 
 
@@ -194,7 +195,7 @@ def _chunks(block: Block, lines: Sequence[_Line], marker: str, room: int) -> Ite
             word = first.word
             for at, piece in prose_parts(text, room):
                 yield _quote(block, marker, piece, first.start + at, word)
-                word += len(piece.split())
+                word += word_count(piece)
 
 
 def _parts(block: Block, lines: list[_Line], marker: str, room: int) -> Iterator[Block]:
@@ -311,7 +312,7 @@ def _code_lines(block: Block, query: str, limit: int) -> tuple[Block, ...]:
                 "code",
                 block.start + line.start,
                 line.word,
-                len(contents.split()),
+                word_count(contents),
                 block.path,
                 source=text,
                 read_anchor=line.text,

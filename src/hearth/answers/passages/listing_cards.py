@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item, without_captions
 from hearth.answers.passages.field_values import asked_values, satisfied, stated
+from hearth.engine.content import word_count
 
 type Words = Callable[[str], tuple[str, ...]]
 
@@ -191,7 +192,7 @@ def _named(card: _Card, query: frozenset[str], words: Words) -> frozenset[str]:
 def _record(cards: Sequence[_Card], omitted: int) -> Block:
     text = "\n".join(map(_render, cards))
     first = cards[0].item
-    return replace(first, text=text, source=text, words=len(text.split()), omitted_records=omitted)
+    return replace(first, text=text, source=text, words=word_count(text), omitted_records=omitted)
 
 
 def _top(named: Sequence[tuple[_Card, frozenset[str]]]) -> list[_Card]:

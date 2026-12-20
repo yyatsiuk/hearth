@@ -8,6 +8,7 @@ from dataclasses import replace
 from hearth.answers.passages.blocks import Block, Heading, assemble
 from hearth.answers.passages.forms import is_pdf_page
 from hearth.answers.passages.labelled import _record
+from hearth.engine.content import word_count
 from hearth.text.match_text import compatible
 
 _CLOCK = re.compile(r"\d{1,2}:\d{2}(?:\s*[ap]m?)?", re.I)
@@ -53,7 +54,7 @@ def _station_rows(page: Sequence[Block]) -> Iterator[tuple[tuple[str, ...], str,
         headings = (*service[0].path, *(h for h in block.path if h not in service[0].path))
         labels = (service[0].text, service[-1].text, *(h.title for h in headings))
         header = "\n\n".join(context)
-        heading = Heading(-1 - marker.start, 7, "", header, marker.word_start, len(header.split()))
+        heading = Heading(-1 - marker.start, 7, "", header, marker.word_start, word_count(header))
         path = (heading, *(h for h in block.path if h not in service[0].path))
         name = station[1].split(",", 1)[0].strip()
         yield labels, name, station[2], replace(record, path=path)

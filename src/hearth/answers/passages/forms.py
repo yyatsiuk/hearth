@@ -6,6 +6,7 @@ from dataclasses import replace
 from itertools import pairwise
 
 from hearth.answers.passages.blocks import Block, is_list_item
+from hearth.engine.content import word_count
 from hearth.text.match_text import compatible
 
 _PDF_PAGE = re.compile(r"<!-- page \d+(?: \(OCR\))? -->")
@@ -30,7 +31,7 @@ _CONDITION_COMMON = {"with", "your", "have", "form", "filing", "filed", "applica
 
 def _text(block: Block, parts: Sequence[str]) -> Block:
     text = "\n\n".join(parts)
-    return replace(block, text=text, words=len(text.split()), source=text)
+    return replace(block, text=text, words=word_count(text), source=text)
 
 
 def filing_header(text: str) -> tuple[str, ...]:

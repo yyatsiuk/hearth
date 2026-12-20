@@ -3,6 +3,7 @@
 import re
 
 from hearth.answers.passages.select import select
+from hearth.engine.content import content_units
 
 
 def test_fit_and_unmatched_page_start() -> None:
@@ -10,7 +11,7 @@ def test_fit_and_unmatched_page_start() -> None:
     assert select(page, "paragraph", len(page)).text == page
     miss = select(page, "copper", 30)
     assert not miss.matched and miss.text == "# Guide\n\nFirst paragraph.\n\n"
-    assert miss.shown_words == len(miss.text.split()) < miss.total_words == len(page.split())
+    assert miss.shown_words == content_units(miss.text) < miss.total_words == content_units(page)
     assert not select(page, "copper", len(page)).matched
     fenced = "~~~py\nfirst = 1\nsecond = 2\nthird = 3\n~~~"
     miss = select(fenced, "copper", 24)
@@ -26,7 +27,7 @@ def test_identifiers_heading_path_page_order_and_no_padding() -> None:
     assert excerpt.matched and excerpt.text.count("## Workers") == 1
     assert "# Manual" in excerpt.text and "meadow" not in excerpt.text
     assert re.search(r"TaskGroup.*160 words skipped.*max_retries", excerpt.text, re.S)
-    assert len(excerpt.text) < 180 and excerpt.shown_words == 11
+    assert len(excerpt.text) < 180 and excerpt.shown_words == 9
 
 
 def test_quoted_phrase_and_rarity_outweigh_scattered_common_terms() -> None:
@@ -81,6 +82,6 @@ def test_oversized_preformatted_transcript_returns_matching_paragraph() -> None:
     assert answer in excerpt.text
     assert len(excerpt.text) <= 160
     assert excerpt.text.count("```") == 2
-    assert excerpt.shown_words == len(("# Field notes " + answer).split())
+    assert excerpt.shown_words == content_units("# Field notes " + answer)
     typed = text.replace("```\n", "```python\n", 1)
     assert answer not in select(typed, "first flower of spring", 160).text

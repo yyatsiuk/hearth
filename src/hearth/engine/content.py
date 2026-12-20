@@ -30,10 +30,24 @@ def content_units(text: str) -> int:
     return characters + sum(any(char.isalnum() for char in word) for word in remainder.split())
 
 
-def word_count(text: str) -> int:
-    """Words as passages count them: `text.split()`, with each CJK character one word.
+# The PDF reader marks each page, and each table row it moved to the page before, in a comment.
+_COMMENT = re.compile(r"<!--[^\n]*?-->")
 
-    Used for block offsets and skip markers in the source Markdown.
+
+def word_count(text: str) -> int:
+    """Words as passages count them in source Markdown: the units `content_units` counts.
+
+    Table pipes, rules, bullets and the PDF reader's page comments are no words. The skipped-word
+    markers of a passage reply count the same units as the page's word total, so they add up.
+    """
+    return content_units(_COMMENT.sub(" ", text) if "<!--" in text else text)
+
+
+def token_count(text: str) -> int:
+    """Whitespace-separated tokens, each CJK character one: the size of a short label or row.
+
+    Table pipes and rules count here, as the layout thresholds that use it were set with them.
+    Block positions and skip markers use `word_count`.
     """
     remainder, characters = _CJK.subn(" ", text)
     return characters + len(remainder.split()) if characters else len(text.split())

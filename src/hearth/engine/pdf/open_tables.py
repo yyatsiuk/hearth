@@ -4,7 +4,7 @@ import re
 from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import groupby, pairwise
 
 from hearth.engine.pdf.structure import Line, monospaced
 
@@ -47,18 +47,40 @@ def positioned_rows(lines: Sequence[Line], size: float) -> list[list[Line]]:
 
 
 def divided_header(
-    lines: Sequence[Line], edges: tuple[float, ...], divider: float, size: float
+    lines: Sequence[Line],
+    edges: tuple[float, ...],
+    divider: float,
+    size: float,
+    *,
+    bounds: tuple[float, float] | None = None,
 ) -> bool:
-    """Does a ruled cell enclose several header fields and corresponding values?"""
+    """Does a ruled cell enclose several header fields and corresponding values?
+
+    `bounds` are the table's outer borders. Without them every wide gap counts.
+    """
+    borders = (bounds[0], *edges, bounds[1]) if bounds else ()
+
+    def spread(cell: int, pieces: list[Line]) -> bool:
+        # Justified text is one line printed in pieces, from the cell's left border to its
+        # right border: its gaps are word spaces. Fields leave room beside the border.
+        pad = size * 0.5
+        return bool(borders) and (
+            pieces[0].bbox[0] - borders[cell] <= pad
+            and borders[cell + 1] - pieces[-1].bbox[2] <= pad
+        )
 
     def pairs(row: list[Line]) -> list[tuple[float, float]]:
         # A conspicuous gap between two pieces on one baseline inside the same border.
-        return [
-            (a.bbox[2], b.bbox[0])
-            for a, b in pairwise(row)
-            if b.bbox[0] - a.bbox[2] >= size
-            and bisect_right(edges, a.bbox[0]) == bisect_right(edges, b.bbox[0])
-        ]
+        found: list[tuple[float, float]] = []
+        for cell, group in groupby(row, key=lambda line: bisect_right(edges, line.bbox[0])):
+            pieces = list(group)
+            if not spread(cell, pieces):
+                found.extend(
+                    (a.bbox[2], b.bbox[0])
+                    for a, b in pairwise(pieces)
+                    if b.bbox[0] - a.bbox[2] >= size
+                )
+        return found
 
     headers = [line for line in lines if (line.bbox[1] + line.bbox[3]) / 2 < divider]
     gaps = [gap for row in positioned_rows(headers, size) for gap in pairs(row)]

@@ -340,9 +340,14 @@ fragment.
 
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `engine/pdf/layout.py`
 builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
-require matching header and data positions; ambiguous tables keep their rows with an alignment note. A read
+require matching header and data positions; ambiguous tables keep their rows with an alignment note. A grid whose column rules are drawn the full height of the table is aligned even when justified text leaves wide gaps
+inside a cell, and a row boxed alone at the top of a page joins the table above it, or is printed with the note.
+Rows are never left as running text. A read
 converts at most 300 pages (`PDF_PAGE_CAP`) from `first_page` and says where to continue; a
 read with a `query` has no page cap, only the time limit, since an answer can be on any page.
+A reply that read every page says "searched all N pages"; one stopped by the time limit says which
+pages it searched and the `first_page` that reaches the rest. Each passage that does not open at
+its page's own `<!-- page N -->` line starts with a `[page N]` line.
 Parsing and OCR use the time left in the call. The early-stop estimate uses the slowest page’s parsing time, excluding OCR
 (`pdf_time_limit`, not cached). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
 large PDF's tail by range was tried and not built: pages in the gap lose words silently.
@@ -1042,7 +1047,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   an opening resumes at the first unread source character. A map reopens the page or requested
   section at offset zero (`answers/passages/unmatched.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
-  A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers and repeated context headings add no words. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
+  A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers, `[page N]` lines and repeated context headings add no words. Block positions, the skip markers and the page total count the same units (`word_count`, as `content_units`: tokens with a letter or digit, each CJK character one; table pipes, rules, bullets and page comments are none), so the markers and the words shown add up to the page total less the words before the first passage and after the last, which carry no marker. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
   counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A reply that would show only headings and short label lines (a date heading and "Weekend Chart") continues with the first content of their section, or with a table past the next heading when a caption line announces it, its first rows under their column headings, up to 2,000 characters in all (`answers/passages/following.py`). A matching line longer than the room (a minified body on one line) shows its start, cut at a space, with the note that it exceeds the budget and the offset to read it in context; a match is never an empty reply.
   A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect

@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
@@ -22,6 +23,10 @@ from hearth.output.sections import encloses, fence_after_line, heading
 from hearth.text.markdown_cells import cells
 
 type Kind = Literal["prose", "code", "table", "row"]
+# The PDF reader opens each page with this line (engine/pdf/reader.py).
+_PAGE_MARKER = re.compile(r"^<!-- page (\d+)(?: \(OCR\))? -->$", re.M)
+# A passage that starts away from its page's marker names the page on a line of its own.
+PAGE_LABEL = re.compile(r"^\[page \d+\]$", re.M)
 _EDIT_LINK = re.compile(r"\[(?:编辑|編輯)\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)\s*$")
 _TABLE_CELL = re.compile(r":?-+:?")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d+[.)])[ \t]+")
@@ -79,6 +84,8 @@ class Block:
     linked_text: str = field(default="", repr=False)
     # An original line to reopen when the displayed block was reconstructed.
     read_anchor: str = field(default="", repr=False, compare=False)
+    # The PDF page the block stands on, or 0 when the source has no page markers.
+    page: int = field(default=0, repr=False, compare=False)
 
 
 def is_list_item(text: str) -> bool:
@@ -284,7 +291,19 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
         word_start += block.words
     if path and not path[-1].caption and (not result or result[-1].path != path):
         result.append(Block("", "prose", len(markdown), word_start, 0, path))
-    return tuple(result)
+    return _on_pages(markdown, result)
+
+
+def _on_pages(markdown: str, page: list[Block]) -> tuple[Block, ...]:
+    """Give each block of a PDF the page whose marker precedes it."""
+    if "<!-- page " not in markdown:
+        return tuple(page)
+    marks = [(m.start(), int(m[1])) for m in _PAGE_MARKER.finditer(markdown)]
+    starts = [start for start, _ in marks]
+    return tuple(
+        replace(block, page=marks[i - 1][1]) if (i := bisect_right(starts, block.start)) else block
+        for block in page
+    )
 
 
 def with_table_caption(
@@ -398,7 +417,12 @@ def _new_headings(previous: Block | None, block: Block) -> list[Heading]:
 
 def _prefix_context(previous: Block | None, block: Block) -> tuple[int, list[Heading]] | None:
     start = (previous.source_end_word or (previous.word_start + previous.words)) if previous else 0
-    if previous and block.path == previous.path and block.word_start == start:
+    if (
+        previous
+        and block.path == previous.path
+        and block.word_start == start
+        and block.page == previous.page
+    ):
         return None
     headings = _new_headings(previous, block)
     gap = block.word_start - start - sum(h.words for h in headings if h.word_start >= start)
@@ -418,6 +442,20 @@ def _prefix_context(previous: Block | None, block: Block) -> tuple[int, list[Hea
     return gap, headings
 
 
+def _needs_page(previous: Block | None, block: Block, gap: int) -> bool:
+    """Whether a passage opening here names its PDF page: after a skip or on another page.
+
+    A page's own marker already names it, and the marker has no words, so skipping it leaves
+    no gap.
+    """
+    return bool(
+        block.page
+        and block.text
+        and (previous is None or gap > 0 or previous.page != block.page)
+        and not _PAGE_MARKER.fullmatch(block.text.strip())
+    )
+
+
 def prefix(previous: Block | None, block: Block) -> str:
     """The exact display cost of the gap and any new headings before this block."""
     context = _prefix_context(previous, block)
@@ -427,6 +465,8 @@ def prefix(previous: Block | None, block: Block) -> str:
     pieces = [""] if previous else []
     if previous and gap > 0:
         pieces.append(f"[… {gap:,} words skipped …]")
+    if _needs_page(previous, block, gap):
+        pieces.append(f"[page {block.page}]")
     pieces.extend(h.line for h in headings)
     if block.kind == "table" and block.path and block.path[-1].table:
         return "\n\n".join(pieces) + "\n"

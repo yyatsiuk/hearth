@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from hearth.answers.passages.blocks import Block, context_copies, prefix
+from hearth.answers.passages.blocks import PAGE_LABEL, Block, context_copies, prefix
 from hearth.answers.passages.counts import visible_words
 from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.history import History, remember
@@ -19,7 +19,12 @@ from hearth.engine.adapters.release_fields import release_field_answer
 from hearth.engine.content import has_cjk
 from hearth.models import Document
 from hearth.output.document.from_offset import base_offset
-from hearth.output.document.notes import _match_notes, _passage_footer, _section_choices
+from hearth.output.document.notes import (
+    _match_notes,
+    _passage_footer,
+    _searched_pages,
+    _section_choices,
+)
 from hearth.output.document.status import _whole_read_line, cache_age
 from hearth.output.link_text import PageLinks, Room, Shortened
 from hearth.output.page_downloads import downloads_line
@@ -203,7 +208,7 @@ _SKIP_LINE = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
 
 
 def _excerpt_count(body: str, chosen: Selection, total: int) -> str:
-    quoted = _SKIP_LINE.sub("", body)
+    quoted = PAGE_LABEL.sub("", _SKIP_LINE.sub("", body))
     repeated = sum(
         visible_words(heading) * copies
         for heading, copies in context_copies(quoted, chosen.visible)
@@ -325,10 +330,11 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         lines = [_whole_read_line(doc, section, total, copy, why, query, room.grow(limit))]
     else:
         counted = _excerpt_count(quoted, chosen, total)
+        searched = _searched_pages(doc) if section is None else ""
         budget = f" Passage budget {limit:,} characters." if excerpt.budget_limited else ""
         lines = [
             f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-            f"showing {counted}{scope}{copy}.{budget}"
+            f"showing {counted}{scope}{copy}{searched}.{budget}"
         ]
         lines.extend(_match_notes(chosen, absence))
     # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).

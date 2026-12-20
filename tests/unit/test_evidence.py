@@ -481,8 +481,9 @@ def test_large_configuration_quotes_one_complete_stanza_across_two_sources() -> 
     reply = render(results("", ""), docs, QUESTION, 1000)
     assert reply.count(f"```yaml\n{stanza}\n```") == 1 and "fixture_" not in reply
     assert "also shown in" in reply and len(reply) <= 1000
-    # Only one source contributes its eight stanza words and one authored fence.
-    assert "451 page words omitted" in reply
+    # Only one source contributes its seven stanza words and its fence's "yaml": two sources of
+    # 228 words each (110 two-word lines, the stanza and "yaml"; pipes and fences are no words).
+    assert "448 page words omitted" in reply
 
 
 @pytest.mark.parametrize("language", ["py", ""])

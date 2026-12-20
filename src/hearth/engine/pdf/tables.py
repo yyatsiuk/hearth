@@ -28,6 +28,10 @@ _THIN = 3.0  # A filled rectangle at most this thick is a drawn rule.
 _SNAP = 2.0  # Rule ends and breaks within this distance are the same position.
 _MIN_RULE = 12.0  # Shorter strokes are glyph decoration, not table rules.
 _MAX_ROW_BODIES = 12  # A row taller than this many body sizes is a framed passage, not a row.
+# Word processors paint each cell's borders alone, so a column's vertical rule is a chain of
+# pieces that stop a few points short of the rules between rows (measured: 5.3 pt on a 14 pt
+# table, 2026-12-19). Pieces this close are one drawn line.
+_PIECE_GAP = 8.0
 
 _AMOUNT = re.compile(r"[$£€(+-]?[\d,]+(?:\.\d+)?%?\)?|[\u2013\u2014-]")
 _WORD = re.compile(r"[^\W\d_]{2,}")
@@ -112,6 +116,22 @@ def _joined(pieces: list[tuple[float, float, float]], y: float) -> _Rule:
     return _Rule(x0, x1, y, breaks)
 
 
+def _drawn_span(
+    sides: Sequence[_Vertical], x: float, top: float, bottom: float
+) -> tuple[float, float] | None:
+    """The drawn vertical line at x that reaches from top to bottom, with its whole extent."""
+    pieces = sorted((v.y0, v.y1) for v in sides if abs(v.x - x) <= _SNAP)
+    lines: list[tuple[float, float]] = []
+    for y0, y1 in pieces:
+        if lines and y0 - lines[-1][1] <= _PIECE_GAP:
+            lines[-1] = (lines[-1][0], max(lines[-1][1], y1))
+        else:
+            lines.append((y0, y1))
+    return next(
+        ((a, b) for a, b in lines if a <= top + _PIECE_GAP and b >= bottom - _PIECE_GAP), None
+    )
+
+
 def _continues(last: _Rule, rule: _Rule, body: float, sides: list[_Vertical]) -> bool:
     gap = rule.y - last.y
     same_extent = max(abs(last.x0 - rule.x0), abs(last.x1 - rule.x1)) <= _SNAP
@@ -119,17 +139,14 @@ def _continues(last: _Rule, rule: _Rule, body: float, sides: list[_Vertical]) ->
         return False
     if gap <= body * _MAX_ROW_BODIES:
         return True
-    # A tall cell can contain a list. Both sides must connect its rules for their full height.
-    return all(
-        any(
-            abs(v.x - x) <= _SNAP
-            and v.y0 <= last.y + _SNAP
-            and v.y1 >= rule.y - _SNAP
-            and (v.y0 < last.y - _SNAP or v.y1 > rule.y + _SNAP)
-            for v in sides
-        )
-        for x in (rule.x0, rule.x1)
-    )
+    # A tall cell can contain a list. Both sides must connect its rules for their full height,
+    # by one line or by the pieces each row paints, and run on past one of them: a box that
+    # ends exactly at its rules is a framed passage.
+    for x in (rule.x0, rule.x1):
+        span = _drawn_span(sides, x, last.y, rule.y)
+        if span is None or not (span[0] < last.y - _SNAP or span[1] > rule.y + _SNAP):
+            return False
+    return True
 
 
 def _stacks(rules: list[_Rule], body: float, sides: list[_Vertical]) -> list[list[_Rule]]:
@@ -169,14 +186,15 @@ def _columns(stack: list[_Rule], verticals: list[_Vertical]) -> tuple[float, ...
     x0, x1 = stack[0].x0, stack[0].x1
     shortest = min(b.y - a.y for a, b in pairwise(stack))
     votes = [x for rule in stack for x in rule.breaks]
-    # A vertical rule crossing at least one whole row is a column edge (fully ruled grids).
+    # A vertical rule crossing at least one whole row is a column edge (fully ruled grids); a
+    # cell's own piece stops a few points short of the rules around it.
     votes += [
         v.x
         for v in verticals
         if x0 + _SNAP < v.x < x1 - _SNAP
         and v.y0 <= stack[-1].y + _SNAP
         and v.y1 >= stack[0].y - _SNAP
-        and v.y1 - v.y0 >= shortest - _SNAP
+        and v.y1 - v.y0 >= max(_MIN_RULE, shortest - _PIECE_GAP)
     ] * 2
     clusters: list[list[float]] = []
     for x in sorted(votes):
@@ -206,12 +224,14 @@ def _parts(line: Line, edges: tuple[float, ...]) -> Iterable[tuple[float, float,
 
 
 def _cells(
-    lines: list[Line], stack: list[_Rule], edges: tuple[float, ...]
+    lines: list[Line], stack: list[_Rule], edges: tuple[float, ...], size: float
 ) -> tuple[tuple[str, ...], ...]:
     grid: list[list[list[str]]] = [
         [[] for _ in range(len(edges) + 1)] for _ in range(len(stack) - 1)
     ]
-    for line in sorted(lines, key=lambda line: (line.bbox[1], line.bbox[0])):
+    # Pieces of one printed line (justified text) differ in top by a letter's height: read
+    # them by printed row, left to right, not by top.
+    for line in (line for row in positioned_rows(lines, size) for line in row):
         middle = (line.bbox[1] + line.bbox[3]) / 2
         row = next(i for i in range(len(stack) - 1) if middle < stack[i + 1].y)
         parts: dict[int, str] = {}
@@ -262,7 +282,7 @@ def _ambiguous_frame(
     lines: list[Line], stack: list[_Rule], edges: tuple[float, ...], size: float
 ) -> bool:
     """Reject group borders that fuse fields, or a data record promoted to the header."""
-    if divided_header(lines, edges, stack[1].y, size):
+    if divided_header(lines, edges, stack[1].y, size, bounds=(stack[0].x0, stack[0].x1)):
         return True
     previous = -1
     for row in positioned_rows(lines, size):
@@ -507,7 +527,7 @@ def _ruled_table(
     caption: str,
     size: float,
 ) -> PdfTable | None:
-    rows = _cells(lines, stack, edges)
+    rows = _cells(lines, stack, edges, size)
     if not _plausible(rows) or _cuts_records(blocks, box, size):
         return None
     above = (box[0], box[1] - 2 * size, box[2], box[1])
@@ -540,7 +560,7 @@ def _ruled_table(
         box = (box[0], top, box[2], box[3])
         stack = [_Rule(box[0], box[2], top), *stack]
         lines = [*outside, *lines]
-        rows = _cells(lines, stack, edges)
+        rows = _cells(lines, stack, edges, size)
         physical = [outside, *physical]
         divider = first_data = 1
         leading = False
@@ -573,6 +593,55 @@ def _ruled_table(
     return PdfTable(box, tuple(tuple(line.text for line in row) for row in physical), first_data)
 
 
+def _intersects(a: Bbox, b: Bbox) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _opens_page(blocks: tuple[TextBlock, ...], box: Bbox) -> bool:
+    """Whether nothing but a running head or a page number stands above the box."""
+    above = (line for block in blocks for line in block.lines if line.bbox[3] <= box[1] + 1)
+    return sum(bool(line.text.strip()) for line in above) <= 1
+
+
+def _boxed_rows(
+    rules: list[_Rule],
+    verticals: list[_Vertical],
+    blocks: tuple[TextBlock, ...],
+    labels: Sequence[tuple[Bbox, str]],
+    taken: Sequence[Bbox],
+    size: float,
+) -> Iterable[PdfTable]:
+    """Rows drawn alone: two adjacent rules with at least three cells drawn between them.
+
+    A table that continues on the next page often resumes with a part of its last row, boxed
+    by its own two rules and with no header. Only the table above, on the previous page, can
+    name its columns, so each row is a candidate for `join_continuations`, and says its
+    columns are not aligned until one joins it. Rows are never left as running text.
+    """
+    for top, bottom in pairwise(sorted(rules, key=lambda r: (r.y, r.x0))):
+        box = (top.x0, top.y, top.x1, bottom.y)
+        if (
+            max(abs(top.x0 - bottom.x0), abs(top.x1 - bottom.x1)) > _SNAP
+            or bottom.y - top.y <= size
+            or any(_intersects(box, other) for other in taken)
+            or caption_kind(box, labels, size).startswith("fig")
+        ):
+            continue
+        edges = _columns([top, bottom], verticals)
+        if len(edges) < 2 or not all(_drawn_span(verticals, x, box[1], box[3]) for x in edges):
+            continue
+        lines = [line for block in blocks for line in block.lines if _inside(line, box)]
+        rows = _cells(lines, [top, bottom], edges, size)
+        filled = sum(map(bool, rows[0])) if len(rows) == 1 else 0
+        # The rest of a row that began on the previous page may hold text in one cell only.
+        if (filled >= 2 or (filled == 1 and _opens_page(blocks, box))) and any(
+            map(_WORD.search, rows[0])
+        ):
+            style = _row_style(lines, box[1], box[3])
+            edge_set = (box[0], *edges, box[2])
+            yield PdfTable(box, rows, 0, edge_set, style, style)
+
+
 def _drawn_tables(
     drawings: Sequence[Shape],
     blocks: tuple[TextBlock, ...],
@@ -590,7 +659,8 @@ def _drawn_tables(
     occupied = [s.bbox for s in drawings if s.bbox[3] - s.bbox[1] > _THIN]
     occupied.extend(financial_boxes)
     uncertain: list[PdfTable] = []
-    for stack in _frames(rules, verticals, body):
+    frames = list(_frames(rules, verticals, body))
+    for stack in frames:
         edges = _columns(stack, verticals)
         box = (stack[0].x0, stack[0].y, stack[0].x1, stack[-1].y)
         if any(_overlaps(box, rect) for rect in financial_boxes) or any(
@@ -621,6 +691,10 @@ def _drawn_tables(
             rows = _horizontal_grid(lines, box, drawings, rules, stack[1].y, caption, body)
             if _plausible(rows):
                 tables.append(PdfTable(box, rows))
+    taken = [(f[0].x0, f[0].y, f[0].x1, f[-1].y) for f in frames]
+    taken.extend(t.bbox for t in (*tables, *uncertain))
+    taken.extend(financial_boxes)
+    uncertain.extend(_boxed_rows(rules, verticals, blocks, labels, taken, body))
     for table in _unruled(blocks, occupied, rules, labels, body):
         if table.unaligned_header_rows is not None:
             uncertain.append(table)

@@ -11,6 +11,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from hearth.engine.pdf.frame import Bbox
+from hearth.engine.pdf.open_tables import positioned_rows
 from hearth.engine.pdf.structure import Line, clean_text
 from hearth.engine.pdf.table_text import PdfTable
 
@@ -29,7 +30,8 @@ def _cell_text(
 ) -> list[str] | None:
     groups: list[list[str]] = [[] for _ in xs[:-1]]
     boundaries = [xs[i] for i in active]
-    for line in sorted(lines, key=lambda line: (line.bbox[1], line.bbox[0])):
+    # Pieces of one printed line differ in top by a letter's height; read by printed row.
+    for line in (line for row in positioned_rows(lines, size) for line in row):
         pieces: dict[int, str] = {}
         for span in line.spans:
             left, _, right, _ = span.bbox

@@ -5,6 +5,7 @@ import pytest
 from hearth.answers.evidence.compose import render
 from hearth.answers.passages.history import History, remember
 from hearth.answers.passages.select import select, selection
+from hearth.engine.content import content_units
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
 
@@ -105,7 +106,7 @@ def test_focus_competes_with_citable_rows_in_an_oversized_table() -> None:
     assert len(picked.excerpt.text) <= 1000
     selected = next(block for block in picked.visible if block.text == row)
     assert selected.start == source.index(row)
-    assert selected.word_start == len(source[: selected.start].split())
+    assert selected.word_start == content_units(source[: selected.start])
     remember(history, picked.visible, url)
     again = selection(source, query, 1000, seen=history)
     assert row not in again.excerpt.text and url in again.earlier

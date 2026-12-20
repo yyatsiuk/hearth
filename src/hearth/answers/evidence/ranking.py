@@ -39,6 +39,7 @@ from hearth.answers.passages.ranking import (
 from hearth.answers.passages.tables import Question as TableQuestion
 from hearth.answers.passages.tables import row_priority
 from hearth.answers.passages.units import Unit
+from hearth.engine.content import word_count
 from hearth.search.result_copies import page_key
 
 
@@ -53,7 +54,7 @@ class Offer(Candidate):
 
 
 def _field(text: str) -> tuple[Block, ...]:
-    return (Block(text, "prose", 0, 0, len(text.split()), (), source=text),) if text else ()
+    return (Block(text, "prose", 0, 0, word_count(text), (), source=text),) if text else ()
 
 
 type Ranking = tuple[list[Candidate], Evidence]

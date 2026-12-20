@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable, Sequence
 from hearth.answers.evidence.ranking import FigureConflicts, Offer
 from hearth.answers.evidence.sources import Source, sparse_listings
 from hearth.answers.evidence.wording import script_notice_subject
-from hearth.answers.passages.blocks import blocks, without_captions
+from hearth.answers.passages.blocks import PAGE_LABEL, blocks, without_captions
 from hearth.answers.passages.literal import absent_terms, asked_terms
 from hearth.answers.passages.ranking import lexical_matcher
 from hearth.answers.passages.scripts import missing_script_terms
@@ -137,7 +137,7 @@ def _passage_advice(pages: Iterable[tuple[str, str]], advice: str, *, read: bool
         if question not in matchers:
             matchers[question] = _notice_matcher(question)
         matches = matchers[question]
-        for block in blocks(_SKIP_MARKER.sub("", page), len(page)):
+        for block in blocks(PAGE_LABEL.sub("", _SKIP_MARKER.sub("", page)), len(page)):
             # The ranker may split one displayed paragraph into 1,000-character pieces.
             # Its source here is the paragraph from the reply, never the unquoted reading.
             content = block.source if block.kind == "prose" else block.text

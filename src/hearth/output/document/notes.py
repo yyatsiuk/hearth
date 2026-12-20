@@ -217,6 +217,17 @@ def _plain_note(doc: Document, outline: bool) -> str:
     return _PLAIN_HTTP_NOTE
 
 
+def _searched_pages(doc: Document) -> str:
+    """For a PDF read from its first page to its last with a query: how many pages it searched.
+
+    A partial read says which pages it reached and how to continue in its warning notes.
+    """
+    pages = doc.stats.pages
+    if doc.content_type != "pdf" or not pages or "pdf_partial" in doc.diagnostics.warnings:
+        return ""
+    return f" · searched all {pages:,} pages" if pages > 1 else " · searched its only page"
+
+
 def _match_notes(chosen: Selection, absence: str) -> list[str]:
     """What a partial selection missed and how the caller can continue."""
     excerpt = chosen.excerpt
