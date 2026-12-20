@@ -624,6 +624,8 @@ node with no layout box. It records URL, status, headers, title and capture time
 stored as zstd JSON. The reply is read from Playwright's implementation object
 (`engine/snapshot/cdp_reply.py`): the public method rebuilt it on the event loop and stalled the daemon.
 
+What a control holds now outranks the markup that set its default. Where the reply carries the `inputChecked` and `optionSelected` columns (Chrome always sends them, empty when nothing is checked), a checkbox or radio is checked, and an option selected, only if the column says so, in every document and frame: a script may have cleared a box the page loaded checked. A snapshot with no such column, such as markup read over plain HTTP, keeps the attributes. An input with no live reading keeps its `value` attribute; one read as empty is empty. `open` and `hidden` are reflected attributes, so the snapshot already holds the live ones.
+
 ### Distill
 
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
@@ -642,10 +644,12 @@ stored as zstd JSON. The reply is read from Playwright's implementation object
 
 ### Markdown
 
-ATX headings, absolute links without tracking parameters (a `scrape` or `batch_scrape` reply writes some of them shorter, section 8, Links in replies), code with its whitespace and no
+ATX headings, ordered lists numbered as HTML numbers them (`engine/extract/list_numbers.py`), absolute links without tracking parameters (a `scrape` or `batch_scrape` reply writes some of them shorter, section 8, Links in replies), code with its whitespace and no
 gutters, GFM tables with their captions and cell boundaries, marked mathematical scripts and references, plain typographic text, TeX equations and `Diagram text:` lines from labelled
 SVGs and alternative text for images, with distinct hover titles for figures. Spaces go between touching inline items
 (`engine/extract/inline_text.py`). Unread content images have a count and bounded address/alt list; `images=true` includes inline images.
+
+An `<ol>` counts from `start` (from its item count, downward, with `reversed`), and each `<li value>` resets the count. A list that Markdown would number the same way, from its first number up by one, is a Markdown list. Any other (a countdown, a skipped number, `type="a"` or Roman) is a bullet list whose items begin with the page's own label, `- 3\. Cedar`, because a renderer numbers a list from its first item and would otherwise show 3, 4, 5.
 
 A formula a page leaves as raw TeX (`\(..\)`, `\[..\]`, `$$..$$`, a `\begin{..}` equation, or `$..$` whose inside is
 clearly TeX) is written as `$..$` or a `$$` block with the inside untouched (`engine/extract/markdown_tex.py`); a price

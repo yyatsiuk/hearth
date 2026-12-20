@@ -326,6 +326,9 @@ class _RawSnapshot(BaseModel):
         return self.strings[index]
 
 
+_CHECKABLE = frozenset({"checkbox", "radio"})
+
+
 def _control_value(
     raw: _RawSnapshot,
     index: int,
@@ -336,8 +339,9 @@ def _control_value(
     values: Mapping[int, int],
     text_values: Mapping[int, int],
 ) -> str | None:
-    if tag == "input" and has_box and (kind := input_kind(attributes)):
-        return input_value(raw.string(values.get(index, -1)), kind)
+    # Chrome lists every input, an empty one with -1. An input it does not list has no reading.
+    if tag == "input" and has_box and index in values and (kind := input_kind(attributes)):
+        return input_value(raw.string(values[index]), kind)
     if tag == "textarea" and index in text_values:
         # Documentation playgrounds populate <textarea>.value via script without DOM children.
         raw_text = raw.string(text_values[index])
@@ -360,9 +364,14 @@ def _decode_nodes(
     styles = dict(zip(doc.layout.nodeIndex, doc.layout.styles, strict=True))
     frames = nodes.contentDocumentIndex.values()
     checked = frozenset(nodes.inputChecked.index)
+    # Chrome always sends these columns, empty when nothing is checked or selected. Where they
+    # are there, they are what the page holds now: a script may have cleared a box the markup
+    # checked or picked another option. Where a snapshot has no live state, the markup stays.
+    live_checks = "inputChecked" in nodes.model_fields_set
+    live_options = "optionSelected" in nodes.model_fields_set
     values = nodes.inputValue.values() if read_controls else {}
     text_values = nodes.textValue.values() if read_controls else {}
-    selected = frozenset(nodes.optionSelected.index) if read_controls else frozenset()
+    selected = frozenset(nodes.optionSelected.index)
     shadows = frozenset(nodes.shadowRootType.index)
     child_indices: list[list[int]] = [[] for _ in range(count)]
     for child, parent in enumerate(nodes.parentIndex):
@@ -381,9 +390,9 @@ def _decode_nodes(
         tag = raw.string(nodes.nodeName[i]).lower()
         if i in checked:
             attributes["checked"] = ""
-        elif read_controls and tag == "input" and attributes.get("type", "").lower() == "radio":
+        elif live_checks and tag == "input" and attributes.get("type", "").lower() in _CHECKABLE:
             attributes.pop("checked", None)
-        if read_controls and tag == "option":
+        if live_options and tag == "option":
             if i in selected:
                 attributes["selected"] = ""
             else:

@@ -21,6 +21,7 @@ from hearth.engine.extract.image_alts import (
     numbered_photos,
     repeated_descriptions,
 )
+from hearth.engine.extract.list_numbers import is_markdown_numbering, label, ordinals
 from hearth.engine.extract.markdown_math import (
     equation_blocks,
     inline_math,
@@ -124,6 +125,22 @@ def _escape(text: str, *, heading: bool = False) -> str:
     return _escape_block_starts(re.sub(r"([\\*`_\[\]|<>&])", r"\\\1", text), heading=heading)
 
 
+def _markers(node: ContentNode, items: list[ContentNode]) -> list[tuple[str, int]]:
+    """Each item's marker, and how far its later lines indent.
+
+    An ordered list that Markdown would number differently keeps its labels as text in a
+    bullet list, whose items indent by the bullet alone.
+    """
+    if node.tag != "ol" or not items:
+        return [("- ", 2)] * len(items)
+    numbers = ordinals(node, items)
+    kind = node.attrs.get("type", "")
+    if is_markdown_numbering(numbers, kind):
+        return [(f"{number}. ", len(f"{number}. ")) for number in numbers]
+    # A backslash keeps "3." from being read as a list marker, as for any text that begins so.
+    return [(f"- {label(number, kind)}\\. ", 2) for number in numbers]
+
+
 def _tidy(text: str) -> str:
     result: list[str] = []
     in_fence = ""
@@ -214,16 +231,12 @@ class _Emitter:
                 if child.tag == "li" and (part := _tidy(self.children(child)).strip())
             ]
             return "\n\n".join(parts)
-        try:
-            start = int(node.attrs.get("start", "1"))
-        except ValueError:
-            start = 1
+        items = [c for c in node.children if c.tag == "li"]
         lines: list[str] = []
-        for index, child in enumerate(c for c in node.children if c.tag == "li"):
-            prefix = f"{start + index}. " if node.tag == "ol" else "- "
+        for child, (prefix, indent) in zip(items, _markers(node, items), strict=True):
             content = _tidy(self.children(child)).strip().splitlines() or [""]
             lines.append(prefix + content[0])
-            lines.extend(" " * len(prefix) + line if line else "" for line in content[1:])
+            lines.extend(" " * indent + line if line else "" for line in content[1:])
         return "\n".join(lines)
 
     def _code(self, node: ContentNode) -> str:

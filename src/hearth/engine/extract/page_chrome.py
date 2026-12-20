@@ -118,7 +118,8 @@ def _unfilled(node: Node) -> bool:
         if field.attrs.get("type") in {"checkbox", "radio"}:
             if "checked" in field.attrs:
                 return False
-        elif field.input_value or field.attrs.get("value"):
+        elif field.input_value or (field.input_value is None and field.attrs.get("value")):
+            # A live reading, even an empty one, outranks the value the markup started with.
             return False
     for select in (c for c in raw if c.tag == "select"):
         options = [c for c in walk(select) if c.tag == "option"]
