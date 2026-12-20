@@ -1,6 +1,8 @@
 """Small, shared URL rules for links and the fetch boundary."""
 
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
+
+from hearth.text.urls import without_tracking
 
 
 def clean_url(value: str, base: str = "") -> str | None:
@@ -13,14 +15,16 @@ def clean_url(value: str, base: str = "") -> str | None:
             return None
         if parts.scheme != "mailto" and (not parts.hostname or parts.username or parts.password):
             return None
-        # Drop only known tracking keys, preserving functional query parameters.
-        query = [
-            (k, v)
-            for k, v in parse_qsl(parts.query, keep_blank_values=True)
-            if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid", "mc_eid"}
-        ]
+        # Drop only known tracking components of the query as written: the server is sent the
+        # same bytes the page linked, so `%20` stays `%20` and an invalid `%E9` stays `%E9`.
         return urlunsplit(
-            (parts.scheme, parts.netloc.lower(), parts.path, urlencode(query), parts.fragment)
+            (
+                parts.scheme,
+                parts.netloc.lower(),
+                parts.path,
+                without_tracking(parts.query),
+                parts.fragment,
+            )
         )
     except ValueError:
         return None

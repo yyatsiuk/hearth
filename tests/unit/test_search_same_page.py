@@ -18,21 +18,61 @@ def result(url: str, title: str, engine: str) -> FusedResult:
 TITLE = "Jak uzyskać dowód osobisty? - BIP Kraków"
 
 
-def test_extra_parameters_on_the_same_page_merge_into_the_better_row() -> None:
+def test_a_tracking_parameter_alone_does_not_make_another_page() -> None:
     ordered = (
-        result("https://www.bip.krakow.pl/?dok_id=66764&lid=1000188164&vReg=2", TITLE, "yahoo"),
+        result(
+            "https://www.bip.krakow.pl/?dok_id=66764&trk=public_post_comment-text", TITLE, "yahoo"
+        ),
         result("https://other.example/page", "Something else", "naver"),
         result("https://www.bip.krakow.pl/?dok_id=66764", TITLE, "duckduckgo web"),
     )
 
     merged = merge_same_pages(ordered)
 
+    # The better slot keeps its own address, and with it its own place and quote.
     assert [m.result.url for m in merged] == [
-        "https://www.bip.krakow.pl/?dok_id=66764",
+        "https://www.bip.krakow.pl/?dok_id=66764&trk=public_post_comment-text",
         "https://other.example/page",
     ]
     assert merged[0].result.engines == ("duckduckgo web", "yahoo")
     assert merged[0].ranks == (("yahoo", 1), ("duckduckgo web", 1))
+
+
+def test_any_other_parameter_may_select_content_so_each_address_keeps_its_row() -> None:
+    # A listing whose address has extra parameters can be another page of the same script.
+    ordered = (
+        result("https://www.bip.krakow.pl/?dok_id=66764&lid=1000188164&vReg=2", TITLE, "yahoo"),
+        result("https://other.example/page", "Something else", "naver"),
+        result("https://www.bip.krakow.pl/?dok_id=66764", TITLE, "duckduckgo web"),
+    )
+    assert merge_same_pages(ordered) == ordered
+
+
+def _report(query: str, year: int, tonnes: int, snippet: str = "") -> FusedResult:
+    return _listing(
+        f"https://example.org/report.txt{query}",
+        "Regional harvest",
+        snippet or f"The {year} regional harvest was {tonnes} tonnes.",
+    )
+
+
+@pytest.mark.parametrize("same_excerpt", [False, True])
+def test_a_bare_address_and_its_parameterised_siblings_never_swap_snippets(
+    same_excerpt: bool,
+) -> None:
+    # One script, three years, one title: the address says which year the quote is about.
+    note = "Annual regional harvest report." if same_excerpt else ""
+    rows = (
+        _report("?year=2024", 2024, 200, note),
+        _report("", 2025, 900, note),
+        _report("?year=2023", 2023, 100, note),
+    )
+    for order in permutations(rows):
+        merged = merge_same_pages(order)
+        assert merged == order
+        assert [(m.result.url, m.result.snippet) for m in merged] == [
+            (o.result.url, o.result.snippet) for o in order
+        ]
 
 
 def test_other_values_titles_or_paths_stay_apart() -> None:
@@ -153,10 +193,11 @@ def test_publisher_addresses_and_renamed_pages_use_one_slot() -> None:
 def test_an_extra_directory_with_the_same_file_and_long_quote() -> None:
     snippet = "Release dates and support periods for all maintained editions. " * 4
     a = _listing("https://example.org/releases.html", "Active releases", snippet)
-    b = _listing(
-        "https://example.org/category/releases.html?refresh=1", "Archive - Releases", snippet
-    )
+    b = _listing("https://example.org/category/releases.html", "Archive - Releases", snippet)
     assert len(merge_same_pages((a, b))) == 1
+    # Another field on one of them may select the page, even with the same long quote.
+    refreshed = _listing(b.result.url + "?refresh=1", b.result.title, snippet)
+    assert merge_same_pages((a, refreshed)) == (a, refreshed)
     different_quote = _listing(b.result.url, b.result.title, "An archive of earlier releases.")
     assert merge_same_pages((a, different_quote)) == (a, different_quote)
     other = _listing("https://example.org/category/index.html", b.result.title, snippet)
@@ -217,10 +258,10 @@ def test_publisher_home_pages_need_matching_snippets() -> None:
     assert merge_same_pages((a, b)) == (a, b)
 
 
-def test_matching_the_shorter_address_also_matches_its_publisher_alias() -> None:
-
+def test_matching_the_clean_address_also_matches_its_publisher_alias() -> None:
+    # A click identifier is the only extra field that leaves the page as it was.
     urls = [
-        "https://press.example.com/release?ref=1",
+        "https://press.example.com/release?trk=1",
         "https://press.example.com/release",
         "https://press.example.co.uk/release",
     ]
@@ -233,9 +274,34 @@ def test_matching_the_shorter_address_also_matches_its_publisher_alias() -> None
             )
             == 1
         )
+    # `ref=1` can name a branch or a tag, so it is another address with its own row.
+    tagged = _listing("https://press.example.com/release?ref=1", "Latest release", "Same text")
+    clean = _listing("https://press.example.com/release", "Latest release", "Same text")
+    assert merge_same_pages((tagged, clean)) == (tagged, clean)
 
 
 def test_hosting_service_cannot_join_distinct_tenant_snippets() -> None:
     hosts = ("tenant-one.example.io", "example.io", "example.com", "tenant-one.example.com")
     rows = tuple(_listing(f"https://{h}/about", "About", h) for h in hosts)
     assert len(merge_same_pages(rows)) == 3
+
+
+def test_client_side_routes_of_one_document_keep_their_slots_with_identical_listings() -> None:
+    # A script draws a different page for each route, and a page's title is often the same.
+    title, snippet = "Regional schedule", "These dates are final for the coming season."
+    north = _listing("https://example.org/app.html#/north", title, snippet)
+    south = _listing("https://example.org/app.html#!/south", title, snippet, "two")
+    bare = _listing("https://example.org/app.html", title, snippet, "three")
+    other_north = _listing("https://example.org/app.html#/north?week=2", title, snippet, "four")
+    for pair in [(north, south), (north, bare), (bare, south), (north, other_north)]:
+        assert merge_same_pages(pair) == pair
+    # The same route under a publisher alias is still one page, and keeps its route.
+    alias = _listing("https://www.example.org/app.html#/north", title, snippet, "five")
+    (merged,) = merge_same_pages((north, alias))
+    assert merged.result.url == north.result.url
+    assert merged.ranks == (("one", 1), ("five", 1))
+    # A click identifier leaves the route as it was; any other field may select the page.
+    tracked = _listing("https://example.org/app.html?trk=x#/north", title, snippet, "six")
+    assert len(merge_same_pages((north, tracked))) == 1
+    selected = _listing("https://example.org/app.html?year=2024#/north", title, snippet, "seven")
+    assert merge_same_pages((north, selected)) == (north, selected)

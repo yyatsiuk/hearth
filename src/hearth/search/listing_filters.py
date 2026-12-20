@@ -19,6 +19,7 @@ from hearth.search.parsing import (
 from hearth.search.snippet_parts import DATES, FAILED, UNDATED, UNREAD, WINDOW, mixed_dates, split
 from hearth.temporal import StatedPeriod, page_timestamp, search_dates, stated_period
 from hearth.text.dates import When, on_read_day, parse_when
+from hearth.text.urls import route_fragment
 
 
 def window_start(window: TimeRange, today: date) -> date:
@@ -49,17 +50,19 @@ def site_listings(
     eligible = [r for r in results if not terms or site_word_match(r, terms)]
     if not site.explicit:
         return tuple(eligible)
-    groups: dict[tuple[str, str, str], list[tuple[str, int]]] = defaultdict(list)
+    groups: dict[tuple[str, str, str, str], list[tuple[str, int]]] = defaultdict(list)
     for index, result in enumerate(eligible):
         parts = urlsplit(result.url)
         path, locale = parts.path, ""
         if (match := _PREFIX.match(path)) and match[1].lower() in _LOCALES:
             path = match[3]
             locale = "-".join(x.lower() for x in match.groups()[:2] if x)
-        groups[parts.netloc.lower(), path, parts.query].append((locale, index))
+        # A client-side route is another page of the document, in every language.
+        route = route_fragment(parts.fragment)
+        groups[parts.netloc.lower(), path, parts.query, route].append((locale, index))
 
     skipped: set[int] = set()
-    for (_, path, _), variants in groups.items():
+    for (_, path, _, _), variants in groups.items():
         locales = {locale for locale, _ in variants if locale}
         # /it/support can be an IT department. Require a docs tree, a language-region
         # tag, or two different locale prefixes naming exactly the same page.

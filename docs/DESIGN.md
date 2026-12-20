@@ -189,6 +189,11 @@ another address is listed there, with the address the crawl asked for in `reques
 it once, and a link to an address already read is not read again. A failed read keeps the
 address that was asked for (`crawl/walk.py`).
 
+**Routes of one document.** Links to two client-side routes of one script (`app.html#/north`,
+`app.html#/south`) are two pages: each is read, listed under its route and counted against the
+limit. A plain anchor is the document and is read once. Before 2026-12-19 every route link collapsed
+into the document's own address and was dropped without a word.
+
 ### Map and sitemaps
 
 `map` reads the start page's links alongside the site's sitemaps (`crawl/sitemaps.py`) and lists
@@ -318,6 +323,20 @@ Status is evidence, not a verdict: a full article served with HTTP 521 is `ok` w
 warning, and 404 or 410 with an empty body is still `not_found`. A service's JSON error is
 shown with its status and up to 300 characters of its message; one that names an unknown
 column gets a next step that lists the columns (`engine/table/column_errors.py`).
+
+**Addresses.** A server is sent the bytes the page or the caller wrote (`text/links.py:clean_url`,
+`text/urls.py`). Only tracking components (`utm_*`, `fbclid`, `gclid`, `mc_cid`, `mc_eid`) are
+removed from the query as written; the rest is never parsed into fields and written back, so
+`q=East%20Bay`, `q=East+Bay` and an invalid `q=%E9` reach the server unchanged and are cached
+apart (2026-12-19: the rewrite sent `q=East+Bay` and `q=%EF%BF%BD`, and the replies were other
+pages). A fragment is never sent, but one that starts `/` or `!` (`#/north`, `#!/south`) is a
+client-side route: the page's script draws a different page for each, so the route belongs to the
+address wherever a page is identified: the cache key, the results of a search and the copies an
+`evidence` call drops, the links of a crawl or `map`, and the links a reply writes shorter. Any
+other fragment (`#section`, `#page=2`) is a place in one page and is dropped there. A route
+written as a bare word (`#north`) looks like an anchor and is not told apart. Host admission,
+pacing, the egress bridge and table files deal in requests and files, so they ignore every
+fragment.
 
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `engine/pdf/layout.py`
 builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
@@ -1115,7 +1134,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 
 Over 124 real `scrape` replies 37% of the characters were link addresses: 8% were links back to the page itself (footnote marks such as `[\[38\]](https://host/page#cite_note-38)`) and 12% were the page's own `https://host` before every link. On link-heavy reference pages addresses were 45 to 60% of the text, and a reply with a query has 4,600 characters. So the inline text of a `scrape` or `batch_scrape` reply (with or without `query` or `section`) writes links shorter, and only there:
 
-- A link to the page itself keeps its label and loses its address (`[38]`). A link to the page's own origin, the one in `final_url`, is written from the root (`[Kyiv](/wiki/Kyiv)`). Links to other hosts, schemes and ports stay as they are, and so do images (`images=true` lists them with full addresses), anything inside a code span or fenced code, and a link whose label is empty or would start a heading or list once its brackets were gone.
+- A link to the page itself keeps its label and loses its address (`[38]`); a link to another client-side route of the same document (`#/south` on `#/north`) is another page and keeps it. A link to the page's own origin, the one in `final_url`, is written from the root (`[Kyiv](/wiki/Kyiv)`). Links to other hosts, schemes and ports stay as they are, and so do images (`images=true` lists them with full addresses), anything inside a code span or fenced code, and a link whose label is empty or would start a heading or list once its brackets were gone.
 - When at least one address was shortened the header says it once: `Links starting with / are on https://host; links to this page show only their text.`
 - The stored document, the cache, `save_to` and `-o` files, JSON output, `outline`, `map`, crawls, the library, records, data files, `search` and `evidence` keep absolute links (section 5).
 - `max_chars` and the 4,600 and 8,500 character budgets count the characters shown. Without a query a page ends where its shown text fills `max_chars`, never inside a shortened link. `offset`, the printed range ("Characters 2,093-10,468 of 41,739") and the total always count the stored document, so continuing from a printed offset misses and repeats nothing. With a query the budget (4,600, or 8,500 when the rules above widen it) is decided on the stored text exactly as before, and the passages are ranked on the stored text, so ranking sees the words it always saw. If the page has shortened links, the selection is then repeated with room grown by the page's own ratio of stored to shown characters, and kept when it shows more than the first one and no more than the budget (at most three more selections, `output/link_text.py`). Where the passages already fit, as on most documentation pages, the content is the same and the reply is shorter. "In context" offsets point into the stored page.
@@ -1438,10 +1457,25 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 - Fusion: a page's rank in one engine is its 1-based place after that engine's own
   duplicates; `score = len(ranks) * sum(1 / rank)`; ties break on the best rank, then engine
   order, then URL.
-- Results are normalised and de-duplicated by canonical URL. A result attributed to an engine
+- Results are normalised and de-duplicated by canonical URL, which keeps a client-side route
+  (`#/north`, `#!/south`) and drops a plain anchor (section 5, Addresses). Two engines that list two
+  routes of one document give two results, each with its own title, quote, ranks and address;
+  aliases, translations with `--site` and `evidence` copies compare routes the same way. For one
+  page the quote is the one that holds the most of the query's quoted phrases, then covers most
+  query words, then is longest, and a listing that holds a quoted phrase gives its own title with
+  it; otherwise the title is the first engine's that has one. With an exact address both describe
+  that page, so the pair is safe. (2026-12-19: one engine listed `app.html#/north` for March 12 and
+  another `app.html#/south` for April 19; the merged result had the north title, the south quote
+  and the bare address. Another engine's longer excerpt replaced the only one that held a quoted
+  phrase, and the search then warned that no result had it.) A result attributed to an engine
   that was not asked is dropped (SearXNG answers an unknown engine name with its defaults). An
   engine's crawl-age prefix and recorded trailing “more” markers are removed from its snippet.
-  Matching listings and publisher aliases share a slot, as do locale variants with `--site`. A site restriction
+  Matching listings and publisher aliases share a slot, as do locale variants with `--site`. Listings of
+  one script under different queries are different pages: only tracking parameters (`utm_*`, click
+  identifiers) leave a page as it was, and any other (`?year=2024`) may select what is shown, so a
+  bare address never takes a sibling's quote or address (2026-12-19: three years of one report were
+  listed, and the bare address, the 2025 page, was returned with the 2024 quote and the 2023 page was
+  dropped). A site restriction
   requires a host and content-word match; a time window checks up to `deep_results` pages and lists first the results whose publication and update dates all lie wholly inside its inclusive UTC bounds, then the rest in rank order with a line distinguishing an unconfirmed page date, an unfinished or omitted read, and a failed read (an engine's own date is named there, never trusted); it shows both dates when they disagree and drops a result only when every page date lies outside the bounds, whatever engine returned it; engines that cannot filter by date are asked without the window (the health line says so) and hearth checks the page dates itself, in rank order (12 replayed searches: 64 of 96 shown on topic against 16 on main).
 - SearXNG's DuckDuckGo engine fails on every query with search syntax (quotes, `site:`,
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
@@ -1530,8 +1564,9 @@ original reply.
 ### Evidence for a question
 
 `evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`search/result_copies.py`:
-the same address but for a referral parameter, fragment, scheme, trailing slash, a `.md` twin
-or an index file; `?ref=main` and `?amp=` stay distinct), and reads up to `pages` (5) of them,
+the same address but for a referral parameter, plain anchor, scheme, trailing slash, a `.md` twin
+or an index file; `?ref=main`, `?amp=`, a client-side route (`#/north`) and a value written with
+other bytes (`q=East%20Bay` and `q=East+Bay`) stay distinct), and reads up to `pages` (5) of them,
 recognized publisher and government listings first, then search order, within the same deadline
 (`/v1/evidence`, `answers/evidence/read_set.py`). With `urls` there is no search and the given order is the
 rank. The reply spends one character limit across all sources, the receipt included:

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from urllib.parse import parse_qsl
 
 from hearth.models import SearchResult
+from hearth.search.result_copies import content_fields
 
 _NUMBERS = re.compile(r"\d+")
+# Host, port, path, query and client-side route (the fragment when it names one) of an address.
+type UrlParts = tuple[str, int | None, str, str, str]
 
 
 def bare_host(host: str) -> str:
@@ -35,40 +37,36 @@ def _publisher_parts(host: str) -> tuple[str, str] | None:
     return ".".join(labels[:boundary]), ".".join(labels[boundary:])
 
 
-def selectors(params: frozenset[tuple[str, str]]) -> frozenset[tuple[str, str]]:
-    # A locale, search view or selected comment can change the actual text despite
-    # identical listings (pub-119, pub-156 and pub-050 respectively).
-    return frozenset(
-        (k, v)
-        for k, v in params
-        if k.casefold() in {"lang", "locale", "search", "q", "page", "id"}
-        or k.casefold().endswith("_id")
-    )
-
-
 @dataclass(frozen=True)
 class Alias:
     host: str
     port: int | None
     path: str
     query: str
+    route: str
     title: str
     snippet: str
 
     @classmethod
-    def of(cls, parts: tuple[str, int | None, str, str], result: SearchResult) -> Alias:
-        host, port, path, query = parts
+    def of(cls, parts: UrlParts, result: SearchResult) -> Alias:
+        host, port, path, query, route = parts
         return cls(
             bare_host(host),
             port,
             path,
             query,
+            route,
             " ".join(result.title.casefold().split()),
             " ".join(result.snippet.split()),
         )
 
     def same_page(self, other: Alias) -> bool:
-        if self.port != other.port or not self.title or not other.title:
+        if (
+            self.port != other.port
+            or self.route != other.route
+            or not self.title
+            or not other.title
+        ):
             return False
         if self.host != other.host:
             return self._publisher_page(other)
@@ -100,11 +98,10 @@ class Alias:
             return False
         if _NUMBERS.findall(self.path) != _NUMBERS.findall(other.path):
             return False
-        left, right = (
-            frozenset(parse_qsl(q, keep_blank_values=True)) for q in (self.query, other.query)
-        )
-        conflicts = {k for k, _ in left ^ right} & {k for k, _ in left} & {k for k, _ in right}
-        return selectors(left) == selectors(right) and not (conflicts - {"ref"})
+        # A field that is not a campaign or click identifier may choose the page (`?year=2024`,
+        # a locale, a search view or a selected comment), and a shared excerpt does not say it
+        # did not: only the same fields, written the same way, make one page.
+        return content_fields(self.query) == content_fields(other.query)
 
     def _publisher_page(self, other: Alias) -> bool:
         if (self.path, self.query, self.title) != (other.path, other.query, other.title) or (

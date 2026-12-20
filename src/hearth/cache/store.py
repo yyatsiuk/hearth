@@ -47,7 +47,9 @@ _hashing = threading.Lock()
 def document_key(url: str, options: ScrapeOptions) -> str:
     return _key(
         [
-            normalize_url(url),
+            # A client-side route (`#/north`) is another page of the same document: the script
+            # draws a different page for it. A plain anchor is not.
+            normalize_url(url, keep_route=True),
             options.mode,
             options.include_links,
             options.include_images,

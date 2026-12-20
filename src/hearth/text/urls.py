@@ -60,8 +60,26 @@ def log_url_host(url: str) -> str:
         return ""
 
 
-def normalize_url(url: str, *, keep_query: bool = False) -> str:
-    """Canonicalise HTTP URLs without reordering or re-encoding meaningful queries."""
+def route_fragment(fragment: str) -> str:
+    """The fragment (without `#`) when it is a client-side route, else an empty string.
+
+    A fragment that starts `/` or `!` is the address a single-page script routes on
+    (`#/north`, `#!/south`): the same document draws a different page for each. Any other
+    fragment (`#section`, `#page=2`, `#:~:text=`) only moves to a place in the page it shows.
+    A route written as a bare word (`#north`) looks like an anchor and cannot be told from
+    one without running the page.
+    """
+    return fragment if fragment.startswith(("/", "!")) else ""
+
+
+def normalize_url(url: str, *, keep_query: bool = False, keep_route: bool = False) -> str:
+    """Canonicalise HTTP URLs without reordering or re-encoding meaningful queries.
+
+    The fragment is left out, since it is never sent to a server. `keep_route` keeps one that
+    names a client-side route (`route_fragment`), for identities of the page a reader sees:
+    cache keys, search results and crawl links. Host admission, pacing and request matching, which
+    deal in what is sent over the network, do not keep it.
+    """
     if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
         raise ValueError("URL contains control characters or a backslash")
     parsed = urlsplit(url)
@@ -85,7 +103,17 @@ def normalize_url(url: str, *, keep_query: bool = False) -> str:
         if keep_query
         else "&".join(part for part in parsed.query.split("&") if part and not _tracking(part))
     )
-    return urlunsplit((parsed.scheme.lower(), authority, parsed.path or "/", query, ""))
+    fragment = route_fragment(parsed.fragment) if keep_route else ""
+    return urlunsplit((parsed.scheme.lower(), authority, parsed.path or "/", query, fragment))
+
+
+def without_tracking(query: str) -> str:
+    """A raw query without its tracking components; every other byte stays as it was.
+
+    A server reads the bytes it was sent (`q=East%20Bay` and `q=East+Bay` can be two places,
+    and `%E9` is not `%EF%BF%BD`), so the query is never parsed into fields and written back.
+    """
+    return "&".join(part for part in query.split("&") if not _tracking(part))
 
 
 def _tracking(part: str) -> bool:

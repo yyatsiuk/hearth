@@ -2,16 +2,18 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import urlsplit
 
 from hearth.search.fusion import FusedResult, best_ranks
-from hearth.search.page_alias import Alias, bare_host, selectors
+from hearth.search.page_alias import Alias, UrlParts, bare_host
+from hearth.search.result_copies import content_fields
+from hearth.text.urls import route_fragment
 
-type _AddressKey = tuple[str, int | None, str, str]
-type _QueryKey = tuple[str, int | None, str, str]
+type _AddressKey = tuple[str, int | None, str, str, str]
+type _FieldsKey = tuple[str, int | None, str, str, str, tuple[str, ...]]
 
 
-def _url_parts(url: str) -> tuple[str, int | None, str, str] | None:
+def _url_parts(url: str) -> UrlParts | None:
     try:
         parts = urlsplit(url)
         scheme = parts.scheme.lower()
@@ -23,7 +25,9 @@ def _url_parts(url: str) -> tuple[str, int | None, str, str] | None:
         return None
     if (scheme, port) in {("http", 80), ("https", 443)}:
         port = None
-    return host, port, parts.path or "/", parts.query
+    # A client-side route is part of the page's address; a plain anchor is not (docs/DESIGN.md
+    # section 10, Engines and fusion).
+    return host, port, parts.path or "/", parts.query, route_fragment(parts.fragment)
 
 
 def _merged(kept: FusedResult, other: FusedResult, url: str) -> FusedResult:
@@ -62,30 +66,23 @@ def merge_same_pages(ordered: Sequence[FusedResult]) -> tuple[FusedResult, ...]:
     """Keep the best slot. Retain each address as evidence until all listings are seen."""
     groups = _Groups(len(ordered))
     addresses: dict[_AddressKey, int] = {}
-    queries: dict[_QueryKey, list[tuple[int, frozenset[tuple[str, str]]]]] = {}
+    fields: dict[_FieldsKey, int] = {}
     aliases: dict[tuple[int | None, str], list[tuple[Alias, int]]] = {}
-    shorter: dict[int, tuple[int, str]] = {}
     for index, item in enumerate(ordered):
         parts = _url_parts(item.result.url)
         if not parts:
             continue
-        host, port, path, query = parts
-        address = (bare_host(host), port, path, query)
+        host, port, path, query, route = parts
+        address = (bare_host(host), port, path, query, route)
         groups.join(index, addresses.setdefault(address, index))
         alias = Alias.of(parts, item.result)
         if not alias.title:
             continue
-        params = frozenset(parse_qsl(query, keep_blank_values=True))
-        others = queries.setdefault((host, port, path, alias.title), [])
-        for previous, other in others:
-            if (params <= other or other <= params) and selectors(params) == selectors(other):
-                groups.join(previous, index)
-                if params < other:
-                    shorter[previous] = min(
-                        shorter.get(previous, (len(other), ordered[previous].result.url)),
-                        (len(params), item.result.url),
-                    )
-        others.append((index, params))
+        # The same title and a query that differs only in a campaign or click identifier. Any
+        # other field may select the page (`?year=2024`), so a row never takes the address of
+        # a sibling that has fewer: the quote belongs to the address it was listed under.
+        key = (host, port, path, route, alias.title, content_fields(query))
+        groups.join(index, fields.setdefault(key, index))
         # Only a common title or snippet could establish one of the additional aliases.
         for value in {alias.title, alias.snippet} - {""}:
             matches = aliases.setdefault((port, value), [])
@@ -99,12 +96,7 @@ def merge_same_pages(ordered: Sequence[FusedResult]) -> tuple[FusedResult, ...]:
     for index, item in enumerate(ordered):
         root = groups.first(index)
         if root == index:
-            url = shorter.get(index, (0, item.result.url))[1]
-            kept[root] = (
-                item
-                if url == item.result.url
-                else replace(item, result=item.result.model_copy(update={"url": url}))
-            )
+            kept[root] = item
         else:
             kept[root] = _merged(kept[root], item, kept[root].result.url)
     return tuple(kept.values())

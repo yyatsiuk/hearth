@@ -248,3 +248,25 @@ def test_shortening_does_not_change_which_budget_a_question_gets() -> None:
     assert len(shown.group(1)) <= 4600
     assert len(_passages(short)) > len(_passages(plain))
     assert ("Passage budget" in short) == ("Passage budget" in plain)
+
+
+def test_a_link_to_another_route_of_the_same_document_keeps_its_address() -> None:
+    # A single-page script draws a different page for each route: only the route the reply
+    # is about is the page itself.
+    app = "https://docs.example.org/app.html"
+    links = PageLinks.of(app + "#/north", app + "#/north")
+    text = (
+        f"[Here]({app}#/north) [There]({app}#/south) [Hashbang]({app}#!/south) "
+        f"[Anchor]({app}#top) [Bare]({app}) [Other](https://docs.example.org/other#/north)"
+    )
+    result = shorten(text, links)
+    assert result.text == (
+        "Here [There](/app.html#/south) [Hashbang](/app.html#!/south) "
+        "[Anchor](/app.html#top) [Bare](/app.html) [Other](/other#/north)"
+    )
+    assert result.same_page and result.rooted
+    # A page without a route is not the page of any route.
+    plain = PageLinks.of(app, app)
+    assert shorten(f"[a]({app}#/north) [b]({app}#section)", plain).text == (
+        "[a](/app.html#/north) b"
+    )

@@ -17,6 +17,7 @@ from typing import NamedTuple
 from urllib.parse import SplitResult, urlsplit
 
 from hearth.output.sections import InlineLink, fence_after_line, inline_links
+from hearth.text.urls import route_fragment
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 # A label left at the start of a line would turn into a heading, list item, quote or rule.
@@ -59,8 +60,10 @@ def _parts(address: str) -> SplitResult | None:
 
 
 def _page_key(parts: SplitResult) -> str:
+    """The page an address shows: a plain anchor is the same page, a client-side route is not."""
     query = f"?{parts.query}" if parts.query else ""
-    return _origin(parts) + (parts.path or "/") + query
+    route = route_fragment(parts.fragment)
+    return _origin(parts) + (parts.path or "/") + query + (f"#{route}" if route else "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +101,7 @@ def _own_text(link: InlineLink, line: str, links: PageLinks) -> tuple[str, bool]
     address, rest = found
     if not (parts := _parts(address)):
         return None
-    if _page_key(parts._replace(fragment="")) in links.pages:
+    if _page_key(parts) in links.pages:
         # An empty label is a bare icon: dropping it leaves nothing to read. A label that
         # starts the line would become markup once its brackets are gone.
         blank = not line[: link.start].strip()

@@ -120,7 +120,7 @@ async def crawl_site(
     settings = engine.settings if isinstance(engine, Engine) else Settings()
     options = options or CrawlOptions()
     context = context or CrawlContext(workers=settings.crawl.workers)
-    root = normalize_url(url)
+    root = normalize_url(url, keep_route=True)
     roots = context.roots or allowed_roots(Path.cwd(), settings)
     destination = resolve_output(out_dir, roots)
     reader = context.reader or (
@@ -158,7 +158,7 @@ async def _start_walk(
             return initial.model_copy(update={"done": True}), None, robots
         document = await scrape_page(engine, initial.root)
         if document.ok:
-            final_root = normalize_url(document.final_url)
+            final_root = normalize_url(document.final_url, keep_route=True)
             if final_root != initial.root:
                 initial = initial.model_copy(update={"root": final_root})
                 if options.respect_robots:

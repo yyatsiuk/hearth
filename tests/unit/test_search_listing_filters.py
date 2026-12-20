@@ -245,3 +245,20 @@ def test_single_unspaced_character_matches_inside_a_title() -> None:
     site = site_filter("税", "example.org")
     kept = site_listings("税", (result,), site)
     assert kept == (result,)
+
+
+def test_translations_merge_only_when_they_are_the_same_client_side_route() -> None:
+    def rows(*urls: str) -> tuple[SearchResult, ...]:
+        return tuple(SearchResult(title="Rebuild", url=url) for url in urls)
+
+    site = site_filter("rebuild", "example.org")
+    base = "https://example.org"
+    # A translation of one page is one slot.
+    same = rows(f"{base}/docs/app#/north", f"{base}/ja/docs/app#/north", f"{base}/docs/app")
+    assert [r.url for r in site_listings("rebuild", same, site)] == [
+        f"{base}/docs/app#/north",
+        f"{base}/docs/app",
+    ]
+    # Another route of the script's document is another page, in any language.
+    other = rows(f"{base}/docs/app#/north", f"{base}/ja/docs/app#/south")
+    assert site_listings("rebuild", other, site) == other

@@ -137,6 +137,25 @@ async def test_keys_expiry_and_original_fetch_time(tmp_path: Path) -> None:
     assert await cache.get(doc.url, options) is None
 
 
+async def test_client_side_routes_of_one_document_are_cached_apart(tmp_path: Path) -> None:
+    # One script draws a different page for each route; a plain anchor draws the same page.
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: 1002)
+    options = ScrapeOptions()
+    base = "https://example.com/app.html"
+    north = document(url=base + "#/north", final_url=base + "#/north", markdown="March 12.")
+    south = document(url=base + "#/south", final_url=base + "#/south", markdown="April 19.")
+    await cache.put(north.url, options, north)
+    assert await cache.get(south.url, options) is None
+    assert await cache.get(base, options) is None
+    await cache.put(south.url, options, south)
+    hit_north, hit_south = await cache.get(north.url, options), await cache.get(south.url, options)
+    assert hit_north and hit_north.markdown == "March 12."
+    assert hit_south and hit_south.markdown == "April 19."
+    assert document_key(base + "?utm_source=x#/north", options) == document_key(north.url, options)
+    assert document_key(base + "#top", options) == document_key(base, options)
+    assert document_key(base + "#!/north", options) != document_key(north.url, options)
+
+
 @pytest.mark.parametrize(
     "status", ["error", "login_wall", "consent_wall", "not_found", "unsupported"]
 )

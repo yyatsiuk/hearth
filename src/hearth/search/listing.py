@@ -1,6 +1,7 @@
 """Rank engine listings and read result pages within one client's shared deep-search limit."""
 
 import asyncio
+import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 
@@ -141,6 +142,7 @@ class Listing:
             failed,
             disabled,
             terms,
+            phrase_patterns(query),
         )
         fused, dropped = _on_site(all_fused, active_site)
         ordered, omitted, unread, reads = await self._ordered(
@@ -172,7 +174,7 @@ class Listing:
             topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
         )
 
-    def _fused(
+    def _fused(  # noqa: PLR0913, PLR0917 - one call site; each argument is its own fusion input
         self,
         lists: list[EngineList],
         extra: list[EngineList],
@@ -181,6 +183,7 @@ class Listing:
         failed: frozenset[str],
         disabled: tuple[str, ...],
         terms: frozenset[str],
+        phrases: tuple[re.Pattern[str], ...],
     ) -> tuple[tuple[FusedResult, ...], TreeModel | None]:
         # The model learned positions from one query per engine. Across two forms the
         # positions are minima, so combine them with the ordinary fusion formula (R03).
@@ -189,7 +192,7 @@ class Listing:
         if model_applies(model, requested, failed) and model is not None:
             lists = sorted(lists, key=lambda item: model.engines.index(item.engine))
             extra = sorted(extra, key=lambda item: model.engines.index(item.engine))
-        return fuse(lists, additional=extra, terms=terms), model
+        return fuse(lists, additional=extra, terms=terms, phrases=phrases), model
 
     async def _time_window(
         self,

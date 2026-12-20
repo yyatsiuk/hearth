@@ -8,6 +8,7 @@ from hearth.search.parsing import (
     engine_queries,
     has_search_syntax,
     on_site,
+    phrase_patterns,
     plain_words,
     site_filter,
 )
@@ -288,3 +289,201 @@ def test_show_more_is_removed_only_from_the_engine_quote_that_supplied_it() -> N
                 None,
             )
             assert rows[0].listing().snippet == text
+
+
+APP = "https://example.com/app.html"
+
+
+def test_two_client_side_routes_of_one_document_are_two_results() -> None:
+    # One script draws a different page for each route: the engines listed two pages.
+    fused = fuse(
+        (
+            listing(
+                "a", {"url": APP + "#/north", "title": "North festival", "content": "March 12."}
+            ),
+            listing(
+                "b",
+                {"url": APP + "#/south", "title": "South festival", "content": "April 19."},
+            ),
+        ),
+        limit=10,
+    )
+
+    rows = {f.result.url: f for f in fused}
+    assert set(rows) == {APP + "#/north", APP + "#/south"}
+    north, south = rows[APP + "#/north"], rows[APP + "#/south"]
+    assert (north.result.title, north.result.snippet, north.ranks) == (
+        "North festival",
+        "March 12.",
+        (("a", 1),),
+    )
+    assert (south.result.title, south.result.snippet, south.ranks) == (
+        "South festival",
+        "April 19.",
+        (("b", 1),),
+    )
+    assert north.result.engines == ("a",) and south.result.engines == ("b",)
+    # The reply returns the route the engine listed, never the bare document.
+    assert [f.listing().url for f in fused] == [f.result.url for f in fused]
+
+
+def test_one_engine_listing_two_routes_ranks_each_and_a_hash_bang_route_is_a_route() -> None:
+    fused = fuse(
+        (
+            listing("a", {"url": APP + "#!/one"}, {"url": APP + "#!/two"}, {"url": APP}),
+            listing("b", {"url": APP + "#!/two"}),
+        ),
+        limit=10,
+    )
+
+    assert {f.result.url: f.ranks for f in fused} == {
+        APP + "#!/two": (("a", 2), ("b", 1)),
+        APP + "#!/one": (("a", 1),),
+        APP: (("a", 3),),
+    }
+
+
+def test_engines_that_list_one_route_share_one_result_across_tracking_and_anchors() -> None:
+    fused = fuse(
+        (
+            listing(
+                "a",
+                {"url": APP + "?utm_source=feed#/north", "title": "North festival"},
+                {"url": APP + "#/south", "title": "South festival"},
+            ),
+            listing(
+                "b", {"url": "https://EXAMPLE.com:443/app.html#/north", "content": "March 12."}
+            ),
+        ),
+        limit=10,
+    )
+
+    north = next(f for f in fused if f.result.url.endswith("#/north"))
+    assert north.ranks == (("a", 1), ("b", 1))
+    assert (north.result.title, north.result.snippet) == ("North festival", "March 12.")
+    assert len(fused) == 2
+
+
+def test_plain_in_page_anchors_are_one_page_and_the_returned_address_has_none() -> None:
+    fused = fuse(
+        (
+            listing("a", {"url": APP + "#install", "title": "Guide"}),
+            listing("b", {"url": APP + "#usage", "content": "Run it."}),
+            listing("c", {"url": APP + "#page=2"}, {"url": APP + "#:~:text=run"}),
+        ),
+        limit=10,
+    )
+
+    assert [f.result.url for f in fused] == [APP]
+    assert fused[0].ranks == (("a", 1), ("b", 1), ("c", 1))
+
+
+def test_a_page_listed_by_several_engines_gets_its_fields_from_the_same_page() -> None:
+    # Once the address is exact, every engine's title and quote describe one page, so the
+    # title of one engine and the quote of another read as that page and nothing else.
+    fused = fuse(
+        (
+            listing("a", {"url": APP + "#/north", "title": "North festival", "content": "Dates."}),
+            listing(
+                "b",
+                {
+                    "url": APP + "#/north",
+                    "title": "North festival dates",
+                    "content": "North festival date is March 12.",
+                },
+            ),
+            listing(
+                "c",
+                {"url": APP + "#/south", "title": "South festival", "content": "April 19."},
+            ),
+        ),
+        limit=10,
+        terms=frozenset({"date", "north"}),
+    )
+
+    by_url = {f.result.url: f.result for f in fused}
+    north = by_url[APP + "#/north"]
+    assert north.title == "North festival"
+    assert north.snippet == "North festival date is March 12."
+    assert "South" not in north.title + north.snippet
+    assert by_url[APP + "#/south"].snippet == "April 19."
+
+
+URL = "https://example.com/transport"
+EXPRESS = "The cobalt express runs nightly."
+TRAFFIC = "The cobalt shuttle is usually delayed by heavy traffic on the coastal highway."
+
+
+def test_a_listing_with_the_quoted_phrase_beats_a_longer_one_without_it() -> None:
+    phrases = phrase_patterns('"cobalt express"')
+    fused = fuse(
+        (
+            listing("one", {"url": URL, "title": "Cobalt transport", "content": EXPRESS}),
+            listing("two", {"url": URL, "title": "Cobalt transport", "content": TRAFFIC}),
+        ),
+        phrases=phrases,
+    )
+
+    assert fused[0].result.snippet == EXPRESS
+    assert fused[0].snippet_engine == "one"
+    assert fused[0].ranks == (("one", 1), ("two", 1))
+    # Without a quoted phrase the longer excerpt still wins.
+    assert (
+        fuse(
+            (
+                listing("one", {"url": URL, "content": EXPRESS}),
+                listing("two", {"url": URL, "content": TRAFFIC}),
+            )
+        )[0].result.snippet
+        == TRAFFIC
+    )
+
+
+def test_the_listing_that_holds_the_quoted_phrase_gives_its_title_and_excerpt_together() -> None:
+    phrases = phrase_patterns('"cobalt express" timetable')
+    fused = fuse(
+        (
+            listing("two", {"url": URL, "title": "Delays on the coast", "content": TRAFFIC}),
+            listing("one", {"url": URL, "title": "Night timetable", "content": EXPRESS}),
+        ),
+        phrases=phrases,
+    )
+
+    assert (fused[0].result.title, fused[0].result.snippet) == ("Night timetable", EXPRESS)
+    # An engine that has no title for the page still lends the other one its own.
+    untitled = fuse(
+        (
+            listing("two", {"url": URL, "title": "Delays on the coast", "content": TRAFFIC}),
+            listing("one", {"url": URL, "content": EXPRESS}),
+        ),
+        phrases=phrases,
+    )
+    assert (untitled[0].result.title, untitled[0].result.snippet) == (
+        "Delays on the coast",
+        EXPRESS,
+    )
+
+
+def test_a_phrase_in_a_title_counts_and_every_phrase_is_wanted_before_length() -> None:
+    phrases = phrase_patterns('"cobalt express" "night service"')
+    fused = fuse(
+        (
+            listing("one", {"url": URL, "title": "Cobalt express", "content": "Runs nightly."}),
+            listing("two", {"url": URL, "title": "Coast", "content": TRAFFIC}),
+            listing(
+                "three", {"url": URL, "title": "Coast", "content": "Night service: " + EXPRESS}
+            ),
+        ),
+        phrases=phrases,
+    )
+    assert fused[0].result.snippet == "Night service: " + EXPRESS
+
+
+def test_a_repeated_listing_from_one_engine_keeps_the_excerpt_with_the_quoted_phrase() -> None:
+    phrases = phrase_patterns('"cobalt express"')
+    fused = fuse(
+        (listing("one", {"url": URL, "content": TRAFFIC}),),
+        additional=(listing("one", {"url": URL, "content": EXPRESS}),),
+        phrases=phrases,
+    )
+    assert fused[0].result.snippet == EXPRESS and fused[0].ranks == (("one", 1),)

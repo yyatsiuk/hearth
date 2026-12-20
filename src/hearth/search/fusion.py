@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from hearth.models import SearchResult
-from hearth.search.parsing import RawResult, SiteFilter, on_site
+from hearth.search.parsing import RawResult, SiteFilter, missing_phrase, on_site
 from hearth.search.snippet_parts import DATES, PASSAGE, UNDATED, WINDOW, source_text
 from hearth.temporal import without_index_dateline
 from hearth.text.urls import normalize_url
@@ -91,8 +91,13 @@ def fuse(
     *,
     additional: Sequence[EngineList] = (),
     terms: frozenset[str] = frozenset(),
+    phrases: Sequence[re.Pattern[str]] = (),
 ) -> tuple[FusedResult, ...]:
-    """Best rank per engine across both forms of an explicitly scoped search."""
+    """Best rank per engine across both forms of an explicitly scoped search.
+
+    `phrases` are the query's quoted phrases (`parsing.phrase_patterns`): of two listings of
+    one page, the one that holds more of them is kept before the longer or better covering.
+    """
     order = dict.fromkeys(item.engine for item in (*lists, *additional))
     engine_order = {name: index for index, name in enumerate(order)}
     pages: dict[str, dict[str, _Listing]] = {}
@@ -101,24 +106,43 @@ def fuse(
             engines = pages.setdefault(url, {})
             best = _Listing(item.engine, rank, raw)
             if old := engines.get(item.engine):
-                excerpt = max((old.raw, raw), key=lambda row: _excerpt_key(row, terms))
+                excerpt = max((old.raw, raw), key=lambda row: _excerpt_key(row, terms, phrases))
                 best = _Listing(item.engine, min(rank, old.rank), excerpt)
             engines[item.engine] = best
     kept = [(url, tuple(ls.values())) for url, ls in pages.items() if _site_allows(url, site)]
     ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], engine_order))
-    return tuple(_merge(url, listings, terms) for url, listings in ranked[:limit])
+    return tuple(_merge(url, listings, terms, phrases) for url, listings in ranked[:limit])
 
 
-def _excerpt_key(raw: RawResult, terms: frozenset[str]) -> tuple[int, int]:
-    # R02/R03: a longer navigation excerpt can hide the only matching passage.
-    # Count distinct query words in the excerpt. Titles and URLs are shared evidence.
+def _excerpt_key(
+    raw: RawResult, terms: frozenset[str], phrases: Sequence[re.Pattern[str]]
+) -> tuple[int, int, int]:
+    # A listing that holds a quoted phrase is the witness for it: another engine's longer
+    # excerpt must not erase the only exact quote. Then R02/R03: a longer navigation excerpt
+    # can hide the only matching passage, so count distinct query words in the excerpt.
+    # Titles and URLs are shared evidence.
     snippet = _CRAWL_AGE.sub("", raw.content)
     covered = len(terms.intersection(script_words(fold(snippet), pairs=True))) if terms else 0
-    return covered, len(snippet)
+    return _quoted(raw.title, snippet, phrases), covered, len(snippet)
+
+
+def _quoted(title: str, snippet: str, phrases: Sequence[re.Pattern[str]]) -> int:
+    """How many quoted phrases a listing holds in its own title or excerpt.
+
+    The address is left out: every listing merged here has the same one, so it cannot tell
+    two of them apart.
+    """
+    return sum(not missing_phrase((phrase,), title, snippet, "") for phrase in phrases)
 
 
 def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
-    """Canonical URLs in the engine's own order, each once, at its first place."""
+    """Canonical URLs in the engine's own order, each once, at its first place.
+
+    A URL names a page by its host, path, query and, when the page is a single-page script's
+    route (`#/north`, `#!/south`), that route: two routes are two pages, with their own title
+    and quote, and the returned address keeps the route. A plain anchor (`#section`) leaves
+    the page the same and is dropped.
+    """
     # SearXNG reorders one engine's list when it merges a duplicate; positions keep the
     # order the engine returned. Fakes and older payloads without positions keep list order.
     ordered = sorted(
@@ -131,7 +155,7 @@ def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
         if raw.engines and item.engine not in raw.engines:
             continue
         try:
-            url = normalize_url(raw.url)
+            url = normalize_url(raw.url, keep_route=True)
         except (ValueError, UnicodeError):
             logger.warning({"operation": "diagnostic", "event": "search_invalid_url"})
             continue
@@ -153,12 +177,23 @@ def _sort_key(
     return (-_score(listings), best_rank, first_engine, url)
 
 
-def _merge(url: str, listings: Sequence[_Listing], terms: frozenset[str]) -> FusedResult:
+def _merge(
+    url: str,
+    listings: Sequence[_Listing],
+    terms: frozenset[str],
+    phrases: Sequence[re.Pattern[str]],
+) -> FusedResult:
+    # Every listing here is one page: the address is exact (host, path, query and client-side
+    # route), so one engine's title and another's excerpt both describe that page, and a pair
+    # of them cannot be about another. A quoted phrase is the exception: the listing that holds
+    # it gives its title and its excerpt together, so the witness is shown as the engine wrote it.
     # max keeps the first engine on a tie, including when its quote has a UI suffix.
-    source = max(listings, key=lambda entry: _excerpt_key(entry.raw, terms))
+    source = max(listings, key=lambda entry: _excerpt_key(entry.raw, terms, phrases))
     snippet, engine = _CRAWL_AGE.sub("", source.raw.content), source.engine
+    held = _quoted(source.raw.title, snippet, phrases) > 0
+    title = source.raw.title if held else ""
     result = SearchResult(
-        title=next((x.raw.title for x in listings if x.raw.title), ""),
+        title=title or next((x.raw.title for x in listings if x.raw.title), ""),
         url=url,
         snippet=snippet,
         published=next((x.raw.publishedDate for x in listings if x.raw.publishedDate), None),

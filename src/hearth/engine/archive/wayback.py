@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -72,7 +72,9 @@ def _canonical(url: str) -> tuple[str, str, str]:
     host = (parts.hostname or "").lower().removeprefix("www.")
     if parts.port and parts.port not in {80, 443}:
         host += f":{parts.port}"
-    query = urlencode(sorted(parse_qsl(parts.query, keep_blank_values=True)))
+    # The fields as written, in any order: a server reads the bytes it was sent, so
+    # `q=East%20Bay`, `q=East+Bay` and `q=%E9` are three pages.
+    query = "&".join(sorted(part for part in parts.query.split("&") if part))
     return host, parts.path.rstrip("/") or "/", query
 
 

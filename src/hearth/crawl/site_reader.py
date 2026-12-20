@@ -40,16 +40,24 @@ def same_site(root: str, url: str) -> bool:
     return a.hostname == b.hostname and a.port == b.port and b.scheme in ("http", "https")
 
 
-def site_url(root: str, link: str) -> str | None:
+def site_url(root: str, link: str, *, keep_route: bool = False) -> str | None:
+    """The link as an address on the root's site, or None. `keep_route` keeps a client-side
+    route (`#/north`): a page address is not a network address."""
     try:
-        url = normalize_url(urljoin(root, link))
+        url = normalize_url(urljoin(root, link), keep_route=keep_route)
         return url if same_site(root, url) else None
     except (ValueError, UnicodeError):
         return None
 
 
 def normal_links(root: str, links: Sequence[str]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(link for raw in links if (link := site_url(root, raw)) is not None))
+    """The distinct pages the links name: two routes of one script are two pages, a plain
+    anchor is its document."""
+    return tuple(
+        dict.fromkeys(
+            link for raw in links if (link := site_url(root, raw, keep_route=True)) is not None
+        )
+    )
 
 
 @dataclass(frozen=True)

@@ -64,3 +64,35 @@ def test_collapse_keeps_the_first_of_each_page_and_moves_the_rest_up() -> None:
 def test_an_invalid_address_is_only_itself() -> None:
     bad = "https://[not-an-address/page"
     assert page_key(bad) != page_key(PAGE) and page_key(bad) == page_key(bad)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        PAGE + "#/north",  # a client-side route is another page of the same document
+        PAGE + "#!/north",
+        PAGE + "?q=East%20Bay",
+        PAGE + "?q=%E9",
+    ],
+)
+def test_a_route_or_query_bytes_the_server_reads_differently_is_another_page(other: str) -> None:
+    assert page_key(other) != page_key(PAGE)
+
+
+def test_pages_that_differ_only_in_route_or_in_the_bytes_of_a_value_are_all_kept() -> None:
+    urls = [
+        PAGE + "#/north",
+        PAGE + "#/south",
+        PAGE + "#!/north",
+        PAGE + "#/north?utm_source=x",  # a route's own query is the route's
+        PAGE + "?q=East%20Bay",
+        PAGE + "?q=East+Bay",
+        PAGE + "?q=%E9",
+        PAGE + "?q=%EF%BF%BD",
+        PAGE + "#overview",
+    ]
+    kept = collapse(tuple(SearchResult(title=str(i), url=url) for i, url in enumerate(urls)))
+    assert [r.url for r in kept] == urls
+    assert page_key(PAGE + "#/north") == page_key(PAGE + "?utm_source=x#/north")
+    # The order of fields never selected a page, so it is still not part of the key.
+    assert page_key(PAGE + "?a=1&b=2") == page_key(PAGE + "?b=2&a=1&fbclid=z")

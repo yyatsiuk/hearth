@@ -72,7 +72,7 @@ def read_address(document: Document, url: str) -> str:
     if not document.ok or not document.final_url:
         return url
     try:
-        return normalize_url(document.final_url)
+        return normalize_url(document.final_url, keep_route=True)
     except ValueError:
         return url
 

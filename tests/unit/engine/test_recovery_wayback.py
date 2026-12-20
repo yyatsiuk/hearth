@@ -74,6 +74,10 @@ def test_an_invalid_answer_is_an_error() -> None:
         ("https://example.org/a", "https://example.org/b", False),
         ("https://example.org/a?x=1", "https://example.org/a?x=2", False),
         ("https://example.org/a", "https://other.org/a", False),
+        # A server reads the bytes it is sent: these are three queries, not one.
+        ("https://example.org/a?q=East%20Bay", "https://example.org/a?q=East+Bay", False),
+        ("https://example.org/a?q=%E9", "https://example.org/a?q=%EF%BF%BD", False),
+        ("https://example.org/a?q=%E9&x=1", "https://example.org/a?x=1&q=%E9", True),
     ],
 )
 def test_same_page_ignores_only_what_does_not_change_the_page(a: str, b: str, same: bool) -> None:
