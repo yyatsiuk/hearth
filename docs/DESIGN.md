@@ -338,6 +338,22 @@ written as a bare word (`#north`) looks like an anchor and is not told apart. Ho
 pacing, the egress bridge and table files deal in requests and files, so they ignore every
 fragment.
 
+**What the cache keeps.** Lifetimes are hearth's own (decision 9), not the response's. One response
+rule is honoured: a reading that came from an HTTP response marked `Cache-Control: no-store` is read
+for the call and stored nowhere (RFC 9111 section 5.2.2.5): not the document, its retained input or
+a data file's table source. It also replaces older stored copies of that page, since it is newer
+than they are. A block, a site's 404 or 410 and a copy hold no page content and are remembered as
+before. `private` does not stop storing, because the cache serves one person. `no-cache` and
+`max-age=0` ask for a check before each reuse; hearth's check is its own lifetimes and `fresh`, so it
+does not read them. A page Chrome draws brings no response headers to this decision, so it is
+stored as before.
+
+**One page, two recovery settings.** The cache keeps a read with browser recovery and one without
+apart, because recovery changes what a block answers. A page that read ok and a site's 404 or 410 are
+the same under both, so a newer one replaces the other setting's older copy, and a read with
+recovery on uses the other setting's copy when it has none of its own (`cache/recovery.py`).
+Blocks, recovered readings, copies and incomplete reads stay apart.
+
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `engine/pdf/layout.py`
 builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
 require matching header and data positions; ambiguous tables keep their rows with an alignment note. A grid whose column rules are drawn the full height of the table is aligned even when justified text leaves wide gaps
@@ -1518,7 +1534,7 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   `word:`), which a large share of real agent queries use; that engine alone gets the plain
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
 - Warn on zero pages or failure of every requested engine with measured coverage for the script. A failed, suspended, timed-out or cut-off request also warrants a warning
-  when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy, warning-free engine listings for 15 minutes. A hit reads requested pages under current policy.
+  when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy, warning-free engine listings for 15 minutes. A hit reads requested pages under current policy. A listing belongs to the service that answered it: its key holds a digest of `search.searxng_url`, so pointing hearth at another service starts from an empty cache.
 - At most two searches are in flight per daemon, and a bucket of two starts refills every
   `search.min_interval_s` (2 s). Batch search has a 110-second deadline.
 - `scrape_top=N` reads the first N results and passes `fallback` as `scrape` takes it.

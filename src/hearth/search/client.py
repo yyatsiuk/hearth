@@ -154,9 +154,11 @@ class SearxngClient:
         cacheable = not fresh and not comparison_candidates and not single_form
         cache_day = datetime.now(UTC).date() if options.time_range else None
         partition = cache_partition() or (route_partition(self._gate) if self._gate else "")
+        # The service this client asks: a listing answered by another one is not an answer.
+        endpoint = self._backend.settings.searxng_url
         if self._cache and cacheable:
             cached = await self._cache.get_search(
-                query, options, disabled=disabled, partition=partition
+                query, options, disabled=disabled, partition=partition, endpoint=endpoint
             )
             if cached is not None:
                 return cached
@@ -190,6 +192,7 @@ class SearxngClient:
                         day=cache_day,
                         disabled=disabled,
                         partition=partition,
+                        endpoint=endpoint,
                     )
                 return response
             # All row searches were empty; the original wording still gets a chance.
@@ -205,6 +208,7 @@ class SearxngClient:
                 day=cache_day,
                 disabled=disabled,
                 partition=partition,
+                endpoint=endpoint,
             )
         return response
 

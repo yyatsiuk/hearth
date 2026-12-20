@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -10,6 +11,15 @@ from pathlib import Path
 from types import MappingProxyType
 
 from pydantic import BaseModel, ConfigDict
+
+# One Cache-Control directive: a token, with an optional token or quoted-string argument
+# (RFC 9111 section 5.2). A quoted argument may hold commas and the name of another directive.
+_DIRECTIVE = re.compile(r'\s*([^\s=,"]+)\s*(?:=\s*(?:"(?:[^"\\]|\\.)*"|[^,]*))?\s*(?:,|$)')
+
+
+def cache_directives(value: str) -> frozenset[str]:
+    """The names, lower-cased, of the directives in a Cache-Control field value."""
+    return frozenset(name.lower() for name in _DIRECTIVE.findall(value))
 
 
 class _RawMeta(BaseModel):
@@ -47,6 +57,16 @@ class RawResource:
                 }
             ),
         )
+
+    @property
+    def storable(self) -> bool:
+        """Whether a cache may keep this response (RFC 9111 section 5.2.2.5).
+
+        Only `no-store` forbids it. `private` bars shared caches, and hearth's is one person's.
+        `no-cache` and `max-age=0` allow storing and ask for a check before each reuse; hearth
+        answers that with its own lifetimes and `fresh` (docs/DESIGN.md section 5).
+        """
+        return "no-store" not in cache_directives(self.headers.get("cache-control", ""))
 
     def save(self, prefix: Path, *, opener: Callable[[str, int], int] | None = None) -> None:
         prefix.parent.mkdir(parents=True, exist_ok=True)

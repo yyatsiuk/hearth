@@ -195,22 +195,6 @@ def failed_recovery(document: Document) -> bool:
     )
 
 
-def same_with_recovery(document: Document) -> bool:
-    """A reading taken with recovery off that a read with it on would get unchanged.
-
-    Recovery acts only on a read a bot check blocked (`recover`), so an ok reading of the
-    page itself is the same either way. A block is not: the cache keeps reads with and
-    without recovery apart (cache.py) so a remembered block does not stop the attempt.
-    """
-    warnings = set(document.diagnostics.warnings)
-    return (
-        document.ok
-        and document.tier not in {"fallback", "browser_recovery", "browser_http"}
-        and not warnings & {"archived_copy", "open_copy", "browser_recovery"}
-        and not document.meta.get("read_instead")
-    )
-
-
 def with_failed_recovery(document: Document, meta: dict[str, str]) -> Document:
     return _noted(document, "browser_recovery_failed").model_copy(
         update={"meta": {**document.meta, **meta}}

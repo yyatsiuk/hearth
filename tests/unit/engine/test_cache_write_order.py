@@ -38,7 +38,12 @@ async def test_cancellation_during_cache_write_retains_the_replacement(
         return SignedIn(document=private)
 
     async def put(
-        url: str, options: ScrapeOptions, document: Document, *, source: bytes | None
+        url: str,
+        options: ScrapeOptions,
+        document: Document,
+        *,
+        source: bytes | None,
+        storable: bool,
     ) -> None:
         writing.set()
         await asyncio.Future()
@@ -69,4 +74,4 @@ async def test_cancellation_during_cache_write_retains_the_replacement(
     # Only the request's route and elapsed time may differ from the public reading.
     stamped = {"diagnostics": {"egress", "egress_routes", "total_ms"}}
     assert offered.model_dump(exclude=stamped) == public.model_dump(exclude=stamped)
-    assert cache_write.await_args.kwargs == {"source": None}
+    assert cache_write.await_args.kwargs == {"source": None, "storable": True}

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
@@ -24,6 +25,7 @@ from hearth.cache import maintenance as cache_maintenance
 from hearth.cache.freshness import RECORD_TTL, STOCK_TTL_S, stock_bearing
 from hearth.cache.reader_inputs import OPTIONAL_READER_INPUTS as _OPTIONAL_READER_INPUTS
 from hearth.cache.reader_inputs import READER_FILES as _READER_FILES
+from hearth.cache.recovery import supersedes_other_setting
 from hearth.config import CacheSettings, paths
 from hearth.config.private_database import private_database
 from hearth.egress.context import cache_partition
@@ -153,10 +155,36 @@ def _key(value: object) -> str:
     ).hexdigest()
 
 
+def _drop_older(conn: sqlite3.Connection, keys: tuple[str, ...], created: float) -> None:
+    conn.executemany(
+        "DELETE FROM documents WHERE key=? AND created<?", [(k, created) for k in keys]
+    )
+
+
 @dataclass(frozen=True)
 class _Sibling:
     key: str
     require_source: bool  # An offline projection must still have its original reading.
+
+
+def _placement(
+    url: str, options: ScrapeOptions, document: Document, *, require_source: bool
+) -> tuple[str, tuple[_Sibling, ...]]:
+    """The key a reading is stored under, and the keys of the readings it is newer than.
+
+    A PDF's ordinary window and its searched pages are two views of one download, so a newer
+    reading replaces both. The other browser-recovery setting is a sibling too when recovery
+    cannot change the answer (cache/recovery.py).
+    """
+    ordinary, expanded = document_key(url, options), _searched_key(url, options)
+    searching = document.meta.get(PDF_SEARCH) == "true"
+    siblings = [_Sibling(ordinary if searching else expanded, require_source=require_source)]
+    if supersedes_other_setting(document):
+        other = options.model_copy(update={"browser_recovery": not options.browser_recovery})
+        siblings += [
+            _Sibling(key(url, other), require_source=False) for key in (document_key, _searched_key)
+        ]
+    return (expanded if searching else ordinary), tuple(siblings)
 
 
 class SQLiteCache:
@@ -223,12 +251,13 @@ class SQLiteCache:
         created: float,
         ttl: float,
         source: bytes | None = None,
-        sibling: _Sibling | None = None,
+        siblings: tuple[_Sibling, ...] = (),
     ) -> None:
         with self._lock, cache_maintenance.writing(self.path), closing(self._connect()) as conn:
-            # An offline projection may finish after a concurrent fresh read.
-            if sibling is not None:
+            # An offline projection, or a read that began earlier, may finish after a newer one.
+            if siblings:
                 conn.execute("BEGIN IMMEDIATE")
+            for sibling in siblings:
                 row = conn.execute(
                     "SELECT created FROM documents WHERE key=?", (sibling.key,)
                 ).fetchone()
@@ -248,10 +277,7 @@ class SQLiteCache:
             )
             if table == "documents" and written.rowcount:
                 # An expired 404 must not expose a PDF from before the file disappeared.
-                if sibling is not None:
-                    conn.execute(
-                        "DELETE FROM documents WHERE key=? AND created<?", (sibling.key, created)
-                    )
+                _drop_older(conn, tuple(sibling.key for sibling in siblings), created)
                 if source is None:
                     conn.execute("DELETE FROM document_inputs WHERE key=?", (key,))
                 else:
@@ -260,6 +286,22 @@ class SQLiteCache:
                         (key, created, source),
                     )
             conn.commit()
+
+    def _discard(self, keys: tuple[str, ...], created: float) -> None:
+        """Forget what these keys held before `created`; their inputs go with them."""
+        with self._lock, closing(self._connect()) as conn:
+            # Most pages have nothing stored: that read must not take the database's write lock.
+            held = (
+                conn.execute(
+                    "SELECT 1 FROM documents WHERE key=? AND created<?", (key, created)
+                ).fetchone()
+                for key in keys
+            )
+            if not any(held):
+                return
+            with cache_maintenance.writing(self.path):
+                _drop_older(conn, keys, created)
+                conn.commit()
 
     def schedule_maintenance(self) -> None:
         """One timer for any number of commits. A new daemon also checks the previous file."""
@@ -389,10 +431,12 @@ class SQLiteCache:
         created: float,
         ttl: float,
         source: bytes | None = None,
-        sibling: _Sibling | None = None,
+        siblings: tuple[_Sibling, ...] = (),
     ) -> None:
         try:
-            await asyncio.to_thread(self._write, table, key, payload, created, ttl, source, sibling)
+            await asyncio.to_thread(
+                self._write, table, key, payload, created, ttl, source, siblings
+            )
             self.schedule_maintenance()
         except (OSError, sqlite3.DatabaseError) as exc:
             self._warn_once(exc)
@@ -491,10 +535,43 @@ class SQLiteCache:
         *,
         source: bytes | None = None,
         expires: float | None = None,
+        storable: bool = True,
     ) -> None:
-        if deadline_limited_block(document):
+        """Keep a reading, and forget the older ones it replaces.
+
+        A reading the server forbade caching (`storable` false, RFC 9111 section 5.2.2.5) is
+        kept nowhere, but it is still newer than what an earlier read left for the page.
+        """
+        if deadline_limited_block(document) or (ttl := self._ttl(document)) is None:
             return
-        incomplete = document.ok and marked_incomplete(document)
+        if options.fallback and _free_success(document):
+            options = options.model_copy(update={"fallback": False})
+        await reader_hashed()
+        key, siblings = _placement(url, options, document, require_source=expires is not None)
+        created = document.fetched_at.timestamp()
+        if not storable:
+            await self._forget(key, siblings, created)
+            return
+        await self._store(
+            "documents",
+            key,
+            document.model_dump_json(),
+            created,
+            min(ttl, expires - created) if expires is not None else ttl,
+            source,
+            siblings,
+        )
+
+    async def _forget(self, key: str, siblings: tuple[_Sibling, ...], created: float) -> None:
+        try:
+            await asyncio.to_thread(
+                self._discard, (key, *(sibling.key for sibling in siblings)), created
+            )
+        except (OSError, sqlite3.DatabaseError) as exc:
+            self._warn_once(exc)
+
+    def _ttl(self, document: Document) -> float | None:
+        """How long this reading may answer, or None when it is asked again each time."""
         # A copy read instead of the page stands in for it only as long as a block is
         # remembered; after that the live page is asked again.
         if document.status == "blocked" or {"archived_copy", "open_copy"} & set(
@@ -525,10 +602,10 @@ class SQLiteCache:
                 else self.settings.ttl_html_s
             )
         else:
-            return
+            return None
         # Continue the reading the caller saw. A retry may show more, so an incomplete
         # copy lasts at most as long as a remembered block, even for a normally week-long file.
-        if incomplete:
+        if document.ok and marked_incomplete(document):
             ttl = min(ttl, self.settings.ttl_blocked_s)
         # Forecasts and alert feeds can change within the ordinary 24-hour page lifetime.
         if document.tier == "adapter" and document.meta.get("official_weather") in (
@@ -540,20 +617,7 @@ class SQLiteCache:
             ttl = min(ttl, int(limit))
         if stock_bearing(document):
             ttl = min(ttl, STOCK_TTL_S)
-        if options.fallback and _free_success(document):
-            options = options.model_copy(update={"fallback": False})
-        await reader_hashed()
-        ordinary, expanded = document_key(url, options), _searched_key(url, options)
-        searching = document.meta.get(PDF_SEARCH) == "true"
-        await self._store(
-            "documents",
-            expanded if searching else ordinary,
-            document.model_dump_json(),
-            document.fetched_at.timestamp(),
-            min(ttl, expires - document.fetched_at.timestamp()) if expires is not None else ttl,
-            source,
-            _Sibling(ordinary if searching else expanded, require_source=expires is not None),
-        )
+        return ttl
 
     async def get_search(
         self,
@@ -562,18 +626,19 @@ class SQLiteCache:
         *,
         disabled: tuple[str, ...] = (),
         partition: str | None = None,
+        endpoint: str | None = None,
     ) -> SearchResponse | None:
         await reader_hashed()
         response = await self._load(
             "searches",
-            _search_key(query, options, disabled=disabled, partition=partition),
+            _search_key(query, options, disabled=disabled, partition=partition, endpoint=endpoint),
             SearchResponse,
         )
         if response is None or (listing := _engine_listing(options, response)) is None:
             return None
         return listing.model_copy(update={"cached": True, "requested_results": options.max_results})
 
-    async def put_search(
+    async def put_search(  # noqa: PLR0913 - what a listing is keyed by, and its health
         self,
         query: str,
         options: SearchOptions,
@@ -583,6 +648,7 @@ class SQLiteCache:
         day: date | None = None,
         disabled: tuple[str, ...] = (),
         partition: str | None = None,
+        endpoint: str | None = None,
     ) -> None:
         """The caller supplies search health so the cache can skip unhealthy listings."""
         if response.warnings or status_of(response.for_limit(options.max_results)) != "ok":
@@ -593,7 +659,9 @@ class SQLiteCache:
         await reader_hashed()
         await self._store(
             "searches",
-            _search_key(query, options, day, disabled=disabled, partition=partition),
+            _search_key(
+                query, options, day, disabled=disabled, partition=partition, endpoint=endpoint
+            ),
             json.dumps(listing.with_engine_ranks(), ensure_ascii=False, separators=(",", ":")),
             self._clock(),
             self.settings.ttl_search_s,
@@ -666,6 +734,7 @@ def _search_key(
     *,
     disabled: tuple[str, ...] = (),
     partition: str | None = None,
+    endpoint: str | None = None,
 ) -> str:
     dumped = options.model_dump(exclude={"fallback"} if options.fallback is None else set())
     # Older listings may contain engine controls or out-of-scope pages. A new UTC day
@@ -678,4 +747,15 @@ def _search_key(
     route = cache_partition() if partition is None else partition
     if route:
         parts.append(route)
+    if endpoint is not None:
+        # The engines, their health and the links belong to the service that answered. A
+        # listing stored before this part existed has no such key, so none is reused.
+        parts.append(("endpoint", endpoint_digest(endpoint)))
     return _key(parts)
+
+
+def endpoint_digest(url: str) -> str:
+    """A short, stable name for a search service: one address written two ways is one name."""
+    parts = urlsplit(url.strip())
+    address = f"{parts.scheme.lower()}://{parts.netloc.lower()}{parts.path.rstrip('/')}"
+    return hashlib.sha256(address.encode()).hexdigest()[:16]

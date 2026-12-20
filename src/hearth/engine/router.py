@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from hearth.cache.recovery import recovery_independent
 from hearth.cache.store import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings
@@ -41,7 +42,7 @@ from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.passes import HOME_PASSES, PassStore
 from hearth.engine.browser.reader import BrowserReader
-from hearth.engine.challenge.controller import BrowserRecovery, failed_recovery, same_with_recovery
+from hearth.engine.challenge.controller import BrowserRecovery, failed_recovery
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.detect.checks import archived_check, passable
@@ -110,6 +111,17 @@ def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
     ):
         return result.raw.body
     return None
+
+
+def may_store(result: ScrapeResult, doc: Document) -> bool:
+    """Whether the response a reading came from lets a cache keep it (RFC 9111 section 5.2.2.5).
+
+    The page content is what `no-store` protects. A refusal, a 404 and a copy hold none; the
+    block is remembered so that the site is not asked again (docs/DESIGN.md section 5).
+    """
+    if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
+        return True
+    return result.raw is None or result.raw.storable
 
 
 class Engine:
@@ -606,11 +618,11 @@ class Engine:
         cached = await timed("cache_read", self.cache.get(url, cache_options)) if reuse else None
         if cached is None and reuse and cache_options.browser_recovery:
             # A batch, evidence or deep-search read is taken with recovery off and cached
-            # under that key. Its ok reading is what this read would get: recovery acts
-            # only on a block (browser_recovery/controller.py).
+            # under that key. Its ok reading, or the site's own 404, is what this read would
+            # get: recovery acts only on a block (cache/recovery.py).
             unrecovered = cache_options.model_copy(update={"browser_recovery": False})
             earlier = await timed("cache_read", self.cache.get(url, unrecovered))
-            if earlier is not None and same_with_recovery(earlier):
+            if earlier is not None and recovery_independent(earlier):
                 cached, cache_options = earlier, unrecovered
         if cached is not None and failed_recovery(cached) and self._checks.recorded_recovery(url):
             # The origin record below owns this failure. A later success on another URL
@@ -641,8 +653,14 @@ class Engine:
     ) -> None:
         stored_options = self._browser_http.options(self._recovery.options(options), url)
         if isinstance(self.cache, SQLiteCache):
-            await self.cache.put(url, stored_options, doc, source=_view_input(result, doc))
-        else:
+            await self.cache.put(
+                url,
+                stored_options,
+                doc,
+                source=_view_input(result, doc),
+                storable=may_store(result, doc),
+            )
+        elif may_store(result, doc):
             await self.cache.put(url, stored_options, doc)
 
 

@@ -273,7 +273,9 @@ async def _source_or_reply(
             return source if downloader.focused and source is not None else raw
         if not downloader.path.exists():
             downloader.path.write_bytes(raw.body)
-        await store.publish(downloader.path, source)
+        # A response marked no-store is read for this call and kept nowhere (RFC 9111 5.2.2.5).
+        if raw.storable:
+            await store.publish(downloader.path, source)
         # A whole read of a file within the inline cap keeps the ordinary reader and cache.
         kept = downloader.focused or downloader.prefix_only or source.kind in {"zip", "gzip"}
         return (source, False) if kept and source.kind != "other_office" else raw

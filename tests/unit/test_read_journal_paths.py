@@ -278,7 +278,9 @@ async def test_search_cache_hit_journals_each_returned_page(
             SearchResult(url=second, title=query),
         ),
     )
-    await SQLiteCache().put_search(query, options, listing, status_of=search_status)
+    await SQLiteCache().put_search(
+        query, options, listing, status_of=search_status, endpoint=Settings().search.searxng_url
+    )
     fake = FakeEngine(
         {first: page(first).model_copy(update={"cached": True}), second: page(second)}
     )

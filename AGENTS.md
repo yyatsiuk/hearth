@@ -80,6 +80,7 @@ Production modules may import their own layer and lower layers.
 | `engine/adapters/errors.py` | Endpoint failure shared by adapter readers and their dispatcher |
 | `policy/`, `egress/` | Host admission, pacing, the private-network guard, proxy routes; `policy/throttle.py` holds `asks_to_wait`, the one rule for what a status and its `Retry-After` or quota headers ask of the client |
 | `cache/freshness.py` | Record lifetime metadata and stock freshness for cached documents |
+| `cache/recovery.py` | Which cached readings browser recovery cannot change, and so replace the other recovery setting's older copy |
 | `raw_resource.py` | The stored HTTP response shared by direct readers, replay and the cache |
 | `text/file_names.py` | Names made from a URL that Windows can store and that fit its path limit |
 | `text/links.py` | Cleans links and recognizes when a detail URL lands on the home page |

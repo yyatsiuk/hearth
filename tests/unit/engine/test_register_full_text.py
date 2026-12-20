@@ -257,7 +257,9 @@ async def test_search_re_reads_an_old_cached_attachment(tmp_path: Path) -> None:
         ),
         engines=tuple(EngineHealth(name=e, ok=True) for e in sources),
     )
-    await cache.put_search(QUESTION, options, response, status_of=search_status)
+    await cache.put_search(
+        QUESTION, options, response, status_of=search_status, endpoint=Settings().search.searxng_url
+    )
 
     def unexpected_search(_: httpx.Request) -> httpx.Response:
         raise AssertionError("Refreshing a cached attachment must not contact a search backend")

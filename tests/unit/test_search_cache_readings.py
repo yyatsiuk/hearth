@@ -283,6 +283,7 @@ async def test_cached_listing_from_before_phrase_ranking(tmp_path: Path) -> None
             options,
             SearchResponse(query=query, results=(first, second)),
             status_of=search_status,
+            endpoint=client.settings.searxng_url,
         )
         hit = await client.search(query, options)
         assert hit.cached and [r.url for r in hit.results] == [second.url, first.url]
@@ -305,6 +306,7 @@ async def test_cached_reply_checks_its_own_rows_for_quoted_phrases(tmp_path: Pat
                 options,
                 SearchResponse(query=query, results=(SearchResult(title=title, url=URL),)),
                 status_of=search_status,
+                endpoint=client.settings.searxng_url,
             )
             hit = await client.search(query, options)
             assert hit.cached
