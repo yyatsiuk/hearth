@@ -32,10 +32,10 @@ from hearth.models import SearchOptions
 from hearth.search.backend import SearxngBackend
 from hearth.search.client import SearxngClient
 from hearth.search.features import listing_features, page_features
-from hearth.search.forms import EngineOutcome
+from hearth.search.forms import EngineOutcome, EngineTime
 from hearth.search.fusion import EngineList, fuse
 from hearth.search.output import render_search
-from hearth.search.parsing import engine_query
+from hearth.search.parsing import SiteFilter, engine_query
 from hearth.search.ranker import model_applies, packaged_model, unasked
 
 PANEL = Path(__file__).resolve().parents[1] / "search" / "official-first.yaml"
@@ -97,8 +97,10 @@ class RecordedSearch(SearxngBackend):
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,
+        engine_time: EngineTime | None = None,
         unfiltered: frozenset[str] = frozenset(),
         site_scoped: bool = False,
+        site: SiteFilter | None = None,
     ) -> tuple[EngineOutcome, ...]:
         if site_scoped and query not in self.forms:
             # The host-as-a-word search is newer than the capture: answer it as unavailable.

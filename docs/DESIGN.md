@@ -1500,9 +1500,15 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   host and content-word filters gets one more search (`search/client.py`, `parsing.host_form`): the
   query with each `site:HOST` operator replaced by the host written as a plain word (quoted phrases,
   `-site:` exclusions and tokens that are not hosts stay), asked of every engine that did not refuse
-  an earlier form, with the same time window and without the early cutoff of the next paragraph (the
-  engine that lists the host can be the slow one). The host filter still keeps only that host's
-  pages. The reply says the second search ran, and when it found a page, that the page came from it.
+  an earlier form, with the same time window and without either early cutoff of the next paragraph
+  (the engine that lists the host can be the slow one): it waits for every engine within the
+  search's engine time (below). "Quoted" means any pair phrase matching reads: straight, curly,
+  guillemet and CJK quotes, and a curly single-quoted phrase of two or more words; a `site:`
+  inside one is text, so `Cobalt “how site:example.org works”` is one search, not a restriction.
+  The host filter still keeps only that host's pages. The reply says the second search ran, and
+  when it found a page, that the page came from it. When it found nothing, the reply says whether
+  it listed nothing, failed (health names each engine's failure) or never began, and the last two
+  say the empty listing is not a finding (`search/asking.py`).
   One retry per search; a search with any matching page on the host is not retried. An engine's
   health counts every form it was asked (`forms.form_health`). Why: engines read `site:` in their own
   way. On 2026-12-19, SearXNG as packaged, `site:zakon.rada.gov.ua` with Ukrainian words: Yahoo
@@ -1520,12 +1526,25 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   honours `site:` for the host (Google is refused with HTTP 403; one Brave probe returned no
   on-site row) would be the remaining lever.
 - A search does not wait for a stalled engine: one with no answer `search.straggler_wait_s`
-  (2.5 s) after the start is given up once more than half the engines have answered with
-  results. Its health line gives the elapsed wait and identifies Hearth's cutoff. On a plain,
+  (2.5 s) after the start is given up once more than half the engines have answered with a
+  usable row: one credited to that engine (fusion drops the rest) and, for a site-scoped search,
+  on the host (the filter drops the rest). An engine that returned only other engines' or
+  other sites' rows has not answered, and cannot be what cancels the engine whose page is valid.
+  Its health line gives the elapsed wait and identifies Hearth's cutoff. On a plain,
   unscoped, non-deep default search, results from DuckDuckGo Web, Yandex and Yahoo shorten the
   cutoff to 0.30 s after the third answer, at least 1.35 s from the start. Four answers including
-  DuckDuckGo Web and Yandex shorten it to 0.20 s after the fourth. Both rules keep the earlier
-  cutoff. If every engine finishes first, the search returns immediately.
+  DuckDuckGo Web and Yandex shorten it to 0.20 s after the fourth; only usable answers count.
+  Both rules keep the earlier cutoff. If every engine finishes first, the search returns
+  immediately.
+- A search has `search.timeout_s` (15 s) of engine time, counted for each form from the moment it
+  has a slot and its start, never from the call's arrival: a query that waited behind the other
+  nine of a batch still has all of it when it begins. A second form (the other `--site` form, the
+  host retry) runs in the time the earlier forms left, and ends when it is used up; the engines
+  that have not answered are reported as stopped waiting. Every form after the first also stops at
+  the call's own limit (`FORMS_LIMIT_S`, 100 s, inside the batch's 110 s). A form still queued at
+  either limit never ran: its engines are reported as not started in the health line
+  ("one search form incomplete: not started: ...") and, for the host retry, in a warning. It is
+  never an empty answer. Ten `site:` queries in one batch start twenty forms in 36 s.
 - Fusion: a page's rank in one engine is its 1-based place after that engine's own
   duplicates; `score = len(ranks) * sum(1 / rank)`; ties break on the best rank, then engine
   order, then URL.

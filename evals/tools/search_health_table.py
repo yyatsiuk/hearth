@@ -21,10 +21,10 @@ from hearth.daemon.scrape_call import Reads
 from hearth.models import SearchOptions
 from hearth.search.backend import SearxngBackend, late_outcome
 from hearth.search.client import SearxngClient
-from hearth.search.forms import EngineOutcome
+from hearth.search.forms import EngineOutcome, EngineTime
 from hearth.search.fusion import EngineList
 from hearth.search.output import render_search
-from hearth.search.parsing import RawResult, SearchPayload
+from hearth.search.parsing import RawResult, SearchPayload, SiteFilter
 from hearth.tools.caller import replying
 from hearth.tools.requests import SearchRequest
 
@@ -78,8 +78,10 @@ class Fixture(SearxngBackend):
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,
+        engine_time: EngineTime | None = None,
         unfiltered: frozenset[str] = frozenset(),
         site_scoped: bool = False,
+        site: SiteFilter | None = None,
     ) -> tuple[EngineOutcome, ...]:
         assert engines == ENGINES
         return self.outcomes

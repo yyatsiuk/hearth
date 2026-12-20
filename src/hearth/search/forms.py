@@ -10,15 +10,36 @@ from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPa
 from hearth.search.topic import OFF_TOPIC, off_topic_engines
 
 
+@dataclass
+class EngineTime:
+    """The engine time one search may use, counted from each form's admission to its end.
+
+    Queueing behind other searches and waiting for a start are not engine time: a search that
+    waited its turn still has all of its time when it begins.
+    """
+
+    limit_s: float
+    used_s: float = 0.0
+
+    @property
+    def left_s(self) -> float:
+        return max(self.limit_s - self.used_s, 0.0)
+
+
+QUEUE_LIMIT = "not started: the time limit passed while it waited in the search queue"
+ENGINE_TIME_USED = "not started: the earlier searches of this query had used its time"
+
+
 @dataclass(frozen=True)
 class EngineOutcome:
-    """One engine's answer, or why its request failed."""
+    """One engine's answer, or why its request failed or never began."""
 
     engine: str
     payload: SearchPayload | None = None
     reason: str | None = None
     connection_failed: bool = False
     stopped_after_s: float | None = None
+    not_started: bool = False
 
     @property
     def error(self) -> str | None:
@@ -38,6 +59,27 @@ class EngineOutcome:
             term in reason
             for term in ("captcha", "429", "rate-limit", "too many requests", "suspended")
         )
+
+
+def not_started(engines: Sequence[str], reason: str) -> tuple[EngineOutcome, ...]:
+    """A form that never began: its engines are named, and it is not an empty answer."""
+    return tuple(EngineOutcome(engine, reason=reason, not_started=True) for engine in engines)
+
+
+def usable_rows(outcome: EngineOutcome, site: SiteFilter | None = None) -> bool:
+    """Does this answer hold a row that can reach the listing?
+
+    Fusion drops a row credited only to other engines (SearXNG answers an engine name it does
+    not know with its default engines), and a site search keeps only the host's pages. An engine
+    that returned only such rows has not answered, whatever the length of its list.
+    """
+    if outcome.payload is None:
+        return False
+    return any(
+        (not row.engines or outcome.engine in row.engines)
+        and (site is None or not site.active or site.allows(row.url))
+        for row in outcome.payload.results
+    )
 
 
 def engine_lists(

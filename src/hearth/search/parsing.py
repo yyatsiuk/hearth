@@ -3,7 +3,7 @@
 import logging
 import re
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from itertools import groupby
@@ -22,14 +22,17 @@ PLAIN_WORDS_ENGINE = "duckduckgo web"
 PLAIN_WORDS_NOTE = "asked for the plain words"
 _SYNTAX = re.compile(r'"|\w:')
 _OPERATORS = re.compile(r"\b(?:site|inurl|intitle|filetype|ext):", re.IGNORECASE)
-# Standalone `site:HOST` outside quotes; rejects `-site:` exclusions and `website:`.
-_SITE_OP = re.compile(r"(?:^|[\s(])site:([^\s\"')]+)", re.IGNORECASE)
+# Standalone `site:HOST` outside quotes; rejects `-site:` exclusions and `website:`. A quoted span
+# is blanked out with NUL before these patterns read the query, and no host contains one.
+_BLANK = "\x00"
+_SITE_OP = re.compile(r"(?:^|[\s(])site:([^\s\"')\x00]+)", re.IGNORECASE)
+_SITE_TOKEN = re.compile(r"(?:^|[\s(])-?site:[^\s\"')\x00]+", re.IGNORECASE)
+_HOST_OPERATOR = re.compile(r"(?<![^\s(])site:([^\s\"')\x00]+)\s*", re.IGNORECASE)
 # Short grammatical words left after the length cutoff (English and the measured queries).
 _SITE_STOP = STOP | {
     "aux", "but", "can", "das", "den", "der", "des", "die", "did", "ein", "est", "has",
     "its", "les", "par", "pas", "per", "que", "qui", "une", "und", "was", "wer", "who", "wie",
 }  # fmt: skip
-_QUOTED = re.compile(r'"[^"]*"')
 
 
 class Payload(BaseModel):
@@ -184,13 +187,14 @@ def on_site(url: str, site: str) -> bool:
 def site_filter(query: str, site: str | None = None) -> SiteFilter:
     """Extract active host restrictions from `options.site` and inline `site:HOST` operators.
 
-    Quoted literals (`"site:example.com"`), exclusions (`-site:example.com`), and single-label
-    tokens without a dot (such as `site:prod` in a log query) are ignored when scanning `query`;
-    an explicit `site` option is always honoured.
+    Quoted literals (`"site:example.com"`, in any quotes that phrase matching reads),
+    exclusions (`-site:example.com`), and single-label tokens without a dot (such as `site:prod`
+    in a log query) are ignored when scanning `query`; an explicit `site` option is always
+    honoured.
     """
     explicit = _site_host(site) or None if site else None
     inline: list[str] = []
-    for match in _SITE_OP.finditer(_QUOTED.sub(" ", query)):
+    for match in _SITE_OP.finditer(_unquoted(query)):
         host = _site_host(match.group(1))
         if host and "." in host and host not in inline:
             inline.append(host)
@@ -203,12 +207,7 @@ def site_content_words(query: str) -> frozenset[str]:
     Keep words with at least three letters, short uppercase initialisms, and character pairs
     in scripts without spaces. Tokenize slugs and quoted words the same way as ordinary text.
     """
-    query = re.sub(
-        rf'{_QUOTED.pattern}|(?:^|[\s(])-?site:[^\s"\x27)]+',
-        lambda m: m[0] if m[0].startswith('"') else " ",
-        query,
-        flags=re.I,
-    )
+    query = _edit_unquoted(query, _SITE_TOKEN, lambda _: " ")
     return frozenset(
         fold(word)
         for word in script_words(query, pairs=True)
@@ -298,13 +297,9 @@ def host_form(query: str, site: str | None = None) -> str:
     word. Quoted phrases, exclusions (`-site:`) and tokens that are not hosts stay as they are.
     """
     hosts = site_filter(query, site).hosts
-
-    def drop(match: re.Match[str]) -> str:
-        quoted = match[0].startswith('"')
-        return match[0] if quoted or "." not in _site_host(match[1]) else ""
-
-    pattern = rf'{_QUOTED.pattern}|(?<![^\s(])site:([^\s"\x27)]+)\s*'
-    kept = re.sub(pattern, drop, query, flags=re.IGNORECASE)
+    kept = _edit_unquoted(
+        query, _HOST_OPERATOR, lambda m: m[0] if "." not in _site_host(m[1]) else ""
+    )
     return " ".join(part for part in (kept.strip(), *hosts) if part)
 
 
@@ -345,6 +340,26 @@ def _quoted_pairs(text: str) -> Iterator[re.Match[str]]:
 
 def has_quoted_pair(text: str) -> bool:
     return next(_quoted_pairs(text), None) is not None
+
+
+def _unquoted(text: str) -> str:
+    """The text with each quoted span, in any quotes phrase matching reads, blanked out."""
+    chars = list(text)
+    for match in _quoted_pairs(text):
+        chars[match.start() : match.end()] = _BLANK * (match.end() - match.start())
+    return "".join(chars)
+
+
+def _edit_unquoted(
+    text: str, pattern: re.Pattern[str], edit: Callable[[re.Match[str]], str]
+) -> str:
+    """`pattern` matched outside the quoted spans; each match is replaced in the text as written."""
+    parts: list[str] = []
+    end = 0
+    for match in pattern.finditer(_unquoted(text)):
+        parts += [text[end : match.start()], edit(match)]
+        end = match.end()
+    return "".join((*parts, text[end:]))
 
 
 def _separator(char: str) -> bool:

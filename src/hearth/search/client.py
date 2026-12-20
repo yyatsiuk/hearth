@@ -17,6 +17,7 @@ from hearth.models import SearchOptions, SearchResponse
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.search import comparison
+from hearth.search.asking import Asking, host_word_note
 from hearth.search.backend import SearxngBackend, failed_search, failure_outcome
 from hearth.search.forms import EngineOutcome
 from hearth.search.fusion import EngineList
@@ -26,7 +27,6 @@ from hearth.search.listing import Listing
 from hearth.search.listing_filters import final_filter_notes
 from hearth.search.parsing import (
     EngineChoiceMismatch,
-    SiteFilter,
     engine_query,
     host_form,
     phrase_warning,
@@ -40,25 +40,15 @@ from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
 BATCH_TIMEOUT_S = 110.0
+# A search's extra forms stop this long after it began. Past it the batch is about to give up
+# on the whole query, so the forms still queued are reported as not run and the listing it has
+# is returned (docs/DESIGN.md section 10).
+FORMS_LIMIT_S = 100.0
 
 
 type AugmentSearch = Callable[
     [str, SearchOptions, Awaitable[SearchResponse]], Awaitable[SearchResponse]
 ]
-
-
-def _host_word_note(site: SiteFilter, *, found: bool) -> str:
-    if not found:
-        hosts = " or ".join(site.hosts)
-        return (
-            f"A second search naming {hosts} as a plain word was also tried; it listed no "
-            "matching page of the host either."
-        )
-    targets = " or ".join(f"site:{host}" for host in site.hosts)
-    return (
-        f"{targets} returned no matching page from any engine; these pages come from a second "
-        "search that names the host as a plain word and keeps only that host."
-    )
 
 
 class SearxngClient:
@@ -260,20 +250,24 @@ class SearxngClient:
         comparison_candidates: bool,
         unfiltered: frozenset[str] = frozenset(),
     ) -> SearchResponse:
-        deadline = asyncio.get_running_loop().time() + self.settings.timeout_s
-        sent = engine_query(query, options)
-        outcomes = await self._backend.ask(
-            sent, options, requested, disabled, on_answer, unfiltered=unfiltered
+        forms = Asking(
+            self._backend,
+            options,
+            disabled,
+            unfiltered,
+            site_filter(query, options.site),
+            engine_s=self.settings.timeout_s,
+            deadline=asyncio.get_running_loop().time() + FORMS_LIMIT_S,
         )
+        sent = engine_query(query, options)
+        outcomes = await forms.first(sent, requested, on_answer)
         additional: tuple[EngineOutcome, ...] = ()
         if options.site:
             # A site operator can change page-one recall in either direction (R02/R03).
             # Run the other form directly, preserving the original page if time runs out.
             engines = tuple(o.engine for o in outcomes if o.may_ask_again)
-            if engines and asyncio.get_running_loop().time() < deadline:
-                additional = await self._backend.ask(
-                    query, options, engines, disabled, deadline=deadline, unfiltered=unfiltered
-                )
+            if engines:
+                additional = await forms.further(query, engines)
         if all(o.payload is None for o in (*outcomes, *additional)):
             return failed_search(query, requested, outcomes)
 
@@ -290,8 +284,7 @@ class SearxngClient:
             )
 
         response = await fused(additional)
-        site = site_filter(query, options.site)
-        if response.results or not site.active:
+        if response.results or not forms.site.active:
             return response
         # Engines treat `site:` in their own way (Yahoo ignores it, Yandex can answer nothing,
         # Naver lists one off-topic page), so every row can be off-site. Ask once more with
@@ -301,21 +294,13 @@ class SearxngClient:
             for o in outcomes
             if o.may_ask_again and all(a.may_ask_again for a in additional if a.engine == o.engine)
         )
-        if not engines or asyncio.get_running_loop().time() >= deadline:
+        if not engines:
             return response
-        hosted = await self._backend.ask(
-            host_form(query, options.site),
-            options,
-            engines,
-            disabled,
-            deadline=deadline,
-            unfiltered=unfiltered,
-            site_scoped=True,
-        )
-        if all(o.payload is None for o in hosted):
-            return response
+        hosted = await forms.further(host_form(query, options.site), engines, host_word=True)
+        # A retry that failed or never began is part of the answer: engine health names it,
+        # and the note says the empty listing is not a finding.
         retried = await fused((*additional, *hosted))
-        note = _host_word_note(site, found=bool(retried.results))
+        note = host_word_note(forms.site, hosted, found=bool(retried.results))
         return retried.model_copy(update={"warnings": (note, *retried.warnings)})
 
     async def batch_search(

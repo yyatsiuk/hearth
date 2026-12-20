@@ -12,13 +12,20 @@ from hearth.config import SearchSettings
 from hearth.egress.http import BoundedTransport
 from hearth.models import EngineHealth, SearchOptions, SearchResponse
 from hearth.policy.gate import PolicyGate
-from hearth.search.forms import EngineOutcome
+from hearth.search.forms import (
+    QUEUE_LIMIT,
+    EngineOutcome,
+    EngineTime,
+    not_started,
+    usable_rows,
+)
 from hearth.search.fusion import EngineList
 from hearth.search.health import GENERAL_ENGINES
 from hearth.search.parsing import (
     ConfigPayload,
     EngineChoiceMismatch,
     SearchPayload,
+    SiteFilter,
     engine_language,
     engine_queries,
     has_search_syntax,
@@ -158,24 +165,38 @@ class SearxngBackend:
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
         *,
         deadline: float | None = None,
+        engine_time: EngineTime | None = None,
         unfiltered: frozenset[str] = frozenset(),
         site_scoped: bool = False,
+        site: SiteFilter | None = None,
     ) -> tuple[EngineOutcome, ...]:
         """One search is one paced query: a slot and a start, then every engine at once.
 
         An engine still silent `straggler_wait_s` after the start is given up once most of
-        the engines have answered with results; its request is ended and it is reported as
-        late. With fewer answers the search goes on waiting, one answer at a time.
+        the engines have answered with a row that can be used (`forms.usable_rows`: credited
+        to that engine and, under `site`, on the host); its request is ended and it is reported
+        as late. With fewer usable answers the search goes on waiting, one answer at a time.
         A site-scoped search keeps the ordinary wait: the engine that lists the host may be
-        the slow one, even when the form asked carries no search syntax.
+        the slow one, even when the form asked carries no search syntax. `site_scoped` is the
+        search that names the host as a plain word: it has no early cutoff of either kind.
+
+        `deadline` (the loop's clock) ends the call's queueing and everything after it. A form
+        still queued at it never began: every engine is returned as not started. `engine_time`
+        is charged from the moment the form has its slot and start; with a `deadline`, the form
+        also ends once the time the search has left is used up, and what has not answered by
+        then is reported as late.
         """
         queries = engine_queries(query, engines)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
         tasks: list[asyncio.Task[EngineOutcome]] = []
-        began = asyncio.get_running_loop().time()
+        loop = asyncio.get_running_loop()
+        admitted: float | None = None
         try:
-            async with asyncio.timeout_at(deadline), self._query_slots:
+            async with asyncio.timeout_at(deadline) as limit, self._query_slots:
                 await self._pace()
+                admitted = loop.time()
+                if deadline is not None and engine_time is not None:
+                    limit.reschedule(min(deadline, admitted + engine_time.left_s))
                 tasks = [
                     asyncio.create_task(
                         self._ask_engine(
@@ -201,16 +222,24 @@ class SearxngBackend:
                     and not has_search_syntax(query)
                 )
                 try:
-                    wait_s = await self._enough(tasks, prioritize)
+                    wait_s = await self._enough(
+                        tasks,
+                        prioritize,
+                        patient=site_scoped,
+                        counts=lambda task: _usable(task, site),
+                    )
                 finally:
                     late = [task for task in tasks if not task.done()]
                     for task in late:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
         except TimeoutError:
-            if not tasks:
-                return ()  # The shared queue or start pacing used the remaining budget.
-            wait_s = asyncio.get_running_loop().time() - began
+            if admitted is None or not tasks:
+                return not_started(engines, QUEUE_LIMIT)
+            wait_s = loop.time() - admitted
+        finally:
+            if engine_time is not None and admitted is not None:
+                engine_time.used_s += loop.time() - admitted
         return tuple(
             late_outcome(engine, wait_s) if task.cancelled() else task.result()
             for engine, task in zip(engines, tasks, strict=True)
@@ -230,10 +259,24 @@ class SearxngBackend:
             # period, keep at most one more start available immediately.
             self._next_start = max(self._clock(), self._next_start + self.settings.min_interval_s)
 
-    async def _enough(self, tasks: list[asyncio.Task[EngineOutcome]], prioritize: bool) -> float:
-        """Give a qualified set of early answers a grace, within the ordinary wait."""
+    async def _enough(
+        self,
+        tasks: list[asyncio.Task[EngineOutcome]],
+        prioritize: bool,
+        *,
+        patient: bool,
+        counts: Callable[[asyncio.Task[EngineOutcome]], bool],
+    ) -> float:
+        """Give a qualified set of early answers a grace, within the ordinary wait.
+
+        Only an answer `counts` toward the majority and the early cutoffs. A `patient` form
+        waits for every engine: its caller's deadline is the only limit.
+        """
         loop = asyncio.get_running_loop()
         began = loop.time()
+        if patient:
+            await asyncio.wait(tasks)
+            return loop.time() - began
         ordinary = began + self.settings.straggler_wait_s
         most = len(tasks) // 2 + 1
         cutoff = ordinary
@@ -242,8 +285,8 @@ class SearxngBackend:
         while pending:
             now = loop.time()
             if prioritize and now < cutoff:
-                cutoff = self._early_cutoff(done, began, now, cutoff)
-            if now >= cutoff and sum(map(_has_results, done)) >= most:
+                cutoff = self._early_cutoff(done, counts, began, now, cutoff)
+            if now >= cutoff and sum(map(counts, done)) >= most:
                 return now - began
             answered, pending = await asyncio.wait(
                 pending,
@@ -255,12 +298,16 @@ class SearxngBackend:
 
     @staticmethod
     def _early_cutoff(
-        done: set[asyncio.Task[EngineOutcome]], began: float, now: float, cutoff: float
+        done: set[asyncio.Task[EngineOutcome]],
+        counts: Callable[[asyncio.Task[EngineOutcome]], bool],
+        began: float,
+        now: float,
+        cutoff: float,
     ) -> float:
         names = {
             outcome.engine
             for task in done
-            if _has_results(task)
+            if counts(task)
             and (outcome := task.result()).payload is not None
             and outcome.engine not in dict(outcome.payload.unresponsive_engines)
         }
@@ -322,6 +369,11 @@ def _has_results(task: asyncio.Task[EngineOutcome]) -> bool:
         return False
     payload = task.result().payload
     return payload is not None and bool(payload.results)
+
+
+def _usable(task: asyncio.Task[EngineOutcome], site: SiteFilter | None) -> bool:
+    """An answer that can reach the listing, the only kind that counts toward giving up."""
+    return not task.cancelled() and task.exception() is None and usable_rows(task.result(), site)
 
 
 def late_outcome(engine: str, wait_s: float) -> EngineOutcome:

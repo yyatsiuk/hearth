@@ -16,13 +16,13 @@ import pytest
 from evals.ranking.official import RecordedSearch
 
 from hearth.config import SearchSettings
-from hearth.models import SearchOptions
+from hearth.models import SearchOptions, SearchResponse
 from hearth.search import backend as backend_module
 from hearth.search.client import SearxngClient
 from hearth.search.forms import EngineOutcome, form_health
 from hearth.search.health import FORM_PARTIAL_PREFIX
 from hearth.search.output import render_search
-from hearth.search.parsing import SearchPayload
+from hearth.search.parsing import SearchPayload, host_form, site_content_words, site_filter
 
 HOST = "zakon.example"
 WORDS = "розклад потягів"
@@ -400,3 +400,135 @@ async def test_an_offline_replay_answers_the_host_word_search_as_unavailable() -
         await client.close()
 
     assert reply.results == () and backend.asked == [f"site:{HOST} {WORDS}"]
+
+
+class Transport:
+    """Answers `site:` forms with nothing and the host as a plain word as `plain` says."""
+
+    def __init__(self, plain: dict[str, httpx.Response]) -> None:
+        self.plain = plain
+        self.seen: list[tuple[str, str]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        engine, q = request.url.params["engines"], request.url.params["q"]
+        self.seen.append((engine, q))
+        if "site:" in q:
+            return httpx.Response(200, json={"results": []})
+        return self.plain[engine]
+
+
+def listed(engine: str) -> httpx.Response:
+    row = {"url": f"https://{HOST}/laws/1", "title": "Розклад потягів", "engines": [engine]}
+    return httpx.Response(200, json={"results": [row]})
+
+
+async def retried(plain: dict[str, httpx.Response]) -> SearchResponse:
+    transport = Transport(plain)
+    client = SearxngClient(
+        SearchSettings(min_interval_s=0), transport=httpx.MockTransport(transport)
+    )
+    try:
+        return await client.search(
+            f"site:{HOST} {WORDS}", SearchOptions(engines=",".join(plain), fallback=False)
+        )
+    finally:
+        await client.close()
+
+
+def second_search_note(reply: SearchResponse) -> str:
+    return next(w for w in reply.warnings if "plain word" in w)
+
+
+async def test_a_failed_host_word_search_is_reported_not_taken_for_an_empty_one() -> None:
+    reply = await retried({"one": httpx.Response(503)})
+
+    assert reply.results == () and reply.error is None
+    health = reply.engines[0]
+    assert health.reason == FORM_PARTIAL_PREFIX + "HTTPStatusError"
+    note = second_search_note(reply)
+    assert "failed (HTTPStatusError)" in note and "may have pages" in note
+    assert "listed no matching page" not in note
+    assert "one search form incomplete" in render_search(reply)
+
+
+async def test_a_host_word_search_that_listed_nothing_is_still_reported_as_empty() -> None:
+    reply = await retried({"one": httpx.Response(200, json={"results": []})})
+
+    note = second_search_note(reply)
+    assert "listed no matching page of the host either" in note
+    assert FORM_PARTIAL_PREFIX not in (reply.engines[0].reason or "")
+
+
+async def test_one_engine_failing_the_host_word_search_while_another_lists_nothing() -> None:
+    reply = await retried({"one": httpx.Response(503), "two": httpx.Response(200, json={})})
+
+    note = second_search_note(reply)
+    assert "listed no matching page of the host either" in note
+    assert "1 of 2 engines could not be asked" in note
+    health = {e.name: e.reason or "" for e in reply.engines}
+    assert FORM_PARTIAL_PREFIX in health["one"] and FORM_PARTIAL_PREFIX not in health["two"]
+
+
+async def test_a_page_found_by_the_engine_that_answered_is_kept_when_another_failed() -> None:
+    reply = await retried({"one": httpx.Response(503), "two": listed("two")})
+
+    assert [r.url for r in reply.results] == [f"https://{HOST}/laws/1"]
+    assert f"site:{HOST} returned no matching page from any engine" in reply.warnings[0]
+    assert FORM_PARTIAL_PREFIX in (reply.engines[0].reason or "")
+
+
+async def test_the_first_empty_answer_is_kept_when_every_engine_failed_the_second_search() -> None:
+    reply = await retried({"one": httpx.Response(503), "two": httpx.Response(503)})
+
+    assert reply.results == () and reply.error is None
+    assert "failed (HTTPStatusError)" in second_search_note(reply)
+
+
+QUOTE_PAIRS = ["“{}”", "«{}»", "„{}“", "「{}」", "『{}』", "‘{}’", '"{}"']  # noqa: RUF001
+
+
+@pytest.mark.parametrize("pair", QUOTE_PAIRS)
+def test_a_site_operator_inside_any_quoted_phrase_is_no_restriction(pair: str) -> None:
+    query = "Cobalt " + pair.format("how site:example.org works")
+
+    assert not site_filter(query).active
+    assert host_form(query) == query
+    assert "site" in site_content_words(query)  # the phrase's own words, operator included
+
+
+@pytest.mark.parametrize("pair", QUOTE_PAIRS)
+def test_an_operator_outside_the_phrase_is_still_a_restriction_and_the_phrase_is_kept(
+    pair: str,
+) -> None:
+    phrase = pair.format("how site:example.com works")
+    query = f"site:{HOST} {phrase} guide"
+
+    assert site_filter(query).hosts == (HOST,)
+    assert host_form(query) == f"{phrase} guide {HOST}"
+    assert "site" in site_content_words(query) and HOST not in site_content_words(query)
+
+
+async def test_a_literal_site_operator_in_curly_quotes_is_searched_once_and_kept() -> None:
+    query = "Cobalt “how site:example.org works”"
+    seen: list[str] = []
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.params["q"])
+        row = {
+            "url": "https://manual.test/syntax",
+            "title": "Cobalt syntax guide",
+            "content": "Cobalt how site:example.org works",
+        }
+        return httpx.Response(200, json={"results": [row]})
+
+    client = SearxngClient(
+        SearchSettings(min_interval_s=0), transport=httpx.MockTransport(transport)
+    )
+    try:
+        reply = await client.search(query, SearchOptions(engines="one", fallback=False))
+    finally:
+        await client.close()
+
+    assert seen == [query]
+    assert [r.url for r in reply.results] == ["https://manual.test/syntax"]
+    assert not any("quoted phrase" in w for w in reply.warnings), reply.warnings
