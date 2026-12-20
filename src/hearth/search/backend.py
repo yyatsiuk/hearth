@@ -149,7 +149,7 @@ class SearxngBackend:
         unable = {e.name for e in config.engines if not e.time_range_support}
         return tuple(e for e in engines if e in unable)
 
-    async def ask(
+    async def ask(  # noqa: PLR0913 - the forms of one search share its slots and pacing
         self,
         query: str,
         options: SearchOptions,
@@ -159,12 +159,15 @@ class SearxngBackend:
         *,
         deadline: float | None = None,
         unfiltered: frozenset[str] = frozenset(),
+        site_scoped: bool = False,
     ) -> tuple[EngineOutcome, ...]:
         """One search is one paced query: a slot and a start, then every engine at once.
 
         An engine still silent `straggler_wait_s` after the start is given up once most of
         the engines have answered with results; its request is ended and it is reported as
         late. With fewer answers the search goes on waiting, one answer at a time.
+        A site-scoped search keeps the ordinary wait: the engine that lists the host may be
+        the slow one, even when the form asked carries no search syntax.
         """
         queries = engine_queries(query, engines)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
@@ -192,6 +195,7 @@ class SearxngBackend:
                 prioritize = (
                     frozenset(engines) in _FAST_MIXES
                     and options.site is None
+                    and not site_scoped
                     and options.engines is None
                     and not options.deep
                     and not has_search_syntax(query)

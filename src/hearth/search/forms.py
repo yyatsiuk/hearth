@@ -79,12 +79,13 @@ def form_health(
     uses_syntax: bool,
     suggest_language: bool,
 ) -> tuple[tuple[EngineHealth, ...], frozenset[str]]:
-    more = {o.engine: o for o in additional}
+    more: dict[str, list[EngineOutcome]] = {}
+    for outcome in additional:
+        more.setdefault(outcome.engine, []).append(outcome)
     failed = set()
     health = []
     for first in primary:
-        extra = more.get(first.engine)
-        group = (first, extra) if extra else (first,)
+        group = (first, *more.get(first.engine, ()))
         successes = [o for o in group if o.answered]
         if not successes:
             failed.add(first.engine)

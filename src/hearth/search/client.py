@@ -26,10 +26,13 @@ from hearth.search.listing import Listing
 from hearth.search.listing_filters import final_filter_notes
 from hearth.search.parsing import (
     EngineChoiceMismatch,
+    SiteFilter,
     engine_query,
+    host_form,
     phrase_warning,
     prefer_phrases,
     routed_options,
+    site_filter,
 )
 from hearth.search.ranker import packaged_model
 from hearth.search.topic import listing_word_warning
@@ -42,6 +45,20 @@ BATCH_TIMEOUT_S = 110.0
 type AugmentSearch = Callable[
     [str, SearchOptions, Awaitable[SearchResponse]], Awaitable[SearchResponse]
 ]
+
+
+def _host_word_note(site: SiteFilter, *, found: bool) -> str:
+    if not found:
+        hosts = " or ".join(site.hosts)
+        return (
+            f"A second search naming {hosts} as a plain word was also tried; it listed no "
+            "matching page of the host either."
+        )
+    targets = " or ".join(f"site:{host}" for host in site.hosts)
+    return (
+        f"{targets} returned no matching page from any engine; these pages come from a second "
+        "search that names the host as a plain word and keeps only that host."
+    )
 
 
 class SearxngClient:
@@ -255,16 +272,47 @@ class SearxngClient:
                 )
         if all(o.payload is None for o in (*outcomes, *additional)):
             return failed_search(query, requested, outcomes)
-        return await self._listing.fuse(
-            query,
-            sent,
-            options,
-            requested,
-            outcomes,
-            comparison_candidates=comparison_candidates,
-            additional=additional,
-            disabled=disabled,
+
+        async def fused(more: tuple[EngineOutcome, ...]) -> SearchResponse:
+            return await self._listing.fuse(
+                query,
+                sent,
+                options,
+                requested,
+                outcomes,
+                comparison_candidates=comparison_candidates,
+                additional=more,
+                disabled=disabled,
+            )
+
+        response = await fused(additional)
+        site = site_filter(query, options.site)
+        if response.results or not site.active:
+            return response
+        # Engines treat `site:` in their own way (Yahoo ignores it, Yandex can answer nothing,
+        # Naver lists one off-topic page), so every row can be off-site. Ask once more with
+        # the host as an ordinary word; hearth's own host filter keeps only that host's pages.
+        engines = tuple(
+            o.engine
+            for o in outcomes
+            if o.may_ask_again and all(a.may_ask_again for a in additional if a.engine == o.engine)
         )
+        if not engines or asyncio.get_running_loop().time() >= deadline:
+            return response
+        hosted = await self._backend.ask(
+            host_form(query, options.site),
+            options,
+            engines,
+            disabled,
+            deadline=deadline,
+            unfiltered=unfiltered,
+            site_scoped=True,
+        )
+        if all(o.payload is None for o in hosted):
+            return response
+        retried = await fused((*additional, *hosted))
+        note = _host_word_note(site, found=bool(retried.results))
+        return retried.model_copy(update={"warnings": (note, *retried.warnings)})
 
     async def batch_search(
         self, queries: tuple[str, ...], options: SearchOptions | None = None

@@ -290,6 +290,24 @@ def engine_query(query: str, options: SearchOptions) -> str:
     return f"site:{options.site} {query}" if options.site else query
 
 
+def host_form(query: str, site: str | None = None) -> str:
+    """The query with each site restriction named as an ordinary word instead of `site:`.
+
+    Engines differ in what they do with `site:`: Yahoo ignores it, Yandex can answer nothing,
+    Naver can list one page that shares no query word. Every engine reads a host written as a
+    word. Quoted phrases, exclusions (`-site:`) and tokens that are not hosts stay as they are.
+    """
+    hosts = site_filter(query, site).hosts
+
+    def drop(match: re.Match[str]) -> str:
+        quoted = match[0].startswith('"')
+        return match[0] if quoted or "." not in _site_host(match[1]) else ""
+
+    pattern = rf'{_QUOTED.pattern}|(?<![^\s(])site:([^\s"\x27)]+)\s*'
+    kept = re.sub(pattern, drop, query, flags=re.IGNORECASE)
+    return " ".join(part for part in (kept.strip(), *hosts) if part)
+
+
 def has_search_syntax(query: str) -> bool:
     return _SYNTAX.search(query) is not None
 

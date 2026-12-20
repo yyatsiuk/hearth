@@ -98,7 +98,11 @@ class RecordedSearch(SearxngBackend):
         *,
         deadline: float | None = None,
         unfiltered: frozenset[str] = frozenset(),
+        site_scoped: bool = False,
     ) -> tuple[EngineOutcome, ...]:
+        if site_scoped and query not in self.forms:
+            # The host-as-a-word search is newer than the capture: answer it as unavailable.
+            return tuple(EngineOutcome(engine, reason="not captured") for engine in engines)
         if query not in self.forms:
             raise ValueError(f"No capture for requested form: {query}")
         self.asked.append(query)

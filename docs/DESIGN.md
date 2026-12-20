@@ -1383,6 +1383,29 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   With `--site` or an unquoted inline `site:` restriction, the content filter uses the
   excerpt covering the most distinct query words. An inline quoted search retains its
   original title and excerpt for phrase matching.
+- A site restriction (`--site` or an unquoted inline `site:HOST`) that leaves no result after the
+  host and content-word filters gets one more search (`search/client.py`, `parsing.host_form`): the
+  query with each `site:HOST` operator replaced by the host written as a plain word (quoted phrases,
+  `-site:` exclusions and tokens that are not hosts stay), asked of every engine that did not refuse
+  an earlier form, with the same time window and without the early cutoff of the next paragraph (the
+  engine that lists the host can be the slow one). The host filter still keeps only that host's
+  pages. The reply says the second search ran, and when it found a page, that the page came from it.
+  One retry per search; a search with any matching page on the host is not retried. An engine's
+  health counts every form it was asked (`forms.form_health`). Why: engines read `site:` in their own
+  way. On 2026-12-19, SearXNG as packaged, `site:zakon.rada.gov.ua` with Ukrainian words: Yahoo
+  ignored the operator (10 of 10 rows off-site; on `site:docs.python.org` 8 of 10 off-site), Yandex answered
+  nothing (0 rows in 5 probes on zakon.rada.gov.ua and rada.gov.ua, language `all` or `uk`, against
+  6 of 6 on-site for docs.python.org), Naver listed one on-host row that shares no query word, and
+  DuckDuckGo Web was sent plain words. Every row was off-site or shared no query word, and the host filter dropped
+  them correctly; the filter was not the cause. Seven reported searches, same hour, before and
+  after: one gained a page (reyestr.court.gov.ua, 0 to 1); five stayed empty (the host as a plain
+  word returned no on-host row that shares a query word; for a one-word query alone, 0 of 4 engines
+  listed the host); one varied from run to run on both builds (1, 1 before; 0, 0, 1 after). Eight
+  other `site:` searches and four plain ones returned the same counts except one (7 and 6) and the
+  same first three hosts except one third host, none with a second search (engine variance).
+  Hearth cannot find a page that none of the four default engines lists; an engine that
+  honours `site:` for the host (Google is refused with HTTP 403; one Brave probe returned no
+  on-site row) would be the remaining lever.
 - A search does not wait for a stalled engine: one with no answer `search.straggler_wait_s`
   (2.5 s) after the start is given up once more than half the engines have answered with
   results. Its health line gives the elapsed wait and identifies Hearth's cutoff. On a plain,

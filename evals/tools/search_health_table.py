@@ -79,6 +79,7 @@ class Fixture(SearxngBackend):
         *,
         deadline: float | None = None,
         unfiltered: frozenset[str] = frozenset(),
+        site_scoped: bool = False,
     ) -> tuple[EngineOutcome, ...]:
         assert engines == ENGINES
         return self.outcomes

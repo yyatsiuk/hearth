@@ -15,7 +15,7 @@
   "comparison-plain-deep": {"reads": ["0/main/10.0", "1/main/10.0", "2/main/10.0", "3/main/10.0", "6/main/10.0", "4/main/10.0", "7/main/10.0", "5/main/10.0", "8/main/10.0", "9/main/10.0"], "shown": [0, 2, 8, 1, 9, 3, 10, 4], "dropped": [], "other_text_sha256": "7f80f25122a2de1ebe10a4fadd8ac91d6a90751eabfab0832c5c837d3b85b4bc"},
   "keyword-limits": {"reads": ["2/main/10.0"], "shown": [2], "dropped": [], "other_text_sha256": "f4ad3ac901812530239b578631236a8054a8db0967804ec512d515cc9d4029fc"},
   "keyword-confirmed": {"reads": ["2/main/10.0"], "shown": [2], "dropped": [], "other_text_sha256": "c09a14011061619c138e389e3de228ce0e4ec2e1ebd431161f86f488b377bdff"},
-  "site-engine-lookalike": {"reads": [], "shown": [], "dropped": [], "other_text_sha256": "118570e61c6faf43c0223fa17580ed77705d16df5b254411800f6ea0c4e5e818"},
+  "site-engine-lookalike": {"reads": [], "shown": [], "dropped": [], "other_text_sha256": "1b1da25203e8f9d650b4811987ea183b33d049a8f40b4994bfa989cb46b0bc37"},
   "plain-lookalike": {"reads": [], "shown": [0], "dropped": [], "other_text_sha256": "ae38f55efb8e92ba11bb15c3630f61d2142a299ca6528008b8dfffffb182749a"},
   "no-reader-week": {"reads": [], "shown": [0, 1, 2, 3, 4, 5, 6, 7], "dropped": [], "other_text_sha256": "123775f6ae23a5e904dacc2a7c54fa7e6fd6eb60e8e2f54cd8107004421812a9"},
   "no-reader-deep": {"reads": [], "shown": [0, 1, 2, 3, 4, 5, 6, 7], "dropped": [], "other_text_sha256": "ef32d184392092775a9e6dda4346e130743d31f6fc6e3bd174da7b3404011008"}
