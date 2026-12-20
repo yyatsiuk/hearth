@@ -361,6 +361,17 @@ vendor is captured at once, without settling, and is the answer when the detecto
 refusal. No stored read showed the ordinary reader, which announces automation, clearing such
 a challenge by waiting (`engine/ladder/refusal_exit.py`).
 
+#### Gateway errors
+
+A 502 or 504 on a page someone asked for (`scrape`, one `batch` page; not a crawl, an eval, a glance or an
+`evidence` read) is read once more, after 2 s or the pause the server stated in `Retry-After`, whichever is
+longer (`engine/ladder/transient_retry.py`). Both reads are the whole ladder, so the second tries the plain request
+and Chrome as the first did, under the host's ordinary pacing. No second read starts when the pause is over 10 s
+or the wait plus 6 s does not fit the time left, when the host's rule allows one attempt, or for a 503 (a rate
+signal, whose pause the host keeps); the failure is reported as it was. If the second read fails too, the first
+failure is reported with a note that a second read was made. A second read still running 1 s before the
+deadline is cut and the first failure is reported.
+
 #### Still loading
 
 A navigation unfinished 2.5 s before the deadline is captured as it stands (`engine/ladder/still_loading.py`).
@@ -461,7 +472,7 @@ out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeo
 After a detected check, the URL is retried once in a separate Chrome with automation markers
 off. On by default for single reads and `scrape_top` after a held-out study
 ([2026-11-20](evals/browser-recovery-2026-11-20.md)); never in crawls, glances or `evidence`
-reads. For ten minutes a failed recovery answers repeats of that address with the same selector. A sibling gets an ordinary read. Success clears the record and another refusal skips recovery. `fresh` retries once the server’s pause ends. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
+reads. For ten minutes a failed recovery answers repeats of that address with the same selector. A sibling gets an ordinary read. Success clears the record and another refusal skips recovery. `fresh` retries once the server’s pause ends. A recovery that clears the check and then lands on the site's home or error page (`home_redirect`, `error_redirect`) replaces the check as the answer: the check no longer describes the address. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
 
 ### Explicit connected browser
 
@@ -622,7 +633,11 @@ own block is printed as written (`engine/extract/product/text_price.py`). Shoppi
 On catalog shop pages (`shops.toml`) the store or ZIP the shop chose for the reader is
 replaced before reading ("[the reader's own store is withheld]"; `engine/extract/place/own.py`),
 because a reply travels into an agent's context. A redirect to the site's home or own error
-page is `not_found` (`home_redirect`, `error_redirect`).
+page is `not_found` (`home_redirect`, `error_redirect`). So is an address whose path names a DOI
+when it ends on a front page (one path segment at most, any host) that nowhere carries that DOI
+in its text, metadata or links: a publisher's old platform sent such addresses to a journal's
+front page and the read came back `ok` (`engine/detect/landing.py`). A deeper page, or one that
+prints or links the DOI, stays a reading.
 
 ### Place pages
 
@@ -653,6 +668,11 @@ jobs than were read says so (`board_list_not_read`).
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
+
+A short page (under 1,000 units) whose visible body, outside navigation, header, footer and
+sidebars, holds one element whose whole label asks the reader to log in to read more ("Log in to
+read more", "Sign in to continue reading") is a preview: `ok` with `possible_paywall`, like a
+subscription preview. A masthead "Log in" or "Log in to comment" is not (`engine/detect/login_teaser.py`).
 
 A wall's body is empty. `waf_generic` also covers a page that is only a visitor check: a short page with
 a product's markers and wording (Anubis, Cerberus), or one with a check sentence as title or heading,

@@ -71,6 +71,8 @@ Production modules may import their own layer and lower layers.
 | `engine/extract/article_body.py` | Publisher markup that identifies the body of an article |
 | `engine/detect/` | Blocks, walls, error pages, paywall warnings |
 | `engine/detect/subscription.py` | Detects when the visible article ends at a subscription boundary |
+| `engine/detect/login_teaser.py` | Detects a short page whose body asks the reader to log in to read more |
+| `engine/detect/landing.py` | Detects a DOI address that ended on a front page naming no DOI |
 | `engine/detect/constants.py` | Teaser length threshold shared by detectors |
 | `engine/pdf/`, `engine/office/`, `engine/video/` | Readers for files and video |
 | `engine/table/` | Table detection, storage, query, export and scan workers |
@@ -101,6 +103,7 @@ Production modules may import their own layer and lower layers.
 | `egress/errors.py` | Route errors and classification of failures reported by the network and browser |
 | `engine/ladder/page_recovery.py` | Chooses owner, challenge and copy reads for live or cached pages and reuses recent recovery results |
 | `engine/ladder/public.py` | Public fetch ladder for video, adapters, direct HTTP and rendered pages |
+| `engine/ladder/transient_retry.py` | One bounded second read after a 502 or 504, within the deadline and the host's pacing |
 | `engine/ladder/outcomes.py` | Error and refusal documents, route timing, unlock advice and batch retention |
 | `engine/ladder/recent_checks.py`, `signed_in.py` | Remembered checks and the contract for a connected read after a public check |
 | `config/connected_browser/identity_markers.py`, `identity.toml` | Shared account and place markers for readers |

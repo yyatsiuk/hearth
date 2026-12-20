@@ -368,6 +368,15 @@ class PolicyGate:
             return HostCooldown(host, remaining, address=paused_address)
         return None
 
+    def pause_remaining(self, url: str) -> float:
+        """Seconds a server's own Retry-After still holds this address or its host; 0 if none."""
+        address = normalize_url(url, keep_query=True)
+        host = urlsplit(address).hostname
+        assert host is not None
+        now = self._clock()
+        ready, _ = self._throttle.pause(host, address, now=now, server_only=True)
+        return max(0.0, ready - now)
+
     @asynccontextmanager
     async def _waiting_for_start(self, host: str) -> AsyncIterator[None]:
         """Changes to the host pause, or to a waiting page's place, wake sleepers and capacity

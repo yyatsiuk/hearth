@@ -12,6 +12,8 @@ from hearth.engine.content import content_units
 from hearth.engine.detect.check_page import check_page
 from hearth.engine.detect.constants import TEASER_UNITS
 from hearth.engine.detect.facts import SUBSTANTIAL_UNITS, Facts
+from hearth.engine.detect.landing import lost_document
+from hearth.engine.detect.login_teaser import login_preview
 from hearth.engine.detect.region_restricted import region_restriction
 from hearth.engine.detect.script_required import script_required
 from hearth.engine.detect.subscription import subscription_preview
@@ -637,7 +639,9 @@ def _forbidden(page: Facts) -> Verdict | None:
 
 
 def _home_redirect(page: Facts) -> Verdict | None:
-    if page.requested_url and home_landing(page.requested_url, page.final_url):
+    if not page.requested_url:
+        return None
+    if home_landing(page.requested_url, page.final_url):
         return Verdict(
             "not_found",
             BlockInfo(
@@ -648,7 +652,12 @@ def _home_redirect(page: Facts) -> Verdict | None:
                 suggestion="Check the product or page link.",
             ),
         )
-    return None
+    lost = (
+        lost_document(page.requested_url, page.final_url, page.text, page.dom)
+        if page.html_page
+        else None
+    )
+    return Verdict("not_found", lost) if lost else None
 
 
 def _error_redirect(page: Facts) -> Verdict | None:
@@ -769,7 +778,10 @@ def _warnings(page: Facts) -> Verdict:
             or "subscription to read" in page.text
             or re.search(r"\bsubscribe\b[^.!?]{0,80}\bto\s+continue\s+reading\b", page.text)
         )
-    ) or (page.snapshot is not None and subscription_preview(page.snapshot, read)):
+    ) or (
+        page.snapshot is not None
+        and (subscription_preview(page.snapshot, read) or login_preview(page.snapshot, read))
+    ):
         warnings += ("possible_paywall",)
     if page.requested_url and _listing_redirect(page.requested_url, page.final_url, page.heading):
         warnings += (_LISTING_WARNING,)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from hearth.engine.detect.constants import TEASER_UNITS
@@ -49,7 +49,7 @@ _OFFER = re.compile(
     re.I,
 )
 _TIER = {"article:content_tier", "og:article:content_tier", "article_content_tier"}
-_SKIP = {
+SKIP_TAGS = {
     "nav",
     "footer",
     "header",
@@ -139,23 +139,28 @@ def _declares_paid(snapshot: PageSnapshot, clipped: Node | None) -> bool:
     return False
 
 
-def _surface(root: Node) -> Iterator[tuple[Node, bool]]:
+def skipped(node: Node, skip: Collection[str] = SKIP_TAGS) -> bool:
+    """Not the article's own visible text: furniture, hidden nodes, comments, embedded pages."""
+    return bool(
+        node.tag in skip
+        or node.frame_url
+        or node.tag == "iframe"
+        or node.attrs.get("id", "").lower() == "comments"
+        or node.attrs.get("role") == "comment"
+        or node.attrs.get("aria-hidden", "").lower() == "true"
+        or "hidden" in node.attrs
+        or node.styles.get("display") == "none"
+        or node.styles.get("visibility") in {"hidden", "collapse"}
+        or node.styles.get("opacity") == "0"
+    )
+
+
+def surface(root: Node) -> Iterator[tuple[Node, bool]]:
     """Visible page elements with their article scope. An embedded page has its own gates."""
     pending = [(root, False)]
     while pending:
         node, article = pending.pop()
-        if (
-            node.tag in _SKIP
-            or node.frame_url
-            or node.tag == "iframe"
-            or node.attrs.get("id", "").lower() == "comments"
-            or node.attrs.get("role") == "comment"
-            or node.attrs.get("aria-hidden", "").lower() == "true"
-            or "hidden" in node.attrs
-            or node.styles.get("display") == "none"
-            or node.styles.get("visibility") in {"hidden", "collapse"}
-            or node.styles.get("opacity") == "0"
-        ):
+        if skipped(node):
             continue
         article = article or node.tag == "article" or is_article_body(node)
         yield node, article
@@ -163,7 +168,7 @@ def _surface(root: Node) -> Iterator[tuple[Node, bool]]:
 
 
 def _visible_text(node: Node) -> str:
-    return " ".join(" ".join(n.text for n, _ in _surface(node) if n.rect is not None).split())
+    return " ".join(" ".join(n.text for n, _ in surface(node) if n.rect is not None).split())
 
 
 def _missing_published_words(snapshot: PageSnapshot, read: int) -> bool:
@@ -188,7 +193,7 @@ def subscription_preview(snapshot: PageSnapshot, read: int) -> bool:
     last_paragraph = ""
     ends_at_gate = False
     titled_gate = snapshot.title.strip().lower() == "subscribe to read"
-    for node, article in _surface(snapshot.root):
+    for node, article in surface(snapshot.root):
         names = node.attrs.get("class", "") + " " + node.attrs.get("id", "")
         # A layout-less wrapper can own displayed children (the restricted block on
         # Stratechery). Confirm the access offer in the rendered text of that block.

@@ -20,6 +20,7 @@ from hearth.engine.ladder.public import PublicLadder
 from hearth.engine.ladder.recent_checks import RecentChecks
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.ladder.signed_in import MET_CHECK, BulkAfterCheck, after_check
+from hearth.engine.ladder.transient_retry import after_gateway_error
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.host_pause import HostCooldown
@@ -65,6 +66,14 @@ class PageRecovery:
             async with watching(url, options):
                 with reader_phase("ordinary"):
                     result = await self.public.read(url, options, deadline, retry_on_block)
+                    if retry_on_block:
+                        result = await after_gateway_error(
+                            result,
+                            url,
+                            deadline,
+                            self.gate,
+                            lambda: self.public.read(url, options, deadline, retry_on_block),
+                        )
         except (HostCooldown, EgressUnavailable, SiblingRefused, asyncio.CancelledError):
             raise
         except Exception as exc:

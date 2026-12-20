@@ -145,7 +145,10 @@ class BrowserRecovery:
                     }
                 )
             )
-        if has_reading(candidate):
+        # The check cleared and the site then sent the recovery browser to its home or error
+        # page: that answers for the address, and the check that stopped the ordinary read no
+        # longer describes it (a publisher's old DOI address returned a journal's front page).
+        if has_reading(candidate) or landed_elsewhere(candidate):
             return recovered
         # Retain the original, meaningful wall verdict; retain only bounded diagnostics.
         return RecoveryRead(
@@ -163,6 +166,15 @@ class BrowserRecovery:
     def _floor(self) -> float:
         # A configured limit below the floor is the operator's own choice of attempt.
         return min(MIN_ATTEMPT_S, self.settings.browser_recovery.timeout_s)
+
+
+def landed_elsewhere(document: Document) -> bool:
+    """A reading that says the redirect ended on the site's home or error page."""
+    return (
+        document.status == "not_found"
+        and document.block is not None
+        and document.block.kind in {"home_redirect", "error_redirect"}
+    )
 
 
 def failed_recovery(document: Document) -> bool:
