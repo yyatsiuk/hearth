@@ -8,26 +8,94 @@ import csv
 import io
 import re
 from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 
 SAMPLE_CHARS = 64 * 1024
 _RECORDS = 200
 # Rows above the header (titles, notes, blank lines) that a table may carry.
 _TITLE_ROWS = 16
-_DECLARED = {
-    "text/csv",
-    "text/x-csv",
-    "text/comma-separated-values",
-    "text/tab-separated-values",
-    "application/csv",
-    "application/x-csv",
-}
+_CSV_TYPES = frozenset(
+    {
+        "text/csv",
+        "text/x-csv",
+        "text/comma-separated-values",
+        "application/csv",
+        "application/x-csv",
+    }
+)
+_TSV_TYPES = frozenset({"text/tab-separated-values", "text/tsv", "text/x-tsv"})
+# The media types that name CSV or TSV; the download route (read.py) and the inline route
+# (direct/resources.py) both take their tables from this one list. `+csv` types
+# (application/vnd.sdmx.data+csv) are matched by `delimited_type`.
+DECLARED_TYPES = _CSV_TYPES | _TSV_TYPES
 _FILENAME = re.compile(r"""filename\*?=[^;]*?\.(?:csv|tsv)["']?\s*(?:;|$)""", re.I)
+_TSV_FILENAME = re.compile(r"""filename\*?=[^;]*?\.tsv["']?\s*(?:;|$)""", re.I)
+_TSV_SUFFIXES = (".tsv", ".tsv.gz")
+
+
+def delimited_type(mime: str) -> bool:
+    """A media type, parameters removed and lower case, that names CSV or TSV."""
+    return mime in DECLARED_TYPES or mime.endswith("+csv")
 
 
 def declared(content_type: str, disposition: str = "") -> bool:
-    """The server says this is CSV: a CSV media type or a .csv attachment name."""
+    """The server says this is CSV or TSV: its media type or an attachment name says so."""
     mime = content_type.partition(";")[0].strip().lower()
-    return mime in _DECLARED or mime.endswith("+csv") or bool(_FILENAME.search(disposition))
+    return delimited_type(mime) or bool(_FILENAME.search(disposition))
+
+
+@dataclass(frozen=True, slots=True)
+class Declared:
+    """What the server or the address says about how a delimited file is laid out.
+
+    `delimiter` is a tab for a declared TSV and empty when nothing says, so the scan sniffs.
+    `header` is False when the media type says `header=absent` (RFC 4180, section 3): the
+    first record is data and the columns are named by position.
+    """
+
+    delimiter: str = ""
+    header: bool = True
+
+    def meta(self) -> dict[str, str]:
+        """The part of this a stored reading keeps beside its text."""
+        found = {"delimited_tab": "true"} if self.delimiter == "\t" else {}
+        return found if self.header else {**found, "delimited_header": "absent"}
+
+    def named(self, name: str) -> "Declared":
+        """The same, with a tab when nothing declared one and the file's own name says TSV."""
+        if not self.delimiter and name.lower().endswith(_TSV_SUFFIXES):
+            return replace(self, delimiter="\t")
+        return self
+
+    @classmethod
+    def of(cls, meta: Mapping[str, str]) -> "Declared":
+        return cls(
+            "\t" if meta.get("delimited_tab") == "true" else "",
+            meta.get("delimited_header") != "absent",
+        )
+
+
+# Nothing declared: sniff the delimiter, and the first header-like row is the header.
+PLAIN = Declared()
+
+
+def declaration(content_type: str, disposition: str = "", path: str = "") -> Declared:
+    """The layout a media type (with its parameters), an attachment name or an address declares."""
+    mime, _, rest = content_type.partition(";")
+    mime = mime.strip().lower()
+    tab = (
+        mime in _TSV_TYPES
+        or bool(_TSV_FILENAME.search(disposition))
+        or path.lower().endswith(_TSV_SUFFIXES)
+    )
+    parameters = {
+        key.strip().lower(): value.strip().strip('"').strip().lower()
+        for key, _, value in (part.partition("=") for part in rest.split(";"))
+    }
+    # `header` is a parameter of the CSV media types; another type cannot say it.
+    absent = delimited_type(mime) and parameters.get("header") == "absent"
+    return Declared("\t" if tab else "", not absent)
 
 
 def _records(sample: str, delimiter: str, cut: bool) -> list[list[str]]:
@@ -42,7 +110,7 @@ def _records(sample: str, delimiter: str, cut: bool) -> list[list[str]]:
     return [row for row in records if any(cell.strip() for cell in row)]
 
 
-def _consistent(records: list[list[str]], minimum: int) -> int:
+def _consistent(records: list[list[str]], minimum: int, *, header: bool = True) -> int:
     """The table's width when most records share it, else 0."""
     widths = Counter(len(row) for row in records if len(row) >= minimum)
     if not widths:
@@ -52,14 +120,20 @@ def _consistent(records: list[list[str]], minimum: int) -> int:
     body = records[start:]
     if start > _TITLE_ROWS or count < 2 or count < 0.9 * len(body):
         return 0
-    header = records[start]
-    # A header names its columns in short labels; a log line's message is long prose.
-    if max(len(cell) for cell in header) > 120 or len(set(header)) < width // 2:
+    # A header names its columns in short labels; a log line's message is long prose. A file
+    # that declares no header has data in its first record: `0,0,0,0` is a row.
+    first = records[start]
+    if header and (max(len(cell) for cell in first) > 120 or len(set(first)) < width // 2):
         return 0
     return width
 
 
-def delimited(text: str, *, declared_csv: bool) -> bool:
+def holds(sample: str, delimiter: str, *, cut: bool, header: bool = True) -> bool:
+    """Whether most records of the sample split into one width of two or more at `delimiter`."""
+    return _consistent(_records(sample, delimiter, cut), 2, header=header) > 0
+
+
+def delimited(text: str, *, declared_csv: bool, header: bool = True) -> bool:
     """A table of at least two columns (three when the server did not call it CSV).
 
     An HTML page or a JSON document is never a table. A log whose lines hold a varying
@@ -72,4 +146,7 @@ def delimited(text: str, *, declared_csv: bool) -> bool:
         return False
     cut = len(text) > len(sample)
     minimum = 2 if declared_csv else 3
-    return any(_consistent(_records(sample, delimiter, cut), minimum) for delimiter in ",\t;|")
+    return any(
+        _consistent(_records(sample, delimiter, cut), minimum, header=header)
+        for delimiter in ",\t;|"
+    )

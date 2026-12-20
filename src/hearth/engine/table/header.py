@@ -17,6 +17,18 @@ def filled(row: Row) -> int:
     return sum(1 for value in row if value is not None and str(value).strip())
 
 
+def positional(rows: Iterator[Row]) -> Iterator[Row]:
+    """The rows of a file that declares no header line, under names made from their positions.
+
+    `text/csv; header=absent` (RFC 4180, section 3) says the first record is data. The names
+    run to the widest of the first rows, as the header the rows are then read under.
+    """
+    window = list(islice(rows, LOOKAHEAD))
+    width = max((len(row) for row in window), default=0)
+    names: tuple[object, ...] = tuple(f"Column {n}" for n in range(1, width + 1))
+    return chain([names] if width else [], window, rows)
+
+
 def split_header(rows: Iterator[Row]) -> tuple[Row, Iterator[Row]]:
     """The header and the rows after it.
 

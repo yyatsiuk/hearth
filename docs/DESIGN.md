@@ -377,7 +377,13 @@ degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
 **Office files** are recognised by content type or by the parts inside the ZIP: Word through
 mammoth, PowerPoint as `## Slide N` sections with speaker notes, Excel as one table per sheet
-(200 rows, 30 columns). Data files have their own reader (section 8, Structured reads).
+(200 rows, 30 columns). Data files have their own reader (section 8, Structured reads). A sheet
+shows the results a workbook stored and never calculates a formula. A formula cell whose result the
+file never stored (openpyxl and Apache POI write the formula and an empty result; Excel writes
+both) keeps its place as `[no saved result: =B2-C2]`, and the reply counts those cells it shows
+(`engine/office/formulas.py`). The mark does not start with `=`, so a spreadsheet opening a saved CSV
+reads it as text, and it is not a number, so it cannot pass for a value. A sheet's heading counts
+its declared rows and columns; when the table shows fewer, the blank trailing rows and columns are said.
 
 ### Failing fast
 
@@ -1222,7 +1228,14 @@ body received. A site adapter's own view is not JSON content and reads as it is.
 (`engine/table/delimited.py`, `engine/table/text.py`, `engine/table/header.py`, `engine/table/archive.py`, `engine/table/rows.py`,
 `engine/table/bind.py`, `engine/table/keyed_rows.py`). A text body is a table when most of its first 200 records
 share one width under `,`, tab, `;` or `|` (2 when the server calls it CSV, 3 otherwise, so a
-log is not a table). The header is the first of the top 64 rows filling half the widest row,
+log is not a table). The media types that name CSV or TSV are one list (`DECLARED_TYPES`) for both
+routes: a download, which may be far over the 5 MiB inline cap, and a body read inline. A TSV is
+what its media type, its attachment name, its address (`.tsv`, `.tsv.gz`) or its zip member says;
+it is read by its tabs when most of the sample splits into one width at them, so commas inside
+its fields ("Doe, Jane") do not make the comma its separator. Any other file is sniffed.
+`header=absent` on a CSV media type (RFC 4180, section 3) says the first record is data: the
+columns are then named "Column 1", "Column 2" and so on, in a scan, a preview and a save alike.
+Otherwise the header is the first of the top 64 rows filling half the widest row,
 so a title block above it is skipped. A row right below it that only labels blank or spanned
 header cells, fills every cell of a span it touches with distinct labels (text, or a year) and
 leaves cells the rows after it fill is a second header row: "Population Estimate (as of July 1)"
@@ -1247,7 +1260,9 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
   default; a larger `max_chars` shows more rows (up to 1,000), and `offset` continues the
   consecutive matches even for CSV or XLSX discovered by content. Query a column name alone to page its rows. For workbooks and data-file URLs, `save_to` writes all rows or every match (up to
   20,000), as CSV for a `.csv` path or Markdown tables otherwise, and says "PARTIAL" with the
-  reason when a limit stopped it.
+  reason when a limit stopped it. A CSV or TSV read inline at an address with no data-file name
+  is saved the same way, never as the page text with front matter. A save counts the formula cells
+  written as `[no saved result: ...]` marks.
 - A zip's largest data member is scanned as it inflates; a whole read over the 5 MiB inline cap
   answers with the file's size, its columns and first rows and how to query it. A size refusal
   is always `size_limit`, never a network error.

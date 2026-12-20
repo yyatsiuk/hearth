@@ -2,6 +2,7 @@
 
 import mimetypes
 import re
+from urllib.parse import urlsplit
 
 from hearth.engine.content import content_units
 from hearth.engine.detect.verdict import detect
@@ -10,7 +11,7 @@ from hearth.engine.document.assemble import stats
 from hearth.engine.office.reader import OfficeKind, OfficeTooLarge, office_kind, office_markdown
 from hearth.engine.pdf.reader import read_pdf, save_bytes
 from hearth.engine.table.column_errors import column_step
-from hearth.engine.table.delimited import declared, delimited
+from hearth.engine.table.delimited import Declared, declaration, declared, delimited
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.reading.focus import searching_pdf
 from hearth.structured.tree import compact, parse
@@ -188,14 +189,24 @@ def from_raw(  # noqa: PLR0911 - one return for each kind of response
     if kind == "json":
         counted = counted.model_copy(update={"words": json_words(text)})
     update: dict[str, object] = {"markdown": text, "content_type": kind, "stats": counted}
-    if kind == "text" and delimited(text, declared_csv=_declared(raw)):
-        # A query on it selects rows, as on a .csv download (router.py, table_text.py).
-        update["meta"] = {**base.meta, "delimited": "true"}
+    layout = _layout(raw)
+    if kind == "text" and delimited(text, declared_csv=_declared(raw), header=layout.header):
+        # A query on it selects rows, as on a .csv download (router.py, table_text.py). The
+        # reading keeps what the server said of its layout: tabs, no header line.
+        update["meta"] = {**base.meta, "delimited": "true", **layout.meta()}
     return base.model_copy(update=update)
 
 
 def _declared(raw: RawResource) -> bool:
     return declared(raw.headers.get("content-type", ""), raw.headers.get("content-disposition", ""))
+
+
+def _layout(raw: RawResource) -> Declared:
+    return declaration(
+        raw.headers.get("content-type", ""),
+        raw.headers.get("content-disposition", ""),
+        urlsplit(raw.final_url).path,
+    )
 
 
 def _table_text(raw: RawResource) -> str | None:
@@ -207,7 +218,11 @@ def _table_text(raw: RawResource) -> str | None:
             text = raw.body.decode(codec)
         except UnicodeDecodeError:
             continue
-        return text if delimited(text, declared_csv=_declared(raw)) else None
+        return (
+            text
+            if delimited(text, declared_csv=_declared(raw), header=_layout(raw).header)
+            else None
+        )
     return None
 
 

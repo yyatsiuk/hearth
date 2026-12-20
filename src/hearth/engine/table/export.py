@@ -18,8 +18,10 @@ from itertools import islice
 from pathlib import Path
 from typing import TextIO
 
+from hearth.engine.office.formulas import UNSAVED
 from hearth.engine.table.archive import layout
-from hearth.engine.table.header import filled, split_header
+from hearth.engine.table.delimited import PLAIN, Declared
+from hearth.engine.table.header import filled, positional, split_header
 from hearth.engine.table.query import Query
 from hearth.engine.table.scan import Opener, Scan, _dialect, _opener, select_bound
 from hearth.text.markdown_table import cell
@@ -48,6 +50,7 @@ class _Writer:
     def __init__(self, stream: TextIO, fmt: str, sheets: int) -> None:
         self.stream, self.fmt, self.several = stream, fmt, sheets > 1
         self.rows = self.sheets = self.written = 0
+        self.unsaved = 0  # formula cells with no stored result, written as their mark
         self.stopped = ""
         self.matched: int | None = None
 
@@ -77,6 +80,7 @@ class _Writer:
             self.stopped = f"the {OUTPUT_CAP // 1024**3} GiB size cap for a saved file"
             return False
         texts = [cell(value) for value in cells]
+        self.unsaved += sum(text.startswith(UNSAVED) for text in texts)
         if self.fmt == "csv":
             self._csv([name, *texts] if self.several else texts)
         else:
@@ -103,23 +107,27 @@ def _codec(opened: Opener, encoding: str) -> str:
     return encoding
 
 
-def _delimited_rows(opened: Opener, encoding: str) -> Iterator[Sheet]:
+def _delimited_rows(opened: Opener, encoding: str, declared: Declared) -> Iterator[Sheet]:
     codec = _codec(opened, encoding)
-    dialect = _dialect(opened, codec)
+    dialect = _dialect(opened, codec, declared)
     with (
         opened() as raw,
         io.TextIOWrapper(raw, encoding=codec, errors="replace", newline="") as source,
     ):
-        header, rest = split_header(csv.reader(source, dialect, strict=True))
+        records = csv.reader(source, dialect, strict=True)
+        header, rest = split_header(records if declared.header else positional(records))
         if header:
             yield "", header, rest
 
 
-def _sheets(path: Path, encoding: str, stop_at: float) -> tuple[int, Iterator[Sheet]]:
+def _sheets(
+    path: Path, encoding: str, stop_at: float, declared: Declared
+) -> tuple[int, Iterator[Sheet]]:
     workbook, archive = layout(path)
     if not workbook:
-        opened = _opener(path, archive.member.filename if archive else None)
-        return 1, _delimited_rows(opened, encoding)
+        member = archive.member.filename if archive else None
+        opened = _opener(path, member)
+        return 1, _delimited_rows(opened, encoding, declared.named(member) if member else declared)
     from openpyxl import load_workbook  # noqa: PLC0415 - workbooks only
 
     from hearth.engine.table.xlsx import sheets  # noqa: PLC0415
@@ -145,8 +153,10 @@ def _sheets(path: Path, encoding: str, stop_at: float) -> tuple[int, Iterator[Sh
     return count, each()
 
 
-def _whole(path: Path, encoding: str, stop_at: float, writer_for: WriterFor) -> _Writer:
-    count, sheets = _sheets(path, encoding, stop_at)
+def _whole(
+    path: Path, encoding: str, stop_at: float, writer_for: WriterFor, declared: Declared
+) -> _Writer:
+    count, sheets = _sheets(path, encoding, stop_at, declared)
     writer = writer_for(count)
     for name, header, rows in sheets:
         writer.sheet(name, header)
@@ -160,9 +170,9 @@ def _whole(path: Path, encoding: str, stop_at: float, writer_for: WriterFor) -> 
 
 
 def _matched(
-    path: Path, query: str, encoding: str, stop_at: float, writer_for: WriterFor
+    path: Path, query: str, encoding: str, stop_at: float, writer_for: WriterFor, declared: Declared
 ) -> _Writer:
-    plan = Scan(capacity=EXPORT_ROWS, stop_at=stop_at)
+    plan = Scan(capacity=EXPORT_ROWS, stop_at=stop_at, declared=declared)
     selection = select_bound(path, Query.parse(query), 2400, encoding, plan)
     selection.settle()
     items = sorted(
@@ -188,7 +198,13 @@ def _matched(
 
 
 def export_rows(
-    path: Path, query: str, encoding: str, budget_s: float | None, target: str, fmt: str
+    path: Path,
+    query: str,
+    encoding: str,
+    budget_s: float | None,
+    target: str,
+    fmt: str,
+    declared: Declared = PLAIN,
 ) -> str:
     """Write the rows to `target`; the counts as JSON for the reply."""
     stop_at = math.inf if budget_s is None else time.monotonic() + budget_s
@@ -198,9 +214,9 @@ def export_rows(
             return _Writer(stream, fmt, sheets)
 
         if query.strip():
-            writer = _matched(path, query, encoding, stop_at, writer_for)
+            writer = _matched(path, query, encoding, stop_at, writer_for, declared)
         else:
-            writer = _whole(path, encoding, stop_at, writer_for)
+            writer = _whole(path, encoding, stop_at, writer_for, declared)
     return json.dumps(
         {
             "rows": writer.rows,
@@ -208,6 +224,7 @@ def export_rows(
             "bytes": writer.written,
             "stopped": writer.stopped,
             "matched": writer.matched,
+            "unsaved": writer.unsaved,
             "format": fmt,
         }
     )

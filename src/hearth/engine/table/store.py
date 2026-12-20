@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from hearth.config import CacheSettings, hearth_home
 from hearth.egress.context import cache_partition
+from hearth.engine.table.delimited import Declared
 from hearth.models import ScrapeOptions
 from hearth.ports import Gatekeeper
 from hearth.system.files import disk_size, private_mode, remove_tree
@@ -37,6 +38,13 @@ class TableSource(BaseModel):
     mime: str = ""  # Older manifests came only from files above the inline cap.
     encoding: str
     kind: TableKind
+    # What the server said of the file's layout (delimited.py); older manifests say nothing.
+    delimiter: str = ""
+    header: bool = True
+
+    @property
+    def declared(self) -> Declared:
+        return Declared(self.delimiter, self.header)
 
     async def check_hops(self, gate: Gatekeeper) -> None:
         for hop in self.hops:

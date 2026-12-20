@@ -369,6 +369,13 @@ class Engine:
                 export=table_export.get(),
             )
             return replace(result, document=rows)
+        if (export := table_export.get()) is not None and has_rows(document):
+            # A save of rows read inline (a CSV or TSV at an address with no data-file name)
+            # writes the rows the query matches, like a save of a downloaded data file.
+            rows = await downloaded_rows(
+                document, focus, deadline, self._table_slots, export=export
+            )
+            return replace(result, document=rows)
         if focus is None:
             return result
         if (
@@ -678,5 +685,7 @@ def _selects(result: ScrapeResult) -> bool:
     """Whether `_project` would still pick this call's rows or fields from the reading."""
     document, focus = result.document, current_focus.get()
     if document.meta.get("workbook") and (focus or table_export.get()):
+        return True
+    if table_export.get() is not None and has_rows(document):
         return True
     return focus is not None and (bool(document.meta.get("native_record")) or has_rows(document))

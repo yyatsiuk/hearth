@@ -7,8 +7,10 @@ from itertools import islice
 from pathlib import Path
 
 from hearth.engine.direct import client as direct
+from hearth.engine.office.formulas import marks_in, shown_note
 from hearth.engine.table.archive import file_note, layout, size_text
-from hearth.engine.table.header import filled, split_header
+from hearth.engine.table.delimited import PLAIN, Declared
+from hearth.engine.table.header import filled, positional, split_header
 from hearth.engine.table.query import Query
 from hearth.engine.table.rows import MAX_COLUMNS
 from hearth.engine.table.scan import _delimited, _dialect, _opener, _with_note
@@ -40,16 +42,20 @@ def _section(name: str, rows: Iterator[Sequence[object]]) -> str:
     lines = [f"{name + ': ' if name else ''}{width} columns: {_names(header)}"]
     if width > shown:
         lines.append(f"First rows, the first {shown} columns:")
-    lines.append(table([list(header[:shown]), *(list(row[:shown]) for row in first)]))
+    grid = [list(header[:shown]), *(list(row[:shown]) for row in first)]
+    lines.append(table(grid))
+    if note := shown_note(marks_in(grid)):
+        lines.append(note)
     return "\n".join(lines)
 
 
-def _sections(path: Path, encoding: str, member: str | None) -> Iterator[str]:
+def _sections(path: Path, encoding: str, member: str | None, declared: Declared) -> Iterator[str]:
     def read(codec: str) -> str:
         opened = _opener(path, member)
-        dialect = _dialect(opened, codec)
+        dialect = _dialect(opened, codec, declared)
         with opened() as raw, io.TextIOWrapper(raw, encoding=codec, newline="") as source:
-            return _section("", csv.reader(source, dialect, strict=True))
+            records = csv.reader(source, dialect, strict=True)
+            return _section("", records if declared.header else positional(records))
 
     yield _delimited(read, encoding)
 
@@ -61,16 +67,17 @@ def _sheets(path: Path) -> Iterator[str]:
         yield _section(f"Sheet {name}", iter(rows))
 
 
-def preview(path: Path, limit: int, encoding: str = "utf-8-sig") -> str:
+def preview(path: Path, limit: int, encoding: str = "utf-8-sig", declared: Declared = PLAIN) -> str:
     """Each sheet's header (found under any title block) and first rows, within `limit`."""
     workbook, archive = layout(path)
     # The reply's own lead states a large file's size; an archive's members are said here.
     note = file_note(path, archive, limit // 3) if archive else ""
     room = limit - len(note) - 1 if note else limit
+    member = archive.member.filename if archive else None
     sections = (
         _sheets(path)
         if workbook
-        else _sections(path, encoding, archive.member.filename if archive else None)
+        else _sections(path, encoding, member, declared.named(member) if member else declared)
     )
     kept: list[str] = []
     for section in sections:

@@ -23,6 +23,7 @@ from hearth.engine.direct.inflate import body_encoding
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.document.assemble import stats
 from hearth.engine.table.archive import GZIP_MAGIC, data_zip, size_text, zip_kind
+from hearth.engine.table.delimited import PLAIN, Declared, declaration, delimited_type
 from hearth.engine.table.errors import (
     TRANSFER_LIMIT,
     refused_download,
@@ -59,11 +60,10 @@ __all__ = [
     "table_failure",
 ]
 
-_TABLE_TYPES = {
+# Media types a data file arrives under besides the ones that name CSV or TSV (delimited.py).
+_GENERIC_TYPES = {
     "",
     "text/plain",
-    "text/csv",
-    "application/csv",
     "application/octet-stream",
     "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -83,8 +83,9 @@ _TABLE_TYPES = {
 
 
 def _table_type(mime: str) -> bool:
-    # SDMX services label CSV as application/vnd.sdmx.data+csv (OECD, 2026-11-30).
-    return mime in _TABLE_TYPES or mime.endswith("+csv")
+    # One list of CSV and TSV types serves this route and the inline one (delimited.py); it
+    # includes SDMX services' application/vnd.sdmx.data+csv (OECD, 2026-11-30).
+    return mime in _GENERIC_TYPES or delimited_type(mime)
 
 
 def _too_large(size: int | None) -> BodyTooLarge:
@@ -164,6 +165,7 @@ async def _worker(
     *,
     export: tuple[str, str] | None = None,
     can_export: bool = True,
+    declared: Declared = PLAIN,
 ) -> str:
     if export is not None:
         target = Path(export[0]).absolute()  # noqa: ASYNC240 - keep the caller's relative target
@@ -186,7 +188,16 @@ async def _worker(
         min(focus.rows, TABLE_SCRAPE_LIMIT) if focus.rows else min(focus.limit, TABLE_RESULT_LIMIT)
     )
     payload = json.dumps(
-        [focus.query, limit, encoding, budget, focus.start, export, can_export]
+        [
+            focus.query,
+            limit,
+            encoding,
+            budget,
+            focus.start,
+            export,
+            can_export,
+            [declared.delimiter, declared.header],
+        ]
     ).encode()
     communication = asyncio.create_task(process.communicate(payload))
     try:
@@ -248,6 +259,9 @@ def _source(raw: RawResource, downloader: _TableDownload) -> TableSource | Docum
             block=verdict.block,
         )
     encoding = httpx.Response(200, headers={"content-type": mime}).charset_encoding or "utf-8-sig"
+    declared = declaration(
+        mime, raw.headers.get("content-disposition", ""), urlsplit(raw.final_url).path
+    )
     return TableSource(
         final_url=raw.final_url,
         hops=tuple(downloader.hops),
@@ -255,6 +269,8 @@ def _source(raw: RawResource, downloader: _TableDownload) -> TableSource | Docum
         encoding=encoding,
         mime=mime,
         kind=kind,
+        delimiter=declared.delimiter,
+        header=declared.header,
     )
 
 
@@ -353,7 +369,9 @@ async def fetch_table(
         resource, stored = entry
         if export is not None and resource.kind != "other_office":
             deadline = _scan_deadline(Focus(export.query, 0), options, deadline)
-            summary, target = await export_rows_to_file(path, resource.encoding, export, deadline)
+            summary, target = await export_rows_to_file(
+                path, resource.encoding, export, deadline, resource.declared
+            )
             return _lookup(
                 url, resource, stored, summary, table_export=str(target), saved_summary=summary
             )
@@ -362,13 +380,17 @@ async def fetch_table(
         if whole and resource.kind != "other_office" and (large or packed):
             ask = Focus("", TABLE_RESULT_LIMIT)
             scan_by = _scan_deadline(ask, options, deadline)
-            body = await _worker(path, ask, resource.encoding, scan_by)
+            body = await _worker(path, ask, resource.encoding, scan_by, declared=resource.declared)
             lead = preview_lead(path, TRANSFER_LIMIT)
             return _lookup(url, resource, stored, f"{lead}\n{body}", table_preview="true")
         if focus is None or resource.kind == "other_office":
             return await asyncio.to_thread(_whole, url, path, resource, stored)
         result = await _worker(
-            path, focus, resource.encoding, _scan_deadline(focus, options, deadline)
+            path,
+            focus,
+            resource.encoding,
+            _scan_deadline(focus, options, deadline),
+            declared=resource.declared,
         )
         return _lookup(url, resource, stored, result)
 
@@ -416,7 +438,7 @@ def export_files() -> Iterator[None]:
 
 
 async def export_rows_to_file(
-    path: Path, encoding: str, export: Export, deadline: float
+    path: Path, encoding: str, export: Export, deadline: float, declared: Declared = PLAIN
 ) -> tuple[str, Path]:
     """Every row a save asks for, written by the worker to a file the daemon then copies."""
     root = hearth_home() / "run" / "exports"
@@ -424,7 +446,9 @@ async def export_rows_to_file(
     target = root / f"{secrets.token_hex(8)}.{'csv' if export.format == 'csv' else 'md'}"
     ask = Focus(export.query, TABLE_SCRAPE_LIMIT)
     try:
-        written = await _worker(path, ask, encoding, deadline, export=(str(target), export.format))
+        written = await _worker(
+            path, ask, encoding, deadline, export=(str(target), export.format), declared=declared
+        )
         summary = saved_summary(json.loads(written))
     except BaseException:
         target.unlink(missing_ok=True)

@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from hearth.engine.office.formulas import saved_note
 from hearth.engine.table.archive import size_text
 
 
@@ -15,6 +16,8 @@ def saved_summary(counts: dict[str, Any]) -> str:
     )
     if (matched := counts.get("matched")) is not None:
         text += f"; the query matched {int(matched):,} rows"
+    if unsaved := saved_note(int(counts.get("unsaved", 0))):
+        text += f"; {unsaved}"
     if stopped := counts.get("stopped"):
         text += f"; PARTIAL: the save stopped at {stopped}"
     return text

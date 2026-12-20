@@ -9,6 +9,7 @@ from lxml import etree
 from openpyxl import load_workbook
 from openpyxl.worksheet._reader import WorkSheetParser
 
+from hearth.engine.office.formulas import Formulas
 from hearth.engine.table.header import LOOKAHEAD
 from hearth.engine.table.query import Query
 
@@ -28,6 +29,8 @@ def _rows(
         if text and (match := query.label(text)[0])
     }
     nonempty = 0
+    # A formula whose result the file never stored is a cell, not a blank (office/formulas.py).
+    formulas = Formulas()
     with sheet._get_source() as source:
         parser = WorkSheetParser(
             source,
@@ -59,6 +62,8 @@ def _rows(
                 values: list[object] = [None] * width
                 for cell in cells:
                     values[cell["column"] - 1] = cell["value"]
+                for column, mark in formulas.unsaved(row).items():
+                    values[column - 1] = mark
                 nonempty += any(v is not None and v != "" for v in values)
                 yield values
             row.clear()

@@ -163,7 +163,8 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     )
     # A shown whole read of a data file over the inline cap answers with its columns and
     # first rows; offset cannot page a file that is not held whole (table_read.py).
-    # A save of a data file writes its rows: every row, or every row the query matches.
+    # A save of a data file writes its rows: every row, or every row the query matches. That
+    # holds for a CSV or TSV read inline too (router.py `_project`), never the page text.
     export = (
         Export(query or "", "csv" if save_to.lower().endswith(".csv") else "text")
         if save_to and section is None

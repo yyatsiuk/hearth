@@ -14,7 +14,10 @@ from functools import partial
 from pathlib import Path
 from typing import IO, cast
 
+from hearth.engine.office.formulas import UNSAVED, shown_note
 from hearth.engine.table.archive import file_note, gzipped, layout, member_stream
+from hearth.engine.table.delimited import PLAIN, Declared, holds
+from hearth.engine.table.header import positional
 from hearth.engine.table.query import Query
 from hearth.engine.table.selection import Selection
 
@@ -23,21 +26,37 @@ __all__ = ["Opener", "Scan", "Selection", "scan", "select", "select_bound"]
 type Opener = Callable[[], AbstractContextManager[IO[bytes]]]
 
 
-def _dialect(opened: Opener, encoding: str) -> type[csv.Dialect] | csv.Dialect:
+_SAMPLE = 8192
+
+
+def _dialect(
+    opened: Opener, encoding: str, declared: Declared = PLAIN
+) -> type[csv.Dialect] | csv.Dialect:
     with opened() as raw, io.TextIOWrapper(raw, encoding=encoding, newline="") as source:
-        sample = source.read(8192)
+        sample = source.read(_SAMPLE)
     if "\x00" in sample or sample.lstrip().startswith("<"):
         raise ValueError("Expected delimited text")
+    # A TSV the server declared is read by its tabs when the sample splits at them into one
+    # width. The sniffer counts commas inside the fields (a surname-first "Doe, Jane") and
+    # takes the comma for the separator. An undeclared or inconsistent file is still sniffed.
+    if declared.delimiter and holds(
+        sample, declared.delimiter, cut=len(sample) >= _SAMPLE, header=declared.header
+    ):
+        return csv.excel_tab
     try:
         return csv.Sniffer().sniff(sample, delimiters=",\t;|")
     except csv.Error:
         return csv.excel
 
 
-def _scan_csv(opened: Opener, selection: Selection, encoding: str) -> Selection:
-    dialect = _dialect(opened, encoding)
+def _scan_csv(
+    opened: Opener, selection: Selection, encoding: str, declared: Declared = PLAIN
+) -> Selection:
+    dialect = _dialect(opened, encoding, declared)
     with opened() as raw, io.TextIOWrapper(raw, encoding=encoding, newline="") as source:
-        selection.scan("", csv.reader(source, dialect, strict=True), text_rows=True)
+        records = csv.reader(source, dialect, strict=True)
+        # A file that declares no header line has data in its first record.
+        selection.scan("", records if declared.header else positional(records), text_rows=True)
     return selection
 
 
@@ -71,6 +90,7 @@ class Scan:
     start: int = 0
     capacity: int = 0
     stop_at: float = math.inf
+    declared: Declared = PLAIN
 
 
 def select(
@@ -99,7 +119,8 @@ def select(
 
     if not workbook:
         opened = _opener(path, archive.member.filename if archive else None)
-        return _delimited(lambda codec: _scan_csv(opened, fresh(), codec), encoding)
+        declared = plan.declared.named(archive.member.filename) if archive else plan.declared
+        return _delimited(lambda codec: _scan_csv(opened, fresh(), codec, declared), encoding)
     from hearth.engine.table.xlsx import sheets  # noqa: PLC0415 - XLSX worker only
 
     selection = fresh()
@@ -147,7 +168,7 @@ def select_bound(path: Path, parsed: Query, limit: int, encoding: str, plan: Sca
     return result
 
 
-def scan(
+def scan(  # noqa: PLR0913 - the worker's request, one field each
     path: Path,
     query: str,
     limit: int,
@@ -156,30 +177,58 @@ def scan(
     start: int = 0,
     *,
     can_export: bool = True,
+    declared: Declared = PLAIN,
 ) -> str:
     parsed = Query.parse(query)
     stop_at = math.inf if budget_s is None else time.monotonic() + budget_s
     _, archive = layout(path)
     note = file_note(path, archive, limit // 3)
     room = limit - len(note) - 1 if note else limit
-    selection = select_bound(path, parsed, room, encoding, Scan(start, stop_at=stop_at))
-    selection.can_export = can_export
-    return _with_note(note, selection.result())
+
+    def read(size: int) -> tuple[str, bool]:
+        selection = select_bound(
+            path, parsed, size, encoding, Scan(start, stop_at=stop_at, declared=declared)
+        )
+        selection.can_export = can_export
+        return selection.result(), selection.timed_out
+
+    body, timed_out = read(room)
+    if marks := body.count(UNSAVED):
+        # Formula cells with no stored result are marked in the rows; the reply says what the
+        # mark is, inside the room the reply has (read again with less when it would not fit).
+        extra = shown_note(marks)
+        if len(body) + 1 + len(extra) > room and not timed_out:
+            body, _ = read(room - len(extra) - 1)
+            extra = shown_note(body.count(UNSAVED))
+        body = f"{body}\n{extra}" if extra else body
+    return _with_note(note, body)
 
 
 if __name__ == "__main__":
     # Bytes, not text: through a pipe Windows would use the ANSI code page both ways.
-    query, limit, encoding, budget, start, export, can_export = json.loads(sys.stdin.buffer.read())
+    query, limit, encoding, budget, start, export, can_export, *rest = json.loads(
+        sys.stdin.buffer.read()
+    )
+    # The layout the server declared comes last; a daemon that predates it sends none.
+    declared = Declared(*rest[0]) if rest else PLAIN
     if export:
         from hearth.engine.table.export import export_rows
 
-        reply = export_rows(Path(sys.argv[1]), query, encoding, budget, *export)
+        target, fmt = export
+        reply = export_rows(Path(sys.argv[1]), query, encoding, budget, target, fmt, declared)
     elif query:
         reply = scan(
-            Path(sys.argv[1]), query, limit, encoding, budget, start, can_export=can_export
+            Path(sys.argv[1]),
+            query,
+            limit,
+            encoding,
+            budget,
+            start,
+            can_export=can_export,
+            declared=declared,
         )
     else:
         from hearth.engine.table.preview import preview
 
-        reply = preview(Path(sys.argv[1]), limit, encoding)
+        reply = preview(Path(sys.argv[1]), limit, encoding, declared)
     sys.stdout.buffer.write(reply.encode())

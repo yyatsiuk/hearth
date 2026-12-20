@@ -147,7 +147,9 @@ async def test_partial_scan_receipt_survives_each_door(
     doors: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Expire the real scanner deterministically, including a query with no ranked passages.
-    def expired(path: Path, focus: Focus, encoding: str, deadline: float) -> Awaitable[str]:
+    def expired(
+        path: Path, focus: Focus, encoding: str, deadline: float, **_: object
+    ) -> Awaitable[str]:
         return asyncio.to_thread(scan, path, focus.query, focus.limit, encoding, 0)
 
     monkeypatch.setattr("hearth.engine.table.read._worker", expired)
@@ -202,7 +204,7 @@ async def test_a_batch_bounds_concurrent_table_workers(
 ) -> None:
     active = peak = 0
 
-    async def worker(path: Path, focus: Focus, encoding: str, deadline: float) -> str:
+    async def worker(path: Path, focus: Focus, encoding: str, deadline: float, **_: object) -> str:
         nonlocal active, peak
         active += 1
         peak = max(active, peak)

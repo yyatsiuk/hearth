@@ -27,7 +27,7 @@ async def test_failed_export_discards_partial_rows(
 ) -> None:
     written = asyncio.Event()
 
-    async def worker(*args: object, export: tuple[str, str]) -> str:
+    async def worker(*args: object, export: tuple[str, str], **_: object) -> str:
         await asyncio.to_thread(Path(export[0]).write_text, "item,count\napple,3\n")
         written.set()
         if outcome == "cancelled":

@@ -14,6 +14,7 @@ from hearth.config.private_files import private_directory
 from hearth.engine.direct.client import RawResource
 from hearth.engine.document.assemble import stats
 from hearth.engine.table import read as table_read
+from hearth.engine.table.delimited import Declared
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import DocumentCache, Gatekeeper
 from hearth.reading.focus import Export, Focus, current_focus, table_export, table_url
@@ -91,12 +92,15 @@ async def downloaded_rows(
             await asyncio.to_thread(path.write_bytes, workbook)
         else:
             await asyncio.to_thread(path.write_text, document.markdown, encoding="utf-8")
+        declared = Declared.of(document.meta)
         if export is not None:
-            result, target = await table_read.export_rows_to_file(path, "utf-8", export, deadline)
+            result, target = await table_read.export_rows_to_file(
+                path, "utf-8", export, deadline, declared
+            )
             meta.update(table_export=str(target), saved_summary=result)
         else:
             assert focus is not None
             result = await table_read._worker(
-                path, focus, "utf-8", deadline, can_export=workbook is not None
+                path, focus, "utf-8", deadline, can_export=workbook is not None, declared=declared
             )
     return document.model_copy(update={"markdown": result, "stats": stats(result), "meta": meta})

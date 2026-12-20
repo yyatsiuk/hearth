@@ -166,7 +166,9 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
         await asyncio.sleep(0.3)
         return httpx.Response(200, content=b"label,value\nWest,19\n")
 
-    async def scan_worker(path: Path, focus: Focus, encoding: str, deadline: float) -> str:
+    async def scan_worker(
+        path: Path, focus: Focus, encoding: str, deadline: float, **_: object
+    ) -> str:
         async with asyncio.timeout_at(deadline):
             await asyncio.sleep(0.4)
         return "complete"

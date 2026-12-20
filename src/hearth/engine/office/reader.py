@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import io
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, Literal
 
+from lxml import etree
+
 from hearth.engine.html import html_markdown
+from hearth.engine.office.formulas import Formulas, marks_in, shown_note
 from hearth.raw_resource import RawResource
 
 # Earlier clients can still import the public table helpers from this module.
@@ -161,6 +164,45 @@ def _trimmed(rows: Iterable[Sequence[object]]) -> tuple[list[list[object]], bool
     return [row[:width] for row in kept], more, widest
 
 
+def _sheet_marks(sheet: Any) -> dict[int, dict[int, str]]:
+    """The first rows' formula cells with no stored result, by row and column (1 is the first)."""
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    formulas, found, number = Formulas(), {}, 0
+    with sheet._get_source() as source:
+        rows = etree.iterparse(
+            source, events=("end",), tag=f"{{{ns}}}row", resolve_entities=False, no_network=True
+        )
+        for _, row in rows:
+            try:
+                number = int(row.get("r") or number + 1)
+            except ValueError:
+                number += 1
+            if number > MAX_ROWS + 1:  # one past the limit shows whether rows were left out
+                break
+            if marks := formulas.unsaved(row):
+                found[number] = marks
+            row.clear()
+    return found
+
+
+def _marked_rows(sheet: Any) -> Iterator[tuple[object, ...]]:
+    """The sheet's rows as openpyxl reads them, a formula without a stored result marked."""
+    marks = _sheet_marks(sheet)
+    for number, row in enumerate(sheet.iter_rows(values_only=True), 1):
+        if number not in marks:
+            yield row
+            continue
+        cells = list(row)
+        cells += [None] * (max(marks[number]) - len(cells))
+        for column, mark in marks[number].items():
+            cells[column - 1] = mark
+        yield tuple(cells)
+
+
+def _not_shown(count: int, noun: str) -> str:
+    return f"1 {noun} is not shown." if count == 1 else f"{count} {noun}s are not shown."
+
+
 def xlsx_markdown(body: bytes) -> str:
     from openpyxl import load_workbook  # noqa: PLC0415
 
@@ -168,7 +210,7 @@ def xlsx_markdown(body: bytes) -> str:
     sections = []
     try:
         for sheet in workbook.worksheets:
-            rows, more, widest = _trimmed(sheet.iter_rows(values_only=True))
+            rows, more, widest = _trimmed(_marked_rows(sheet))
             # Read-only mode takes the size from the sheet's dimension record, which some
             # exporters omit; then only what was read is known.
             columns = sheet.max_column or widest
@@ -186,10 +228,26 @@ def xlsx_markdown(body: bytes) -> str:
                     f"Showing the first {MAX_ROWS} rows and {MAX_COLUMNS} columns; the rest "
                     "of the sheet is not included.",
                 ]
+            lines += _left_blank(sheet, rows, columns, more)
+            if note := shown_note(marks_in(rows)):
+                lines += ["", note]
             sections.append("\n".join(lines))
     finally:
         workbook.close()
     return "\n\n".join(sections)
+
+
+def _left_blank(
+    sheet: Any, rows: Sequence[Sequence[object]], columns: int, more: bool
+) -> list[str]:
+    """Why the table has fewer rows or columns than the heading counts: they are blank."""
+    out = []
+    if not more and sheet.max_row and (blank := sheet.max_row - len(rows)) > 0:
+        out.append(_not_shown(blank, "trailing blank row"))
+    shown = len(rows[0]) if rows else 0
+    if rows and columns <= MAX_COLUMNS and (blank := columns - shown) > 0:
+        out.append(_not_shown(blank, "trailing blank column"))
+    return ["", " ".join(out)] if out else []
 
 
 def office_markdown(raw: RawResource, kind: OfficeKind) -> str:
