@@ -149,7 +149,8 @@ _SAMPLE = """(mode) => {
     // A page can say in its own words that its text is on the way ("wait a few seconds"), and a
     // law page was read as that notice, its whole text missing (2026-12-19). A short line only,
     // and only while the page shows little else: an article that mentions waiting is long.
-    const waiting = readableLength(root, 500) < 500
+    // A check page that reloads itself has no body for a moment: the sample must not throw.
+    const waiting = root !== null && readableLength(root, 500) < 500
         && (main?.innerText || text).split(/\\n+/).some(line =>
             line.length <= __WAIT_LINE__ && new RegExp(__WAIT__, 'iu').test(line));
     return {length: text.length, ready: document.readyState, changingNumbers: numbers.pending(),
