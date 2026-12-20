@@ -16,6 +16,7 @@ from hearth.engine.document.snapshot_reading import SnapshotReading, reading_war
 from hearth.engine.extract.content_images import content_images
 from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.doc_stats import stats as stats  # noqa: PLC0414 - preserve the reader API
+from hearth.engine.extract.document_link import document_link
 from hearth.engine.extract.hidden_text import (
     SOURCE_META,
     enough,
@@ -37,6 +38,7 @@ from hearth.engine.extract.posting.facts import posting_reading
 from hearth.engine.extract.product.fulfillment import location_line
 from hearth.engine.extract.product.reading import literal, product_reading
 from hearth.engine.extract.visible_dates import visible_dates
+from hearth.engine.extract.wait_notice import THIN_WORDS, asks_to_wait
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.registry import rewrite
@@ -180,6 +182,21 @@ def _without_own_place(snapshot: PageSnapshot) -> tuple[PageSnapshot, int]:
     return (replace(snapshot, root=root) if withheld else snapshot), withheld
 
 
+def _short_page_notes(
+    markdown: str, url: str, words: int, warnings: tuple[str, ...]
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """What a short page says about where its text is: a link to the document, or "wait"."""
+    meta: dict[str, str] = {}
+    if link := document_link(markdown, url, words):
+        # The page holds a summary and offers the document by link (document_link.py).
+        meta["document_link"] = link
+        warnings += ("document_link",)
+    if words < THIN_WORDS and asks_to_wait(markdown):
+        # The page asks the reader to wait for its text (wait_notice.py): "thin" would mislead.
+        warnings = (*(w for w in warnings if w != "thin_content"), "still_loading")
+    return meta, warnings
+
+
 def from_snapshot(
     snapshot: PageSnapshot,
     options: ScrapeOptions,
@@ -228,6 +245,9 @@ def _read_snapshot(
         meta["check_prompt"] = page.prompt
     title, markdown, words, extra = _document_content(page, options, markdown, words)
     meta |= extra
+    if verdict.status == "ok":
+        extra, warnings = _short_page_notes(markdown, snapshot.final_url, words, warnings)
+        meta |= extra
     return Document(
         url=snapshot.url,
         final_url=snapshot.final_url,

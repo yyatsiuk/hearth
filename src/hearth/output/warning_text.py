@@ -17,6 +17,8 @@ _NOTES = {
     ),
     ABSTRACT_PREVIEW: "The abstract is shown. The full article requires access.",
     "distill_low_confidence": "Content selection kept less than a quarter of the visible text.",
+    "document_link": "The page is short and offers the document itself by link.",
+    "still_loading": "The page asked the reader to wait for its text; it was read too early.",
     "virtualized_content_limit": "Some items loaded during scrolling could not be retained.",
     "empty_search_app": "The page contains a search form. No results were available to read.",
     "board_list_not_read": "The board lists more jobs than the reader could identify.",

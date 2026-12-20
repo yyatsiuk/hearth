@@ -609,7 +609,7 @@ The daemon does not exit idle while the window is open.
 
 Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
 three samples within 1% suffice for quiet text, or two around a scroll. A rewriting number keeps the read pending. If the counter remains unresolved, the reader marks it and names it in a warning.
-Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. An interstitial is
+Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. So does a page that shows little text and whose own short line asks the reader to wait ("please wait", "wait a few seconds", and the same words in Ukrainian and Russian; `engine/extract/wait_notice.py`): a law page that draws "the text is being formatted, wait a few seconds" first was read as that notice. An interstitial is
 waited for up to 15 s unless it is a certain refusal. A proof-of-work check page (Anubis, Cerberus) counts as one: a short page carrying a product's markers (`detect/check_page.py`) with no field, button or canvas to act on clears by itself, and the read waits as a person's browser does. One that asks for a click is not waited for. Then one scroll pass: at most 12 steps
 and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. The reply warns when the last step added readable content, the step or time cap stopped the pass short of a growing page’s end, or a list is still loading. It counts observed items when possible. A glance (deep search, `evidence`)
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
@@ -638,8 +638,8 @@ What a control holds now outranks the markup that set its default. Where the rep
 5. Remove appended pages (`engine/extract/appended_pages.py`); choose a main container only if it
    holds 55% of the text; a main region that is a grid of cards also keeps the prose blocks outside it (`engine/extract/outside_main.py`). Recall over precision: losing comments is worse than a stray link.
 6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text. Inside the main text, drop link lists named as a menu (not one with prices, beside running text, or holding half the page) and small boxes named as a signature, footer or share row (`engine/extract/page_controls.py`).
-7. On an article naming its body, remove what follows it (`engine/extract/article_tail.py`). Drop later exact copies of a block of 8 words or more, keeping code, tables, headings, a line or list under another heading, and a line that stands three or more times side by side (`engine/extract/repeated_blocks.py`). Detection counts the dropped copies: a page is judged by all it showed.
-8. Warn below a quarter of visible text retained. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
+7. On an article, remove what follows its body (`engine/extract/article_tail.py`). The body is the container the page names (`itemprop=articleBody`, a class such as `post-body`), else the page's one `<article>` with text when it holds the headline and two thirds of the running text: an infinite-scroll template keeps an empty `<article>` after the story for the next one, and the site's modules sit behind it. Comments, notes and paywall text after the body stay. Then drop blocks of off-site links that advertise: two or more links that leave the site, each marked `rel=sponsored` or carrying this page's own address in the link address (a click-through network), with at most eight other words, after at least 300 characters of running text (`engine/extract/promoted_links.py`). Drop later exact copies of a block of 8 words or more, keeping code, tables, headings, a line or list under another heading, and a line that stands three or more times side by side (`engine/extract/repeated_blocks.py`). Detection counts the dropped copies: a page is judged by all it showed.
+8. Warn below a quarter of visible text retained (`distill_low_confidence`), counting the text without the blanks around it (`engine/extract/page_share.py`: a plain HTTP reading has no layout, so the indentation between tags used to count as shown text), unless 300 characters of running text were kept and at least 60% of what was dropped is link text: a short story among menus and lists of other stories is whole, and what went is not prose. A page whose dropped text is prose keeps the warning. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 9. A reading that detection passed as `ok` is read again with the page's `<noscript>` text, else with text a script would reveal (opacity 0, `visibility:hidden`, a streamed segment's hidden holder), and kept only if it has 60 words and five times as many: eight times when the first reading has over 20 words, and then a third of the added words must be paragraphs of 15 words or more (`engine/extract/hidden_text.py`). Detection runs on the new text as well. The reply says `hidden_text`. `display:none` is never revealed; a page whose hidden text is not many times its visible text keeps it out. A plain HTTP reading of hidden text still goes to the browser.
 
 ### Markdown
@@ -717,7 +717,7 @@ jobs than were read says so (`board_list_not_read`).
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N`, `http_202_no_content`, `http_204_no_content` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
+| `ok` + warnings | `thin_content`, `document_link`, `still_loading`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N`, `http_202_no_content`, `http_204_no_content` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
 
 A short page (under 1,000 units) whose visible body, outside navigation, header, footer and
 sidebars, holds one element whose whole label asks the reader to log in to read more ("Log in to
@@ -745,6 +745,10 @@ names `unlock(url="<url>")` on an MCP connection that lists the tool, and `heart
 `tools/caller.py`). An evidence reply's advice line names that step for the first unread
 result behind such a check and lists the others; a page the call named gets the step instead
 of a scrape retry, which would meet the check again. The cache key holds a hash of the reader's source.
+
+A page under 400 words whose own text links a file with its size in the label ("Download (4.9 MB)", `engine/extract/document_link.py`) is read as the landing page it is: the reply carries `document_link` and the link's address, and says the document itself is behind it. The address often has no file ending (`/bitstreams/<id>/content`), so a label that states a size is the mark, not `.pdf` or the word "download". The page is still `ok`; the link is for the agent's next read.
+
+A page under 100 words that still shows a short line asking the reader to wait is reported `still_loading` in place of `thin_content`: the reply says the text is not there yet and names the fresh read, where `thin_content` would send the agent looking for a login.
 
 ## 6. Adapters
 

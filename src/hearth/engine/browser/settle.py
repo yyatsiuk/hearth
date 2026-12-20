@@ -18,6 +18,7 @@ from hearth.engine.detect.check_page import CHECK_SELECTOR
 from hearth.engine.detect.facts import SECURITY_TITLE
 from hearth.engine.detect.verdict import LOADING_TEXT
 from hearth.engine.extract.page_completeness import EMPTY_RESULT, PENDING_MAIN
+from hearth.engine.extract.wait_notice import NOTICE_MAX_CHARS, WAIT_TEXT
 from hearth.engine.snapshot.articles import ArticleHistory
 from hearth.engine.snapshot.numbers import NumberReading
 from hearth.models import Mode
@@ -145,6 +146,12 @@ _SAMPLE = """(mode) => {
     const loading = indicators.some(element => element.matches(selector)
         && element.getClientRects().length > 0
         && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
+    // A page can say in its own words that its text is on the way ("wait a few seconds"), and a
+    // law page was read as that notice, its whole text missing (2026-12-19). A short line only,
+    // and only while the page shows little else: an article that mentions waiting is long.
+    const waiting = readableLength(root, 500) < 500
+        && (main?.innerText || text).split(/\\n+/).some(line =>
+            line.length <= __WAIT_LINE__ && new RegExp(__WAIT__, 'iu').test(line));
     return {length: text.length, ready: document.readyState, changingNumbers: numbers.pending(),
         awaitingData: emptyArticle
             || new RegExp(__EMPTY_RESULT__, 'im').test(main?.innerText || text),
@@ -170,7 +177,7 @@ _SAMPLE = """(mode) => {
         // too, on a page that shows little else (under 500 characters): an article with a
         // loader that never clears below it (a comments or feed widget) must not be held to
         // the cap. A screen-reader-only status (a 1 px box) does not hold the read either.
-        pending: document.body === null || loading || spinning
+        pending: document.body === null || loading || spinning || waiting
             || (__PENDING_MAIN__)(root, isDisplayed, readableLength)
             || (main !== null && !hasReadableText(main))
             || [text, main?.innerText || '', ...(text.trim().length >= 500 ? []
@@ -199,6 +206,8 @@ _SAMPLE = """(mode) => {
 _SAMPLE = (
     _SAMPLE.replace("__WATCH_NUMBERS__", WATCH_NUMBERS)
     .replace("__LOADING__", json.dumps(LOADING_TEXT))
+    .replace("__WAIT_LINE__", str(NOTICE_MAX_CHARS))
+    .replace("__WAIT__", json.dumps(WAIT_TEXT))
     .replace("__SECURITY_TITLE__", json.dumps(SECURITY_TITLE))
     .replace("__CHECK_SELECTOR__", json.dumps(CHECK_SELECTOR))
     .replace("__EMPTY_RESULT__", json.dumps(EMPTY_RESULT))

@@ -133,6 +133,16 @@ class Handler(BaseHTTPRequestHandler):
                 + "<main><h1>Launch day</h1><p>The new release ships on Friday.</p>"
                 "<div class='dot' style='width:600px;height:300px;border-radius:0'></div></main>"
             ),
+            # A page that says in its own words that its text is still being prepared; the
+            # text arrives after the 2.5 s a quiet page is given.
+            "/wait-notice": (
+                "<meta charset='utf-8'><title>Bus timetable</title><header><a href='/'>Home</a>"
+                "</header><div id='body'><h1>Bus timetable</h1><p>Preparing the timetable. "
+                "Please wait a few seconds until the page has loaded.</p></div><script>"
+                "setTimeout(() => document.querySelector('#body').innerHTML = "
+                "'<h1>Bus timetable</h1><p>The coast line runs every ten minutes from six "
+                "to nine.</p>', 3600);</script>"
+            ),
             "/loading-placeholder-forever": (
                 "<meta charset='utf-8'><title>API reference</title>"
                 "<header><a href='/'>Docs</a></header>"

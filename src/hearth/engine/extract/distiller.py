@@ -42,6 +42,7 @@ from hearth.engine.extract.odometer import reel_value
 from hearth.engine.extract.outside_main import with_outside_prose
 from hearth.engine.extract.page_chrome import prune_page_chrome
 from hearth.engine.extract.page_controls import prune_page_controls
+from hearth.engine.extract.page_share import shown_chars, story_kept
 from hearth.engine.extract.place.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.extract.place.schedule_rows import weekday_rows
 from hearth.engine.extract.product.grids import product_identity, reorder_and_cap_product_grids
@@ -49,6 +50,7 @@ from hearth.engine.extract.product.options import explicit_option_group, with_op
 from hearth.engine.extract.product.price import without_duplicate_prices
 from hearth.engine.extract.product.sections import prune_empty_product_sections
 from hearth.engine.extract.product.summaries import place_product_summaries
+from hearth.engine.extract.promoted_links import prune_promoted_links
 from hearth.engine.extract.repeated_blocks import Repeats, drop_repeated_blocks
 from hearth.engine.extract.result_cards import (
     CARD_LIST,
@@ -696,6 +698,13 @@ def _normalized(selected: Node, mode: Mode, *, product: bool) -> Repeats:
     return replace(unique, root=rows, blocks=unique.blocks + removed)
 
 
+def _prune_after_story(selected: Node, snapshot: PageSnapshot) -> tuple[Node, int]:
+    """What a page puts after its story: the article's tail, then blocks of paid links."""
+    selected, tail = prune_article_tail(selected, snapshot)
+    selected, paid = prune_promoted_links(selected, snapshot.final_url)
+    return selected, tail + paid
+
+
 def distill(
     snapshot: PageSnapshot,
     mode: Mode = "main",
@@ -724,6 +733,7 @@ def distill(
         ),
     )
     root = root or Node("body")
+    shown = root
     summary = citation_summary(root) if mode == "main" else None
     root = bind_result_cards(root, base, include_images)
     appended = 0
@@ -748,7 +758,7 @@ def distill(
         removed += count
         selected, count = prune_gallery_captions(selected)
         removed += count
-        selected, count = prune_article_tail(selected, snapshot)
+        selected, count = _prune_after_story(selected, snapshot)
         removed += count
         if product:
             selected, empty_sections = prune_empty_product_sections(selected)
@@ -758,10 +768,12 @@ def distill(
             selected = reorder_and_cap_product_grids(selected, base, declared=product == "metadata")
         if summary is not None and citation_summary(selected) is None:
             selected = replace(selected, children=(*selected.children, summary))
-    before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
-    remaining = subtree_stats(selected).chars
+    before = shown_chars(snapshot.root, boxed=True)
+    remaining = shown_chars(selected)
     warnings: tuple[str, ...] = (
-        ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
+        ("distill_low_confidence",)
+        if before and remaining < before * 0.25 and not story_kept(shown, selected)
+        else ()
     )
     warnings += panels.tab_warnings
     if notice := panels.warning(empty_sections):

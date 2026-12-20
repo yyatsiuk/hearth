@@ -8,7 +8,7 @@ from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.models import Document
 from hearth.output.reply_text import _bounded, _line
 from hearth.output.sections import Section
-from hearth.output.untrusted_line import untrusted_line
+from hearth.output.untrusted_line import untrusted_line, untrusted_url
 from hearth.output.warning_text import (
     ABSTRACT_PREVIEW,
     explanation,
@@ -50,6 +50,16 @@ _WARNING_NOTES = {
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."
+    ),
+    # The page's own message asks the reader to wait for its text (engine/extract/wait_notice.py).
+    "still_loading": (
+        "Still loading: the page was read while it showed a message asking the reader to wait, "
+        "so its text is not here yet. {read_again}"
+    ),
+    # A short page that offers its document by link (engine/extract/document_link.py).
+    "document_link": (
+        "The text of the document itself is not on this page: it is behind the link "
+        "{document_link}. {read_document}"
     ),
     # A long PDF is read a window of pages at a time; the rest needs another request.
     "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were {read}{why}",
@@ -138,6 +148,9 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         ),
         "hidden_where": _HIDDEN_WHERE.get(meta.get("hidden_text_source", ""), ""),
         "ocr_pages": _ocr_pages(meta),
+        "read_again": f"Read it again with {fresh}.",
+        "document_link": untrusted_url(meta.get("document_link", "")),
+        "read_document": words("Read it with scrape(url).", "Read it with hearth scrape URL."),
         "error_screen": untrusted_line(meta.get("error_screen", "an error message"), 300),
         "posting_expired": untrusted_line(meta.get("posting_expired", "it has closed"), 300),
         # A read with a query searched every page it reached (engine/pdf/reader.py).

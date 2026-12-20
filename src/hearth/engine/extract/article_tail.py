@@ -15,6 +15,13 @@ on none.
 The container must hold the story: an empty or short container with the same name (an ad
 slot called `post-body-1` in the middle of the text) says nothing about where the article
 ends, so the named containers together must hold most of the page's running text.
+
+Many pages name no container but have one `<article>` that holds the headline and the
+story. An infinite-scroll template keeps an empty `<article>` after it, for the next story it
+will append, so the page has two and the one with text is not picked alone; behind it come the
+site's modules. On a regional news page (2026-12-19) the story held 88% of the running text and
+the modules after it, with their review and listing lines, were half of what hearth returned.
+That one article then stands for the named container, under the same conditions.
 """
 
 from __future__ import annotations
@@ -28,7 +35,7 @@ from hearth.engine.extract.story_lists import (
     _prose,
     _title,
 )
-from hearth.engine.snapshot.dom import with_children
+from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 
 # Containers that can hold an article's text; a span or link named "post-text" is no body.
@@ -79,16 +86,45 @@ def _replies(node: Node) -> frozenset[int]:
     return frozenset(i for child in node.children for i in _replies(child))
 
 
-def _story_end(root: Node) -> tuple[Node, ...]:
+def _holds_story(root: Node, paths: list[tuple[Node, ...]]) -> bool:
+    """Whether these containers hold most of the page's running text, and enough of it."""
+    held = sum(_prose(path[-1]) for path in paths)
+    total = _prose(root, _replies(root))
+    return held >= _BODY_MIN and held >= total * _BODY_SHARE
+
+
+def _named_end(root: Node) -> tuple[Node, ...]:
     """The path to the last named body container, when those containers hold the story."""
     found: list[tuple[Node, ...]] = []
     _bodies(root, found)
-    prose = [(path, _prose(path[-1])) for path in found]
-    held = sum(chars for _, chars in prose)
-    total = _prose(root, _replies(root))
-    if held < _BODY_MIN or held < total * _BODY_SHARE:
+    if not _holds_story(root, found):
         return ()
-    return next(path for path, chars in reversed(prose) if chars)
+    return next(path for path in reversed(found) if _prose(path[-1]))
+
+
+def _articles(node: Node, found: list[tuple[Node, ...]], path: tuple[Node, ...] = ()) -> None:
+    """Paths to the outermost <article> elements with text, outside comments and frames."""
+    if node.frame_url or _may_contain_replies(node):
+        return
+    if node.tag == "article" and text_content(node).strip():
+        found.append((*path, node))
+        return
+    for child in node.children:
+        _articles(child, found, (*path, node))
+
+
+def _lone_article_end(root: Node, title: int | None) -> tuple[Node, ...]:
+    """The path to the page's only article with text, when it holds the headline and the story."""
+    found: list[tuple[Node, ...]] = []
+    _articles(root, found)
+    if title is None or len(found) != 1 or not _holds_story(root, found):
+        return ()
+    return found[0] if any(id(node) == title for node in walk(found[0][-1])) else ()
+
+
+def _story_end(root: Node, title: int | None) -> tuple[Node, ...]:
+    """Where the story ends: its named body container, else the page's one article."""
+    return _named_end(root) or _lone_article_end(root, title)
 
 
 def _after(node: Node, title: int | None) -> tuple[Node | None, int]:
@@ -136,7 +172,8 @@ def prune_article_tail(root: Node, snapshot: PageSnapshot) -> tuple[Node, int]:
     """Drop what follows a declared article's named body, keeping comments and notes."""
     if not declares_article(snapshot.root):
         return root, 0
-    path = _story_end(root)
+    title = _title(root, snapshot)
+    path = _story_end(root, title)
     if len(path) < 2:
         return root, 0
-    return _cut(root, path, _title(root, snapshot))
+    return _cut(root, path, title)

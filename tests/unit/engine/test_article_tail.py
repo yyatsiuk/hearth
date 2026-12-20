@@ -77,3 +77,56 @@ def test_the_named_body_must_hold_most_of_the_running_text() -> None:
     rest = [n("p", f"{SENTENCE} ({i})") for i in range(4)]
     output = read(n("article", "", n("h1", TITLE), excerpt, *rest), title=TITLE)
     assert output.count("harbour bridge") == 5
+
+
+def lone_story(*after: Node, **attrs: str) -> Node:
+    """An <article> that names no body container: its headline and paragraphs are its children."""
+    paragraphs = [n("p", f"{SENTENCE} ({i})") for i in range(3)]
+    return n("article", "", n("h1", TITLE), *paragraphs, **attrs)
+
+
+# Site modules with running text of their own, none of them reader comments or notes.
+MODULES = n(
+    "div",
+    "",
+    n("h3", "Opening hours at the library"),
+    n("p", "The reading room is open on weekdays from nine to five and on Saturday mornings."),
+    n("ul", "", *(n("li", f"Timetable change {i} on the coast line") for i in range(4))),
+)
+# The slot an infinite-scroll page keeps for the next story: an <article> with nothing in it.
+SLOT = n("article", "", **{"class": "next-story-slot"})
+
+
+def test_what_follows_the_only_article_is_dropped_when_no_body_is_named() -> None:
+    output = read(lone_story(), SLOT, MODULES, title=TITLE)
+    assert output.count("harbour bridge") == 3
+    assert "Opening hours" not in output and "Timetable change" not in output
+
+
+def test_comments_after_the_only_article_stay() -> None:
+    output = read(lone_story(), SLOT, MODULES, COMMENTS, title=TITLE)
+    assert "Reader Bo: the survey was finished in May, why wait?" in output
+    assert "Opening hours" not in output
+
+
+def test_two_articles_with_text_decide_nothing() -> None:
+    second = n("article", "", n("h2", "Another report"), n("p", SENTENCE))
+    output = read(lone_story(), second, SLOT, MODULES, title=TITLE)
+    assert "Opening hours" in output and "Another report" in output
+
+
+def test_an_article_that_does_not_hold_the_headline_decides_nothing() -> None:
+    paragraphs = [n("p", f"{SENTENCE} ({i})") for i in range(3)]
+    output = read(n("h1", TITLE), n("article", "", *paragraphs), SLOT, MODULES, title=TITLE)
+    assert "Opening hours" in output
+
+
+def test_an_article_that_holds_little_of_the_running_text_decides_nothing() -> None:
+    brief = n("article", "", n("h1", TITLE), n("p", SENTENCE))
+    rest = [n("p", f"{SENTENCE} ({i})") for i in range(4)]
+    output = read(brief, SLOT, n("div", "", *rest), MODULES, title=TITLE)
+    assert output.count("harbour bridge") == 5 and "Opening hours" in output
+
+
+def test_a_page_that_does_not_declare_an_article_keeps_what_follows_its_article() -> None:
+    assert "Opening hours" in read(lone_story(), SLOT, MODULES, meta=None, title=TITLE)

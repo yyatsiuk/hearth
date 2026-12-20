@@ -78,3 +78,15 @@ async def test_an_endless_animation_that_is_not_a_spinner_does_not_hold_the_read
     assert needle in document.markdown
     assert document.diagnostics.settle_ms is not None
     assert document.diagnostics.settle_ms < 3000, document.diagnostics
+
+
+async def test_a_page_that_asks_the_reader_to_wait_holds_the_read() -> None:
+    # 2026-12-19: a law page showed "the text is being formatted, wait a few seconds" and was
+    # read as that notice (36 words); its text came seconds later.
+    with fixture_site() as root:
+        async with Engine() as engine:
+            document = await engine.scrape(root + "wait-notice")
+    assert document.ok, document.error
+    assert "The coast line runs every ten minutes" in document.markdown
+    assert document.diagnostics.settle_ms is not None
+    assert 3600 <= document.diagnostics.settle_ms < 8500, document.diagnostics
