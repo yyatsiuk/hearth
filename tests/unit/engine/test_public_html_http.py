@@ -130,7 +130,7 @@ async def test_independent_config_defaults_use_the_matching_explicit_cache_parti
         (403, {}, "blocked"),
         (429, {}, "blocked"),
         (200, {"ratelimit-remaining": "0"}, "blocked"),
-        (200, {"retry-after": "0"}, "blocked"),
+        (503, {"retry-after": "0"}, "blocked"),
         (200, {"cf-mitigated": "challenge"}, "blocked"),
         (404, {}, "not_found"),
     ],

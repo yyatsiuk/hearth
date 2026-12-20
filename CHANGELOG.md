@@ -12,6 +12,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A page that answers 200 with a `Retry-After` header is read, not reported as rate limited,
+  and a redirect whose `Retry-After` asks for no wait is followed. Reddit sends
+  `retry-after: 0` on every page and redirect, so every Reddit read was refused.
 - A page that is only a proof-of-work check (Anubis, Cerberus) or another holding page is
   reported as blocked, not as an ordinary read. A proof-of-work check that clears by itself is
   waited for, as a person's browser would. A page whose only words say it needs JavaScript or a

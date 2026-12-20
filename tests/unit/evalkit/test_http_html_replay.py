@@ -52,7 +52,7 @@ def test_replay_negotiated_html_with_the_reader_that_captured_it(tmp_path: Path)
         replay(case, tmp_path)
 
 
-def test_replay_an_html_200_that_requested_a_wait(tmp_path: Path) -> None:
+def test_replay_an_html_503_that_requested_a_wait(tmp_path: Path) -> None:
     case = Case.model_validate(
         {
             "id": "docs-slow",
@@ -64,7 +64,7 @@ def test_replay_an_html_200_that_requested_a_wait(tmp_path: Path) -> None:
     )
     fetched = datetime.now(UTC)
     raw = RawResource(
-        case.url, case.url, 200, {"content-type": "text/html", "retry-after": "0"}, b"", fetched
+        case.url, case.url, 503, {"content-type": "text/html", "retry-after": "0"}, b"", fetched
     )
     saved = Document(
         url=case.url,

@@ -12,6 +12,7 @@ from hearth.engine.direct.client import RawResource, looks_direct
 from hearth.engine.direct.resources import from_raw
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy.gate import PolicyGate
+from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Gatekeeper
 from hearth.reading.request_budget import RequestBudget, request_deadline
 from hearth.request_context import copies_allowed, current_job, glancing
@@ -108,7 +109,8 @@ class BrowserHTTP:
                 ),
                 raw,
             )
-        if candidate.status == 429 or "retry-after" in candidate.headers:
+        limited = asks_to_wait(candidate.status, candidate.headers.get("retry-after"))
+        if limited:
             parsed = Document(
                 url=candidate.url,
                 final_url=candidate.final_url,
@@ -121,13 +123,11 @@ class BrowserHTTP:
                     suggestion="Wait before retrying.",
                 ),
             )
-        if parsed is not None and (
-            parsed.ok or candidate.status == 429 or "retry-after" in candidate.headers
-        ):
+        if parsed is not None and (parsed.ok or limited):
             if parsed.ok and (not await self.allowed(parsed) or not self.enabled(options)):
                 return None
             parsed = _noted(parsed, "browser_http").model_copy(update={"tier": "browser_http"})
-            if "retry-after" in candidate.headers:
+            if limited and "retry-after" in candidate.headers:
                 parsed = parsed.model_copy(
                     update={
                         "meta": {**parsed.meta, "retry_after": candidate.headers["retry-after"]}

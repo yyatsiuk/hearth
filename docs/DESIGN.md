@@ -818,7 +818,9 @@ render) goes first in its host's queue; concurrency and spacing still apply.
 **Rate limits.** A positive `Retry-After` on HTTP 429 pauses the hostname for the stated
 time; on another status it pauses the responding address. The host then waits 2, 4, 8, 16
 and 32 seconds after one to five distinct paused addresses (2 s exceeds the default interval
-plus jitter), never past the latest reset; a 2xx without `Retry-After` clears it. At most
+plus jitter), never past the latest reset; a 2xx clears it. A 2xx carrying `Retry-After` asks for
+no wait (RFC 9110 defines it on 503 and redirects, RFC 6585 on 429; Reddit sends `retry-after: 0`
+on every page and redirect), and a redirect asks for one only when it names a positive delay. At most
 4,096 paused addresses are kept; past that the wait falls on the hostname, so pressure never
 causes an early retry. When a pause reaches past the time a request has left, the request
 returns `blocked (rate_limited)` at once, naming who asked to wait, the UTC reset and the
@@ -872,7 +874,7 @@ What hearth does past an ordinary read, its default, and what supports it:
 
 | Feature | Default | Evidence and limits |
 |---|---|---|
-| Stop after a rate limit | On | `Retry-After`, including 0, ends escalation; native HTTP and connected redirects also stop at response headers. |
+| Stop after a rate limit | On | HTTP 429, or `Retry-After` (including 0) on an error status, ends escalation; native HTTP and connected redirects also stop at response headers when `Retry-After` names a positive wait. A 2xx with `Retry-After` is read (`policy/throttle.asks_to_wait`). |
 | Browser recovery after a detected check | On for single reads | A held-out comparison credited gains on one kind of check; see [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md). Interactive checks stay blocked. |
 | Kept recovery cookies (`profile = "persistent"`) | Off | Local tests prove reuse; a live clearance gain is unmeasured. |
 | A different automation driver or a delayed inspection | Not adopted | A driver comparison found no repeatable gain; stock Playwright stays. |

@@ -52,6 +52,24 @@ async function removeTab(id) {
   }
 }
 
+// A rate limit is a 429, or a Retry-After that asks for a wait (RFC 9110 10.2.3, RFC 6585).
+// Reddit sends `retry-after: 0` on ordinary 200 pages and on 301 and 302 redirects, so a 2xx is
+// never a limit and a redirect is one only when it names a positive wait. Any other error with
+// the header stays one: GitHub's secondary limit is a 403. Python: policy/throttle.asks_to_wait.
+export function asksToWait(status, retryAfter) {
+  if (status === 429) return true;
+  if (retryAfter === undefined || status < 300) return false;
+  if (status < 400) return retryDelaySeconds(retryAfter) > 0;
+  return true;
+}
+
+function retryDelaySeconds(value) {
+  const text = value.trim();
+  const number = Number(text);
+  const seconds = text !== '' && !Number.isNaN(number) ? number : (Date.parse(text) - Date.now()) / 1000;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
 export async function closeJournaledTab() {
   const {ownedTabId} = await chrome.storage.session.get('ownedTabId');
   if (Number.isInteger(ownedTabId)) await removeTab(ownedTabId);
@@ -164,7 +182,7 @@ export class OwnedTab {
       // A direct attachment or a binary top-level URL has no HTML document to sandbox.
       const header = name => event.responseHeaders?.find(h => h.name.toLowerCase() === name)?.value;
       const retry = header('retry-after');
-      if (event.responseStatusCode === 429 || retry !== undefined) {
+      if (asksToWait(event.responseStatusCode, retry)) {
         this.rate = {http_status: event.responseStatusCode, retry_after: retry?.slice(0, 1024) ?? null};
         return this.cancel('rate_limited');
       }

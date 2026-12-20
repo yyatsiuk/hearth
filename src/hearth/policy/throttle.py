@@ -31,6 +31,24 @@ def retry_after_seconds(value: str | None, *, now: datetime | None = None) -> fl
     return seconds if math.isfinite(seconds) and seconds > 0 else 0
 
 
+def asks_to_wait(http_status: int | None, retry_after: str | None) -> bool:
+    """Whether a response is a rate limit: a 429, or a Retry-After that asks for a wait.
+
+    RFC 9110 section 10.2.3 defines Retry-After on 503 and on redirects, RFC 6585 on 429;
+    on a 2xx it asks for nothing. Reddit sends `retry-after: 0` on its ordinary 200 pages and
+    on its 301 and 302 redirects (2026-12-19), so a redirect is a limit only when it names a
+    positive wait. Any other error with the header stays a limit: GitHub's secondary rate
+    limit answers 403 with Retry-After. The extension's owned-tab.js applies the same rule.
+    """
+    if http_status == 429:
+        return True
+    if retry_after is None or (http_status is not None and http_status < 300):
+        return False
+    if http_status is not None and http_status < 400:
+        return retry_after_seconds(retry_after) > 0
+    return True
+
+
 @dataclass(frozen=True, slots=True)
 class _State:
     concurrency: int = 2
@@ -124,9 +142,11 @@ class AdaptiveThrottle:
         now: float,
     ) -> bool:
         self._expire_addresses(now)
-        seconds = retry_after_seconds(retry_after)
+        # A 2xx asks for no wait whatever its Retry-After says (asks_to_wait).
+        ok = http_status is not None and 200 <= http_status < 300
+        seconds = 0 if ok else retry_after_seconds(retry_after)
         if not seconds:
-            if http_status is not None and 200 <= http_status < 300:
+            if ok:
                 return self._reset_backoff(host, now)
             return False
         state = self._states.get(host, _State())

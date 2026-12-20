@@ -162,7 +162,8 @@ def test_image_and_svg_boxes_come_from_their_attributes() -> None:
         (200, {}, "application/xhtml+xml", PROSE, None),
         (403, {}, "text/html", PROSE, "http_403"),
         (429, {}, "text/html", PROSE, "http_429"),
-        (200, {"retry-after": "30"}, "text/html", PROSE, "rate_limited"),
+        # Retry-After asks for nothing on a 2xx; Reddit sends it on every page (asks_to_wait).
+        (200, {"retry-after": "30"}, "text/html", PROSE, None),
         (200, {"cf-mitigated": "challenge"}, "text/html", PROSE, "challenge"),
         (200, {}, "application/json", "{}", "not_html"),
         (200, {}, "text/html", "   ", "empty"),

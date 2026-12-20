@@ -17,6 +17,7 @@ from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.inflate import REFUSED, Inflate, body_encoding
+from hearth.policy.throttle import asks_to_wait
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.reading.request_budget import current_budget, dispatch_trace, network_slot
@@ -44,15 +45,11 @@ class UnusablePublicBody(ValueError):
 
 
 def public_rate_limit(status: int, headers: Mapping[str, str]) -> bool:
-    return (
-        status == 429
-        or "retry-after" in headers
-        or any(
-            name.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-"))
-            and name.endswith("remaining")
-            and value.strip() == "0"
-            for name, value in headers.items()
-        )
+    return asks_to_wait(status, headers.get("retry-after")) or any(
+        name.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-"))
+        and name.endswith("remaining")
+        and value.strip() == "0"
+        for name, value in headers.items()
     )
 
 
@@ -201,7 +198,7 @@ class DirectClient:
             if (
                 300 <= raw.status < 400
                 and raw.headers.get("location")
-                and "retry-after" not in raw.headers
+                and not asks_to_wait(raw.status, raw.headers.get("retry-after"))
                 and not (
                     self._public_html
                     and (

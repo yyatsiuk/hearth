@@ -30,6 +30,7 @@ from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawReso
 from hearth.engine.table.archive import size_text
 from hearth.models import BlockInfo, Document
 from hearth.policy.gate import PolicyGate
+from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.reading.request_feedback import RequestFeedback
@@ -43,7 +44,7 @@ def _refused_response(status: int, headers: Mapping[str, str]) -> bool:
     return (
         status in PUBLIC_REFUSALS
         or headers.get("cf-mitigated", "").lower() == "challenge"
-        or "retry-after" in headers
+        or asks_to_wait(status, headers.get("retry-after"))
     )
 
 

@@ -7,6 +7,7 @@ from typing import Any
 from hearth.engine.browser.ad_hosts import AdBlock
 from hearth.engine.challenge.browser import RecoveryBrowser
 from hearth.policy.gate import PolicyGate
+from hearth.policy.throttle import asks_to_wait
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.reading.request_budget import network_slot
 
@@ -140,7 +141,8 @@ class NetworkGuard:
         main = event.get("resourceType") == "Document" and event.get("frameId") == self.main_frame
         if main:
             self.rate_limited |= status == 429
-            self.retry_after = values.get("retry-after") or self.retry_after
+            if asks_to_wait(status, values.get("retry-after")):
+                self.retry_after = values.get("retry-after") or self.retry_after
             if self.dispatch is not None:
                 await self.dispatch.acknowledge()
             self.response = status, values
