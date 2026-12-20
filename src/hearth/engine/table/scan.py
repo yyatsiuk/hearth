@@ -149,11 +149,15 @@ def select_bound(path: Path, parsed: Query, limit: int, encoding: str, plan: Sca
     is QZ, so the words are read as row values in a second scan. A bare number before a
     column name ("50 Rank") binds only in a last scan, when neither reading found a row, so
     a question that already finds its rows (a year before a measure) keeps its answer.
+
+    A comparison the question states ("Rank is 50", "RTE 999") is never read as words: no row
+    holds it, so none answers, and the reply says so (`Selection.notes`). Reading "Rank is 50
+    State MA" without its rank returned Boston, rank 2, as a match.
     """
     first = select(path, parsed, limit, encoding, plan)
-    dead = frozenset(first.seen - first.held_bindings)
-    if _found(first):
+    if _found(first) or first.strict - first.held_bindings:
         return first
+    dead = frozenset(first.seen - first.strict - first.held_bindings)
     again = select(path, parsed, limit, encoding, plan, dropped=dead) if dead else first
     if _found(again):
         again.unbound = _unbound(dead, again)

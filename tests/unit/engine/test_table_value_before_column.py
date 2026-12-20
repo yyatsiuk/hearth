@@ -105,10 +105,15 @@ def test_a_word_before_an_explicit_column_link_binds_to_the_column(tmp_path: Pat
 
 def test_a_value_no_row_holds_says_so_even_when_another_column_has_it(ranked: Path) -> None:
     # 70 is a Base figure, not a rank: the reply must not be a bare "0 matched".
-    for query in ("Rank 70", "70 in column Rank", "70 in Rank", "70 Rank"):
+    for query in ("Rank 70", "70 in column Rank", "70 in Rank"):
         text = scan(ranked, query, 2400)
         assert "Rows: 0 matched" in text, query
-        assert "No row has Rank 70; its words were read as row values." in text, query
+        # A stated comparison is not read as words: no row has it, and the reply says that.
+        assert "No row has Rank 70." in text and "read as row values" not in text, query
+    # A bare number before a column is a candidate: its words are read as row values.
+    text = scan(ranked, "70 Rank", 2400)
+    assert "Rows: 0 matched" in text
+    assert "No row has Rank 70; its words were read as row values." in text
 
 
 def test_a_number_before_a_column_never_replaces_an_answer_found_without_it(

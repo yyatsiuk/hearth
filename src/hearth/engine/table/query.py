@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import NamedTuple
 
-from hearth.engine.table.bind import Binding, resolve
+from hearth.engine.table.bind import TIME_NAME, YEAR, Binding, column_kinds, resolve
 from hearth.engine.table.header import Stacked
 from hearth.engine.table.keyed_rows import parts
 from hearth.text.match_text import compatible
@@ -22,9 +22,9 @@ _ORDINAL = re.compile(r"\bthe\s+(?:first|last)\s+", re.I)
 _KEY = re.compile(r"(?:^|[_\W])(?:id|identifier|code|key|number|year|date|time|period)$")
 # A wide table names one column per year: FAOSTAT's Y2015, a plain 2015, World Bank's
 # "2015 [YR2015]". A year the question names selects that column (2026-11-30 FAOSTAT run).
-_YEAR_COLUMN = re.compile(r"[A-Za-z]{0,2} ?((?:1[5-9]|2[0-2])\d\d)(?: ?\[[A-Za-z]{0,4}\d{4}\])?")
+_YEAR_COLUMN = re.compile(rf"[A-Za-z]{{0,2}} ?({YEAR})(?: ?\[[A-Za-z]{{0,4}}\d{{4}}\])?")
 _UNIT = re.compile(r"(?:^|[_\W])units?(?:$|[_\W])")
-_TIME = re.compile(r"(?:year|date|time|period)$")
+_TIME = TIME_NAME
 # A column that says which row it is: the nine Route 101 counts of a county came without
 # their places (Caltrans's DESCRIPTION, 2026-11-30).
 _NAMING = re.compile(r"(?:^|[_\W])(?:description|name|location|place|title|label)(?:$|[_\W])")
@@ -282,6 +282,7 @@ class Columns:
             dropped,
             query.source,
             question=query.question,
+            kinds=column_kinds(names, first),
         )
         return cls(
             len(header),

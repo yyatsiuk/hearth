@@ -15,9 +15,12 @@ def saved_summary(counts: dict[str, Any]) -> str:
         f"{size_text(int(counts.get('bytes', 0)))}, {kind}"
     )
     if (matched := counts.get("matched")) is not None:
-        text += f"; the query matched {int(matched):,} rows"
+        least = "" if counts.get("matched_exact", True) else "at least "
+        text += f"; the query matched {least}{int(matched):,} rows"
     if unsaved := saved_note(int(counts.get("unsaved", 0))):
         text += f"; {unsaved}"
     if stopped := counts.get("stopped"):
         text += f"; PARTIAL: the save stopped at {stopped}"
-    return text
+    # What the inline reply says of how the query was read, so a relaxed reading is no silent match.
+    notes = " ".join(str(note) for note in counts.get("notes", ()))
+    return f"{text}. {notes}" if notes else text

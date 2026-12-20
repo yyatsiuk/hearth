@@ -14,6 +14,8 @@ import math
 import re
 import time
 from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime
+from datetime import time as time_of_day
 from itertools import islice
 from pathlib import Path
 from typing import TextIO
@@ -43,6 +45,17 @@ def _safe_csv_cell(text: str) -> str:
     return text
 
 
+def source_text(value: object) -> str:
+    """A value's text as the source holds it: a date without its midnight, nothing else changed.
+
+    A CSV save writes this; Markdown's escaped pipes and collapsed whitespace are not the data.
+    (Not in `markdown_table`: that file's content keys every stored reading.)
+    """
+    if isinstance(value, datetime) and value.time() == time_of_day():
+        value = value.date()  # spreadsheets store dates as midnight timestamps
+    return "" if value is None else str(value)
+
+
 type Sheet = tuple[str, Sequence[object], Iterator[Sequence[object]]]
 
 
@@ -53,6 +66,8 @@ class _Writer:
         self.unsaved = 0  # formula cells with no stored result, written as their mark
         self.stopped = ""
         self.matched: int | None = None
+        self.exact = True  # False when `matched` counts only the rows read before a scan stopped
+        self.notes: list[str] = []  # how the query was read, as the inline reply says it
 
     def _text(self, text: str) -> None:
         self.written += len(text.encode())
@@ -65,10 +80,12 @@ class _Writer:
 
     def sheet(self, name: str, header: Sequence[object]) -> None:
         self.sheets += 1
-        names = [cell(value) for value in header]
         if self.fmt == "csv":
+            # The source's own header text: Markdown's collapsed spaces and `\|` are not data.
+            names = [source_text(value) for value in header]
             self._csv(["Sheet", *names] if self.several else names)
             return
+        names = [cell(value) for value in header]
         lead = "\n" if self.sheets > 1 else ""
         title = f"## Sheet: {name}" if name else "## Rows"
         self._text(f"{lead}{title}\n\n| " + " | ".join(names) + " |\n")
@@ -82,9 +99,11 @@ class _Writer:
         texts = [cell(value) for value in cells]
         self.unsaved += sum(text.startswith(UNSAVED) for text in texts)
         if self.fmt == "csv":
-            self._csv([name, *texts] if self.several else texts)
+            sources = [source_text(value) for value in cells]
+            self._csv([name, *sources] if self.several else sources)
         else:
-            self._text("| " + " | ".join(text.replace("|", "\\|") for text in texts) + " |\n")
+            # `cell` escapes the pipes: escaping them again wrote `\\|`, a backslash and a column.
+            self._text("| " + " | ".join(texts) + " |\n")
         self.rows += 1
         return True
 
@@ -175,24 +194,24 @@ def _matched(
     plan = Scan(capacity=EXPORT_ROWS, stop_at=stop_at, declared=declared)
     selection = select_bound(path, Query.parse(query), 2400, encoding, plan)
     selection.settle()
-    items = sorted(
-        (item for item in selection.sample if item.whole is not None),
-        key=lambda item: item.position,
-    )
-    tables = list(dict.fromkeys((item.sheet, item.whole[0]) for item in items if item.whole))
+    items = sorted(selection.sample, key=lambda item: item.position)
+    tables = list(dict.fromkeys((item.sheet, item.record[0]) for item in items if item.record))
     writer = writer_for(len(tables))
     writer.matched = selection.matches
+    writer.exact = not (selection.partial or selection.timed_out)
+    writer.notes = selection.notes()
     current: tuple[str, Sequence[object]] | None = None
     for item in items:
-        assert item.whole is not None
-        if (item.sheet, item.whole[0]) != current:
-            current = (item.sheet, item.whole[0])
-            writer.sheet(item.sheet, item.whole[0])
-        if not writer.row(item.sheet, item.whole[1]):
+        assert item.record is not None
+        if (item.sheet, item.record[0]) != current:
+            current = (item.sheet, item.record[0])
+            writer.sheet(item.sheet, item.record[0])
+        if not writer.row(item.sheet, item.record[1]):
             break
     if selection.timed_out:
         writer.stopped = "the time limit"
-    elif selection.matches > len(items) and not writer.stopped:
+    elif (selection.partial or selection.matches > len(items)) and not writer.stopped:
+        # The rows the scan kept fell short of the rows it counted: the cap is all it can say.
         writer.stopped = f"{EXPORT_ROWS:,} rows, the most a save of matched rows holds"
     return writer
 
@@ -225,6 +244,8 @@ def export_rows(
             "stopped": writer.stopped,
             "matched": writer.matched,
             "unsaved": writer.unsaved,
+            "matched_exact": writer.exact,
+            "notes": writer.notes,
             "format": fmt,
         }
     )

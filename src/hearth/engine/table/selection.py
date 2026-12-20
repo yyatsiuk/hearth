@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from heapq import merge
 from itertools import chain, islice
 
+from hearth.engine.table.bind import Binding
 from hearth.engine.table.header import series_header, with_unit
 from hearth.engine.table.keyed_rows import KeyGroups, alternate, words
 from hearth.engine.table.names import kept_keys, part_names, unheld
@@ -50,7 +51,10 @@ class Selection:
     capacity: int = 0  # matched rows kept to show; 0 sizes it from the limit
     dropped: frozenset[str] = frozenset()  # bindings no row held, read as plain words
     seen: set[str] = field(default_factory=set)  # bindings that applied to a sheet
+    strict: set[str] = field(default_factory=set)  # those the question states as comparisons
     held_bindings: set[str] = field(default_factory=set)  # bindings some row held
+    binding_words: dict[str, frozenset[str]] = field(default_factory=dict)  # a binding's values
+    conditions: dict[str, int] = field(default_factory=dict)  # a binding's column
     unbound: list[str] = field(default_factory=list)  # bindings to report as held by none
     implicit: bool = False  # also bind the bare numbers before a column name: "50 Rank"
     implied: set[str] = field(default_factory=set)  # those candidates a sheet offered
@@ -140,7 +144,7 @@ class Selection:
         names = frozenset(word for value in header for word in words(str(value)))
         query = self.query.for_sheet(taken, names)
         self.current, self.words = columns, tuple(dict.fromkeys(query.whole.split()))
-        self.seen.update(binding.label for binding in columns.bindings)
+        self._note_bindings(columns.bindings)
         self.implied.update(columns.implied)
         # The punctuation in "Total Population, as of 1 July" took "population" for a row name.
         self.columns.update(word for value in header for word in words(str(value)))
@@ -191,6 +195,15 @@ class Selection:
                 self.partial = True
                 return
 
+    def _note_bindings(self, bindings: Sequence[Binding]) -> None:
+        """What a sheet's bindings are, so the reply can say which no row holds."""
+        for binding in bindings:
+            self.seen.add(binding.label)
+            if binding.strict:
+                self.strict.add(binding.label)
+            self.binding_words[binding.label] = frozenset(binding.values)
+            self.conditions[binding.label] = binding.column
+
     def settle(self) -> None:
         """The kept rows, the names no row holds, and one heading for a sheet's rows."""
         held = [item.found for item in self.sample]
@@ -211,7 +224,11 @@ class Selection:
                 self.last = kept[0].rows[-1]
         self.sample = self.sample[self.start :]
         if not self.column_only and not self.partial:
-            self.absent = unheld(self.query.source, held, frozenset(self.columns))
+            # A value a binding names is said by the binding's own note: a row holds it in
+            # its column ("City is Denver State is MA" has a Denver and an MA), or none does.
+            named = (self.held_bindings | self.strict) & self.binding_words.keys()
+            known = frozenset().union(*(self.binding_words[label] for label in named))
+            self.absent = unheld(self.query.source, held, frozenset(self.columns), known)
         self.sample = aligned(self.sample)
 
     def result(self) -> str:
@@ -321,11 +338,40 @@ class Selection:
         self.cut = sorted(names)
         return ""
 
+    def notes(self) -> list[str]:
+        """How the question was read where that differs from what it asked, one sentence each.
+
+        The inline reply and a save's reply carry the same sentences: a save that reported
+        only the rows would count a relaxed reading as a match (2026-12-19 review).
+        """
+        found = [f"No row names: {key}." for key in self.absent]
+        found += [f"No row has {label}." for label in sorted(self.strict - self.held_bindings)]
+        found += [
+            f"No row has {label}; its words were read as row values." for label in self.unbound
+        ]
+        return found + self._together()
+
+    def _together(self) -> list[str]:
+        """Say that no row has all the conditions when each has rows of its own."""
+        if self.matches or self.timed_out or self.partial:
+            return []
+        held: dict[int, list[str]] = {}
+        for label, column in self.conditions.items():
+            if label in self.held_bindings:
+                held.setdefault(column, []).append(label)
+        columns = set(self.conditions.values())
+        if len(columns) < 2 or set(held) != columns:
+            return []
+        # Conditions on one column are alternatives: any one of them is enough.
+        parts = [
+            f"({' or '.join(labels)})" if len(labels) > 1 else labels[0] for labels in held.values()
+        ]
+        last = parts.pop()
+        lead = "both " if len(parts) == 1 else "all of "
+        return [f"No row satisfies {lead}{', '.join(parts)} and {last}."]
+
     def counts(self, shown: int, tails: int = 0) -> str:
-        note = "".join(f" No row names: {key}." for key in self.absent)
-        note += "".join(
-            f" No row has {label}; its words were read as row values." for label in self.unbound
-        )
+        note = "".join(f" {text}" for text in self.notes())
         if shown and any(item.more for item in self.sample):
             note += " Each asked year column is a line."
         if shown and self.cut:

@@ -23,6 +23,9 @@ class Match:
     chosen: tuple[int, ...] = ()  # the columns drawn, as positions in `whole`
     asked: tuple[int, ...] = ()  # the columns the question named
     position: int = 0  # the row's place among the rows scanned, for a save in file order
+    # The source row with its header, however the reply draws it: a save writes this, so a row
+    # shown as year lines (`whole` is None) is still saved as the row it is.
+    record: tuple[tuple[object, ...], tuple[object, ...]] | None = None
 
     @property
     def left_out(self) -> tuple[int, ...]:
@@ -70,6 +73,7 @@ def row_item(
         found.found,
         chosen=chosen,
         asked=columns.selected,
+        record=(tuple(header), cells),
     )
 
 
@@ -98,6 +102,7 @@ def by_year(
         tuple(lines[1:]),
         chosen=chosen,
         asked=tuple(i for i in columns.selected if i not in columns.periods),
+        record=(tuple(header), cells),
     )
 
 

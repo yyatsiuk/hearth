@@ -1252,12 +1252,22 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
   (commas, "and", "or") keeps every key it names, and a name no row holds is said ("No row
   names: Fresno."). Lowercase function words are ignored, as is question phrasing; file-order requests show matches in source order.
 - A column name followed by a value binds it ("RTE 205 CNTY QZ" is the rows whose RTE is 205
-  and CNTY is QZ); bindings on one column are alternatives, on different columns all hold; a
-  value no row has is said ("No row has RTE 999."). The value may follow a link word ("Rank is
-  50", "Rank: 50"), or come before a column with no value after it when a link joins them ("50 in
-  column Rank", "50 in the Rank column"; a word needs "in column"). A bare number right before
-  a column name ("50 Rank", "48 49 50 Rank", "50th Rank") binds only when the reading without
-  it found no row, so a question that already finds its rows ("2020 Population") keeps its answer.
+  and CNTY is QZ); bindings on one column are alternatives, on different columns all hold. The
+  value may follow a link word ("Rank is 50", "Rank = 50", "Rank: 50"), or come before a column
+  with no value after it when a link joins them ("50 in column Rank", "50 in the Rank column";
+  a word needs "in column"). A bare number right before a column name ("50 Rank", "48 49 50
+  Rank", "50th Rank") binds only when the reading without it found no row, so a question that
+  already finds its rows ("2020 Population") keeps its answer.
+- A comparison the question states is never relaxed into a match: a link ("Rank is 50"), or a
+  number right after a numeric column ("RTE 999", "ID 9007199254740993"; numbers compare
+  exactly, `084` equals `84`). When no row holds it the reply is "Rows: 0 matched" with "No row
+  has RTE 999.", and when each condition has rows but none has all of them, "No row satisfies
+  both City Denver and State MA." The looser readings are kept, each said: a word after a
+  column ("TOT_TRK_AADT QZ", "Area harvested") and a year after a column that does not date
+  its rows ("Production 2020") are read as row words when no row holds them as the column's
+  value, and a value no row holds at all is said ("No row has Production 2020; its words were
+  read as row values."). A save carries the same sentences after its row count, so a relaxed
+  reading is never counted as a match without them.
 - A year the question asks for selects its column (also one a two-row header labels), and asked columns come first; a row too
   wide for 12 columns comes as `column: value` lines; a long table shows its value column with the series unit when declared.
 - At most 12 rows and 12 columns within the smaller of `max_chars` and 2,400 characters by
@@ -1267,6 +1277,10 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
   reason when a limit stopped it. A CSV or TSV read inline at an address with no data-file name
   is saved the same way, never as the page text with front matter. A save counts the formula cells
   written as `[no saved result: ...]` marks.
+  A CSV holds each cell as the source wrote it (a pipe, a run
+  of spaces and a newline are data; only a text cell a spreadsheet would run as a formula is
+  prefixed with an apostrophe), a matched row is saved whole even when the reply drew it as
+  year lines, and a count cut short by a stopped scan reads "at least".
 - A zip's largest data member is scanned as it inflates; a whole read over the 5 MiB inline cap
   answers with the file's size, its columns and first rows and how to query it. A size refusal
   is always `size_limit`, never a network error.

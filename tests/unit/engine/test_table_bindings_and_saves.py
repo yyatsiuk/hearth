@@ -72,10 +72,17 @@ def test_a_column_followed_by_a_value_it_does_not_hold_reads_the_words_as_values
     # TOT_TRK_AADT is a measure: "QZ" after it is the county.
     text = scan(path, "TOT_TRK_AADT QZ", 20_000)
     assert "Rows: 75 matched" in text and {"1940", "9101", "3000"} <= _values(text)
-    # No row's RTE is 999: the reply says so and keeps the county's rows.
+
+
+def test_a_route_no_row_holds_is_not_read_as_the_county_beside_it(tmp_path: Path) -> None:
+    path = _truck_csv(tmp_path / "truck.csv")
+    # No row's RTE is 999. RTE 999 is a comparison, so the county's 75 rows do not answer it
+    # (they were returned as the match, and a save wrote them): the reply says no row has it.
     text = scan(path, "RTE 999 CNTY QZ TOT_TRK_AADT", 20_000)
-    assert "No row has RTE 999" in text and "No row has CNTY" not in text
-    assert "Rows: 75 matched" in text
+    assert "No row has RTE 999." in text and "No row has CNTY" not in text
+    assert "Rows: 0 matched" in text and not _values(text)
+    # The county alone is still its 75 rows.
+    assert "Rows: 75 matched" in scan(path, "CNTY QZ TOT_TRK_AADT", 20_000)
 
 
 def test_a_word_that_is_a_column_name_and_a_value(tmp_path: Path) -> None:
@@ -253,6 +260,26 @@ async def test_a_save_with_a_query_writes_every_matched_row_as_csv(
     assert len(_values(await _tool(url=url, query="QZ TOT_TRK_AADT", max_chars=20_000))) == 75
     compact = await _tool(url=url, query="QZ TOT_TRK_AADT")
     assert len(_values(compact)) < 75 and "Next rows: scrape {" in compact
+
+
+@pytest.mark.slow
+async def test_a_save_says_what_the_inline_reply_says_of_a_condition_no_row_holds(
+    daemon_with: dict[str, tuple[bytes, str]], tmp_path: Path
+) -> None:
+    url = "http://127.0.0.1:8000/cities.csv"
+    daemon_with[url] = (b"City,Rank,State\nDenver,1,CO\nBoston,2,MA\n", "text/csv")
+    for query, notice in (
+        ("Rank is 50 State MA", "No row has Rank 50."),
+        ("City is Denver State is MA", "No row satisfies both City Denver and State MA."),
+    ):
+        target = tmp_path / "rows.csv"
+        inline = await _tool(url=url, query=query)
+        text = await _tool(url=url, query=query, save_to=str(target))
+        assert notice in inline and "Rows: 0 matched" in inline
+        assert "0 rows of 0 sheets" in text and "the query matched 0 rows" in text
+        assert notice in text and "PARTIAL" not in text
+        assert target.read_text(encoding="utf-8") == ""
+        target.unlink()
 
 
 @pytest.mark.slow

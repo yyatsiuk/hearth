@@ -15,11 +15,18 @@ without it found no row.
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
+from itertools import islice, pairwise
 from typing import NamedTuple
 
 from hearth.text.match_text import compatible
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# A year of a table's span: also the years a column named "Y2015" or "2015" holds (query.py).
+YEAR = r"(?:1[5-9]|2[0-2])\d\d"
+_YEAR = re.compile(YEAR)
+# A column that dates its rows: a year written after it is its value, not a period asked.
+TIME_NAME = re.compile(r"(?:year|date|time|period)$")
 _ORDINAL = re.compile(r"(\d+)(?:st|nd|rd|th)")
 _SPELLED = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")  # table_query's words
 # Words of a run, at most: a value is a code or a few words of a name.
@@ -39,13 +46,29 @@ _STOP = frozenset(
 )
 
 
-def _number(text: str) -> float | None:
-    return float(text) if _NUMBER.fullmatch(text) else None
+def _number(text: str) -> Decimal | None:
+    """A plain number, exactly: a 16-digit identifier is not a double ("...993" is "...992")."""
+    return Decimal(text) if _NUMBER.fullmatch(text) else None
 
 
-def _ordinal(word: str) -> float | None:
+def _ordinal(word: str) -> Decimal | None:
     match = _ORDINAL.fullmatch(word)
-    return float(match[1]) if match else None
+    return Decimal(match[1]) if match else None
+
+
+class Kinds(NamedTuple):
+    """What a sheet's columns hold, read from its first row: numbers, text, and dates."""
+
+    numeric: frozenset[int] = frozenset()
+    time: frozenset[int] = frozenset()
+    text: frozenset[int] = frozenset()
+
+
+def column_kinds(names: Sequence[str], first: Sequence[object]) -> Kinds:
+    cells = [(i, v) for i, v in enumerate(first[: len(names)]) if v not in (None, "")]
+    numeric = frozenset(i for i, v in cells if _number(compatible(str(v)).strip()) is not None)
+    time = frozenset(i for i, name in enumerate(names) if TIME_NAME.search(name))
+    return Kinds(numeric, time, frozenset(i for i, _ in cells) - numeric)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +80,10 @@ class Binding:
     positions: frozenset[int]  # the question's words it consumed, the column's name too
 
     shown: tuple[str, ...] = ()  # the values as the question wrote them
+    # A comparison the question states: no row that fails it can answer, so no reading may drop
+    # it. A looser binding ("TOT_TRK_AADT QZ", "Production 2020") may be read as plain words.
+    strict: bool = False
+    amounts: tuple[Decimal, ...] = ()  # the numeric values, exact
 
     @property
     def label(self) -> str:
@@ -72,7 +99,9 @@ class Binding:
             return ()
         if self.numeric:
             number = _number(compatible(str(cell)).strip())
-            return tuple(v for v in self.values if number is not None and _number(v) == number)
+            if number is None:
+                return ()
+            return tuple(v for v, a in zip(self.values, self.amounts, strict=True) if a == number)
         joined = f" {' '.join(words)} "
         for size in range(len(self.values), 0, -1):
             if f" {' '.join(self.values[:size])} " in joined:
@@ -196,8 +225,55 @@ def _backward(
     return _Value(found[0], end + tail, values, numeric), bool(phrase)
 
 
+def _gaps(source: str, words: Sequence[str]) -> list[str]:
+    """The text between each word of the question and the one before it, as it was written.
+
+    The words lose "=" and ":" ("Rank: 50"); the gap keeps them. Empty when the source does
+    not read as these words, so a question never links on a guess.
+    """
+    found = list(islice(_SPELLED.finditer(source), len(words)))
+    spelled = [m[0].casefold() for m in found]
+    if spelled != list(words):
+        return []
+    return ["", *(source[a.end() : b.start()] for a, b in pairwise(found))]
+
+
+def _stated(words: Sequence[str], gaps: Sequence[str], end: int, start: int) -> bool:
+    """Whether the question joined a name (ending at `end`) to its value (at `start`) with a
+    comparison: "is", "equals", "is equal to", "=" or ":"."""
+    if any(word in _LINK_FIRST for word in words[end:start]):
+        return True
+    return any(mark in gap for gap in gaps[end : start + 1] for mark in "=:")
+
+
+def _strict(value: _Value, column: int, kinds: Kinds, *, linked: bool) -> bool:
+    """Whether a name and its value state a comparison no reading may drop.
+
+    One is stated with a link ("Rank is 50", "Rank: 50", "50 in column Rank"). A number
+    written right after a numeric column is one too ("RTE 999", "Rank 50"), except a year
+    after a column that does not date its rows: "Production 2020" names a period, which a
+    file may not carry, and is read as words when no row holds it (Caltrans, FAOSTAT).
+    The value must be of the column's kind: "score is recorded" is no comparison with a
+    number. A word after a column stays a candidate row word unless linked ("Area harvested").
+    """
+    quantity = value.numeric or _ordinal(value.values[0]) is not None
+    if (column in kinds.numeric and not quantity) or (column in kinds.text and quantity):
+        return False
+    if linked:
+        return True
+    if not quantity or column not in kinds.numeric:
+        return False
+    return column in kinds.time or not all(_YEAR.fullmatch(v) for v in value.values)
+
+
 def _binding(
-    column: int, words: Sequence[str], spelled: dict[str, str], span: tuple[int, int], value: _Value
+    column: int,
+    words: Sequence[str],
+    spelled: dict[str, str],
+    span: tuple[int, int],
+    value: _Value,
+    *,
+    strict: bool,
 ) -> Binding:
     start, end = span
     return Binding(
@@ -208,6 +284,8 @@ def _binding(
         value.numeric,
         frozenset(range(min(start, value.first), max(end, value.last))),
         tuple(spelled.get(word, word) for word in value.values),
+        strict,
+        tuple(amount for v in value.values if (amount := _number(v)) is not None),
     )
 
 
@@ -218,6 +296,7 @@ def resolve(
     source: str = "",
     *,
     question: bool = False,
+    kinds: Kinds = Kinds(),  # noqa: B008 - an immutable default
 ) -> tuple[tuple[Binding, ...], tuple[Binding, ...]]:
     """The question's bindings, and the candidates held back until a reading without them
     found no row.
@@ -229,6 +308,7 @@ def resolve(
     taken by one binding only.
     """
     spans = _occurrences(names, words)
+    gaps = _gaps(source, words)
     spelled = {w.casefold(): w for w in reversed(_SPELLED.findall(source))}
     named = frozenset(i for start, end, _ in spans for i in range(start, end))
     taken = set(named)
@@ -240,7 +320,11 @@ def resolve(
         if question and end < len(words) and words[end] == "for" and spelled.get("for") == "for":
             continue
         value = _forward(words, end, named)
-        binding = _binding(column, words, spelled, (start, end), value) if value else None
+        binding = None
+        if value:
+            linked = _stated(words, gaps, end, value.last - len(value.values))
+            strict = _strict(value, column, kinds, linked=linked)
+            binding = _binding(column, words, spelled, (start, end), value, strict=strict)
         if binding is None or binding.label in dropped:
             bare.append((start, end, column))
             continue
@@ -250,7 +334,8 @@ def resolve(
     for start, end, column in bare:
         if (found := _backward(words, start, end, taken)) is None:
             continue
-        binding = _binding(column, words, spelled, (start, end), found[0])
+        strict = _strict(found[0], column, kinds, linked=found[1])
+        binding = _binding(column, words, spelled, (start, end), found[0], strict=strict)
         if binding.label in dropped:
             continue
         taken.update(binding.positions)

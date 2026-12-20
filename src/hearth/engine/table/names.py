@@ -61,13 +61,19 @@ def kept_keys(keys: list[frozenset[str]], wanted: list[frozenset[str]]) -> list[
     return [key for key in keys if key in answering]
 
 
-def unheld(question: str, held: Iterable[frozenset[str]], columns: frozenset[str]) -> list[str]:
+def unheld(
+    question: str,
+    held: Iterable[frozenset[str]],
+    columns: frozenset[str],
+    known: frozenset[str] = frozenset(),
+) -> list[str]:
     """The question's names that no kept row holds, as written, adjacent words together.
 
     "wheat production 2022 India Russia United States" read India's and the United States'
-    rows and said nothing of Russia, which the file writes "Russian Federation".
+    rows and said nothing of Russia, which the file writes "Russian Federation". `known`
+    are words some row is known to hold, though none of the kept rows does.
     """
-    covered = frozenset().union(*held)
+    covered = frozenset().union(*held) | known
     runs: list[list[str]] = [[]]
     for word in _name_words(question, columns):
         if word and word.casefold() not in covered:
