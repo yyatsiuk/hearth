@@ -223,10 +223,50 @@ def _parts(line: Line, edges: tuple[float, ...]) -> Iterable[tuple[float, float,
         yield from ((s.bbox[0], s.bbox[2], s.text) for s in line.spans)
 
 
+# A piece of a cell: its text, and whether it ends its printed line (nothing of the line
+# was printed to its right, not even a hyphen pushed past the column's rule).
+_Piece = tuple[str, bool]
+
+
+def _cuts_words(grid: list[list[list[_Piece]]]) -> bool:
+    """Whether the table's wrapped lines keep the space at a break between words.
+
+    A word processor leaves that space in the text, so a wrapped line that ends on a bare
+    letter was cut inside a word. A PDF that drops every line-end space shows no such lines,
+    and a bare letter there says nothing.
+    """
+    ends = [
+        text
+        for row in grid
+        for cell in row
+        for text, last in cell[:-1]
+        if last and text.rstrip()[-1:].isalpha()
+    ]
+    spaced = sum(text[-1:].isspace() for text in ends)
+    # Most breaks must carry the space: 12,681 of 12,706 in a 357-page regulation did.
+    return spaced >= 3 and spaced >= 4 * (len(ends) - spaced)
+
+
+def _cell_text(cell: list[_Piece], cuts_words: bool) -> str:
+    text = ""
+    for index, (piece, _) in enumerate(cell):
+        before = cell[index - 1] if index else None
+        # The halves of a word cut at the cell edge: a bare letter, then a lowercase one.
+        cut = (
+            cuts_words
+            and before is not None
+            and before[1]
+            and before[0][-1:].isalpha()
+            and piece[:1].islower()
+        )
+        text += piece if before is None or cut else "\n" + piece
+    return clean_text(re.sub(r"(?<=[a-z]/)\s*\n(?=[a-z])", "", text))
+
+
 def _cells(
     lines: list[Line], stack: list[_Rule], edges: tuple[float, ...], size: float
 ) -> tuple[tuple[str, ...], ...]:
-    grid: list[list[list[str]]] = [
+    grid: list[list[list[_Piece]]] = [
         [[] for _ in range(len(edges) + 1)] for _ in range(len(stack) - 1)
     ]
     # Pieces of one printed line (justified text) differ in top by a letter's height: read
@@ -239,11 +279,12 @@ def _cells(
             column = sum(left + 1 > edge for edge in edges)
             parts[column] = parts.get(column, "") + text
         for column, text in parts.items():
-            grid[row][column].append(text)
+            grid[row][column].append((text, column == max(parts)))
+    cuts = _cuts_words(grid)
     return tuple(
-        tuple(clean_text(re.sub(r"(?<=[a-z]/)\s*\n(?=[a-z])", "", "\n".join(cell))) for cell in row)
+        tuple(_cell_text(cell, cuts) for cell in row)
         for row in grid
-        if any("".join(cell).strip() for cell in row)
+        if any(text.strip() for cell in row for text, _ in cell)
     )
 
 

@@ -119,7 +119,7 @@
     },
     {
       "name": "batch_scrape",
-      "description": "Read public URLs; a blocked page may get one read in the user's Chrome. Pass query for matching passages or CSV/XLSX rows within max_chars_each per page; the reply holds at most 60,000 characters. Use out_dir to save the full pages.",
+      "description": "Read public URLs; a blocked page may get one read in the user's Chrome. Pass query for matching passages or CSV/XLSX rows within max_chars_each per page; the reply holds at most 60,000 characters. Use out_dir to save the full pages. fresh=true bypasses cache.",
       "inputSchema": {
         "properties": {
           "urls": {
@@ -144,6 +144,9 @@
           },
           "query": {
             "type": "string"
+          },
+          "fresh": {
+            "type": "boolean"
           }
         },
         "required": [

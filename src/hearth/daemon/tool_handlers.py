@@ -246,7 +246,7 @@ async def outline(
         "Read public URLs; a blocked page may get one read in the user's Chrome. "
         "Pass query for matching passages or CSV/XLSX rows within "
         "max_chars_each per page; the reply holds at most 60,000 characters. "
-        "Use out_dir to save the full pages."
+        "Use out_dir to save the full pages. fresh=true bypasses cache."
     ),
 )
 async def batch_scrape(
@@ -255,6 +255,7 @@ async def batch_scrape(
     out_dir: str | None = None,
     fallback: bool | None = None,
     query: str | None = None,
+    fresh: bool = False,
 ) -> Reply | StreamingResponse:
     call = current.get()
     request = await asyncio.to_thread(
@@ -264,7 +265,7 @@ async def batch_scrape(
         urls=tuple(urls),
         query=query,
         max_chars_each=max_chars_each,
-        options=ScrapeOptions(fallback=fallback),
+        options=ScrapeOptions(fallback=fallback, fresh=fresh),
         out_dir=out_dir,
         overwrite=call.body.overwrite,
     )

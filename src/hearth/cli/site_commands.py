@@ -24,7 +24,7 @@ from hearth.cli.common import (
 
 
 @app.command("batch-scrape")
-def batch_scrape(
+def batch_scrape(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
     urls: list[str],
     output: Annotated[Path | None, typer.Option("-o", "--output")] = None,
     overwrite: bool = False,
@@ -43,6 +43,7 @@ def batch_scrape(
         ),
     ] = 8000,
     browser: GuardBrowser = "auto",
+    fresh: Annotated[bool, typer.Option(help="Bypass the cache for every URL.")] = False,
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     _reply(
@@ -53,6 +54,7 @@ def batch_scrape(
             "fallback": fallback,
             "query": query,
             "max_chars_each": max_chars_each,
+            "fresh": fresh,
         },
         overwrite=overwrite,
         public_only=browser == "public",
