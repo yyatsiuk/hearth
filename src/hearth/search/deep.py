@@ -33,6 +33,14 @@ class DeepReads:
     gaps: Mapping[str, str]
     date_gaps: Mapping[str, str] = field(default_factory=dict)
 
+    def superseded_by(self, full_reads: Mapping[str, Document]) -> "DeepReads":
+        """These full reads stand in for the glances of the same URLs, and their gaps end."""
+        return DeepReads(
+            {**self.documents, **full_reads},
+            {url: why for url, why in self.gaps.items() if url not in full_reads},
+            {url: why for url, why in self.date_gaps.items() if url not in full_reads},
+        )
+
 
 async def _read_one(
     engine: ScrapeEngine, url: str, options: ScrapeOptions, timing: ReadTiming

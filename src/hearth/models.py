@@ -199,6 +199,9 @@ class SearchResult(Frozen):
     document: Document | None = None
     # Set by a deep search for the results it read.
     page: PageRead | None = None
+    # A replacement listing that used the remaining read time. The final attachment
+    # step must not start a fresh read after the date check has finished.
+    full_read_deferred: bool = Field(default=False, exclude=True)
 
 
 class EngineHealth(Frozen):

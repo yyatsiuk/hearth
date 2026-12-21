@@ -335,6 +335,7 @@ def _priority(
     lookup_pages: frozenset[int],
     figure: Figure | None,
     amount: Amount | None,
+    question: str,
 ) -> Offer | None:
     # A short row or lead can deliver as much evidence as a long introductory paragraph.
     size = (
@@ -350,7 +351,7 @@ def _priority(
             if c.snippet
             else assemble(tuple(source.page[j] for j in c.unit.indices))[0]
         )
-        lacking = bool(amount) and not has_amount(amount, text)  # type: ignore[arg-type]
+        lacking = bool(amount) and not has_amount(amount, text, question)  # type: ignore[arg-type]
         # The body's own page, offered without the amount when none of its pages states one
         # (evidence_sources), stays an offer, but not an answer.
         if lacking and not (source.own and not c.snippet):
@@ -409,7 +410,8 @@ def offers(
         picks = [
             pick
             for c in candidates
-            if (pick := _priority(c, items[i], len(items), indexes, figure, amount)) is not None
+            if (pick := _priority(c, items[i], len(items), indexes, figure, amount, question))
+            is not None
         ]
         if items[i].read and not items[i].focused:
             # A section headed by the question's word outranks a label (evidence_headed.py).
@@ -445,7 +447,11 @@ def figure_conflicts(ranked: Sequence[Offer], items: Sequence[Source]) -> Figure
             seen.add(key)
             work = items[offer.source].work
             works[value.field].add(offer.source if work is None else work)
-            hosts[value.field].add(publisher(page_key(items[offer.source].url)[0]))
+            # A page's figure belongs to the page that supplied it; a snippet to its listing.
+            source = items[offer.source]
+            hosts[value.field].add(
+                publisher(page_key(source.url if offer.snippet else source.supplier)[0])
+            )
             groups[value.field].setdefault(value.value, (offer, value))
     return {
         name: variants

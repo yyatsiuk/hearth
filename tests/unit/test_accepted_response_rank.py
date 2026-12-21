@@ -1,6 +1,6 @@
 """The marked writer's complete response, including sibling headings, is the ranking unit."""
 
-from hearth.answers.evidence.section import accepted_reply
+from hearth.answers.passages.accepted import accepted_reply
 from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.select import select
 

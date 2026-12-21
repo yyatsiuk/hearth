@@ -67,6 +67,8 @@ _HELPERS = {
 _IDENTITY = {"id", "name", "title", "label", "key"}
 # A shorter cut of a text field says too little to be worth its name and quotes.
 _MIN_TEXT_CHARS = 40
+# A longer value is prose, not a name or an identifier a question could spell out.
+_WHOLE_VALUE = 90
 
 
 def _words(value: str) -> frozenset[str]:
@@ -84,6 +86,7 @@ class Question:
     names: frozenset[str] = frozenset()
     parts: tuple[str, ...] = ()  # "Austin city, San Jose city" names two keys
     order: tuple[str, ...] = ()  # the question's words in its own order
+    cased: str = ""  # the question outside quotes, in the case it was written
 
     @classmethod
     def parse(cls, query: str, fetched_at: datetime, tree: Data) -> "Question":
@@ -118,6 +121,7 @@ class Question:
             frozenset(name.casefold() for name in _NAME.findall(query)),
             question_parts(query),
             tuple(singular(word) for word in key_words(query)),
+            unquoted,
         )
 
 
@@ -154,6 +158,35 @@ class Match:
         )
 
 
+def _alone(text: str, within: str) -> bool:
+    """Whether `text` stands in `within` whole, not inside a longer word, path or number."""
+    return bool(re.search(r"(?<![\w./-])" + re.escape(text) + r"(?![\w/-]|\.[\w./-])", within))
+
+
+def spelled_out(literal: str, q: Question, *, cap: int | None = _WHOLE_VALUE) -> bool:
+    """Whether the question gives `literal` (a value, folded) whole: quoted, or standing alone.
+
+    A value inside a longer word, path or number does not count: "Paper 1" is not in
+    "Paper 19". Selection and the routing of a lookup to it use this one test. `cap` is
+    the longest value that can count; None lifts it for a record's own name, because a
+    title of 130 characters is still a name (2026-12-20 review).
+    """
+    return literal in q.literals or (
+        len(literal) > 1
+        and (cap is None or len(literal) <= cap)
+        and literal in q.unquoted  # the cheap test first: a long value is rarely in it
+        and _alone(literal, q.unquoted)
+    )
+
+
+def written_as(name: str, q: Question) -> bool:
+    """Whether the question writes `name` (not folded) in the case the record does.
+
+    A record named "Total" is not the one asked for by "total revenue".
+    """
+    return _alone(name, q.cased)
+
+
 def _match(field: Field, q: Question) -> Match:
     key = _words(" ".join(field.path))
     # A field spelled out in the query is asked for, even when its name holds a stop word
@@ -170,15 +203,9 @@ def _match(field: Field, q: Question) -> Match:
         for phrase in q.literals
         if literal == phrase or (len(phrase.split()) > 1 and phrase in literal)
     )
-    complete = literal in q.literals or (
-        1 < len(literal) <= 90
-        and bool(
-            re.search(
-                r"(?<![\w./-])" + re.escape(literal) + r"(?![\w/-]|\.[\w./-])",
-                q.unquoted,
-            )
-        )
-    )
+    # A name field is spelled out whole however long the title is.
+    cap = None if name_field(field.path) else _WHOLE_VALUE
+    complete = spelled_out(literal, q, cap=cap)
     if complete:
         probes |= frozenset({literal})
     elif field.path and field.path[-1] in _IDENTITY and not re.search(r"[\s:/]", literal):

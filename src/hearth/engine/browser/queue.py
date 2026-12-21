@@ -30,7 +30,12 @@ class BrowserQueue:
 
     @asynccontextmanager
     async def tab_room(self, host: str, max_tabs: int) -> AsyncIterator[None]:
-        """A host can prepare several pages while leaving room for a different host."""
+        """A host can hold several pages while leaving room for a different host.
+
+        A read takes a permit before it asks Chrome for a tab, so pages that wait for the
+        host's admission cannot take every tab. Take it before a Chrome slot, never while
+        holding one. With a single tab the host still gets that tab.
+        """
         slots = self._rooms.get(host)
         if slots is None:
             slots = self._rooms[host] = asyncio.Semaphore(max(1, max_tabs - 1))

@@ -24,6 +24,7 @@ from hearth.output.document.notes import (
     _passage_footer,
     _searched_pages,
     _section_choices,
+    _window_note,
 )
 from hearth.output.document.status import _whole_read_line, cache_age
 from hearth.output.link_text import PageLinks, Room, Shortened
@@ -346,6 +347,8 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         lines.append(_bounded(downloads))
     if excerpt.note:
         lines.append(excerpt.note)
+    if window := _window_note(doc, excerpt):
+        lines.append(window)
     lines.extend(_quoted_passage(shown.text, chosen.outside_gaps))
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))

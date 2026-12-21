@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, replace
 from itertools import chain
 
-from hearth.answers.evidence.section import accepted_reply
+from hearth.answers.passages.accepted import accepted_reply
 from hearth.answers.passages.block_choice import _choose, _topic
 from hearth.answers.passages.blocks import Block, assemble, blocks, prefix
 from hearth.answers.passages.budget import Budget as _Budget
@@ -23,6 +23,7 @@ from hearth.answers.passages.literal import (
     asked_terms,
     heading_matches,
 )
+from hearth.answers.passages.literal_window import around_name
 from hearth.answers.passages.more import matching_sections, other_named_matches
 from hearth.answers.passages.named_parts import named_parts
 from hearth.answers.passages.named_section import named_section
@@ -345,7 +346,10 @@ def _cut_block(block: Block, room: int) -> Block:
     return replace(block, text=text, source=text, words=word_count(text), linked_text="")
 
 
-def _clipped(text: str, shown: int, facts: _RankInputs) -> Excerpt:
+def _clipped(
+    text: str, shown: int, facts: _RankInputs, window: tuple[int, int] | None = None
+) -> Excerpt:
+    where = "the exact match in context" if window else "its start"
     return Excerpt(
         text,
         True,
@@ -354,12 +358,17 @@ def _clipped(text: str, shown: int, facts: _RankInputs) -> Excerpt:
         (),
         clipped=True,
         budget_limited=True,
-        note="The matching passage exceeds the budget. Showing its start.",
+        note=f"The matching passage exceeds the budget. Showing {where}.",
+        window=window,
     )
 
 
 def _indivisible_selection(
-    facts: _RankInputs, visible: tuple[Block, ...], shared_left: list[int], ranked: list[Candidate]
+    facts: _RankInputs,
+    visible: tuple[Block, ...],
+    shared_left: list[int],
+    ranked: list[Candidate],
+    question: str,
 ) -> Selection | None:
     if visible:
         return None
@@ -371,15 +380,19 @@ def _indivisible_selection(
     if not ranked:
         return None
     # The best match is one line longer than the room (a minified JSON body): show its
-    # start in place, so the reply can say where it goes on.
+    # start in place, so the reply can say where it goes on. A name the question writes
+    # exactly, once, further in is shown in its own context instead.
     block = facts.page[ranked[0].unit.indices[0]]
     room = facts.max_chars - len(prefix(None, block))
     # A code block or table too large for the room is offered as a section to read instead.
     if block.kind != "prose" or not block.text or room <= 0 or len(block.text) <= room:
         return None
     cut = _cut_block(block, room)
-    text, shown = assemble((cut,))
-    return Selection(_clipped(text, shown, facts), (cut,))
+    named = around_name(block, facts.source.markdown, question, room, len(cut.text))
+    shown_block = named or cut
+    text, shown = assemble((shown_block,))
+    window = (shown_block.start, shown_block.start + len(shown_block.text)) if named else None
+    return Selection(_clipped(text, shown, facts, window), (shown_block,))
 
 
 def _final_excerpt(
@@ -451,6 +464,7 @@ def _ranked(
         return named
     if required is None and reading_size(markdown) > max_chars:
         pinned += option_entries(facts.page, query)
+    question = query
     query = ranking_query(query, asked, markdown)
     ranked, evidence, required, asked = ranked_matches(
         facts.page, query, max_chars, facts.copies, required, asked, facts.scripts.common
@@ -468,6 +482,6 @@ def _ranked(
     if not matched:
         return unmatched(markdown, original, total, max_chars, seen, whole=False)
     chosen, pinned, shared_left = _budget_choice(facts, query, required, ranking, pinned, repeats)
-    if clipped := _indivisible_selection(facts, chosen[0], shared_left, ranked):
+    if clipped := _indivisible_selection(facts, chosen[0], shared_left, ranked, question):
         return clipped
     return _final_excerpt(facts, ranking, chosen, pinned, repeats, shared_left)

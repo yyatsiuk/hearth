@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from datetime import date as Day
 from urllib.parse import urlsplit
 
-from hearth.answers.evidence.bodies import Standing, standing
+from hearth.answers.evidence.bodies import Standing, archived, standing
 from hearth.answers.evidence.kinds import page_kind
 from hearth.answers.evidence.official import PRIMARY_MARK, publisher
 from hearth.answers.evidence.section import section_quote
@@ -90,6 +90,44 @@ def _archive_marks(marks: str, doc: Document | None, url: str) -> str:
     # For an unread search result, only a dated capture URL can supply a capture time.
     label = archive_label(doc if doc and doc.ok else None, url)
     return marks.replace(" · archived copy", "") + " · " + label if label else marks
+
+
+def _read_at(doc: Document | None) -> str:
+    """Where a reading came from: the copy read instead of the page, else where the page ended.
+
+    Empty when nothing was read. It is not the listed address (`Source.url`), which is also the
+    address of the search snippet, nor the page an archive capture copies (`attributed`).
+    """
+    if not doc or not doc.ok:
+        return ""
+    return doc.meta.get("read_instead") or doc.final_url
+
+
+def attributed(read_url: str, listed: str) -> str:
+    """The address a claim from a reading belongs to: the page that supplied it.
+
+    A request that redirected is the page it ended on, not the address that redirected (two
+    resellers that land on one publisher are one publisher, and a publisher's address that
+    lands on a reseller is the reseller; redirect audit, 2026-12-20). An archive
+    capture is its original page, read at the archive's address. An unread listing and a
+    listing that is itself an archive address stay at the address listed.
+    """
+    if not read_url or archived(listed):
+        return listed
+    capture = snapshot_of(read_url)
+    return capture.original if capture else read_url
+
+
+def _address_lines(doc: Document | None, url: str) -> str:
+    """The address a header shows: the page read, then the address that led there.
+
+    A copy read instead of the page keeps the listed address and the copy label of `_method`;
+    a redirect inside one page (a slash, a scheme, a tracking parameter) leaves it alone."""
+    read_url = _read_at(doc)
+    landed = attributed(read_url, url)
+    if (doc and doc.meta.get("read_instead")) or page_key(landed) == page_key(url):
+        return _line(url)
+    return f"{_line(landed)}\nRedirected from {_line(url)}"
 
 
 def _landed_publisher(doc: Document | None, url: str) -> bool:
@@ -223,7 +261,7 @@ def _page(
         block
         for unit in table_passages(prepared, limit)
         for block in unit
-        if has_amount(amount, assemble((block,))[0])
+        if has_amount(amount, assemble((block,))[0], question)
     )
 
 
@@ -264,6 +302,13 @@ class Source:
     section_quote: bool = False
     work: int | None = None
     passage_query: str = ""
+    read_url: str = ""  # where the reading came from, an archive capture's own address included
+
+    @property
+    def supplier(self) -> str:
+        """The address a quotation from the page read belongs to (`attributed`). The listed
+        `url` stays the address of the search snippet and of the request."""
+        return attributed(self.read_url, self.url)
 
 
 def missing_primary(items: Sequence[Source]) -> str:
@@ -401,7 +446,7 @@ def sources(
         unrequested = bool(doc and doc.block and doc.block.kind in _UNREQUESTED)
         stand, primary = _standing(item, doc, question, page_date, today, unlabeled)
         marks = stand.marks
-        head = f"[{i + 1}] {title}{date}{marks} · {_method(doc)}\n{_line(item.url)}"
+        head = f"[{i + 1}] {title}{date}{marks} · {_method(doc)}\n{_address_lines(doc, item.url)}"
         record = record_view(doc) if doc and doc.ok else None
         partial_record = record is not None and not record.body
         if record:
@@ -429,7 +474,7 @@ def sources(
             focused = plan_cards(original, question, room, price_lead=3) or focused
         if focused and figure and figure.kind in {"bag", "holdings", "stores"}:
             focused = _focused_figures(focused, figure)
-        if amount and focused and not has_amount(amount, assemble(focused)[0]):
+        if amount and focused and not has_amount(amount, assemble(focused)[0], question):
             focused = ()
         # A selected column or row is more precise than the whole table under its heading.
         section = (
@@ -467,6 +512,7 @@ def sources(
                 section_quote=bool(section),
                 work=works[i],
                 passage_query=local_query,
+                read_url=_read_at(doc),
             )
         )
     return _bodies_without_amounts(result, docs, question, limit, max_chars, amount)
@@ -485,10 +531,12 @@ def _bodies_without_amounts(
     page links its CSV; 2026-11-26). A body page that states the amount still wins."""
     if not amount:
         return items
-    stating = {publisher(page_key(it.url)[0]) for it in items if it.own and it.read and it.page}
+    stating = {
+        publisher(page_key(it.supplier)[0]) for it in items if it.own and it.read and it.page
+    }
     out = []
     for i, item in enumerate(items):
-        domain = publisher(page_key(item.url)[0])
+        domain = publisher(page_key(item.supplier)[0])
         if item.own and item.read and not item.page and not item.lookup and domain not in stating:
             original = blocks(_visible_links(docs[i].markdown), limit)
             page = _page(original, question, limit, max_chars, dated=False, amount=None)
@@ -517,7 +565,7 @@ def disagreement_witnesses(items: Sequence[Source]) -> dict[int, Witness]:
     value it is), its own date, and whether it is the publishing body's own."""
     return {
         i: Witness(
-            about=f"{item.title} {item.url}",
+            about=" ".join(dict.fromkeys((item.title, item.url, item.supplier))),
             date=item.page_date or item.snippet_date,
             own=item.primary,
             work=item.work,

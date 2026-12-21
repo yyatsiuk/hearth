@@ -133,7 +133,7 @@ def _focus_page(
         visible
         and amounts
         and (kind := amount_request(question))
-        and not has_amount(kind, assemble(visible)[0])
+        and not has_amount(kind, assemble(visible)[0], question)
     ):
         return None
     return View(visible) if visible else None

@@ -7,6 +7,7 @@ from datetime import datetime
 from hearth.answers.data import sdmx_json
 from hearth.answers.data.json_cells import dotted
 from hearth.answers.data.json_facts import Facts, OtherList, facts, lists_note
+from hearth.answers.data.json_lookup import picks_by_name
 from hearth.answers.data.json_object import names_a_field as object_names_a_field
 from hearth.answers.data.json_object import object_view
 from hearth.answers.data.json_records import (
@@ -16,7 +17,7 @@ from hearth.answers.data.json_records import (
     find_records,
     weight,
 )
-from hearth.answers.data.json_rows import RowsReply, names_a_field, rows_view
+from hearth.answers.data.json_rows import RowsReply, asked_fields, rows_view
 from hearth.answers.data.xml_lists import harmonized
 from hearth.reading.continuation import next_read
 from hearth.structured.fields import Question, matching_reply
@@ -87,7 +88,7 @@ def _xml_rows(
         if not isinstance(found, Records):
             return None
         if query:
-            return _field_view(value, found, query, limit, at, objects=False)
+            return _field_view(value, found, query, limit, at, objects=False, start=offset or 0)
         return _rows(found, value, limit, offset or 0, None, data_body(xml=True))
     except (ValueError, RecursionError):
         return None
@@ -120,7 +121,7 @@ def _json(  # noqa: PLR0911 - ordered projections of JSON data
     if isinstance(found, NoRecords):
         return _empty(value, found)
     if query:
-        return _asked(value, found, query, limit, at)
+        return _asked(value, found, query, limit, at, offset or 0)
     if isinstance(found, Records):
         single = _single(found, value, limit, None) if not offset else None
         return single or _rows(found, value, limit, offset or 0, None)
@@ -152,15 +153,29 @@ def _few(value: Data) -> bool:
 
 
 def _asked(
-    value: Data, found: Records | NoRecords | None, query: str, limit: int, at: datetime
+    value: Data, found: Records | NoRecords | None, query: str, limit: int, at: datetime, start: int
 ) -> DataReply:
     """A question that only names fields orders the view; one that picks records selects.
 
-    An identifier, a quoted value, a glob or a date window keeps the selection reply
-    (docs/DESIGN.md section 8, Structured reads).
+    An identifier, a quoted value, a glob, a date window or a record named whole keeps the
+    selection reply (docs/DESIGN.md section 8, Structured reads). It answers in one reply,
+    so an offset that would page it is refused, not ignored.
     """
-    view = _field_view(value, found, query, limit, at, objects=True)
-    return view or DataReply(*matching_reply(value, query, limit, at))
+    view = _field_view(value, found, query, limit, at, objects=True, start=start)
+    if view:
+        return view
+    if start:
+        return _not_paged(start)
+    return DataReply(*matching_reply(value, query, limit, at))
+
+
+def _not_paged(start: int) -> DataReply:
+    said = (
+        f"{arg('offset', start)} is not used: a question that picks records by a value, an "
+        "identifier or a name answers in one reply, with no pages. Ask it again without "
+        f"{arg('offset')}."
+    )
+    return DataReply("Not paged:", said)
 
 
 def _field_view(
@@ -171,18 +186,26 @@ def _field_view(
     at: datetime,
     *,
     objects: bool,
+    start: int = 0,
 ) -> DataReply | None:
-    """The rows or fields view led by the fields a question names; None when it picks records."""
+    """The rows or fields view led by the fields a question names; None when it picks records.
+
+    `start` is the offset of a continuation: the same fields over the next records in order.
+    """
     if exact_path(query) or (isinstance(value, dict) and query.strip() in value):
         return None
     q = Question.parse(query, at, value)
     if q.identifiers or q.literals or q.patterns or q.date.active or not q.words:
         return None
     ask = Ask.of(q.words, q.names, query)
-    if isinstance(found, Records) and names_a_field(found, ask):
-        body = data_body(xml=not objects)
-        single = _single(found, value, limit, ask) if objects else None
-        return single or _rows(found, value, limit, 0, ask, body)
+    if isinstance(found, Records) and (named := asked_fields(found, ask)):
+        # A record whose name the question spells out is a lookup, wherever it sits: the
+        # selection reads it, as it does a quoted name (2026-12-20: one title at record
+        # 2,095 cost four replies, 98,146 characters; quoted it cost 491).
+        if picks_by_name(found, q, named):
+            return None
+        single = _single(found, value, limit, ask) if objects and not start else None
+        return single or _rows(found, value, limit, start, ask, data_body(xml=not objects))
     if objects and found is None and isinstance(value, dict):
         view = object_view(value, limit, ask) if object_names_a_field(value, ask) else None
         if view is not None:
@@ -202,11 +225,7 @@ def _rows(
         )
         return DataReply("Records:", " ".join(filter(None, (past, lists_note(info.lists)))), body)
     reply, shown = _rows_text(found, info, limit, start, ask)
-    if ask:
-        step = (
-            f"Omit {arg('query')} to list the records in order; " if command() == "scrape" else ""
-        )
-    elif reply.next_offset is not None:
+    if reply.next_offset is not None:
         mcp_args = f"offset={reply.next_offset}"
         cli_args = f"--offset {reply.next_offset}"
         if reply.retry_chars is not None:
@@ -219,10 +238,23 @@ def _rows(
         else:
             next_rows = (words if command() == "scrape" else scrape_step)(mcp_args, cli_args)
             step = f"Next records: {next_rows}; "
+    elif ask:
+        step = (
+            f"Omit {arg('query')} to list the records in order; " if command() == "scrape" else ""
+        )
     else:
         step = ""
+    if reply.unranked_from is not None:
+        step = _unranked(found, reply.unranked_from, start) + step
     label = "Records, one line each, the asked fields first:" if ask else "Records, one line each:"
     return DataReply(label, shown, step + body)
+
+
+def _unranked(found: Records, beyond: int, start: int) -> str:
+    return (
+        f"Only records {start:,}-{beyond - 1:,} of {len(found.items):,} were ranked; "
+        f"{arg('offset', beyond)} reads the rest in order. "
+    )
 
 
 def _rows_text(

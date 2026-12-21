@@ -33,10 +33,14 @@ from hearth.engine.direct.public_html_http import render_required
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.http_first.agreement import Agreement, agreement
 from hearth.engine.http_first.checks import (
+    EMPTY_SHELL,
     MIN_WORDS,
     document_verdict,
+    empty_plain_read,
     plain_verdict,
+    scripted_empty,
     shell_plain_read,
+    shows_empty_result,
     unfilled_plain_read,
 )
 from hearth.engine.http_first.client import plain_client
@@ -120,6 +124,11 @@ _NOT_A_REFERENCE = frozenset(
 )
 
 
+def _empty_in_both(plain: PlainRead, browser: Document) -> bool:
+    """A scripted empty plain response beside a render that shows the empty result too."""
+    return plain.reason == EMPTY_SHELL and shows_empty_result(browser.markdown)
+
+
 def comparable(document: Document, url: str) -> bool:
     """A browser reading worth comparing with: the live page itself, read in full."""
     warnings = set(document.diagnostics.warnings)
@@ -127,6 +136,7 @@ def comparable(document: Document, url: str) -> bool:
         document.ok
         and document.tier == "browser"
         and document.content_type == "html"
+        and not document.meta.get("pending_page_data")
         and document.stats.words >= MIN_WORDS
         # A served reading in place of a rendered error screen is not a browser reading.
         # Nor is text the browser did not show (hidden_text.py).
@@ -220,7 +230,11 @@ class HTTPFirst:
             return False
         # Entries written before the value and template checks can still be inside their
         # cache lifetime.
-        if unfilled_plain_read(document) or shell_plain_read(document):
+        if (
+            unfilled_plain_read(document)
+            or shell_plain_read(document)
+            or empty_plain_read(document)
+        ):
             return False
         if source == SOURCE:
             # A rescue says nothing about the host; it stands while rescues are on.
@@ -274,8 +288,13 @@ class HTTPFirst:
         _declined()
         result = await browser()
         # The browser read what HTTP could not: this host's pages are not reliably plain.
-        # Running out of the request's own time says nothing about the host.
-        if plain.reason != "no_time" and comparable(result.document, url):
+        # Running out of the request's own time says nothing about the host, and neither does
+        # an empty result the render shows too: that page is empty, not served wrongly.
+        if (
+            plain.reason != "no_time"
+            and comparable(result.document, url)
+            and not _empty_in_both(plain, result.document)
+        ):
             await self.store.compared(url, False, self.config.agreements)
             log.info("HTTP-first: %s untrusted (%s)", host_of(url), plain.reason)
         return result
@@ -552,6 +571,11 @@ class HTTPFirst:
         await self._record(url, browser, plain)
 
     async def _record(self, url: str, browser: Document, plain: PlainRead) -> None:
+        if _empty_in_both(plain, browser):
+            # An empty result a script may fill in says nothing about the host either way: a read
+            # that gave up on the page's data request would otherwise "agree" with the markup.
+            log.info("HTTP-first comparison: %s empty result, no record", host_of(url))
+            return
         found = (
             agreement(browser.markdown, plain.document.markdown)
             if plain.document is not None
@@ -617,6 +641,8 @@ class HTTPFirst:
             if reason == SHELL and not checking_page_date.get():
                 await self._distrust(url)
             return PlainRead(fetched, None, reason)
+        if scripted_empty(fetched, document):
+            return PlainRead(fetched, None, EMPTY_SHELL)
         timed = document.diagnostics.model_copy(
             update={
                 "navigation_ms": int((extracting - started) * 1000),

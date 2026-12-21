@@ -13,6 +13,7 @@ from datetime import date, datetime
 from typing import Literal
 
 from hearth.answers.evidence.official import publisher
+from hearth.answers.evidence.qualified_amounts import other_currency, states_charge
 from hearth.answers.evidence.query import words
 from hearth.answers.evidence.release_dates import (
     Release,
@@ -132,7 +133,9 @@ def amount_request(question: str) -> Amount | None:
     return "quantity" if re.search(r"\bhow much\b", question, re.I) else None
 
 
-def has_amount(kind: Amount, text: str) -> bool:
+def has_amount(kind: Amount, text: str, question: str = "") -> bool:
+    """Whether `text` states the requested amount: a sum, or for a fee asked for one population
+    the clause that sets it to nothing for that population (qualified_amounts.py)."""
     # Search-result titles and heading paths can contain an amount that the passage never states.
     body = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
     body = re.sub(r"\[([^\[\]]*)\]\([^()\s]*\)", r"\1", body).replace("*", "")
@@ -146,7 +149,9 @@ def has_amount(kind: Amount, text: str) -> bool:
         )
     if kind == "rate":
         return bool(re.search(r"\d\s*(?:%|percent\b)", body, re.I) or _table_rate(body))
-    if _CURRENCY.search(body) or _DOLLARS.search(body):
+    if _CURRENCY.search(body) or _DOLLARS.search(body) or other_currency(body):
+        return True
+    if kind == "money" and states_charge(question, body):
         return True
     return kind == "quantity" and bool(_MEASURED.search(body) or _PERCENT.search(body))
 

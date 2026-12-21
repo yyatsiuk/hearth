@@ -23,6 +23,8 @@ class Excerpt:
     more_sections: int = 0  # All other matching sections, even when only four selectors fit.
 
     next_offset: int | None = None  # Source characters consumed by an unmatched preview.
+    # The page characters of one long line, shown around the one place the question names in it.
+    window: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)

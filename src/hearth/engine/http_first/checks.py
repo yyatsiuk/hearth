@@ -4,6 +4,7 @@ import re
 
 from hearth.engine.direct.client import RawResource
 from hearth.engine.extract.hidden_text import WARNING as HIDDEN_TEXT
+from hearth.engine.extract.page_completeness import EMPTY_RESULT
 from hearth.engine.extract.value_slots import unfilled_value
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.shell import shell_reading
@@ -19,6 +20,16 @@ MIN_WORDS = 50
 
 
 _PLAIN_SOURCES = frozenset({"http", "http_first", "http_rescue", "http_stand_in", "served_html"})
+# Why a plain reading that is an empty result beside a script goes to the browser.
+EMPTY_SHELL = "scripted_empty"
+_EMPTY_LINE = re.compile(EMPTY_RESULT, re.IGNORECASE)
+_SCRIPT = re.compile(rb"<script\b([^>]*)>", re.IGNORECASE)
+# Scripts that are data or templates: they draw nothing in, so a page with only these is static.
+_DATA_SCRIPT = re.compile(
+    rb"""\btype\s*=\s*["']?(?:application/(?:ld\+)?json|importmap|speculationrules"""
+    rb"""|text/(?:template|html|x-template))""",
+    re.IGNORECASE,
+)
 
 
 def unfilled_plain_read(document: Document) -> bool:
@@ -28,6 +39,34 @@ def unfilled_plain_read(document: Document) -> bool:
 def shell_plain_read(document: Document) -> bool:
     """A plain reading cached before the template check that the check now refuses."""
     return document.meta.get("html_source") in _PLAIN_SOURCES and shell_reading(document)
+
+
+def shows_empty_result(markdown: str) -> bool:
+    """A line that says only that there is nothing to show: what a page reads while loading.
+
+    The wording is the settle sample's (`EMPTY_RESULT`), which holds a read open while the page's
+    data request is in flight. A heading, list or emphasis marker does not change the line.
+    """
+    return any(_EMPTY_LINE.fullmatch(line.strip("#>*_+- \t")) for line in markdown.splitlines())
+
+
+def scripted_empty(raw: RawResource, document: Document) -> bool:
+    """A plain reading that is an empty result a script on the page may fill in.
+
+    The response cannot say whether its script ever fills the result, and a render can: such a
+    reading is never served, and it neither earns trust nor counts against it. A page without a
+    script that draws (the empty result is all there is) is still a plain reading.
+    """
+    return shows_empty_result(document.markdown) and any(
+        not _DATA_SCRIPT.search(attributes) for attributes in _SCRIPT.findall(raw.body)
+    )
+
+
+def empty_plain_read(document: Document) -> bool:
+    """A plain empty result cached before the scripted-empty check; the script is not stored."""
+    return document.meta.get("html_source") in _PLAIN_SOURCES and shows_empty_result(
+        document.markdown
+    )
 
 
 def plain_verdict(raw: RawResource) -> str | None:

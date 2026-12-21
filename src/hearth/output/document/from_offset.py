@@ -34,7 +34,7 @@ def from_offset(doc: Document, offset: int) -> Document:
     header = _table_header(text, line_start) if text.startswith(_RULE, line_start) else ""
     start = line_start if header else offset
     tail = header + text[start:]
-    meta = {**doc.meta, "from_offset": str(start - len(header))}
+    meta = {**doc.meta, "from_offset": str(base_offset(doc) + start - len(header))}
     return doc.model_copy(update={"markdown": tail, "meta": meta})
 
 

@@ -1,5 +1,6 @@
 """Engine evidence shared between an original query and one additional query form."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -7,7 +8,7 @@ from hearth.models import EngineHealth
 from hearth.search.fusion import EngineList
 from hearth.search.health import EMPTY_LANGUAGE, FORM_PARTIAL_PREFIX, GENERAL_ENGINES, SLOW_PREFIX
 from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE, SearchPayload, SiteFilter
-from hearth.search.topic import OFF_TOPIC, off_topic_engines
+from hearth.search.topic import OFF_TOPIC, PHRASE_KEPT, lists_phrases, off_topic_engines
 
 
 @dataclass
@@ -113,11 +114,21 @@ def topicality(
     return off_topic_engines(query, [EngineList(name, rows) for name, rows in all_rows.items()])
 
 
+def _holds_phrases(phrases: Sequence[re.Pattern[str]], outcomes: Sequence[EngineOutcome]) -> bool:
+    """Did any of these answers list a page that holds every quoted phrase?"""
+    return any(
+        lists_phrases(phrases, EngineList(o.engine, o.payload.results))
+        for o in outcomes
+        if o.payload is not None
+    )
+
+
 def form_health(
     primary: Sequence[EngineOutcome],
     additional: Sequence[EngineOutcome],
     off_topic: frozenset[str],
     *,
+    phrases: Sequence[re.Pattern[str]] = (),
     uses_syntax: bool,
     suggest_language: bool,
 ) -> tuple[tuple[EngineHealth, ...], frozenset[str]]:
@@ -135,7 +146,10 @@ def form_health(
         reason = answered.error
         ok = bool(successes)
         if ok and first.engine in off_topic:
-            ok, reason = False, OFF_TOPIC
+            # The listing keeps its pages that hold the quote (search/topic.py), so the
+            # engine did contribute: it is not reported as only answering about something else.
+            kept = _holds_phrases(phrases, successes)
+            ok, reason = kept, PHRASE_KEPT if kept else OFF_TOPIC
         elif ok:
             note = PLAIN_WORDS_NOTE if first.engine == PLAIN_WORDS_ENGINE and uses_syntax else None
             reason = note

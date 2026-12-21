@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from playwright.async_api import Page
 
@@ -17,7 +18,7 @@ from hearth.engine.browser.visibility import RevealTracker
 from hearth.engine.detect.check_page import CHECK_SELECTOR
 from hearth.engine.detect.facts import SECURITY_TITLE
 from hearth.engine.detect.verdict import LOADING_TEXT
-from hearth.engine.extract.page_completeness import EMPTY_RESULT, PENDING_MAIN
+from hearth.engine.extract.page_completeness import EMPTY_RESULT, MARGIN, PENDING_MAIN
 from hearth.engine.extract.wait_notice import NOTICE_MAX_CHARS, WAIT_TEXT
 from hearth.engine.snapshot.articles import ArticleHistory
 from hearth.engine.snapshot.numbers import NumberReading
@@ -50,6 +51,10 @@ class SettleResult:
     scroll_ms: int = 0
     numbers: tuple[NumberReading, ...] = ()
     growth: ScrollGrowth = field(default_factory=ScrollGrowth)
+    # Settling ended while an empty result was still shown and the page's data request, which
+    # may fill it, had not answered: the reading is of a page that was not finished.
+    awaiting_data: bool = False
+    pending_at_capture: bool = False
 
 
 def is_ready(sample: Sample) -> bool:
@@ -99,7 +104,8 @@ _SAMPLE = """(mode) => {
     const chrome = 'a,nav,header,footer,[role="navigation"],[role="banner"],'
         + '[role="contentinfo"]';
     // How much text of its own the element shows, counted up to `enough` characters.
-    const readableLength = (element, enough) => {
+    // `skip` names what is not its own: the chrome, or also the page's margins.
+    const readableLength = (element, enough, skip = chrome) => {
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         const range = document.createRange();
         let node;
@@ -107,7 +113,7 @@ _SAMPLE = """(mode) => {
         while (length < enough && (node = walker.nextNode())) {
             // Breadcrumbs and surrounding chrome can precede the article (W&B LayerNorm eval).
             if (!/[\\p{L}\\p{N}]/u.test(node.textContent)
-                || node.parentElement.closest(chrome)) continue;
+                || node.parentElement.closest(skip)) continue;
             range.selectNodeContents(node);
             const bounds = range.getBoundingClientRect();
             if (!bounds.width || !bounds.height) continue;
@@ -143,9 +149,21 @@ _SAMPLE = """(mode) => {
     const selector = '[aria-busy="true"],[role="progressbar"]:not([aria-valuenow]),'
         + 'progress:not([value])';
     const indicators = root ? [root, ...root.querySelectorAll(selector)] : [];
+    // A progress bar in a margin of the page (a related-articles aside, a footer widget) is not
+    // what the main content waits for once that content is there: 500 characters of the body
+    // outside the margins (an aside held a complete article for 8 s, 2026-12-20). Loaders in the
+    // content, a busy main region and a full-page read keep their wait, and so does a short body:
+    // length alone is no proof when a long introduction precedes a results table.
+    const inMargin = element => {
+        const margin = element.closest(__MARGIN__);
+        return margin !== null && margin !== root && root.contains(margin);
+    };
+    const bodyIsThere = () => mode === 'main'
+        && readableLength(root, 500, chrome + ',' + __MARGIN__) >= 500;
     const loading = indicators.some(element => element.matches(selector)
         && element.getClientRects().length > 0
-        && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
+        && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
+        && !(inMargin(element) && bodyIsThere()));
     // A page can say in its own words that its text is on the way ("wait a few seconds"), and a
     // law page was read as that notice, its whole text missing (2026-12-19). A short line only,
     // and only while the page shows little else: an article that mentions waiting is long.
@@ -212,6 +230,7 @@ _SAMPLE = (
     .replace("__SECURITY_TITLE__", json.dumps(SECURITY_TITLE))
     .replace("__CHECK_SELECTOR__", json.dumps(CHECK_SELECTOR))
     .replace("__EMPTY_RESULT__", json.dumps(EMPTY_RESULT))
+    .replace("__MARGIN__", json.dumps(MARGIN))
     .replace("__PENDING_MAIN__", PENDING_MAIN)
 )
 
@@ -240,12 +259,15 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
     before_scroll: bool = False,
     stop_on_check: Callable[[], bool] | None = None,
     data_pending: Callable[[], bool] | None = None,
+    only_external_data: Callable[[], bool] | None = None,
     origin: float | None = None,
-) -> None:
+) -> bool:
+    """Wait for the page to be still; whether it ended awaiting data behind an empty result."""
     start = time.monotonic()
     # When the read began settling; the load grace counts from there (see is_ready).
     origin = start if origin is None else origin
     state = SettleState()
+    awaiting = False
     # One fewer stable sample suffices on either side of a scroll pass, never both unobserved:
     # - before it, for a page past its load wait that will be scrolled, because the final quiescence
     #   repeats the window and holds 600 ms after any growth the pass causes;
@@ -257,10 +279,16 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
         scroll_pending = activity is not None and activity.pending(
             data["length"], data["height"], data["pendingSections"]
         )
+        awaiting = _awaiting_data(data, data_pending)
+        # A quiet empty page can make an unrelated long-lived request. Give an external
+        # API the ordinary load grace, then report the unfinished read without caching it.
+        holds = awaiting and not (
+            only_external_data and time.monotonic() - origin >= 2.5 and only_external_data()
+        )
         pending = (
             data.get("changingNumbers", False)
             or data.get("pending", False)
-            or (data.get("awaitingData", False) and data_pending is not None and data_pending())
+            or holds
             or (activity is not None and data.get("pendingCode", False))
             or scroll_pending
         )
@@ -296,6 +324,12 @@ async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and 
             if not data["challenge"]:
                 interval = min(interval, 0.1)
             await asyncio.sleep(min(interval, max(0, deadline - time.monotonic())))
+    return awaiting
+
+
+def _awaiting_data(sample: dict[str, Any], data_pending: Callable[[], bool] | None) -> bool:
+    """An empty result is shown while the page's own data request has not finished."""
+    return bool(sample.get("awaitingData")) and data_pending is not None and data_pending()
 
 
 _STEP = """timeout => new Promise(resolve => {
@@ -352,6 +386,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
     glance: bool = False,
     stop_on_check: Callable[[], bool] | None = None,
     data_pending: Callable[[], bool] | None = None,
+    only_external_data: Callable[[], bool] | None = None,
 ) -> SettleResult:
     start = time.monotonic()
     if wait_for:
@@ -361,20 +396,24 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
     async with reader_world(page) as world:
         if glance:
             # What the page shows once it is still: no scroll pass for what loads further down.
-            await _quiesce(
+            awaiting = await _quiesce(
                 world,
                 glance_settings(settings),
                 deadline,
                 mode=mode,
                 before_scroll=True,
                 data_pending=data_pending,
+                only_external_data=only_external_data,
             )
             numbers = await finish_numbers(world, scroll=False)
             return SettleResult(
-                int((time.monotonic() - start) * 1000), frozenset(), numbers=numbers
+                int((time.monotonic() - start) * 1000),
+                frozenset(),
+                numbers=numbers,
+                awaiting_data=awaiting,
             )
         origin = time.monotonic()
-        await _quiesce(
+        awaiting = await _quiesce(
             world,
             settings,
             deadline,
@@ -383,6 +422,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
             origin=origin,
             stop_on_check=stop_on_check,
             data_pending=data_pending,
+            only_external_data=only_external_data,
         )
         taller = await world.evaluate(
             "() => (document.documentElement?.scrollHeight ?? 0) > innerHeight"
@@ -390,7 +430,10 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
         if not taller:
             numbers = await finish_numbers(world, scroll=False)
             return SettleResult(
-                int((time.monotonic() - start) * 1000), frozenset(), numbers=numbers
+                int((time.monotonic() - start) * 1000),
+                frozenset(),
+                numbers=numbers,
+                awaiting_data=awaiting,
             )
         scroll_start = time.monotonic()
         before = await world.evaluate(_SAMPLE, mode)
@@ -398,7 +441,14 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
             scrolled = await _scroll(
                 world, settings, deadline, mode, scroll_start, activity, origin
             )
-        return replace(scrolled, elapsed_ms=int((time.monotonic() - start) * 1000))
+        # The data may have arrived while the page was scrolled: ask again only if it was open.
+        if awaiting:
+            awaiting = _awaiting_data(await world.evaluate(_SAMPLE, mode), data_pending)
+        return replace(
+            scrolled,
+            elapsed_ms=int((time.monotonic() - start) * 1000),
+            awaiting_data=awaiting,
+        )
 
 
 async def _scroll(

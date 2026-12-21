@@ -10,6 +10,7 @@ from hearth.config import SettleSettings
 from hearth.engine.browser import page_read
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.settle import SettleResult
+from hearth.engine.extract.page_completeness import AWAITING_DATA
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import SchemeGate
@@ -56,6 +57,20 @@ async def test_capture_receives_navigation_response(opened, monkeypatch):
     capture = page_read.capture
     await read(opened)
     assert capture.await_args.args[2] is response
+
+
+@pytest.mark.parametrize("awaiting", [True, False])
+async def test_a_read_that_ended_awaiting_data_is_marked_incomplete(opened, monkeypatch, awaiting):
+    settled = SettleResult(1, frozenset(), awaiting_data=awaiting)
+    monkeypatch.setattr(page_read, "settle", AsyncMock(return_value=settled))
+    result = await page_read.read_page(
+        opened,
+        settle_settings=SettleSettings(),
+        before_snapshot=AsyncMock(),
+        public=True,
+        observed=None,
+    )
+    assert (AWAITING_DATA in result.document.diagnostics.warnings) is awaiting
 
 
 async def test_settle_leaves_the_capture_reserve(opened):

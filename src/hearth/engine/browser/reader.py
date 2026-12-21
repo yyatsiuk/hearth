@@ -203,9 +203,14 @@ class BrowserReader:
         # prepared tabs, keeping one tab free for a different host. Batch and ranked
         # reads keep their ordered handoff at network admission.
         prepare = queued and search and not batch and host_place.get() is None
+        # A plain scrape has no turn: it waits for the host's pacing in its own tab. Eight
+        # of them for one host held all eight tabs, and a read of another host timed out
+        # without a request. It takes a permit in the search's room, so a host never holds
+        # the last tab; the gate still admits its requests in the order they arrive.
+        standalone = bool(host) and not queued
         async with (
             self._queue.tab_room(host, self._chrome.settings.max_tabs)
-            if prepare
+            if prepare or standalone
             else nullcontext(),
             self._queue.turn(host) if queued else nullcontext() as handoff,
         ):

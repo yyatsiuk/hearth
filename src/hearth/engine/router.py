@@ -50,10 +50,12 @@ from hearth.engine.detect.verdict import stale_page_verdict
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
+from hearth.engine.extract.page_completeness import AWAITING_DATA
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder import outcomes
+from hearth.engine.ladder.cold_reads import APART, ColdReads, Place, cold_key
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.ladder.page_recovery import PageRecovery
 from hearth.engine.ladder.public import PublicLadder
@@ -69,6 +71,7 @@ from hearth.output.warning_text import marked_incomplete
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
+from hearth.raw_resource import cache_directives
 from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
 from hearth.reading.request_budget import RequestBudget
 from hearth.reading.steps import finish_read, note_pacing, read_steps, timed
@@ -119,6 +122,14 @@ def may_store(result: ScrapeResult, doc: Document) -> bool:
     """
     if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
         return True
+    # A rendered page often has no raw download. Its main response headers live on the
+    # snapshot, and the same directive protects the Markdown produced from that snapshot.
+    if AWAITING_DATA in doc.diagnostics.warnings:
+        return False
+    if result.snapshot is not None:
+        directives = cache_directives(result.snapshot.headers.get("cache-control", ""))
+        if "no-store" in directives:
+            return False
     return result.raw is None or result.raw.storable
 
 
@@ -154,6 +165,8 @@ class Engine:
         )
         # Timeouts and resets of an address, answered for two minutes (recent_failures.py).
         self._failures = RecentFailures()
+        # Callers of one cold page that arrive together wait for the first one's cache write.
+        self._cold = ColdReads()
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self._attachments = PendingAttachments()
         self.browser = (
@@ -438,7 +451,29 @@ class Engine:
         admission: Admission,
         trace: RouteTrace,
     ) -> ScrapeResult:
+        key = cold_key(url, options, trace.partition) if budget.wall_deadline is not None else None
+        # The place is taken before the cache check, so a leader that stores its reading
+        # between that check and the wait still wakes this caller.
+        with self._cold.enter(key) as place:
+            return await self._read_once(url, options, budget, started, admission, trace, place)
+
+    async def _carries_pass(self, url: str) -> bool:
+        """Whether the browser would send a stored pass (a person's cleared check) to this page."""
+        store, host = self.passes.store, urlsplit(url).hostname
+        return bool(store and host and await asyncio.to_thread(store.for_host, host))
+
+    async def _read_once(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        budget: RequestBudget,
+        started: float,
+        admission: Admission,
+        trace: RouteTrace,
+        place: Place,
+    ) -> ScrapeResult:
         retry_on_block = admission.retry_on_block
+        requested = options
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
         cache_options, cached = await self._lookup_cached(url, options)
@@ -522,6 +557,16 @@ class Engine:
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
         else:
+            # Only a competing miss could wait on another caller. Keep the pass store off
+            # the hot cache path and out of uncontended reads.
+            if place.behind and not await self._carries_pass(url):
+                # Another caller is reading this page. Its reading, once stored, answers this
+                # one through the checks above; whatever it left instead, this caller reads on.
+                with budget.reader_queue():
+                    await place.leader_done()
+                return await self._read_once(
+                    url, requested, budget, started, admission, trace, APART
+                )
             result = await self.page_recovery.live(
                 url, options, budget.deadline, retry_on_block, cache_options
             )

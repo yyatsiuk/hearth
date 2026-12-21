@@ -25,6 +25,7 @@ from hearth.search.forms import (
     has_site_results,
     topicality,
 )
+from hearth.search.full_read import Question, Settled, settle
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.listing_filters import restrict_time, site_listings
 from hearth.search.parsing import (
@@ -66,7 +67,8 @@ class Listing:
             f"Comparison query returned no results: {r.query}" for r in reports if not r.results
         ]
         ordered = comparison.interleave(groups)
-        reads = None
+        reads: DeepReads | None = None
+        question: Question | None = None
         if options.deep and self._engine is not None:
             first = [
                 r.url
@@ -87,21 +89,30 @@ class Listing:
                 for group in groups
             ]
             ordered = comparison.interleave(groups)
-            by_url = {r.url: report.query for report in reversed(reports) for r in report.results}
-            ordered = await asyncio.to_thread(annotate, ordered, reads, pages, by_url)
+            question = {r.url: report.query for report in reversed(reports) for r in report.results}
+            ordered = await asyncio.to_thread(annotate, ordered, reads, pages, question)
         elif options.deep:
             warnings.append("deep requires a configured scrape engine.")
-        window_check = None
-        if options.time_range:
-            ordered, window_check = await self._time_window(ordered, options, reads)
-        results, notes = await self._scrape_top(
-            ordered[: options.max_results], options.scrape_top, fallback=options.fallback
+        window, today = options.time_range, None
+        if window:
+            reads = await self._window_reads(ordered, options, reads)
+            today = datetime.now(UTC).date()
+        settled, notes = await self._shown(
+            ordered,
+            reads,
+            options,
+            window=window,
+            today=today,
+            limit=options.max_results,
+            question=question,
         )
         return SearchResponse(
             query=query,
-            results=results,
+            results=settled.results,
             engines=comparison.health(reports),
-            window_check=(*window_check, len(warnings)) if window_check else None,
+            window_check=(window, today, settled.outside, len(warnings))
+            if window and today
+            else None,
             warnings=(*warnings, *notes),
         )
 
@@ -122,17 +133,19 @@ class Listing:
             engine_lists(outcomes, include_failed=True),
             engine_lists(additional, include_failed=True),
         )
+        phrases = phrase_patterns(query)
         health, failed = form_health(
             outcomes,
             additional,
             off_topic,
+            phrases=phrases,
             uses_syntax=has_search_syntax(sent),
             suggest_language=not options.lang and letter_language(query) is not None,
         )
         active_site = site_filter(query, options.site)
         # For unquoted inline scopes the content filter needs the matching excerpt too.
         # Quoted listings retain their title and snippet witnesses for phrase ordering.
-        scoped_words = options.site or (active_site.inline and not phrase_patterns(query))
+        scoped_words = options.site or (active_site.inline and not phrases)
         terms = site_content_words(query) if scoped_words else frozenset()
         all_fused, model = self._fused(
             engine_lists(outcomes),
@@ -142,27 +155,34 @@ class Listing:
             failed,
             disabled,
             terms,
-            phrase_patterns(query),
+            phrases,
         )
         fused, dropped = _on_site(all_fused, active_site)
         ordered, omitted, unread, reads = await self._ordered(
-            sent, fused, requested, failed, options, off_topic, model
+            sent, fused, requested, failed, options, off_topic, phrases, model
         )
         # Date the combined comparison once, after interleaving distinct URLs (and any
         # deep reads). Keeping its candidates also lets later rows fill filtered slots.
         ordered = site_listings(query, ordered, active_site, lang=options.lang)
-        window_check = None
+        window, today = None if comparison_candidates else options.time_range, None
         if options.time_range:
             ordered = _with_engine_dates(ordered, all_fused)
-            if not comparison_candidates:
-                ordered, window_check = await self._time_window(ordered, options, reads)
-        ordered = prefer_phrases(query, ordered)
-        shown = ordered if comparison_candidates else ordered[: options.max_results]
-        dropped_note = (
-            _dropped_site_note(dropped, active_site) if len(shown) < options.max_results else ()
+        if window:
+            reads = await self._window_reads(ordered, options, reads)
+            today = datetime.now(UTC).date()
+        settled, warnings = await self._shown(
+            ordered,
+            reads,
+            options,
+            window=window,
+            today=today,
+            phrases=query,
+            limit=None if comparison_candidates else options.max_results,
+            question=sent if options.deep else None,
         )
-        results, warnings = await self._scrape_top(
-            shown, options.scrape_top, fallback=options.fallback
+        results = settled.results
+        dropped_note = (
+            _dropped_site_note(dropped, active_site) if len(results) < options.max_results else ()
         )
         return SearchResponse(
             query=query,
@@ -170,8 +190,10 @@ class Listing:
             engines=health,
             requested_results=options.max_results,
             warnings=(*dropped_note, *unread, *warnings),
-            window_check=(*window_check, len(dropped_note)) if window_check else None,
-            topic_notes=_off_topic_notes(omitted, requested, len(ordered), options),
+            window_check=(window, today, settled.outside, len(dropped_note))
+            if window and today
+            else None,
+            topic_notes=_off_topic_notes(omitted, requested, settled.remaining, options),
         )
 
     def _fused(  # noqa: PLR0913, PLR0917 - one call site; each argument is its own fusion input
@@ -194,13 +216,10 @@ class Listing:
             extra = sorted(extra, key=lambda item: model.engines.index(item.engine))
         return fuse(lists, additional=extra, terms=terms, phrases=phrases), model
 
-    async def _time_window(
-        self,
-        rows: tuple[SearchResult, ...],
-        options: SearchOptions,
-        reads: DeepReads | None,
-    ) -> tuple[tuple[SearchResult, ...], tuple[TimeRange, date, int]]:
-        assert options.time_range is not None
+    async def _window_reads(
+        self, rows: tuple[SearchResult, ...], options: SearchOptions, reads: DeepReads | None
+    ) -> DeepReads | None:
+        """The glances that date the first rows, unless a deep search already took them."""
         if reads is None and self._engine is not None:
             first = [r.url for r in rows[: self._settings.deep_results]]
             token = checking_page_date.set(True)
@@ -208,15 +227,68 @@ class Listing:
                 reads = await self._deep_reads(first, options)
             finally:
                 checking_page_date.reset(token)
-        today = datetime.now(UTC).date()
-        kept, outside = restrict_time(
+        return reads
+
+    async def _shown(  # noqa: PLR0913 - the two search paths share it; each argument differs
+        self,
+        rows: tuple[SearchResult, ...],
+        reads: DeepReads | None,
+        options: SearchOptions,
+        *,
+        window: TimeRange | None,
+        today: date | None,
+        limit: int | None,
+        question: Question | None,
+        phrases: str | None = None,
+    ) -> tuple[Settled, tuple[str, ...]]:
+        """Date, order and cut the candidates, then attach the first full reads.
+
+        The date check and passage came from a glance and the attached body from another read;
+        `settle` redoes them from the body when the two differ (full_read.py).
+        """
+
+        def present(
+            candidates: tuple[SearchResult, ...], evidence: DeepReads | None
+        ) -> tuple[tuple[SearchResult, ...], int]:
+            outside = 0
+            if window and today:
+                candidates, outside = restrict_time(
+                    candidates,
+                    window,
+                    evidence.documents if evidence is not None else None,
+                    date_gaps=evidence.date_gaps if evidence is not None else None,
+                    today=today,
+                )
+            return (candidates if phrases is None else prefer_phrases(phrases, candidates)), outside
+
+        count = options.scrape_top
+
+        async def attach(
+            top: tuple[SearchResult, ...], replacing: bool
+        ) -> tuple[SearchResult, ...]:
+            fallback = False if replacing else options.fallback
+            return (await self._scrape_top(top, count, fallback=fallback))[0]
+
+        if reads is None or not count or self._engine is None:
+            ordered, outside = present(rows, reads)
+            shown = ordered if limit is None else ordered[:limit]
+            results, notes = await self._scrape_top(shown, count, fallback=options.fallback)
+            return Settled(results, outside, len(ordered)), notes
+        settled = await settle(
             rows,
-            options.time_range,
-            reads.documents if reads is not None else None,
-            date_gaps=reads.date_gaps if reads is not None else None,
-            today=today,
+            reads,
+            present=present,
+            attach=attach,
+            deadline=asyncio.get_running_loop().time() + self._settings.deep_timeout_s,
+            limit=limit,
+            count=count,
+            question=question,
         )
-        return kept, (options.time_range, today, outside)
+        if any(row.full_read_deferred for row in settled.results):
+            return settled, (
+                "The date check changed the top results. Some full reads were skipped.",
+            )
+        return settled, ()
 
     async def _deep_reads(self, urls: list[str], options: SearchOptions) -> DeepReads:
         assert self._engine is not None
@@ -228,7 +300,7 @@ class Listing:
                 verify_dates=bool(options.time_range),
             )
 
-    async def _ordered(
+    async def _ordered(  # noqa: PLR0913, PLR0917 - one call site; each argument is a ranking input
         self,
         query: str,
         fused: tuple[FusedResult, ...],
@@ -236,6 +308,7 @@ class Listing:
         failed: frozenset[str],
         options: SearchOptions,
         off_topic: frozenset[str],
+        phrases: tuple[re.Pattern[str], ...],
         model: TreeModel | None,
     ) -> tuple[
         tuple[SearchResult, ...],
@@ -245,7 +318,7 @@ class Listing:
     ]:
         """Every kept result, best first; a deep search reads its first results to decide."""
         ordered, omitted = keep_on_topic(
-            rank(query, fused, requested, failed, model=model), off_topic
+            rank(query, fused, requested, failed, model=model), off_topic, phrases
         )
         if not options.deep:
             return tuple(f.listing() for f in ordered), omitted, (), None
@@ -267,7 +340,7 @@ class Listing:
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
         reranked = rank(query, fused, requested, failed, pages=pages, model=model)
-        kept, omitted = keep_on_topic(reranked, off_topic)
+        kept, omitted = keep_on_topic(reranked, off_topic, phrases)
         results = tuple(f.listing() for f in kept)
         return (
             await asyncio.to_thread(annotate, results, reads, pages, query),
@@ -299,7 +372,7 @@ class Listing:
                 if table_query:
                     with focused(table_query, TABLE_RESULT_LIMIT):
                         tasks[i] = asyncio.create_task(engine.scrape(r.url, options))
-            elif r.document is None:
+            elif r.document is None and not r.full_read_deferred:
                 tasks[i] = asyncio.create_task(engine.scrape(r.url, options))
         try:
             await asyncio.gather(*tasks.values())

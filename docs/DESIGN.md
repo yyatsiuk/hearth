@@ -347,8 +347,10 @@ a data file's table source. It also replaces older stored copies of that page, s
 than they are. A block, a site's 404 or 410 and a copy hold no page content and are remembered as
 before. `private` does not stop storing, because the cache serves one person. `no-cache` and
 `max-age=0` ask for a check before each reuse; hearth's check is its own lifetimes and `fresh`, so it
-does not read them. A page Chrome draws brings no response headers to this decision, so it is
-stored as before.
+does not read them. A rendered page uses the main response headers on the browser snapshot.
+An empty result still waiting for data at the deadline is returned with a warning and left
+out of the cache. Pending data also disqualifies a capture from teaching host trust even
+when the page shows no recognized empty-result wording.
 
 **One page, two recovery settings.** The cache keeps a read with browser recovery and one without
 apart, because recovery changes what a block answers. A page that read ok and a site's 404 or 410 are
@@ -426,6 +428,14 @@ A navigation unfinished 2.5 s before the deadline is captured as it stands (`eng
 With 50 or more units of main text it returns `incomplete: still loading when the time ran out`.
 Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 600 s, subject to shorter freshness limits); a thin one is not kept and is asked again.
 `fresh` asks the site again. Without readable text, the timeout reports the observed response or the dominant host wait.
+
+#### Concurrent cache misses
+
+When ordinary anonymous scrapes miss the cache for the same address, options and route, the
+first reads the page. Each follower waits within its own wall deadline, then checks the cache
+again. It reads for itself if no reusable entry was stored. Cancelling one caller leaves the
+others running. Fresh reads, projections, screenshots, connected reads and reads with a saved
+pass do not wait for another caller's result.
 
 #### Two-minute memory
 
@@ -622,6 +632,15 @@ a time per home: a call for another site, or a terminal `hearth unlock` in progr
 The daemon does not exit idle while the window is open.
 
 ### Settle
+
+An empty result remains provisional while a data GET from the main frame is pending, including
+a request to another origin allowed by policy. On an otherwise quiet page, a request
+to another origin alone holds the read for up to 2.5 seconds. An empty result still waiting
+for data carries an incomplete warning. A plain response showing an empty result beside an executable script needs a
+browser check. Matching empty results in that case cannot teach Hearth to trust plain HTML.
+In main-content mode, a progress indicator in an aside or other page margin stops holding up the
+read once the body outside the margins has 500 readable characters. A busy main region, a
+short body and a request for the full page keep their wait.
 
 Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
 three samples within 1% suffice for quiet text, or two around a scroll. A rewriting number keeps the read pending. If the counter remains unresolved, the reader marks it and names it in a warning.
@@ -1115,7 +1134,9 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   section at offset zero (`answers/passages/unmatched.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
   A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers, `[page N]` lines and repeated context headings add no words. Block positions, the skip markers and the page total count the same units (`word_count`, as `content_units`: tokens with a letter or digit, each CJK character one; table pipes, rules, bullets and page comments are none), so the markers and the words shown add up to the page total less the words before the first passage and after the last, which carry no marker. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
-  counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A reply that would show only headings and short label lines (a date heading and "Weekend Chart") continues with the first content of their section, or with a table past the next heading when a caption line announces it, its first rows under their column headings, up to 2,000 characters in all (`answers/passages/following.py`). A matching line longer than the room (a minified body on one line) shows its start, cut at a space, with the note that it exceeds the budget and the offset to read it in context; a match is never an empty reply.
+  counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A reply that would show only headings and short label lines (a date heading and "Weekend Chart") continues with the first content of their section, or with a table past the next heading when a caption line announces it, its first rows under their column headings, up to 2,000 characters in all (`answers/passages/following.py`). A matching line longer than the room normally shows its start.
+  If an exact name appears once farther along the line, the reply shows the original text
+  around it and gives absolute character offsets. Repeated names keep the original behavior.
   A page that fits the budget
   comes back whole unless a compact answer, a named section or clearly stronger matches in a multi-section prose guide take precedence. A focused guide reports how many other sections match. Whole reads protect
   answers a lexical match does not reach. A default single-page question starts with 4,600 characters of passages.
@@ -1231,7 +1252,10 @@ shown while the source offers a next page is not given as the total. The record'
 other fields as `key: value`, nested ones by path; lists show three items and a count. Epoch
 times in time-named fields are shown as ISO UTC and the header says which. Fields present in
 most records win the room; fields empty everywhere or left out are named, nothing is dropped
-silently. A question naming fields leads each line with them; a question that picks records
+silently. A question naming fields fills the requested columns across rows before adding
+optional columns. Its offset continues the same view. A full record name in the question can
+select a record beyond the first page even without quotes. A selection answers in one reply
+and explains when it cannot use an offset. A question that picks records
 (an identifier, a quoted value, a glob, a date window, `newest`, a `$` path such as
 `$.results[0]`) gets the selection reply. A resolved path such as `info.requires_dist` returns its value before sibling arrays are considered. One large object is
 shown as labelled leaves by path within 3,000 characters. Every other list in the answer is
@@ -1493,7 +1517,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   load (`tests/support/daemon_load.py`) health had waited on that lock past the client's
   one-second limit.
 - Pages share the browser tab pool. Within a batch a host gets one pending first navigation.
-  Deep search can prepare several tabs per host, leaving one for a different host when the pool has more than one.
+  Standalone reads and prepared deep searches share a limit per host. They take a place
+  before opening a tab, leaving one for a different host when the pool has more than one.
   The host gate controls dispatch. Timeout replies show reader wait, host wait and time in transfers or navigation.
 - `/v1/batch` has 120 seconds from receipt, queueing included; each page keeps its own read
   budget. At the deadline unfinished reads are cancelled, finished documents kept, and each
@@ -1658,10 +1683,18 @@ alternates the lists (`search/comparison.py`).
 - **Off-topic engines** (`search/topic.py`). An engine qualifies when any one of its listings shares a topic word with the query.
   If no engine qualifies, all lists stay.
   Stems use up to five letters of a topic word (at least four NFD base letters or a character pair). Transliterated URL words count.
-  Pages unique to an unsupported list are omitted when another list qualifies.
+  When another list qualifies, a page unique to an unsupported list stays only if that page
+  contains all the quoted phrases, up to two distinct pages per such engine. This keeps an exact short name such as "Go GC" eligible for
+  a deep read without admitting unrelated pages from the same engine.
   Complete quoted phrases, folded across punctuation in the title, snippet or URL, precede partial matches. Curly single quotes require a multiword phrase bounded by whole words. Both tiers keep their existing order. A reply with no complete match names the quoted phrases in a warning.
 
 ### Deep search
+
+When a full read replaces a glance with different text, dates or a different destination,
+the attached page supplies the date check and page passage. If it drops out of the time
+window, the next eligible listing can fill its place. One round of replacement reads may use
+the remainder of `deep_timeout_s` measured from the first attachment, with paid fallback off.
+If the limit is reached, the reply notes skipped full reads and keeps the listing as checked.
 
 `deep=true` reads the first `search.deep_results` (10) results: cache first, then the ladder
 under host policy, with the paid fallback refused and no copies (a copy would send every
@@ -1689,6 +1722,10 @@ original reply.
 
 ### Evidence for a question
 
+Page quotations belong to the publisher that supplied the reading. When a redirect changes
+the page, its address appears above the requested address. Two listings landing on the same
+publisher cannot establish independent agreement. A search snippet keeps its listed address.
+
 `evidence` searches once after removing recognized citation and answer-format clauses. A publisher named there is preferred among returned listings; each page is searched for the question’s subject when its own title or front matter supplies the citation. It drops listings that are copies of an earlier one (`search/result_copies.py`:
 the same address but for a referral parameter, plain anchor, scheme, trailing slash, the `.md`
 twin of a page without a file extension or an index file; `?ref=main`, `?amp=`, a client-side
@@ -1712,7 +1749,8 @@ spends one character limit across all sources, the receipt included:
 - A source marked `[Primary source]`, or whose publisher the question names, goes first when
   it has a matching passage. A question asking for an amount needs the amount in the passage
   itself, but a reply never leaves out every page it read for want of one (`answers/evidence/compose.py`). A
-  paragraph that refers back keeps its antecedent. Requested value blocks keep their field labels and list conditions when they fit.
+  fee explicitly waived for the group and service in the question also counts as an amount,
+  so a general price cannot crowd out the exemption. A paragraph that refers back keeps its antecedent. Requested value blocks keep their field labels and list conditions when they fit.
 - **The publishing body's own page first** (`answers/evidence/bodies.py`, `answers/evidence/subjects.py`):
   decided from the result alone, never from a list of sites, by the question naming the
   domain, an acronym equal to the site's name, or the page's own site name when its title's

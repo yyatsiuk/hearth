@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from hearth.answers.passages.excerpt import Excerpt, Selection
 from hearth.models import Document
+from hearth.output.document.from_offset import base_offset
 from hearth.output.reply_text import _bounded, _line
 from hearth.output.sections import Section
 from hearth.output.untrusted_line import untrusted_line, untrusted_url
@@ -265,6 +266,20 @@ def _match_notes(chosen: Selection, absence: str) -> list[str]:
     if excerpt.matched and absence:
         lines.append(absence[0].upper() + absence[1:])
     return lines
+
+
+def _window_note(doc: Document, excerpt: Excerpt) -> str:
+    """Which page characters a fragment of one long line covers, and where to read around it."""
+    if excerpt.window is None:
+        return ""
+    base = base_offset(doc)
+    start, end = (at + base for at in excerpt.window)
+    note = f"Showing source characters {start:,} to {end:,}, a fragment of one long line."
+    if start and command() == "scrape" and not sizing():
+        # An offset read returns a page of text: from one window earlier it holds this fragment.
+        around = max(0, start - (end - start))
+        note += f" To read the text around it, use {arg('offset', around)} and omit {arg('query')}."
+    return note
 
 
 def _section_choices(more: tuple[str, ...], count: int, *, partial: bool = False) -> str:

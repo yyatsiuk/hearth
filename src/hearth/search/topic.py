@@ -11,7 +11,9 @@ Japanese, Korean and Ukrainian queries with ten unrelated pages each (measured 2
 An engine is off-topic for a query when none of its results shares a topic word with the
 query while another engine's results do; pages returned only by off-topic engines are left
 out, while any page an on-topic engine also returned stays where it is. When no engine is
-on topic nothing is left out: the words may stand only inside the pages. Only words that
+on topic nothing is left out: the words may stand only inside the pages. A page that holds
+every phrase the query quotes can stay among each engine's first two such pages: the
+engine remains off-topic, and its other pages are still left out. Only words that
 can name a topic count: four or more letters (counting NFD base letters, so a
 two-syllable Hangul word such as "여권" or
 "교체" counts as 4-5 jamo letters while combining vowel marks do not inflate short words,
@@ -24,18 +26,22 @@ it, so an address written in Latin letters for a Cyrillic or Greek name
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import SearchResult
 from hearth.search.fusion import EngineList, FusedResult
-from hearth.search.parsing import RawResult, site_content_words, site_word_match
+from hearth.search.parsing import RawResult, missing_phrase, site_content_words, site_word_match
 from hearth.search.same_page import merge_same_pages
 from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import fold, script_words, tokens, unspaced
 
 OFF_TOPIC = "off-topic for this query"
+# Preserve short exact hits without letting repeated ads take all the deep reads.
+PHRASE_PAGES = 2
+PHRASE_KEPT = "matched the quoted text only"
 _OPERATOR = re.compile(r"(?i)(?<!\S)(?:site|inurl|intitle|filetype|ext):\S*")
 _STEM = 5
 # The sounds of Cyrillic and Greek consonants in Latin letters; a vowel gives nothing.
@@ -150,10 +156,37 @@ def only_off_topic(item: FusedResult, off_topic: frozenset[str]) -> bool:
     )
 
 
+def holds_phrases(phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str) -> bool:
+    """True when the query quotes something and this listing holds every quoted phrase."""
+    return bool(phrases) and not missing_phrase(phrases, title, snippet, url)
+
+
+def lists_phrases(phrases: Sequence[re.Pattern[str]], item: EngineList) -> bool:
+    """True when one of this engine's own results holds every quoted phrase."""
+    return any(holds_phrases(phrases, raw.title, raw.content, raw.url) for raw in _own(item))
+
+
+def _left_out(
+    item: FusedResult, off_topic: frozenset[str], phrases: Sequence[re.Pattern[str]]
+) -> bool:
+    # The words that name a topic skip short ones, so an engine's exact hit for a quoted
+    # "Go GC" can share nothing with the query's other words. The searcher asked for that
+    # text: the page that holds it stays, and the pages beside it still go.
+    result = item.result
+    return only_off_topic(item, off_topic) and not holds_phrases(
+        phrases, result.title, result.snippet, result.url
+    )
+
+
 def keep_on_topic(
-    ordered: Sequence[FusedResult], off_topic: frozenset[str]
+    ordered: Sequence[FusedResult],
+    off_topic: frozenset[str],
+    phrases: Sequence[re.Pattern[str]] = (),
 ) -> tuple[tuple[FusedResult, ...], tuple[FusedResult, ...]]:
     """Split `ordered` into kept pages and distinct pages only off-topic engines returned.
+
+    A page that holds every quoted phrase of the query is kept in its place even when only
+    off-topic engines listed it, up to two distinct pages per such engine.
 
     Same-page aliases are merged with on-topic listings ahead of off-topic ones so an
     on-topic engine's title, snippet and slot win when both listed aliases of one page,
@@ -161,12 +194,25 @@ def keep_on_topic(
     """
     if not off_topic:
         return merge_same_pages(ordered), ()
-    kept_raw = tuple(item for item in ordered if not only_off_topic(item, off_topic))
-    aside_raw = tuple(item for item in ordered if only_off_topic(item, off_topic))
-    merged = merge_same_pages((*kept_raw, *aside_raw))
-    kept = tuple(item for item in merged if not only_off_topic(item, off_topic))
-    omitted = tuple(item for item in merged if only_off_topic(item, off_topic))
-    return kept, omitted
+    eligible: list[FusedResult] = []
+    aside: list[FusedResult] = []
+    for item in ordered:
+        (aside if _left_out(item, off_topic, phrases) else eligible).append(item)
+    kept: list[FusedResult] = []
+    omitted: list[FusedResult] = []
+    listed: Counter[str] = Counter()
+    for item in merge_same_pages((*eligible, *aside)):
+        if not only_off_topic(item, off_topic):
+            kept.append(item)
+        elif _left_out(item, off_topic, phrases):
+            omitted.append(item)
+        else:
+            # Count aliases once. A page can qualify through any engine that listed it.
+            engines = {engine for engine, _ in item.ranks}
+            within = any(listed[engine] < PHRASE_PAGES for engine in engines)
+            (kept if within else omitted).append(item)
+            listed.update(engines)
+    return tuple(kept), tuple(omitted)
 
 
 def listing_word_warning(query: str, results: Sequence[SearchResult]) -> str:

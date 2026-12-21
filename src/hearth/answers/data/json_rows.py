@@ -10,8 +10,11 @@ from hearth.answers.data.json_cells import (
     cut,
     describing,
     dotted,
+    figure,
     locating,
     naming_rank,
+    qualifies,
+    record_number,
     upkeep,
 )
 from hearth.answers.data.json_facts import Facts, beside
@@ -52,6 +55,17 @@ class RowsReply:
     total: int
     next_offset: int | None
     retry_chars: int | None = None
+    # Where the records a ranking did not weigh begin; None unless it left some out.
+    unranked_from: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Layout:
+    """The fields shown beside the asked ones, each record's line, and the records that fit."""
+
+    picked: list[str]
+    lines: dict[int, str]
+    kept: list[Row]
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,22 +217,96 @@ def _score(row: Row, matched: dict[str, Hit], ask: Ask | None) -> int:
     return len(words)
 
 
+def _ranking(
+    rows: list[Row], matched: dict[str, Hit], ask: Ask | None, start: int
+) -> dict[int, int] | None:
+    """Scores that put matching records first, on a first page where the records differ.
+
+    A record without the asked field ranks below the ones that have it. A page after an
+    offset is the next records in order, so a continuation reads each record once.
+    """
+    if ask is None or start:
+        return None
+    scores = {row.position: _score(row, matched, ask) for row in rows}
+    return scores if len(set(scores.values())) > 1 else None
+
+
 def _choose(
-    rows: list[Row], lines: dict[int, str], room: int, ask: Ask | None, matched: dict[str, Hit]
+    rows: list[Row], lines: dict[int, str], room: int, scores: dict[int, int] | None
 ) -> list[Row]:
-    """Records in source order while they fit; with a question, matching records first."""
-    order = sorted(rows, key=lambda r: (-_score(r, matched, ask), r.position)) if ask else rows
+    """Records in source order while they fit; with scores, the best-scoring ones first."""
+    order = rows
+    if scores is not None:
+        order = sorted(rows, key=lambda r: (-scores[r.position], r.position))
     kept: list[Row] = []
     used = 0
     for row in order:
         size = len(lines[row.position]) + (1 if kept else 0)
         if used + size > room:
-            if ask is None:
+            if scores is None:
                 break
             continue
         kept.append(row)
         used += size
     return sorted(kept, key=lambda r: r.position)
+
+
+def _layout(
+    candidates: list[Row],
+    picked: list[str],
+    leads: dict[int, list[str]],
+    plan: _Plan,
+    scores: dict[int, int] | None,
+    ask: Ask | None,
+) -> _Layout:
+    lines = {row.position: _line(row, leads[row.position], picked) for row in candidates}
+    # A row with none of the picked columns still needs a value before its offset advances.
+    if ask is None:
+        for row in candidates:
+            if lines[row.position] == f"[{row.position}] ":
+                lines[row.position] = _first_field(row)
+    return _Layout(picked, lines, _choose(candidates, lines, plan.budget, scores))
+
+
+def _identifying(
+    rows: list[Row],
+    leads: dict[int, list[str]],
+    columns: dict[str, list[Cell]],
+    matched: dict[str, Hit],
+) -> list[str]:
+    """The record number that tells records apart, when the fields shown cannot."""
+    if len({tuple(leads[row.position]) for row in rows}) == len(rows):
+        return []
+    return [
+        label
+        for label, column in columns.items()
+        if label not in matched
+        and record_number(column[0])
+        and len(column) == len(rows)
+        and len({cell.text for cell in column}) == len(rows)
+    ][:1]
+
+
+def _units(columns: dict[str, list[Cell]], matched: dict[str, Hit]) -> list[str]:
+    """The currency or unit fields of the numbers the question asked for.
+
+    A price without its currency misleads when records differ in it, so it is shown with
+    the asked fields even in the layout that keeps only those.
+    """
+    numbers = [
+        column[0]
+        for label, column in columns.items()
+        if label in matched
+        and any(not c.empty for c in column)
+        and all(figure(c) for c in column if not c.empty)
+    ]
+    return [
+        label
+        for label, column in columns.items()
+        if label not in matched
+        and any(not c.empty for c in column)
+        and any(qualifies(column[0], number) for number in numbers)
+    ][:2]
 
 
 def _note(title: str, names: list[str], size: int = 240) -> str:
@@ -269,14 +357,57 @@ def _times(rows: list[Row], labels: list[str]) -> str:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Fields:
+    """The fields weighed over the records that can be shown, and those picked to show."""
+
+    columns: dict[str, list[Cell]]
+    needed: list[str]  # the record number that tells records apart, when the lines cannot
+    ranked: list[str]  # the other fields, best first
+    picked: list[str]
+
+
+def _fields(
+    candidates: list[Row],
+    leads: dict[int, list[str]],
+    matched: dict[str, Hit],
+    plan: _Plan,
+    position: dict[str, int],
+    ask: Ask | None,
+) -> _Fields:
+    columns = _columns(candidates)
+    needed = (
+        [*_identifying(candidates, leads, columns, matched), *_units(columns, matched)]
+        if ask
+        else []
+    )
+    first = _leading(columns, candidates, ask)
+    ranked = sorted(
+        (
+            k
+            for k in columns
+            if k not in matched and k not in needed and any(not c.empty for c in columns[k])
+        ),
+        key=lambda k: _rank(
+            columns[k], position[k], leads=k in first, narrow=plan.share < _DESCRIBE_LINE
+        ),
+    )
+    fitted = _pick(candidates, leads, [*needed, *ranked], plan)
+    # The fields that describe a record come first, then the rest in the source's order with
+    # a value repeated in every record last.
+    rest = sorted(
+        (k for k in fitted if k not in first), key=lambda k: (_constant(columns[k]), position[k])
+    )
+    return _Fields(columns, needed, ranked, [k for k in first if k in fitted] + rest)
+
+
 def rows_view(found: Records, info: Facts, limit: int, start: int, ask: Ask | None) -> RowsReply:
     total = len(found.items)
     rows = [_row(start + i, item) for i, item in enumerate(found.items[start : start + _READ])]
     columns = _columns(rows)
     position = {label: i for i, label in enumerate(columns)}
     matched = matching(columns, ask)
-    source, paging, others = info.source, info.paging, info.others
-    estimate = _head(found, total, start, (source, paging, _times(rows, list(columns))))
+    estimate = _head(found, total, start, (info.source, info.paging, _times(rows, list(columns))))
     plan = _plan(limit, len(estimate), len(rows), ask)
     order = sorted(
         matched, key=lambda k: (ask.position(matched[k].words) if ask else 0, position[k])
@@ -284,30 +415,18 @@ def rows_view(found: Records, info: Facts, limit: int, start: int, ask: Ask | No
     leads = {row.position: _lead(row, order, plan.share) for row in rows}
     candidates = rows if ask else rows[: max(1, plan.budget // plan.share + 1)]
     # Fields are weighed over the records that can be shown.
-    columns = _columns(candidates)
-    first = _leading(columns, candidates, ask)
-    ranked = sorted(
-        (k for k in columns if k not in matched and any(not c.empty for c in columns[k])),
-        key=lambda k: _rank(
-            columns[k], position[k], leads=k in first, narrow=plan.share < _DESCRIBE_LINE
-        ),
-    )
-    fitted = _pick(candidates, leads, ranked, plan)
-    # The fields that describe a record come first, then the rest in the source's order with
-    # a value repeated in every record last.
-    rest = sorted(
-        (k for k in fitted if k not in first), key=lambda k: (_constant(columns[k]), position[k])
-    )
-    picked = [k for k in first if k in fitted] + rest
+    fields = _fields(candidates, leads, matched, plan, position, ask)
     # Lines shorter than their room leave space for more records than were weighed.
     candidates = rows if ask else rows[: max(len(candidates), plan.budget // 12)]
-    lines = {row.position: _line(row, leads[row.position], picked) for row in candidates}
-    # A row with none of the picked columns still needs a value before its offset advances.
-    if ask is None:
-        for row in candidates:
-            if lines[row.position] == f"[{row.position}] ":
-                lines[row.position] = _first_field(row)
-    kept = _choose(candidates, lines, plan.budget, ask, matched)
+    scores = _ranking(rows, matched, ask, start)
+    layout = _layout(candidates, fields.picked, leads, plan, scores, ask)
+    if ask:
+        # The fields a question names come first in every record; the others join only
+        # while they cost no record its place (2026-12-20 brief: 160 of 200 rows with ids
+        # and DOIs beside two named fields, when the named fields alone fit all 200).
+        lean = _layout(candidates, fields.needed, leads, plan, scores, ask)
+        layout = lean if len(lean.kept) > len(layout.kept) else layout
+    kept, lines = layout.kept, layout.lines
     if not kept and candidates:
         if ask is None:
             # If the header and one row cannot fit together, spend the budget on the row.
@@ -316,22 +435,26 @@ def rows_view(found: Records, info: Facts, limit: int, start: int, ask: Ask | No
                 return RowsReply("", 0, total, start, retry_chars=len(line))
             return RowsReply(line, 1, total, start + 1 if start + 1 < total else None)
         kept = [candidates[0]]
-        lines[kept[0].position] = cut(lines[kept[0].position], plan.budget)
-    contiguous = not ask and [r.position for r in kept] == list(range(start, start + len(kept)))
+        lines = {**lines, kept[0].position: cut(lines[kept[0].position], plan.budget)}
+    contiguous = [r.position for r in kept] == list(range(start, start + len(kept)))
     following = start + len(kept)
+    notes = _notes(fields.columns, [*fields.needed, *fields.ranked], layout.picked, kept)
+    times = _times(kept, [*order, *layout.picked])
     body = "\n".join(
         filter(
             None,
             (
-                _head(found, len(kept), start, (source, paging, _times(kept, [*order, *picked]))),
+                _head(found, len(kept), start, (info.source, info.paging, times)),
                 *(lines[row.position] for row in kept),
-                *_notes(columns, ranked, picked, kept),
-                beside(others),
+                *notes,
+                beside(info.others),
             ),
         )
     )
     after = following if contiguous and following < total else None
-    return RowsReply(cut(body, limit), len(kept), total, after)
+    # A ranking weighs one window of records; the records after it were not weighed.
+    unweighed = start + len(rows) if scores is not None and start + len(rows) < total else None
+    return RowsReply(cut(body, limit), len(kept), total, after, unranked_from=unweighed)
 
 
 def _notes(
@@ -354,8 +477,11 @@ def _notes(
     )
 
 
-def names_a_field(found: Records, ask: Ask) -> bool:
-    """Whether the question names a field of the records (not only words in their values)."""
+def asked_fields(found: Records, ask: Ask) -> frozenset[str]:
+    """The question's words that name a field of the records, not only a word in their values.
+
+    Weighed over the first 200 records; empty when the question names no field.
+    """
     rows = [_row(i, item) for i, item in enumerate(found.items[:200])]
-    hits = (field_hit(column[0].path, "", ask) for column in _columns(rows).values())
-    return any(hit.full or hit.partial for hit in hits)
+    hits = [field_hit(column[0].path, "", ask) for column in _columns(rows).values()]
+    return frozenset().union(*(hit.full | hit.partial for hit in hits))

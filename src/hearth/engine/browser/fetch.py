@@ -160,7 +160,7 @@ class BrowserFetch:
         self._tasks: set[asyncio.Task[None]] = set()
         self._main_frame = ""
         self._main_requests: set[str] = set()
-        self._data_requests: set[str] = set()
+        self._data_requests: dict[str, bool] = {}  # request id -> same origin
         self._data_finished_at: float | None = None
         self._peer_spaces: dict[str, str] = {}
         self._peer_ready: dict[str, asyncio.Event] = {}
@@ -300,14 +300,15 @@ class BrowserFetch:
             self._main_requests.add(identifier)
             request = event.get("request", {})
             # A redirect can reuse the request ID for a different origin.
-            self._data_requests.discard(identifier)
-            if (
-                event.get("type") in {"XHR", "Fetch"}
-                and request.get("method") == "GET"
-                and urlsplit(request.get("url", ""))[:2]
-                == urlsplit(event.get("documentURL", self.url))[:2]
-            ):
-                self._data_requests.add(identifier)
+            self._data_requests.pop(identifier, None)
+            # The page's own data GET, to its origin or an API host: while the page shows an empty
+            # result it is provisional (settle.py). Admission follows; a request hearth refuses is
+            # withdrawn at once (`_withdraw`), so only what policy admitted is waited for.
+            if event.get("type") in {"XHR", "Fetch"} and request.get("method") == "GET":
+                self._data_requests[identifier] = (
+                    urlsplit(request.get("url", ""))[:2]
+                    == urlsplit(event.get("documentURL", self.url))[:2]
+                )
             if "redirectResponse" in event:
                 redirect = event["redirectResponse"]
                 reason = {k.lower(): v for k, v in redirect.get("headers", {}).items()}.get(
@@ -321,10 +322,19 @@ class BrowserFetch:
                 self._peer_spaces.pop(identifier, None)
                 self._peer_ready.pop(identifier, None)
 
+    def _withdraw(self, network_id: str | None) -> None:
+        """A request hearth refused will never answer: the page is not waiting for its data."""
+        if network_id is not None:
+            self._data_requests.pop(network_id, None)
+
     def _data_finished(self, event: dict[str, Any]) -> None:
         if event["requestId"] in self._data_requests:
-            self._data_requests.discard(event["requestId"])
+            del self._data_requests[event["requestId"]]
             self._data_finished_at = time.monotonic()
+
+    def only_external_data(self) -> bool:
+        """An outstanding third-party request could be unrelated to the empty result."""
+        return bool(self._data_requests) and not any(self._data_requests.values())
 
     def data_pending(self) -> bool:
         # A completed response may still be in the page's render callback.
@@ -748,6 +758,7 @@ class BrowserFetch:
             if paused.responseStatusCode is None:
                 main = paused.resourceType == "Document" and paused.frameId == self._main_frame
                 if self.ad_block.refuses(paused.request.url, main_document=main):
+                    self._withdraw(paused.networkId)
                     await session.send(
                         "Fetch.failRequest",
                         {"requestId": paused.requestId, "errorReason": "BlockedByClient"},
@@ -785,6 +796,7 @@ class BrowserFetch:
             label = browser_error_label(exc)
             log.debug("Chrome request failed: %s", label)
             # A denied subresource is withheld; only a document failure stops extraction.
+            self._withdraw(paused.networkId)
             if paused.resourceType == "Document" and paused.frameId == self._main_frame:
                 self.failure = exc
             try:

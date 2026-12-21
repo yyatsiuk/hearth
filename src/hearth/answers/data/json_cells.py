@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from hearth.answers.data.json_times import readable
 from hearth.structured.dates import key_words
@@ -203,19 +204,43 @@ _LOCATING = {
     "owner",
 }
 _RECORD_NUMBER = {"id", "no", "num", "number"}
+_UNIT_WORDS = {"currency", "unit", "units", "uom"}
+_UNIT_PAIRS = {("currency", "code"), ("currency", "symbol")}
+_FIGURE = re.compile(r"[-+]?(?:\d[\d,]*)?\.?\d+(?:[eE][-+]?\d+)?")
 # Dates about the record's upkeep rather than the event it records. A plain `updated` stays:
 # an Atom entry's updated date is its last revision, which a reader of arXiv asks for.
 _UPKEEP = ("status", "expire", "record", "refresh", "load", "process")
 _UPKEEP_NAMES = {"cdate", "mdate", "tcdate", "tmdate"}  # OpenReview's creation and edit times
 
 
+def _key_words(cell: Cell) -> list[str]:
+    keys = own_keys(cell.path)
+    return [word.rstrip("0123456789") for word in key_words(keys[-1])] if keys else []
+
+
+def record_number(cell: Cell) -> bool:
+    """A record's own number or id, at the top of the record: the field that tells it apart."""
+    words = _key_words(cell)
+    return len(own_keys(cell.path)) == 1 and bool(words) and words[-1] in _RECORD_NUMBER
+
+
+def figure(cell: Cell) -> bool:
+    """A number the record states (a price, a count), as the cell shows it."""
+    return not cell.empty and _FIGURE.fullmatch(cell.text) is not None
+
+
+def qualifies(unit: Cell, of: Cell) -> bool:
+    """Whether `unit` names the currency or unit of the figure `of`, beside it or above it."""
+    words = _key_words(unit)
+    if not words or not (words[-1] in _UNIT_WORDS or tuple(words[-2:]) in _UNIT_PAIRS):
+        return False
+    above = own_keys(unit.path)[:-1]
+    return own_keys(of.path)[: len(above)] == above
+
+
 def locating(cell: Cell) -> bool:
     """An address, street, place or city anywhere; a record's own number or id at its top."""
-    keys = own_keys(cell.path)
-    words = [word.rstrip("0123456789") for word in key_words(keys[-1])] if keys else []
-    if any(word in _LOCATING for word in words):
-        return True
-    return len(keys) == 1 and bool(words) and words[-1] in _RECORD_NUMBER
+    return any(word in _LOCATING for word in _key_words(cell)) or record_number(cell)
 
 
 def upkeep(cell: Cell) -> bool:
@@ -229,14 +254,28 @@ def upkeep(cell: Cell) -> bool:
     return keys[-1].casefold() in _UPKEEP_NAMES or (timed and kept)
 
 
+@lru_cache(maxsize=1024)
+def key_naming_rank(key: str) -> int | None:
+    """0 for an exact naming key, 1 for a *_name or *title, None for any other key."""
+    if key.casefold() in NAMING_KEYS:
+        return 0
+    words = key_words(key)
+    return 1 if words and words[-1] in {"name", "title"} else None
+
+
 def naming_rank(cell: Cell) -> tuple[int, int] | None:
     """How well a field names its record: an exact naming key first, then a *_name or *title."""
     keys = own_keys(cell.path)
     if cell.empty or not keys:
         return None
-    if keys[-1].casefold() in NAMING_KEYS:
-        return (0, len(keys))
-    words = key_words(keys[-1])
-    if words and words[-1] in {"name", "title"}:
-        return (1, len(keys))
-    return None
+    rank = key_naming_rank(keys[-1])
+    return None if rank is None else (rank, len(keys))
+
+
+def own_names(item: dict[str, Data]) -> list[str]:
+    """What a record calls itself: the values of its own naming fields, not nested ones."""
+    return [
+        text
+        for key, child in item.items()
+        if key_naming_rank(key) is not None and (text := _name_value(child))
+    ]

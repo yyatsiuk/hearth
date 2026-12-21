@@ -137,7 +137,9 @@ class _Pack:
         if room < 100 or len(snippet) <= room:
             return False
         excerpt = _line(select(snippet, self.question, room).text)
-        if not excerpt or (answer and self.amount and not has_amount(self.amount, excerpt)):
+        if not excerpt or (
+            answer and self.amount and not has_amount(self.amount, excerpt, self.question)
+        ):
             return False
         start = "" if snippet.startswith(excerpt) else "… "
         end = "" if snippet.endswith(excerpt) else " …"
@@ -172,7 +174,7 @@ class _Pack:
                 fresh
                 and c.answer
                 and self.amount
-                and not has_amount(self.amount, assemble(fresh)[0])
+                and not has_amount(self.amount, assemble(fresh)[0], self.question)
             ):
                 continue
             also = view.also.union(int(owner) for owner in copies.values()) - {i}
@@ -266,7 +268,7 @@ class _Pack:
             claim
             for i, view in sorted(self.views.items())
             for claim in quoted_citations(
-                attr, i, self.items[i].url, view.page[0], self.items[i].title
+                attr, i, self.items[i].supplier, view.page[0], self.items[i].title
             )
         ]
         snippets = [

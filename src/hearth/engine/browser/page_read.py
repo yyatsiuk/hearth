@@ -21,6 +21,7 @@ from hearth.engine.browser.tables import capture_table_rows
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.served_html import read_served
 from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.extract.page_completeness import AWAITING_DATA
 from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.result import ScrapeResult
@@ -199,6 +200,7 @@ async def _observe_once(
             mode=options.mode,
             glance=glancing.get(),
             data_pending=reader.data_pending,
+            only_external_data=reader.only_external_data,
         ),
     )
     if original_redirect.get() is None:
@@ -208,6 +210,10 @@ async def _observe_once(
     snapshot_start = time.monotonic()
     remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
     diagrams = await svg_labels(page, page.url, remaining_ms / 4)
+    # A fetch still running at capture may change the text after our snapshot. This
+    # rules out a trust comparison even when the page has no recognized placeholder.
+    if reader.data_pending():
+        settled = replace(settled, pending_at_capture=True)
     snapshot = await capture(
         page,
         url,
@@ -254,7 +260,11 @@ async def _extract_observed_page(
     extraction_ms = int((time.monotonic() - extraction_start) * 1000)
     document = document.model_copy(
         update={
-            "meta": {**document.meta, **reader.ad_block.meta()},
+            "meta": {
+                **document.meta,
+                **reader.ad_block.meta(),
+                **({"pending_page_data": "true"} if settled.pending_at_capture else {}),
+            },
             "diagnostics": document.diagnostics.model_copy(
                 update={
                     "navigation_ms": navigation_ms,
@@ -265,7 +275,10 @@ async def _extract_observed_page(
                     "connected_ip_version": reader.connected_ip_version,
                     "warnings": document.diagnostics.warnings
                     + (("virtualized_content_limit",) if settled.articles.truncated else ())
-                    + settled.growth.warnings(document.stats.words),
+                    + settled.growth.warnings(document.stats.words)
+                    # Marked incomplete, so that the reading neither earns a host trust nor
+                    # passes for a finished page (http_first.comparable, the cache lifetime).
+                    + ((AWAITING_DATA,) if settled.awaiting_data else ()),
                 }
             ),
         }

@@ -122,10 +122,15 @@ async def test_cancel_queued_singles_returns_all_eight_tabs(
         monkeypatch.setattr(slots, "acquire", joined)
         async with engine.browser._lock:
             reads = [
-                asyncio.create_task(engine.scrape(URL, ScrapeOptions(browser_http=False)))
-                for _ in range(32)
+                # Distinct hosts reach the global pool. One host now queues before it.
+                asyncio.create_task(
+                    engine.scrape(
+                        f"https://h{i}.example.test/page", ScrapeOptions(browser_http=False)
+                    )
+                )
+                for i in range(32)
             ]
-            await all_waiting.wait()
+            await asyncio.wait_for(all_waiting.wait(), 5)
             assert slots.locked()
             for read in reads:
                 read.cancel()

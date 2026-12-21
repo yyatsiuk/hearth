@@ -217,6 +217,9 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
             outline, part = locate(doc.markdown, section)
             doc, where = section_view(doc, outline, part)
             if query is not None and not saved_path:
+                # Passage locations refer to the whole page even when only one section
+                # was ranked. The suggested follow-up omits the section selector.
+                doc = doc.model_copy(update={"meta": {**doc.meta, "from_offset": str(part.start)}})
                 absolute = selector_names(outline)
                 names = {
                     s.number - part.number + 1: absolute[s.number]

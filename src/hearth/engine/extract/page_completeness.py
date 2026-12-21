@@ -9,18 +9,23 @@ from hearth.engine.snapshot.page import Node
 from hearth.output.warning_text import INCOMPLETE
 
 __all__ = [
+    "AWAITING_DATA",
     "EMPTY_RESULT",
     "INCOMPLETE",
+    "MARGIN",
     "PENDING_MAIN",
     "missing_content",
     "promises_text",
     "visible",
 ]
 
+# A read that ended while its empty result was still waiting for the page's own data request.
+AWAITING_DATA = INCOMPLETE + "data requested by the page was still loading when the time ran out"
 # A standalone empty result is provisional while the main frame is receiving its data.
 EMPTY_RESULT = (
-    r"^[ \t]*no (?:[\w-]+ ){0,3}(?:data|rows|results|records|items|matches) "
-    r"(?:available|found|to (?:show|display))[.!]?[ \t]*$"
+    r"^[ \t]*(?:no (?:[\w-]+ ){0,3}(?:data|rows|results|records|items|matches) "
+    r"(?:available|found|to (?:show|display))|nothing (?:available|scheduled|found|"
+    r"to (?:show|display))(?: yet)?)[.!]?[ \t]*$"
 )
 # Compare explicit in-progress wording, including the rental search's zero partners.
 # A bare zero results counter is also a real empty result and is not evidence of loading.
@@ -37,19 +42,13 @@ _LIST = r"\b(?:results?|matches|items|listings)\b"
 _PRICE = r"(?:^|[-_ ])(?:product[-_ ]?(?:detail[-_ ]?)?price|current[-_ ]price)(?:$|[-_ ])"
 _PRICE_TEXT = r"(?:[$€£¥]\s*\d|\d\s*(?:USD|GBP|EUR)\b)"
 _TIME_TEXT = r"\b\d{1,2}:[0-5]\d\b|\b\d{1,2}\s*(?:am|pm)\b"
-_SCOPE = {
-    "aside",
-    "footer",
-    "header",
-    "head",
-    "nav",
-    "script",
-    "style",
-    "template",
-    "noscript",
-    "svg",
-}
-_CHROME = {"navigation", "banner", "contentinfo", "dialog", "complementary", "alertdialog"}
+_MARGIN_TAGS = {"aside", "footer", "header", "nav"}
+_MARGIN_ROLES = {"navigation", "banner", "contentinfo", "complementary"}
+_SCOPE = _MARGIN_TAGS | {"head", "script", "style", "template", "noscript", "svg"}
+_CHROME = _MARGIN_ROLES | {"dialog", "alertdialog"}
+# The page's margins hold its furniture, not its own content: a progress bar in one of them is
+# not what the main content waits for (settle.py).
+MARGIN = ",".join(sorted(_MARGIN_TAGS) + [f'[role="{x}"]' for x in sorted(_MARGIN_ROLES)])
 _SLOT_ATTRS = ("id", "class", "data-test", "data-testid", "data-module-type")
 
 
