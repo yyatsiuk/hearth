@@ -1,12 +1,14 @@
 """Stream worksheet rows, decoding cells with the workbook's own styles and shared strings."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
+from functools import cache
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
 from lxml import etree
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 from openpyxl.worksheet._reader import WorkSheetParser
 
 from hearth.engine.office.formulas import Formulas
@@ -17,10 +19,24 @@ MAX_WIDTH = 16384
 MAX_EXPANDED = 768 * 1024**2
 _NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _TYPED = etree.XPath("./s:c[@t and @t!='n']", namespaces={"s": _NS})
+_REFERENCES = etree.XPath("./s:c/@r", namespaces={"s": _NS}, smart_strings=False)
+
+
+def _no_columns() -> Sequence[int]:
+    return ()
+
+
+def _never(row: Sequence[object]) -> bool:
+    return False
 
 
 def _rows(
-    sheet: Any, query: Query, skip: Callable[[frozenset[str]], bool], expired: Callable[[], bool]
+    sheet: Any,
+    query: Query,
+    skip: Callable[[frozenset[str]], bool],
+    expired: Callable[[], bool],
+    bound: Callable[[], Sequence[int]] = _no_columns,
+    excluded: Callable[[Sequence[object]], bool] = _never,
 ) -> Iterator[list[object]]:
     book = sheet.parent
     shared = {
@@ -54,7 +70,16 @@ def _rows(
             # rows the header is chosen from are always decoded: a later sheet skipped its
             # header row after an earlier sheet's match (WPP2024's second sheet, 2026-11-30).
             decoded = n < LOOKAHEAD or nonempty < 2
-            if decoded or (labels := _labels(row, shared)) is None or not skip(labels):
+            columns = () if decoded else bound()
+            if columns and _excluded(row, parser, columns, excluded):
+                # A later row's shared formula may come from this one (office/formulas.py).
+                formulas.unsaved(row)
+            elif (
+                decoded
+                or columns  # a bound sheet is matched row by row: labels never skip (Selection)
+                or (labels := _labels(row, shared)) is None
+                or not skip(labels)
+            ):
                 _, cells = parser.parse_row(row)
                 width = max((cell["column"] for cell in cells), default=0)
                 if width > MAX_WIDTH:
@@ -69,6 +94,48 @@ def _rows(
             row.clear()
             while row.getprevious() is not None:
                 del row.getparent()[0]
+
+
+@cache
+def _letters(column: int) -> str:
+    return str(get_column_letter(column + 1))
+
+
+def _bound_cells(row: Any, parser: WorkSheetParser, columns: Sequence[int]) -> list[object] | None:
+    """The row's bound cells alone, decoded as the whole row would; None when it needs the rest.
+
+    A cell is read where its position says it is and its own reference agrees. A short or
+    sparse row, a blank or formula cell, a repeated reference or a column past the sheet's
+    last is decoded with its row, which reports it (`_rows`).
+    """
+    if len(row) <= columns[-1]:
+        return None
+    # A later duplicate overrides an earlier cell, even across unrequested columns.
+    number = row.get("r")
+    refs = _REFERENCES(row)
+    if (
+        not number
+        or len(refs) != len(row)
+        or any(ref != _letters(i) + number for i, ref in enumerate(refs))
+    ):
+        return None
+    cells: list[object] = [None] * (columns[-1] + 1)
+    for column in columns:
+        cell = row[column]
+        if (value := parser.parse_cell(cell)["value"]) is None:
+            return None
+        cells[column] = value
+    return cells
+
+
+def _excluded(
+    row: Any,
+    parser: WorkSheetParser,
+    columns: Sequence[int],
+    excluded: Callable[[Sequence[object]], bool],
+) -> bool:
+    cells = _bound_cells(row, parser, columns)
+    return cells is not None and excluded(cells)
 
 
 def _labels(row: Any, shared: dict[str, str]) -> frozenset[str] | None:
@@ -88,6 +155,8 @@ def sheets(
     query: Query,
     skip: Callable[[frozenset[str]], bool],
     expired: Callable[[], bool],
+    bound: Callable[[], Sequence[int]] = _no_columns,
+    excluded: Callable[[Sequence[object]], bool] = _never,
 ) -> Iterator[tuple[str, Iterator[list[object]]]]:
     with ZipFile(path) as archive:
         members = archive.infolist()
@@ -102,6 +171,6 @@ def sheets(
         book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
         try:
             for sheet in book.worksheets:
-                yield sheet.title, _rows(sheet, query, skip, expired)
+                yield sheet.title, _rows(sheet, query, skip, expired, bound, excluded)
         finally:
             book.close()

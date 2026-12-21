@@ -124,7 +124,14 @@ def select(
     from hearth.engine.table.xlsx import sheets  # noqa: PLC0415 - XLSX worker only
 
     selection = fresh()
-    for name, rows in sheets(path, parsed, selection.cannot_hold, selection.expired):
+    for name, rows in sheets(
+        path,
+        parsed,
+        selection.cannot_hold,
+        selection.expired,
+        selection.bound_columns,
+        selection.excludes,
+    ):
         selection.scan(name, iter(rows))
         if selection.partial or selection.timed_out:
             break

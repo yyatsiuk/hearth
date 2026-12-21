@@ -7,7 +7,6 @@ from dataclasses import dataclass, field, replace
 from heapq import merge
 from itertools import chain, islice
 
-from hearth.engine.table.bind import Binding
 from hearth.engine.table.header import series_header, with_unit
 from hearth.engine.table.keyed_rows import KeyGroups, alternate, words
 from hearth.engine.table.names import kept_keys, part_names, unheld
@@ -96,6 +95,28 @@ class Selection:
             return False
         return any(present < key for key in self.keys.groups)
 
+    def bound_columns(self) -> tuple[int, ...]:
+        """The columns the sheet being scanned binds, in order; none before its header is read."""
+        if self.current is None or self.current.only_header:
+            return ()
+        return tuple(sorted({binding.column for binding in self.current.bindings}))
+
+    def excludes(self, row: Sequence[object]) -> bool:
+        """Whether a row holds none of a bound column's values, counted as `scan` counts it.
+
+        `row` need hold only the bound columns' cells (`bound_columns`): `Columns.match` reads
+        no other cell of a row it excludes, so a wide numeric row is ruled out without
+        decoding its other cells (a 300-column sheet cost 4 µs a cell, 2026-12-20).
+        """
+        if self.current is None:
+            return False
+        _, _, labels, complete = self.current.bound(row)
+        if complete:
+            return False
+        self.scanned += 1
+        self.held_bindings.update(labels)
+        return True
+
     def cannot_rank(self, row: Sequence[str]) -> bool:
         """A text row that cannot be kept, judged from the question's words in its text.
 
@@ -131,6 +152,8 @@ class Selection:
             yield row
 
     def scan(self, name: str, rows: Iterator[Sequence[object]], *, text_rows: bool = False) -> None:
+        # Series detection can pull rows past the header window before inferring columns.
+        self.current = None
         header, unit, rows = series_header(rows)
         if not header:
             return
@@ -144,10 +167,9 @@ class Selection:
         names = frozenset(word for value in header for word in words(str(value)))
         query = self.query.for_sheet(taken, names)
         self.current, self.words = columns, tuple(dict.fromkeys(query.whole.split()))
-        self._note_bindings(columns.bindings)
-        self.implied.update(columns.implied)
+        self._note_bindings(columns)
         # The punctuation in "Total Population, as of 1 July" took "population" for a row name.
-        self.columns.update(word for value in header for word in words(str(value)))
+        self.columns.update(names)
         self.wanted = self._names()
         self.named_column |= bool(columns.selected)
         # A named column takes precedence over a row mentioning its name on another sheet.
@@ -195,9 +217,10 @@ class Selection:
                 self.partial = True
                 return
 
-    def _note_bindings(self, bindings: Sequence[Binding]) -> None:
+    def _note_bindings(self, columns: Columns) -> None:
         """What a sheet's bindings are, so the reply can say which no row holds."""
-        for binding in bindings:
+        self.implied.update(columns.implied)
+        for binding in columns.bindings:
             self.seen.add(binding.label)
             if binding.strict:
                 self.strict.add(binding.label)

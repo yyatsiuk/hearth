@@ -24,6 +24,19 @@ def label_only(parts: Sequence[str]) -> bool:
     )
 
 
+def field_heading(parts: Sequence[str]) -> bool:
+    """A comparison table's field heading across every column: "| ### Battery |  |".
+
+    The heading is written once or mirrored in each column, and the row beneath it holds
+    the values it names (the same pairing table_blocks makes for a whole table).
+    """
+    return (
+        len(parts) > 1
+        and bool(_HEADING.match(parts[0]))
+        and all(cell in ("", parts[0]) for cell in parts[1:])
+    )
+
+
 def _plain(label: str) -> bool:
     """A short name, not a line of text, a link or a figure that spilled out of its cell."""
     return len(label.split()) <= _MAX_PLAIN_WORDS and "](" not in label and ":" not in label
@@ -74,6 +87,14 @@ def continues(record: Sequence[Sequence[str]], parts: Sequence[str]) -> bool:
     top = record[0]
     if not top[0]:
         return False
+    if field_heading(top):
+        # A reply holding the heading without its values row names a field and answers nothing.
+        if len(record) == 1:
+            return not field_heading(parts) and any(parts)
+        record = record[1:]
+        top = record[0]
+        if not top[0]:
+            return False
     empty_first = not parts[0] and any(parts)
     if label_only(top):
         # An infobox label keeps the bullet rows beneath it.

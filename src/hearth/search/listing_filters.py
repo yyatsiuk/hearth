@@ -3,7 +3,7 @@
 import re
 from calendar import monthrange
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from locale import locale_alias
 from urllib.parse import urlsplit
@@ -158,6 +158,39 @@ def restrict_time(
                 snippet = (snippet + "\n" + line).lstrip()
             inside.append(result.model_copy(update={"snippet": snippet}))
     return (*inside, *unconfirmed), outside
+
+
+def top_settled(
+    rows: tuple[SearchResult, ...], window: TimeRange, limit: int, *, asked: frozenset[str]
+) -> Callable[[Mapping[str, Document | None]], bool]:
+    """Whether `restrict_time` already fixes its first `limit` rows, whatever reads are still out.
+
+    It lists the confirmed rows first, in rank order, so `limit` of them ahead of every unfinished
+    read leave nothing a later read can change: it can only add a row behind them. A row nobody
+    asked about is final (shown unread). `finished` maps each read that ended to its document,
+    or to None when it raised. Only valid when nothing after the date check reorders the rows
+    or reaches past them (quoted phrases, a backfill after full reads).
+    """
+    verdicts: dict[tuple[str, date], bool] = {}
+
+    def settled(finished: Mapping[str, Document | None]) -> bool:
+        end = datetime.now(UTC).date()
+        start = window_start(window, end)
+        confirmed = 0
+        for row in rows:
+            url = row.url
+            if url not in asked:
+                continue
+            if url not in finished:
+                return False
+            if (url, end) not in verdicts:
+                verdicts[url, end] = page_window(finished[url], start, end)[1] is not None
+            confirmed += verdicts[url, end]
+            if confirmed == limit:
+                return True
+        return False
+
+    return settled
 
 
 def _label(doc: Document | None) -> str:

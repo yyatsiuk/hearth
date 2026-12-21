@@ -17,7 +17,7 @@ from hearth.ports import ScrapeEngine
 from hearth.reading.focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.request_context import checking_page_date
 from hearth.search import comparison
-from hearth.search.deep import DeepReads, annotate, page_evidence, read_pages
+from hearth.search.deep import DeepReads, Enough, annotate, page_evidence, read_pages
 from hearth.search.forms import (
     EngineOutcome,
     engine_lists,
@@ -27,7 +27,7 @@ from hearth.search.forms import (
 )
 from hearth.search.full_read import Question, Settled, settle
 from hearth.search.fusion import EngineList, FusedResult, fuse
-from hearth.search.listing_filters import restrict_time, site_listings
+from hearth.search.listing_filters import restrict_time, site_listings, top_settled
 from hearth.search.parsing import (
     SiteFilter,
     has_search_syntax,
@@ -168,7 +168,11 @@ class Listing:
         if options.time_range:
             ordered = _with_engine_dates(ordered, all_fused)
         if window:
-            reads = await self._window_reads(ordered, options, reads)
+            # Quoted phrases reorder after the date check and full reads of the top can backfill
+            # from rows past it; either needs every candidate's date.
+            reads = await self._window_reads(
+                ordered, options, reads, release_early=not phrases and not options.scrape_top
+            )
             today = datetime.now(UTC).date()
         settled, warnings = await self._shown(
             ordered,
@@ -217,14 +221,28 @@ class Listing:
         return fuse(lists, additional=extra, terms=terms, phrases=phrases), model
 
     async def _window_reads(
-        self, rows: tuple[SearchResult, ...], options: SearchOptions, reads: DeepReads | None
+        self,
+        rows: tuple[SearchResult, ...],
+        options: SearchOptions,
+        reads: DeepReads | None,
+        *,
+        release_early: bool = False,
     ) -> DeepReads | None:
-        """The glances that date the first rows, unless a deep search already took them."""
+        """The glances that date the first rows, unless a deep search already took them.
+
+        With `release_early`, the reads still out are dropped once `max_results` rows are
+        confirmed inside the window ahead of all of them: they cannot change what is shown.
+        """
         if reads is None and self._engine is not None:
             first = [r.url for r in rows[: self._settings.deep_results]]
+            enough = (
+                top_settled(rows, options.time_range, options.max_results, asked=frozenset(first))
+                if release_early and options.time_range
+                else None
+            )
             token = checking_page_date.set(True)
             try:
-                reads = await self._deep_reads(first, options)
+                reads = await self._deep_reads(first, options, enough)
             finally:
                 checking_page_date.reset(token)
         return reads
@@ -290,7 +308,9 @@ class Listing:
             )
         return settled, ()
 
-    async def _deep_reads(self, urls: list[str], options: SearchOptions) -> DeepReads:
+    async def _deep_reads(
+        self, urls: list[str], options: SearchOptions, enough: Enough | None = None
+    ) -> DeepReads:
         assert self._engine is not None
         async with self._deep_slots:
             return await read_pages(
@@ -298,6 +318,7 @@ class Listing:
                 urls,
                 self._settings.deep_timeout_s,
                 verify_dates=bool(options.time_range),
+                enough=enough,
             )
 
     async def _ordered(  # noqa: PLR0913, PLR0917 - one call site; each argument is a ranking input

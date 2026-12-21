@@ -7,6 +7,7 @@ import pytest
 import xlsxwriter
 
 from hearth.answers.evidence.compose import render
+from hearth.answers.passages.label_rows import continues
 from hearth.answers.passages.select import select
 from hearth.engine.html import html_markdown
 from hearth.engine.office.reader import xlsx_markdown
@@ -589,3 +590,85 @@ def test_continuation_lines_that_do_not_fit_are_counted_as_omitted() -> None:
     assert excerpt.omitted_rows > 0
     shown = sum(1 for line in excerpt.text.splitlines() if "| Option " in line)
     assert 3 < shown < 30 and len(excerpt.text) <= 400
+
+
+_GAP = "<br><br><br><br>"
+
+
+def _battery_cell(typical: int, minimum: int, charge: int) -> str:
+    return _GAP.join(
+        (
+            "30+ hour battery life",
+            f"Typical {typical} mAh (minimum {minimum} mAh)",
+            f"Fast charging up to {charge}% in about 30 minutes, charger sold separately",
+            "Wireless charging up to 25W",
+        )
+    )
+
+
+_SPEC_TABLE = f"""# Phone X and Phone X XL specs
+
+## Explore the specs.
+
+| ## Phone X | ## Phone X XL |
+| --- | --- |
+| ### Display |  |
+| 6.3 in OLED<br><br>120 Hz | 6.8 in OLED<br><br>120 Hz |
+| ### Battery and charging |  |
+| {_battery_cell(4850, 4707, 55)} | {_battery_cell(5115, 5000, 75)} |
+| ### Memory and storage |  |
+| 16GB RAM<br><br>256GB, 512GB, 1TB | 16GB RAM<br><br>512GB, 1TB |
+| ### Dimensions |  |
+| 150 x 72 mm | 162 x 77 mm |
+"""
+_SPEC_QUESTION = "Phone X tech specs: storage options and typical battery capacity (mAh)"
+
+
+def _orphan_headings(text: str) -> list[str]:
+    """Field heading rows shown with no value row beneath them."""
+    lines = text.splitlines()
+    return [
+        line
+        for n, line in enumerate(lines)
+        if line.startswith("| ### ")
+        and not (n + 1 < len(lines) and lines[n + 1].startswith("| ") and "###" not in lines[n + 1])
+    ]
+
+
+@pytest.mark.parametrize("limit", range(300, 1300, 50))
+def test_a_field_heading_never_stands_without_its_values_when_a_wide_table_is_split(
+    limit: int,
+) -> None:
+    excerpt = select(_SPEC_TABLE, _SPEC_QUESTION, limit)
+
+    assert len(excerpt.text) <= limit
+    assert _orphan_headings(excerpt.text) == []
+    # Whatever the table is cut to, it keeps its two column names.
+    if "| ### " in excerpt.text:
+        assert "| ## Phone X | ## Phone X XL |" in excerpt.text
+
+
+def test_both_requested_fields_come_with_their_values_when_the_table_fits_both() -> None:
+    for reply in replies(_SPEC_TABLE, _SPEC_QUESTION):
+        assert "| ## Phone X | ## Phone X XL |" in reply
+        assert "Typical 4850 mAh" in reply and "Typical 5115 mAh" in reply
+        assert "256GB, 512GB, 1TB" in reply and "512GB, 1TB" in reply
+        assert "150 x 72 mm" not in reply and "6.3 in OLED" not in reply
+
+
+def test_a_field_heading_followed_by_another_heading_stays_its_own_unit() -> None:
+    page = _SPEC_TABLE.replace(
+        "| ### Dimensions |  |\n| 150 x 72 mm | 162 x 77 mm |\n",
+        "| ### Dimensions |  |\n| ### Weight |  |\n| 190 g | 212 g |\n",
+    )
+    excerpt = select(page, "Phone X weight in grams", 400)
+
+    assert "| 190 g | 212 g |" in excerpt.text
+    assert "| ### Weight |  |" in excerpt.text
+    assert "150 x 72 mm" not in excerpt.text and "Dimensions" not in excerpt.text
+
+
+def test_comparison_values_keep_their_continuation_under_a_field_heading() -> None:
+    record = [("### Battery", ""), ("Typical 4850 mAh", "Typical 5115 mAh")]
+    assert continues(record, ("", "charger sold separately"))
+    assert not continues(record, ("### Display", ""))

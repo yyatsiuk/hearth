@@ -65,6 +65,16 @@ class _Topic:
     reference: frozenset[str]  # Query terms that are the reference or parts of it.
 
 
+@dataclass(frozen=True, slots=True)
+class _Placement:
+    """Blocks placed apart from ranking."""
+
+    context: frozenset[int] = frozenset()  # Shown for context; they take no neighbour.
+    # Paragraphs that carry a requested item's number. They answer nothing themselves,
+    # so they get their room before the ranked matches and no term counts as answered.
+    governing: tuple[int, ...] = ()
+
+
 def _choose(
     budget: _Budget,
     ranked: list[Candidate],
@@ -73,7 +83,7 @@ def _choose(
     topic: _Topic | None = None,
     *,
     pinned: tuple[tuple[int, ...], ...] = (),
-    context: frozenset[int] = frozenset(),
+    placement: _Placement = _Placement(),
 ) -> tuple[tuple[Block, ...], set[int], tuple[str, ...]]:
     page = budget.page
     omitted: set[int] = set()
@@ -81,6 +91,8 @@ def _choose(
         if fresh := tuple(i for i in group if i not in copies):
             budget.add(*fresh)
     reserved = set(budget.chosen)
+    for start in placement.governing:
+        budget.add(start)
     pinned_indices = {i for group in pinned for i in group}
 
     def add(indices: tuple[int, ...], *, singleton: bool) -> bool:
@@ -149,7 +161,7 @@ def _choose(
         choose(rest, topic.evidence.weights, taker(topic.evidence, set()), answered=answered)
     for group in nearby_addresses(page, budget.chosen):
         budget.add(*group)
-    earlier = _add_neighbors(budget, evidence, copies, context)
+    earlier = _add_neighbors(budget, evidence, copies, placement.context)
     return tuple(budget.page[i] for i in budget.chosen), omitted, earlier
 
 

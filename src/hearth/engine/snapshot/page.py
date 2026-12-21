@@ -349,6 +349,15 @@ def _control_value(
     return None
 
 
+def _style_row(
+    raw: _RawSnapshot, row: tuple[int, ...], cache: dict[tuple[int, ...], tuple[str, ...]]
+) -> tuple[str, ...]:
+    resolved = cache.get(row)
+    if resolved is None:
+        resolved = cache[row] = tuple(raw.string(s) for s in row)
+    return resolved
+
+
 def _decode_nodes(
     raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, Node], *, read_controls: bool
 ) -> Node:
@@ -362,6 +371,9 @@ def _decode_nodes(
         raise ValueError("Snapshot node arrays have different lengths")
     boxes = dict(zip(doc.layout.nodeIndex, doc.layout.bounds, strict=True))
     styles = dict(zip(doc.layout.nodeIndex, doc.layout.styles, strict=True))
+    # A long static page repeats a few computed-style rows across thousands of nodes; look
+    # each distinct row up once. Each node still gets its own dict, as Node copies it.
+    style_rows: dict[tuple[int, ...], tuple[str, ...]] = {}
     frames = nodes.contentDocumentIndex.values()
     checked = frozenset(nodes.inputChecked.index)
     # Chrome always sends these columns, empty when nothing is checked or selected. Where they
@@ -418,7 +430,7 @@ def _decode_nodes(
             attrs=attributes,
             text=raw.string(nodes.nodeValue[i]),
             rect=Rect(*boxes[i]) if i in boxes else None,
-            styles=dict(zip(STYLES, (raw.string(s) for s in styles.get(i, ())), strict=False)),
+            styles=dict(zip(STYLES, _style_row(raw, styles.get(i, ()), style_rows), strict=False)),
             children=children,
             shadow_root=i in shadows,
             frame_url=raw.string(doc.documentURL) if index and i == 0 else None,

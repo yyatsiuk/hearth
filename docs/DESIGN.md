@@ -1273,6 +1273,12 @@ value and unit, and what is the same in every row said once. `offset` counts rec
 (`Next records: offset=25`); `save_to` with `.json`, `.xml`, `.atom` or `.rss` writes the exact
 body received. A site adapter's own view is not JSON content and reads as it is.
 
+**Filtering workbook rows.** Once a sheet has a header and the question fixes values
+in named columns, the reader checks those cells first. It can skip decoding the other
+values in a rejected row only when all cell addresses agree with their positions.
+It still tracks shared formulas, row counts and the deadline. Every sheet infers its own
+columns. Sparse rows and uncertain keys go through the full decoder.
+
 **Data files.** CSV, TSV, XLSX, zipped and gzipped data addresses are tables
 (`engine/table/delimited.py`, `engine/table/text.py`, `engine/table/header.py`, `engine/table/archive.py`, `engine/table/rows.py`,
 `engine/table/bind.py`, `engine/table/keyed_rows.py`). A text body is a table when most of its first 200 records
@@ -1690,6 +1696,11 @@ alternates the lists (`search/comparison.py`).
 
 ### Deep search
 
+For a date filter alone, stop waiting for lower-ranked pages once enough pages are
+confirmed in range and every higher-ranked read has finished. A quoted phrase, a deep
+search or a request to read the top pages can still change the order or fill a gap.
+Those paths keep their normal wait.
+
 When a full read replaces a glance with different text, dates or a different destination,
 the attached page supplies the date check and page passage. If it drops out of the time
 window, the next eligible listing can fill its place. One round of replacement reads may use
@@ -1772,6 +1783,16 @@ spends one character limit across all sources, the receipt included:
   pause with its UTC reset.
 
 #### Reading the pages
+
+In site-restricted evidence, a generic page after the first result can give its slot to a
+later page on the same host with equal priority. The generic page must match no topical
+word and the replacement snippet must match at least three. This does not add requests
+to the budget or change the search listing. Named pages, preferred sources, date filters
+and lists with duplicate candidates keep their order.
+
+When an answer quotes part of a numbered item the question names, the passage selector
+tries to include its opening number without losing the matching paragraphs or query terms.
+A comparison heading such as “Battery” stays with its values and their continuation rows.
 
 The pages share one wall-clock deadline, `wait_s` from receipt, queue included, less
 0.25 s for the reply: reads composed by the client from one-page batches had kept running

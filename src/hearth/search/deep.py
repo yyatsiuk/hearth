@@ -8,7 +8,7 @@ one deadline. Record where unfinished reads were when that budget ran out.
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from hearth.engine.ladder.signed_in import signed_in_scope
@@ -52,10 +52,23 @@ async def _read_one(
         timing_scope.reset(token)
 
 
+type Enough = Callable[[Mapping[str, Document | None]], bool]
+
+
 async def read_pages(
-    engine: ScrapeEngine, urls: Sequence[str], timeout_s: float, *, verify_dates: bool = False
+    engine: ScrapeEngine,
+    urls: Sequence[str],
+    timeout_s: float,
+    *,
+    verify_dates: bool = False,
+    enough: Enough | None = None,
 ) -> DeepReads:
-    """The completed documents and reasons for missed readings, by URL."""
+    """The completed documents and reasons for missed readings, by URL.
+
+    `enough` is asked after each read ends, with what the finished reads gave (None for one
+    that raised). When it says the rest cannot change the answer, the reads still out are
+    released; they are reported as unread, like a read the deadline cut, and none is shown.
+    """
     options = ScrapeOptions(timeout_s=timeout_s, fallback=False)
     full = options.model_copy(update={"mode": "full"})
     timings = {url: ReadTiming() for url in urls}
@@ -77,7 +90,7 @@ async def read_pages(
         return DeepReads({}, {})
     try:
         # The engine enforces the same deadline itself; the margin lets it report a timeout.
-        await asyncio.wait(tasks.values(), timeout=timeout_s + 1.0)
+        await _until_enough(tasks, timeout_s + 1.0, enough)
     finally:
         cancelled = set()
         for url, task in tasks.items():
@@ -86,6 +99,32 @@ async def read_pages(
                 cancelled.add(url)
         await asyncio.gather(*tasks.values(), return_exceptions=True)
     return _collected(tasks, timings, cancelled)
+
+
+async def _until_enough(
+    tasks: Mapping[str, asyncio.Task[Document]], timeout_s: float, enough: Enough | None
+) -> None:
+    """Return when every read ended, the time is up, or `enough` says the rest cannot matter."""
+    if enough is None:
+        await asyncio.wait(tasks.values(), timeout=timeout_s)
+        return
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout_s
+    pending = set(tasks.values())
+    while pending:
+        done, pending = await asyncio.wait(
+            pending, timeout=max(0.0, end - loop.time()), return_when=asyncio.FIRST_COMPLETED
+        )
+        if not done or (pending and enough(_finished(tasks))):
+            return
+
+
+def _finished(tasks: Mapping[str, asyncio.Task[Document]]) -> dict[str, Document | None]:
+    return {
+        url: None if task.cancelled() or task.exception() is not None else task.result()
+        for url, task in tasks.items()
+        if task.done()
+    }
 
 
 def _collected(

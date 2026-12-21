@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from itertools import chain
 
 from hearth.answers.passages.accepted import accepted_reply
-from hearth.answers.passages.block_choice import _choose, _topic
+from hearth.answers.passages.block_choice import _choose, _Placement, _topic
 from hearth.answers.passages.blocks import Block, assemble, blocks, prefix
 from hearth.answers.passages.budget import Budget as _Budget
 from hearth.answers.passages.budget import reading_size
@@ -28,6 +28,7 @@ from hearth.answers.passages.more import matching_sections, other_named_matches
 from hearth.answers.passages.named_parts import named_parts
 from hearth.answers.passages.named_section import named_section
 from hearth.answers.passages.numbered_heading import numbered_heading, release_span
+from hearth.answers.passages.numbered_items import governing_starts
 from hearth.answers.passages.prose_sections import (
     example_section,
     strongest_sections,
@@ -319,17 +320,40 @@ def _budget_choice(
     # A shared run establishes rank. Its accompanying worked example still gets the room left.
     if ranked and not (copies or required) and set(pinned).issubset(shared):
         pinned += example_section(page, ranked[0])
-    visible, omitted, neighbors_seen = _choose(
-        _Budget(page, facts.max_chars, repeats),
-        ranked,
-        evidence,
-        copies,
-        _topic(page, query, facts.max_chars, copies, required),
-        pinned=pinned,
-        context=frozenset(i for (i,) in set(shared).difference(facts.scripts.groups))
+    topic = _topic(page, query, facts.max_chars, copies, required)
+    context = (
+        frozenset(i for (i,) in set(shared).difference(facts.scripts.groups))
         if facts.opening.lead or facts.opening.box
-        else frozenset(),
+        else frozenset()
     )
+
+    def fill(governing: tuple[int, ...]) -> tuple[_Budget, _Chosen]:
+        budget = _Budget(page, facts.max_chars, repeats)
+        picked = _choose(
+            budget,
+            ranked,
+            evidence,
+            copies,
+            topic,
+            pinned=pinned,
+            placement=_Placement(context, governing),
+        )
+        return budget, picked
+
+    budget, chosen = fill(())
+    # A shown paragraph of a requested numbered item is read with the paragraph that
+    # carries its number. Fill again with that paragraph placed first, and keep the
+    # result only if every paragraph that needed it is still shown.
+    if governed := governing_starts(page, query, tuple(budget.chosen), copies, facts.max_chars):
+        retry, again = fill(tuple(g.start for g in governed))
+        kept = set(retry.chosen)
+        original_terms = {term for i in budget.chosen for term in evidence.body[i]}
+        retry_terms = {term for i in kept for term in evidence.body[i]}
+        if original_terms <= retry_terms and all(
+            g.start in kept and kept.issuperset(g.anchors) for g in governed
+        ):
+            chosen = again
+    visible, omitted, neighbors_seen = chosen
     delivered = set(visible)
     shared_left = [
         i for (i,) in shared if page[i] not in delivered and i not in repeats and i not in copies

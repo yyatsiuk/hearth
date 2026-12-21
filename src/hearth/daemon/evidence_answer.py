@@ -20,6 +20,7 @@ from hearth.answers.evidence.bodies import government_page, government_question,
 from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.answers.evidence.official import with_primary
 from hearth.answers.evidence.read_set import PageRead
+from hearth.answers.evidence.site_order import prefer_detail
 from hearth.answers.evidence.wording import wording
 from hearth.answers.records.publisher_records import Record, records
 from hearth.answers.records.runtime import asked
@@ -187,6 +188,13 @@ async def _answer(
         named = await _followed(reads, named, searched + min(FOLLOW_S, body.wait_s))
         response = _with_records(response, body.options, named)
         response = response.for_limit(body.options.max_results)
+        if scoped.active and not (options.time_range or named or preferred):
+            head = response.results[:CANDIDATES]
+            ordered = prefer_detail(head, request.query, body.pages)
+            if ordered is not head:
+                response = response.model_copy(
+                    update={"results": ordered + response.results[CANDIDATES:]}
+                )
         candidates = collapse(response.results)[:CANDIDATES]
         urls = tuple(result.url for result in candidates)
         reads.order(
