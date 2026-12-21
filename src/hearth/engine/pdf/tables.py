@@ -26,6 +26,10 @@ from hearth.engine.pdf.table_text import PdfTable
 
 _THIN = 3.0  # A filled rectangle at most this thick is a drawn rule.
 _SNAP = 2.0  # Rule ends and breaks within this distance are the same position.
+# Lines closer than this are one border drawn double: no column is narrower than a letter.
+# A regulation drew its cell borders 3-5 pt apart; each line was an edge, and the empty
+# sliver between them failed the table on 3 of its 357 pages (2026-12-20).
+_DOUBLED = 6.0
 _MIN_RULE = 12.0  # Shorter strokes are glyph decoration, not table rules.
 _MAX_ROW_BODIES = 12  # A row taller than this many body sizes is a framed passage, not a row.
 # Word processors paint each cell's borders alone, so a column's vertical rule is a chain of
@@ -203,7 +207,21 @@ def _columns(stack: list[_Rule], verticals: list[_Vertical]) -> tuple[float, ...
         else:
             clusters.append([x])
     # One stray piece end is noise; an edge must recur across rules or be a drawn line.
-    return tuple(sum(c) / len(c) for c in clusters if len(c) >= 2)
+    edges = [sum(c) / len(c) for c in clusters if len(c) >= 2]
+    return _single_borders(edges, x0, x1)
+
+
+def _single_borders(edges: list[float], x0: float, x1: float) -> tuple[float, ...]:
+    """The edges with each double-drawn border counted once (`_DOUBLED`)."""
+    kept: list[float] = []
+    for x in edges:
+        if x - x0 < _DOUBLED or x1 - x < _DOUBLED:
+            continue  # The inner line of a doubled outer border.
+        if kept and x - kept[-1] < _DOUBLED:
+            kept[-1] = (kept[-1] + x) / 2
+        else:
+            kept.append(x)
+    return tuple(kept)
 
 
 def _parts(line: Line, edges: tuple[float, ...]) -> Iterable[tuple[float, float, str]]:
@@ -683,6 +701,52 @@ def _boxed_rows(
             yield PdfTable(box, rows, 0, edge_set, style, style)
 
 
+def _section_band(
+    stack: list[_Rule],
+    index: int,
+    edges: tuple[float, ...],
+    verticals: list[_Vertical],
+    lines: list[Line],
+    size: float,
+) -> bool:
+    """A full-width row inside a frame: no column line drawn through it, its text across one.
+
+    A regulation's tables put a title such as the criteria for a second review between two
+    blocks of rows (2026-12-20). Read as a row, its title crossed the column edges and the
+    whole frame was rejected; a row that merges only some columns keeps a line at the others.
+    """
+    top, bottom = stack[index].y, stack[index + 1].y
+    if any(_drawn_span(verticals, x, top, bottom) for x in edges):
+        return False
+    inside = [line for line in lines if top < (line.bbox[1] + line.bbox[3]) / 2 < bottom]
+    return any(
+        left + _SNAP < edge < right - _SNAP
+        for line in inside
+        for left, right, text in _parts(line, edges)
+        if text.strip()
+        for edge in edges
+    )
+
+
+def _sections(
+    stack: list[_Rule], verticals: list[_Vertical], blocks: tuple[TextBlock, ...], size: float
+) -> list[list[_Rule]]:
+    """The frame split at its full-width rows; a part needs a header and a row to stay."""
+    edges = _columns(stack, verticals)
+    box = (stack[0].x0, stack[0].y, stack[0].x1, stack[-1].y)
+    lines = [line for block in blocks for line in block.lines if _inside(line, box)]
+    cuts = [
+        i
+        for i in range(len(stack) - 1)
+        if edges and _section_band(stack, i, edges, verticals, lines, size)
+    ]
+    if not cuts:
+        return [stack]
+    starts = [0, *(i + 1 for i in cuts)]
+    ends = [*(i + 1 for i in cuts), len(stack)]
+    return [stack[a:b] for a, b in zip(starts, ends, strict=True) if b - a >= 3]
+
+
 def _drawn_tables(
     drawings: Sequence[Shape],
     blocks: tuple[TextBlock, ...],
@@ -701,7 +765,7 @@ def _drawn_tables(
     occupied.extend(financial_boxes)
     uncertain: list[PdfTable] = []
     frames = list(_frames(rules, verticals, body))
-    for stack in frames:
+    for stack in (part for frame in frames for part in _sections(frame, verticals, blocks, body)):
         edges = _columns(stack, verticals)
         box = (stack[0].x0, stack[0].y, stack[0].x1, stack[-1].y)
         if any(_overlaps(box, rect) for rect in financial_boxes) or any(
