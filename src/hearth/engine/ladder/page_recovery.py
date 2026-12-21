@@ -14,6 +14,7 @@ from hearth.engine.adapters import reddit
 from hearth.engine.archive.reader import CopyReader
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.challenge.controller import BrowserRecovery, with_failed_recovery
+from hearth.engine.detect.checks import archived_check
 from hearth.engine.direct.public_html_http import refused_public_http
 from hearth.engine.ladder import outcomes
 from hearth.engine.ladder.public import PublicLadder
@@ -51,7 +52,7 @@ class PageRecovery:
         self.passes = passes
         self.unlock_available = unlock_available
 
-    async def live(
+    async def live(  # noqa: PLR0911 - terminal results must not enter recovery
         self,
         url: str,
         options: ScrapeOptions,
@@ -94,6 +95,8 @@ class PageRecovery:
                 raise
             return recovered
         outcomes.retain_batch_refusal(result.document, url, retry_on_block, self.unlock_available)
+        if result.stop_recovery:
+            return result
         if result.document.status == "blocked" and result.document.block:
             public = outcomes.hint(
                 reddit.explain_block(result.document), url, retry_on_block, self.unlock_available
@@ -118,6 +121,16 @@ class PageRecovery:
         """For a remembered block: the person's own browser for a site he listed; then (or
         when it does not answer) an open or archived copy. The site is not asked again, so
         browser recovery has no part here."""
+        if archived_check(failed.document) and (recent := self.checks.get(url)):
+            # Recheck Chrome against this URL's public check. Keep the labelled copy
+            # if Chrome still cannot answer, without fetching another archive.
+            retry = await timed(
+                "owner",
+                self._signed_in(
+                    url, options, deadline, ScrapeResult(recent.public_block()), retry_on_block
+                ),
+            )
+            return retry if retry.replaced is not None else replace(failed, note=retry.note)
         checked = await timed(
             "owner", self._signed_in(url, options, deadline, failed, retry_on_block)
         )

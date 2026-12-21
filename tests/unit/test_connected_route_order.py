@@ -10,9 +10,13 @@ import pytest
 import hearth.daemon.app as app_module
 from hearth.cache.store import SQLiteCache
 from hearth.config import PolicySettings, RecoverySettings, Settings
+from hearth.connected_browser.after_check import AutomaticRead
+from hearth.connected_browser.protocol import Hello, SiteAccess
+from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine import Engine
 from hearth.engine.direct.client import DirectClient
 from hearth.models import Document, ScrapeOptions
+from hearth.origin import normalize_origin
 from hearth.output.render import render_document
 from hearth.policy.gate import PolicyGate
 from tests.support.browser_read import install_browser_read
@@ -39,7 +43,11 @@ RENDERED = "The public page is available again."
 
 @asynccontextmanager
 async def readers(
-    monkeypatch: pytest.MonkeyPatch, *, archived: bool = False, chrome_blocked: bool = True
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    archived: bool = False,
+    chrome_blocked: bool = True,
+    answers: list[Document] | None = None,
 ) -> AsyncIterator[tuple[httpx.AsyncClient, FakeBrowser, Services, list[str]]]:
     public = FakeBrowser(
         {
@@ -67,7 +75,10 @@ async def readers(
     cache = SQLiteCache() if archived else StoreCache()
 
     def archive(request: httpx.Request) -> httpx.Response:
-        response = services(request)
+        if str(request.url) == PAGE + "guide.txt":
+            response = httpx.Response(200, text=RENDERED)
+        else:
+            response = services(request)
         response.extensions["network_stream"] = Peer("93.184.216.34")
         return response
 
@@ -84,10 +95,12 @@ async def readers(
             async def chrome(
                 url: str, options: ScrapeOptions, *, automatic: bool = False, after: str = "login"
             ) -> Document:
-                assert not automatic or after == "check"
-                if archived and url == PAGE:
+                assert not automatic or after in {"check", "preferred", "login"}
+                if archived and url == PAGE and not opened:
                     assert not services.requests, "The archive was asked before Chrome"
                 opened.append(url)
+                if answers:
+                    return answers.pop(0)
                 if automatic and chrome_blocked:
                     return blocked().model_copy(
                         update={"url": url, "final_url": url, "tier": "connected_browser"}
@@ -141,62 +154,176 @@ async def test_bulk_chrome_runs_before_archive(
         assert "web.archive.org" not in text
 
 
-async def test_both_checks_shortcut_later_reads_of_the_same_origin(
+def connected_page(url: str) -> Document:
+    return _doc(url, markdown=TEXT).model_copy(update={"tier": "connected_browser"})
+
+
+@pytest.mark.parametrize("archived", [False, True])
+async def test_normal_retry_sees_new_chrome_session_then_prefers_it(
+    monkeypatch: pytest.MonkeyPatch, archived: bool
+) -> None:
+    answers: list[Document] = []
+    async with readers(monkeypatch, archived=archived, answers=answers) as (
+        http,
+        public,
+        services,
+        opened,
+    ):
+        first = await single(http)
+        assert first.meta.get("read_instead") if archived else first.block
+        answers.extend([connected_page(PAGE), connected_page(SIBLING)])
+        retry = await single(http)
+        assert retry.markdown == TEXT and not retry.cached
+        later = await single(http, SIBLING)
+        assert (
+            later.markdown == TEXT and "connected_browser_preferred" in later.diagnostics.warnings
+        )
+        assert "connected_check_fallback" not in later.diagnostics.warnings
+        assert opened == [PAGE, PAGE, SIBLING]
+        assert public.calls == ([PAGE, _snapshot()] if archived else [PAGE, PAGE])
+        assert services.requests == [_availability(PAGE)]
+        if archived:
+            answers.append(connected_page(PAGE))
+            assert (await single(http)).markdown == TEXT
+
+
+async def test_a_refusal_cannot_answer_an_unvisited_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with readers(monkeypatch) as (http, public, _, opened):
+        assert (await single(http)).block
+        public.pages[SIBLING] = _doc(SIBLING, markdown=RENDERED)
+        assert (await single(http, SIBLING)).markdown == RENDERED
+        assert public.calls == [PAGE, SIBLING] and opened == [PAGE]
+
+
+async def test_preference_is_local_expires_and_respects_public(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async with readers(monkeypatch) as (http, public, services, opened):
-        first = await single(http)
-        again = await single(http, SIBLING)
-        await single(http, OTHER)
-    assert first.block and again.block and again.block.kind == first.block.kind
-    assert again.url == again.final_url == SIBLING
-    text = render_document(again)
-    assert "Both readers met a check here less than a minute ago" in text
-    assert "Chrome" in text and f'Call unlock(url="{SIBLING}")' in text
-    assert public.calls == opened == [PAGE, OTHER]
-    assert services.requests == [_availability(PAGE), _availability(OTHER)]
-
-
-@pytest.mark.parametrize("browser", ["auto", "connected"])
-async def test_retry_overrides_memory_and_a_live_success_clears_it(
-    monkeypatch: pytest.MonkeyPatch, browser: str
-) -> None:
-    async with readers(monkeypatch) as (http, public, _, opened):
-        await single(http)
-        remembered = await single(http, SIBLING)
-        assert "Both readers met a check here" in render_document(remembered)
-        public.pages[SIBLING] = _doc(SIBLING, markdown=RENDERED)
-        success = await single(http, SIBLING, browser=browser, fresh=browser == "auto")
-        await single(http)
-    assert success.ok
-    assert public.calls == ([PAGE, SIBLING, PAGE] if browser == "auto" else [PAGE, PAGE])
-    assert opened == ([PAGE, PAGE] if browser == "auto" else [PAGE, SIBLING, PAGE])
-
-
-async def test_the_origin_memory_expires_after_ten_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
     loop = asyncio.get_running_loop()
     clock = loop.time
     elapsed = 0.0
     monkeypatch.setattr(loop, "time", lambda: clock() + elapsed)
-    async with readers(monkeypatch) as (http, public, _, opened):
+    async with readers(monkeypatch, chrome_blocked=False) as (http, public, _, opened):
         await single(http)
-        elapsed = 599
-        again = await single(http, SIBLING)
-        assert "9 minutes ago" in render_document(again)
-        assert public.calls == opened == [PAGE]
-        elapsed = 600
-        await single(http, SIBLING)
-    assert public.calls == opened == [PAGE, SIBLING]
+        public.pages[SIBLING] = _doc(SIBLING, markdown=RENDERED)
+        assert (await single(http, SIBLING, browser="public")).markdown == RENDERED
+        assert (await single(http, OTHER)).markdown == TEXT
+        elapsed = 1799
+        assert (await single(http, SIBLING, fresh=True)).markdown == TEXT
+        elapsed = 1800
+        assert (await single(http, SIBLING)).markdown == RENDERED
+        assert public.calls == [PAGE, SIBLING, OTHER, SIBLING]
+        assert opened == [PAGE, OTHER, SIBLING]
 
 
-async def test_remembered_check_keeps_the_labelled_archive_without_asking_for_it_again(
+async def test_failed_preference_tries_chrome_once_then_forgets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    async with readers(monkeypatch, answers=[connected_page(PAGE)]) as (http, public, _, opened):
+        assert (await single(http)).ok
+        refused = await single(http, SIBLING)
+        assert (
+            refused.block and "connected_check_fallback_met_check" in refused.diagnostics.warnings
+        )
+        public.pages[PAGE] = _doc(PAGE, markdown=RENDERED)
+        assert (await single(http)).markdown == RENDERED
+        assert opened == [PAGE, SIBLING]
+        assert public.calls == [PAGE, SIBLING, PAGE]
+
+
+async def test_second_failure_keeps_the_labelled_archive(monkeypatch: pytest.MonkeyPatch) -> None:
     async with readers(monkeypatch, archived=True) as (http, public, services, opened):
         first = await single(http)
         again = await single(http)
     assert first.meta["read_instead"] == again.meta["read_instead"]
     assert "archived_copy" in again.diagnostics.warnings
-    assert "Both readers met a check here" in render_document(again)
-    assert public.calls == [PAGE, _snapshot()] and opened == [PAGE]
+    assert public.calls == [PAGE, _snapshot()] and opened == [PAGE, PAGE]
     assert services.requests == [_availability(PAGE)]
+
+
+async def test_connected_rate_limit_stops_the_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = blocked().block
+    assert check
+    limit = check.model_copy(update={"kind": "rate_limited"})
+    limited = _doc(SIBLING, "blocked", limit).model_copy(
+        update={"tier": "connected_browser", "http_status": 429}
+    )
+    answers = [connected_page(PAGE), limited]
+    async with readers(monkeypatch, answers=answers) as (http, public, services, opened):
+        await single(http)
+        result = await single(http, SIBLING)
+        assert result.http_status == 429 and result.block == limit
+        assert opened == [PAGE, SIBLING] and public.calls == [PAGE]
+        assert not services.requests
+
+
+@pytest.mark.parametrize("case", ["incomplete", "explicit", "cross_origin", "login"])
+async def test_no_learning_from_unpaired_or_incomplete_reads(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    page = connected_page(PAGE)
+    if case == "incomplete":
+        page = page.model_copy(
+            update={
+                "diagnostics": page.diagnostics.model_copy(
+                    update={"warnings": ("connected_browser_incomplete",)}
+                )
+            }
+        )
+    if case == "cross_origin":
+        page = page.model_copy(update={"final_url": OTHER})
+    async with readers(monkeypatch, answers=[page]) as (http, public, _, opened):
+        if case == "login":
+            check = blocked().block
+            assert check
+            wall = check.model_copy(update={"kind": "login_required"})
+            public.pages[PAGE] = _doc(PAGE, "login_wall", wall).model_copy(
+                update={"http_status": 401, "meta": {"login_evidence": "http_401"}}
+            )
+        await single(http, browser="connected" if case == "explicit" else "auto")
+        public.pages[SIBLING] = _doc(SIBLING, markdown=RENDERED)
+        assert (await single(http, SIBLING)).markdown == RENDERED
+        assert opened == [PAGE] and public.calls[-1] == SIBLING
+
+
+async def test_preference_leaves_files_and_public_cache_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with readers(monkeypatch, archived=True, chrome_blocked=False) as (
+        http,
+        public,
+        _,
+        opened,
+    ):
+        public.pages[SIBLING] = _doc(SIBLING, markdown=RENDERED)
+        assert (await single(http, SIBLING)).markdown == RENDERED
+        assert (await single(http)).markdown == TEXT
+        cached = await single(http, SIBLING)
+        assert cached.cached and cached.markdown == RENDERED
+        file = await single(http, PAGE + "guide.txt")
+        assert file.ok and RENDERED in file.markdown
+        assert public.calls == [SIBLING, PAGE] and opened == [PAGE]
+
+
+async def test_regrant_does_not_restore_a_previous_preference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(connected_any_site={"enabled": True})
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True, origins=()))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    origin = normalize_origin(PAGE)
+    browser.preferences.remember(origin)
+    pending = AutomaticRead(browser, PAGE)
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=False))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    attempts: list[str] = []
+
+    async def chrome(url: str, *args: object, **kwargs: object) -> Document:
+        attempts.append(url)
+        return connected_page(url)
+
+    monkeypatch.setattr(browser, "scrape", chrome)
+    for request in (pending, AutomaticRead(browser, PAGE)):
+        deadline = asyncio.get_running_loop().time() + 15
+        assert await request.before_public(PAGE, ScrapeOptions(), deadline) is None
+    assert not attempts

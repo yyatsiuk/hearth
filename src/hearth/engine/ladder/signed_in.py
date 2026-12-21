@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from hearth.models import Document, ScrapeOptions
 
@@ -38,6 +38,13 @@ class AfterCheck(Protocol):
     ) -> SignedIn | None:
         """None when this result and site do not qualify; behaviour is then unchanged."""
         ...
+
+
+@runtime_checkable
+class PreferredReader(Protocol):
+    async def before_public(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> Document | None: ...
 
 
 class BulkAfterCheck:

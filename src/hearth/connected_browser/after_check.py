@@ -22,6 +22,7 @@ from hearth.config.daemon_paths import paths
 from hearth.connected_browser import quota
 from hearth.connected_browser.fallback import CheckBrowser, account_page
 from hearth.connected_browser.install import installation_state
+from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.connected_browser.status import UNSUPPORTED, setup_step
 from hearth.engine.detect.checks import PASSABLE_KINDS
 from hearth.engine.extract.page_completeness import INCOMPLETE
@@ -34,6 +35,7 @@ from hearth.reading.request_budget import request_deadline
 logger = logging.getLogger(__name__)
 
 READ = "connected_check_fallback"
+PREFERRED = "connected_browser_preferred"
 UNAVAILABLE = "connected_check_fallback_unavailable"
 MET_LOGIN = "connected_check_fallback_met_login"
 # Leave enough time to open a tab and start rendering, as after a login wall (fallback.py).
@@ -185,9 +187,26 @@ class AfterCheck:
             step = setup_step(stage, connected=bool(state.get("connected")))
             retry = "" if step == UNSUPPORTED else " Then retry once."
             return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {step}{retry}")
+        outcome = await self._attempt(url, options, deadline, "check")
+        if (
+            loading_shell(public)
+            and outcome.document is not None
+            and outcome.document.ok
+            and len(outcome.document.markdown.split()) <= len(public.markdown.split())
+        ):
+            # The user's browser showed no more than the shell: the public reading stands.
+            return None
+        return outcome
+
+    async def _attempt(
+        self, url: str, options: ScrapeOptions, deadline: float, after: After
+    ) -> SignedIn:
         # One budget: the read runs inside the time the public read left, never past the
         # request's deadline (docs/DESIGN.md section 5, One budget).
         ends = request_deadline(deadline) - _MARGIN_S
+        if after == "preferred":
+            # Leave time for the public page if the optional bridge stalls.
+            ends -= _MIN_READ_S
         remaining = ends - asyncio.get_running_loop().time()
         if remaining < _MIN_READ_S:
             return SignedIn(warning=UNAVAILABLE)
@@ -197,21 +216,105 @@ class AfterCheck:
                     url,
                     options.model_copy(update={"timeout_s": min(remaining, 120)}),
                     automatic=True,
-                    after="check",
+                    after=after,
                 )
         except Exception as exc:
             # Keep the public result when the optional bridge fails. Never log request data.
             logger.info("Connected check fallback failed: %s", type(exc).__name__)
             return SignedIn(warning=UNAVAILABLE)
-        outcome = _outcome(candidate)
+        return _outcome(candidate, PREFERRED if after == "preferred" else READ)
+
+
+def _origin(url: str) -> str:
+    try:
+        return normalize_origin(url)
+    except ValueError:
+        # A valid public URL need not be safe for a connected tab.
+        return ""
+
+
+def _complete(document: Document | None, origin: str) -> bool:
+    if (
+        document is None
+        or not document.ok
+        or not document.markdown.strip()
+        or document.cached
+        or document.tier != "connected_browser"
+        or document.meta.get("read_instead")
+        or loading_shell(document)
+        or "connected_browser_incomplete" in document.diagnostics.warnings
+        or ABSTRACT_PREVIEW in document.diagnostics.warnings
+    ):
+        return False
+    return bool(origin) and _origin(document.final_url) == origin
+
+
+class AutomaticRead(AfterCheck):
+    """Only for a caller's single auto scrape. At most one connected attempt."""
+
+    def __init__(self, browser: ConnectedBrowser, requested_url: str) -> None:
+        super().__init__(browser, requested_url)
+        self.connected = browser
+        self.preferences = browser.preferences
+        self.attempted: SignedIn | None = None
+
+    async def before_public(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> Document | None:
+        mode = self.browser.gate.settings.connected_any_site
         if (
-            loading_shell(public)
-            and outcome.document is not None
-            and outcome.document.ok
-            and len(outcome.document.markdown.split()) <= len(public.markdown.split())
+            self.preferences is not self.connected.preferences
+            or not mode.enabled
+            or self.attempted is not None
+            or options.screenshots
+            or options.wait_for
+            or options.first_page != 1
+            or mode.protected(urlsplit(url).hostname or "")
         ):
-            # The user's browser showed no more than the shell: the public reading stands.
             return None
+        origin = _origin(url)
+        if (
+            not origin
+            or not self.preferences.prefers(origin)
+            or not self.browser.status().get("any_site_active")
+        ):
+            return None
+        admission = await self.browser.gate.allows_connected(url)
+        if (
+            not admission.allowed
+            or not admission.retry_on_block
+            or self.browser.gate.pause_remaining(url)
+            or self.preferences is not self.connected.preferences
+        ):
+            return None
+        outcome = await self._attempt(url, options, deadline, "preferred")
+        doc = outcome.document
+        if _complete(doc, origin):
+            return doc
+        self.preferences.forget(origin)
+        if doc and doc.block and doc.block.kind == "rate_limited":
+            return doc
+        self.attempted = outcome if doc is None else SignedIn(warning=UNAVAILABLE)
+        return None
+
+    async def __call__(
+        self, url: str, options: ScrapeOptions, public: Document, deadline: float
+    ) -> SignedIn | None:
+        if self.attempted is not None:
+            return self.attempted if _qualifies(public, True) else None
+        outcome = await super().__call__(url, options, public, deadline)
+        if (
+            outcome
+            and self.browser.gate.settings.connected_any_site.enabled
+            and public.status == "blocked"
+            and public.block
+            and public.block.kind in PASSABLE_KINDS | {"http_403"}
+        ):
+            origin = _origin(url)
+            if _complete(outcome.document, origin):
+                self.preferences.remember(origin)
+            else:
+                self.preferences.forget(origin)
         return outcome
 
 
@@ -254,12 +357,12 @@ _REFUSED = {
 }
 
 
-def _outcome(candidate: Document) -> SignedIn:
+def _outcome(candidate: Document, warning: str = READ) -> SignedIn:
     if candidate.block is not None and candidate.block.kind == "rate_limited":
         return SignedIn(document=candidate)  # the site asked to wait; said, as after a login
     if candidate.ok and candidate.markdown.strip():
         diagnostics = candidate.diagnostics.model_copy(
-            update={"warnings": (*candidate.diagnostics.warnings, READ)}
+            update={"warnings": (*candidate.diagnostics.warnings, warning)}
         )
         return SignedIn(document=candidate.model_copy(update={"diagnostics": diagnostics}))
     # The connected reader reports a recognized check as blocked with no error (reader.py);

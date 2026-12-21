@@ -3,6 +3,7 @@
 import {webOrigin} from './origins.js';
 import {projectMainDocument} from './main-document.js';
 import {RequestLog} from './request-log.js';
+import {OwnerCheck} from './owner-check.js';
 
 const STYLES = ['display', 'visibility', 'opacity', 'position', 'font-size', 'font-weight',
   'white-space', 'content-visibility']; // hearth.engine.snapshot.STYLES, in column order
@@ -82,12 +83,13 @@ export async function closeJournaledTab() {
 }
 
 export class OwnedTab {
-  constructor(message, port, granted) {
+  constructor(message, port, granted, checkChanged) {
     this.id = message.id;
     this.url = message.url;
     this.timeout = message.timeout_ms;
     this.port = port;
     this.granted = granted;
+    this.checkChanged = checkChanged;
     this.resourcePolicy = message.resource_policy;
     this.used = new Set();
     this.pending = new Map();
@@ -355,6 +357,7 @@ export class OwnedTab {
 
   async review(result) {
     const message = {type: 'capture_candidate', capture: result};
+    if (this.ownerChecks) message.owner_check = true;
     if (new TextEncoder().encode(JSON.stringify(message)).length > 16 * 1024 * 1024) {
       this.cancel('too_large');
       return false;
@@ -369,15 +372,40 @@ export class OwnedTab {
     }
   }
 
-  async nextNavigation(version) {
-    if (this.navigation === version && !this.reason && Date.now() < this.captureDeadline) {
-      await new Promise(resolve => {
-        const timer = setTimeout(resolve, this.captureDeadline - Date.now());
-        this.navigationChanged = () => { clearTimeout(timer); resolve(); };
-      });
-      this.navigationChanged = null;
-    }
-    return this.navigation !== version;
+  async nextNavigation(version, offerAfter) {
+    if (this.navigation !== version) return true;
+    if (this.reason || Date.now() >= this.captureDeadline) return false;
+    const result = await new Promise(resolve => {
+      const finish = reason => {
+        clearTimeout(timer);
+        clearTimeout(offer);
+        this.navigationChanged = null;
+        if (this.check) {
+          if (reason === 'changed') this.ownerChecks = false;
+          this.check = null;
+          this.checkChanged();
+        }
+        resolve(reason);
+      };
+      const timer = setTimeout(() => finish('timeout'), this.captureDeadline - Date.now());
+      let offer;
+      if (this.ownerChecks && Number.isSafeInteger(offerAfter)) {
+        offer = setTimeout(() => {
+          if (!this.ownerChecks || this.reason) return finish('disabled');
+          this.check = new OwnerCheck(this, this.checkChanged, finish);
+          this.checkChanged();
+        }, offerAfter);
+      }
+      this.navigationChanged = () => finish('changed');
+    });
+    if (this.reason || Date.now() >= this.captureDeadline) return false;
+    if (this.navigation !== version) return true;
+    if (result !== 'retry' || !this.ownerChecks) return false;
+    // Use only the original address. Fetch.requestPaused reauthorizes this GET.
+    this.ownerChecks = false;
+    const nav = await this.command('Page.navigate', {url: this.url});
+    if (nav.errorText || nav.isDownload) this.cancel('navigation_failed');
+    return !this.reason && this.navigation !== version;
   }
 
   async capture() {
@@ -386,10 +414,11 @@ export class OwnedTab {
     let sawCheck = false;
     while (!this.reason) {
       const capture = await this.settledCapture(sawCheck);
-      if (!capture || !await this.review(capture.result)) break;
+      if (!capture) break;
+      const review = await this.review(capture.result);
+      if (!review?.wait) break;
       sawCheck = true;
-      // Watch only for a new main-frame document request. The site owns any reload.
-      if (!await this.nextNavigation(capture.version)) break;
+      if (!await this.nextNavigation(capture.version, review.offer_after_ms)) break;
     }
     return {type: 'capture_ready', id: this.id};
   }

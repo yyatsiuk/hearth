@@ -313,7 +313,9 @@ exceptions. The ladder, inside one deadline:
 4. **Adapter** (section 6).
 5. **Direct.** A URL that looks like a file is routed on content type and magic bytes (PDF,
    Office, delimited data, text); an extensionless `api.` URL gets a short cookie-free probe.
-6. **Browser.** HTTP first for hosts that earned it, otherwise Chrome: settle, capture a
+6. **Browser.** An automatic single scrape in any-site mode can try the connected
+   profile first on an origin where it recently read through a public check. Otherwise
+   use HTTP first for hosts that earned it, then Chrome to settle, capture a
    `PageSnapshot`, detect blocks, distill, emit Markdown. Downloads go to the file readers.
 7. **Recovery** after a recognised check: the connected browser for listed sites, then the
    recovery browser. A thin recovery never replaces the wall; a rate limit stops escalation.
@@ -526,9 +528,23 @@ reads. For ten minutes a failed recovery answers repeats of that address with th
 hearth opens and closes. Always: a grant and host admission per navigation, no click or form,
 the account holder's details withheld before anything reads the page
 (`connected_browser/identity.py`), nothing cached, a check in the tab given 8 s
-(`checks.CHECK_CLEARS_S`). Sites the user lists for a login or check fallback are tried with
+(`checks.CHECK_CLEARS_S`). For an explicit read, an opt-in in the extension lets the
+person open the original URL in a separate normal tab after a same-origin Cloudflare
+check persists. Only the person operates that tab. Closing it requests one new GET
+in the reader tab with the usual grant, admission and pacing checks, still within
+the original deadline. The extension never captures the person's tab. A second check
+ends the read as blocked. Sites the user lists for a login or check fallback are tried with
 the profile before the recovery browser, because the public readers fail there.
-[CONNECTED_BROWSER.md](CONNECTED_BROWSER.md).
+
+In any-site mode only, a successful connected retry after a public visitor check or
+bare 403 teaches a preference for that exact origin. A connection keeps at most 256
+preferences in memory for 30 minutes from the paired result. An eligible single auto
+scrape can use that profile before public rendering. Current policy, extension grants,
+pacing and automatic limits still apply. A failed preferred read drops the preference
+and leaves the remaining budget for the public path. A rate limit stops the request.
+A public refusal cached for one URL can trigger another connected read on a later call.
+It cannot answer for another URL based on an earlier connected refusal.
+[CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) describes the controls.
 
 ### Copies
 
@@ -739,7 +755,8 @@ almost no text and a wait or reload (`detect/check_page.py`). A marker alone nev
 that loads a check script and serves its content stays `ok`. A rendered page whose only sentences say it
 needs JavaScript or a supported browser is `error` (`not_rendered`, `detect/script_required.py`). A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
 An error screen drawn by scripts over a 2xx page is answered from the served HTML
-(`engine/direct/served_html.py`). Blocks and a site's own 404 cache 10 minutes. A passable check
+(`engine/direct/served_html.py`). Blocks and a site's own 404 cache 10 minutes. This public
+cache does not suppress an eligible new connected attempt. A passable check
 names `unlock(url="<url>")` on an MCP connection that lists the tool, and `hearth unlock
 '<url>'` elsewhere (the advice is stored once and spelled for the caller,
 `tools/caller.py`). An evidence reply's advice line names that step for the first unread

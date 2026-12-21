@@ -21,15 +21,15 @@ from urllib.parse import urlsplit
 
 import pytest
 from mcp.types import CallToolResult
+from tests.browser.test_connected_any_site import MODE, wait_broad
 from tests.browser.test_connected_any_site import profile as profile  # noqa: PLC0414
-from tests.browser.test_connected_any_site import wait_broad
 from tests.browser.test_connected_read import Driver, browser_driver, cli_read, wait_connected
 from tests.support.connected_update import stop_fixture_daemon
 from tests.support.platform import need_fixture_chrome, needs_connected_browser
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth.config.daemon_paths import paths
-from hearth.connected_browser.after_check import READ, UNAVAILABLE
+from hearth.connected_browser.after_check import PREFERRED, READ, UNAVAILABLE
 from hearth.connected_browser.install import install
 from hearth.connected_browser.quota import CEILING
 from hearth.daemon.lifecycle import ensure_running
@@ -67,6 +67,14 @@ class Shop(BaseHTTPRequestHandler):
             body = PRODUCT if cookie else CHECK
         elif path == "/products/always-check":
             body = CHECK
+        elif path == "/products/owner":
+            headers["Cache-Control"] = "no-store"
+            if cookie:
+                body = PRODUCT
+            else:
+                status = 403
+                headers["cf-mitigated"] = "challenge"
+                body = "<title>Just a moment...</title><main>Checking your browser</main>"
         elif path == "/products/settles":
             if cookie:
                 self.settle_hits.append(time.monotonic())
@@ -112,6 +120,73 @@ def shop() -> Iterator[str]:
 def requests(path: str) -> list[bool]:
     """Whether each request for `path` carried the cookie."""
     return [cookie for seen, cookie in Shop.log if seen == path]
+
+
+@pytest.mark.parametrize("action", ["complete", "mcp", "still_blocked", "skip", "revoke", "expire"])
+async def test_owner_closing_the_separate_tab_retries_only_the_requested_page(
+    shop: str, profile: Path, action: str
+) -> None:
+    if action == "mcp":
+        (paths().home / "config.toml").write_text(
+            "[connected_browser]\nallow_mcp = true\n", encoding="utf-8"
+        )
+    extension = install(paths(), profile)
+    path = "/products/owner"
+    completed = action in {"complete", "mcp"}
+    retried = completed or action == "still_blocked"
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, shop) as driver:
+            await driver.command("grant")
+            await driver.command("connect")
+            await wait_connected()
+            await driver.command("enableOwnerCheck")
+            tabs = await driver.command("tabs")
+            async with asyncio.TaskGroup() as tasks:
+                if action == "mcp":
+                    pending = tasks.create_task(
+                        mcp_server.server.call_tool(
+                            "scrape",
+                            {"url": shop + path, "browser": "connected", "timeout_s": 120},
+                        )
+                    )
+                else:
+                    pending = tasks.create_task(cli_read(shop + path, connected=True))
+                async with asyncio.timeout(20):
+                    while True:
+                        if (await driver.command("state")).get("check"):
+                            break
+                        await asyncio.sleep(0.2)
+                assert requests(path) == [False]
+                tab = await driver.command("openOwnerCheck", url=shop + path)
+                assert requests(path) == [False, False]
+                # A separate fixture endpoint stands in for the site granting access.
+                # Its tab closing must not resume the reader.
+                if completed:
+                    await driver.command("seed", url=shop + "/seed")
+                assert not pending.done() and requests(path) == [False, False]
+                if not retried:
+                    if action != "expire":
+                        await driver.command(action)
+                    assert not (await pending).ok
+                    assert any(t["id"] == tab for t in await driver.command("tabs"))
+                await driver.command("closeOwnerCheck", tab=tab)
+            doc = pending.result()
+            assert requests(path) == [False, False] + ([completed] if retried else [])
+            if action == "mcp":
+                assert isinstance(doc, CallToolResult) and not doc.is_error
+                assert any("weighted base" in t.text for t in doc.content if t.type == "text")
+            else:
+                assert doc.url == shop + path and doc.tier == "connected_browser"
+                if completed:
+                    assert doc.ok and "weighted base" in doc.markdown
+                elif action != "revoke":
+                    assert doc.status == "blocked" and doc.block
+                    assert doc.block.kind == "cloudflare_challenge"
+            assert await driver.command("tabs") == tabs
+            assert (await driver.command("state"))["check"] is None
+    finally:
+        await stop_fixture_daemon()
 
 
 async def test_visitor_check_is_read_through_the_connected_browser(
@@ -194,13 +269,6 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
                 assert met.status == "blocked", met.model_dump()
                 assert MET_CHECK in met.diagnostics.warnings, met.model_dump()
                 assert "/visitor/challenge" not in {path for path, _ in Shop.log}
-                before = list(Shop.log)
-                repeated = await cli_read(shop + "/products/shade", connected=False)
-                assert (
-                    repeated.block and "Both readers met a check here" in repeated.block.suggestion
-                )
-                assert Shop.log == before
-                assert (await cli_read(url, connected=True)).ok
                 # The per-origin hourly ceiling of the mode applies to these reads.
                 limited = await cli_read(shop + "/products/shade", connected=False)
                 assert limited.status == "blocked" and CEILING in limited.diagnostics.warnings
@@ -208,6 +276,34 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
                 assert await driver.command("tabs") == tabs
         finally:
             await stop_fixture_daemon()
+
+
+async def test_retry_after_verification_then_mcp_uses_chrome_first(
+    profile: Path, shop: str
+) -> None:
+    (paths().home / "config.toml").write_text(MODE, encoding="utf-8")
+    extension = install(paths(), profile)
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, shop) as driver:
+            await wait_broad((extension.parent / "build").read_text(encoding="utf-8"))
+            tabs = await driver.command("tabs")
+            path = "/products/owner"
+            first = await cli_read(shop + path, connected=False)
+            assert first.status == "blocked" and MET_CHECK in first.diagnostics.warnings
+            assert not any(requests(path))
+            await driver.command("seed", url=shop + "/seed")
+            retry = await cli_read(shop + path, connected=False)
+            assert retry.ok and not retry.cached and "weighted base" in retry.markdown
+            assert requests(path).count(True) == 1
+            reply = await mcp_server.server.call_tool("scrape", {"url": shop + "/products/lamp"})
+            assert isinstance(reply, CallToolResult) and not reply.is_error
+            text = " ".join(item.text for item in reply.content if item.type == "text")
+            assert PREFERRED in text and "weighted base" in text
+            assert requests("/products/lamp") == [True]
+            assert await driver.command("tabs") == tabs
+    finally:
+        await stop_fixture_daemon()
 
 
 async def test_named_evidence_reads_a_visitor_check_in_the_fixture_profile(
@@ -253,7 +349,8 @@ async def _check_reloads_in_one_inactive_tab(driver: Driver, shop: str) -> None:
     assert len(events["created"]) == 1
     assert not events["created"][0]["active"] and not events["activated"]
     assert settled.ok and settled.tier == "connected_browser", settled.model_dump()
-    assert READ in settled.diagnostics.warnings and "weighted base" in settled.markdown
+    assert PREFERRED in settled.diagnostics.warnings and "weighted base" in settled.markdown
+    assert seen == [True, True]
     assert settled.http_status == 200 and seen.count(True) == 2
     first, reloaded = Shop.settle_hits
     print(f"Fixture server saw a second request after {reloaded - first:.2f}s.", flush=True)

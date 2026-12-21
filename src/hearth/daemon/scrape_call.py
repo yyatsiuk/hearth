@@ -16,7 +16,7 @@ from hearth.changes.models import ChangesReport
 from hearth.changes.runtime_reading import RuntimeReport
 from hearth.changes.runtime_reading import read as read_runtime
 from hearth.changes.runtime_releases import SPECS
-from hearth.connected_browser.after_check import AfterCheck
+from hearth.connected_browser.after_check import AutomaticRead
 from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl.run import map_site
@@ -118,7 +118,9 @@ class Reads:
         automatic = body.browser == "auto" and (
             body.source == "cli" or self.service.gate.settings.connected_mcp
         )
-        with signed_in_scope(AfterCheck(self.service.connected, body.url) if automatic else None):
+        with signed_in_scope(
+            AutomaticRead(self.service.connected, body.url) if automatic else None
+        ):
             document = await (
                 timed("owner", self.service.connected.scrape(body.url, body.options))
                 if body.browser == "connected"

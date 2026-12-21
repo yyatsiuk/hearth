@@ -3,9 +3,31 @@ import {permissionsFor, webOrigin} from './origins.js';
 const element = id => document.getElementById(id);
 const message = (type, origin) => chrome.runtime.sendMessage({type, origin});
 let updating = false;
+let countdown;
+
+function showCheck(check) {
+  clearInterval(countdown);
+  element('check').hidden = !check;
+  element('check-url').textContent = check?.url ?? '';
+  if (!check) return;
+  const send = type => act(() => chrome.runtime.sendMessage({type, id: check.id}));
+  element('open-check').hidden = check.opened;
+  element('open-check').onclick = () => send('openCheck');
+  element('skip-check').onclick = () => send('skipCheck');
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((check.until - Date.now()) / 1000));
+    element('check-time').textContent = left + ' seconds left to finish and retry.';
+    element('open-check').disabled = !left;
+  };
+  tick();
+  countdown = setInterval(tick, 1000);
+}
 
 async function draw(type = 'status') {
   const state = await message(type);
+  showCheck(state.check);
+  element('owner-checks').checked = state.ownerChecks;
+  element('owner-checks').disabled = false;
   const count = state.origins.length;
   let status;
   if (state.resuming) {
@@ -89,6 +111,10 @@ async function act(action) {
   }
 }
 
+element('owner-checks').onchange = event => {
+  const enabled = event.target.checked;
+  void act(() => chrome.runtime.sendMessage({type: 'ownerPreference', enabled}));
+};
 element('auto-connect').onchange = event => {
   const enabled = event.target.checked;
   void act(() => chrome.runtime.sendMessage({type: 'startupPreference', enabled}));

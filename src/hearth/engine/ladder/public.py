@@ -28,6 +28,7 @@ from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder import outcomes
+from hearth.engine.ladder.signed_in import PreferredReader, after_check
 from hearth.engine.result import ScrapeResult
 from hearth.engine.table.read import fetch_table, refused_download
 from hearth.engine.video import reader as video
@@ -38,7 +39,7 @@ from hearth.ports import Gatekeeper
 from hearth.reading.focus import current_focus
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.reading.steps import step, timed
-from hearth.request_context import current_job, standing_in
+from hearth.request_context import copies_allowed, current_job, glancing, standing_in
 
 log = logging.getLogger(__name__)
 
@@ -132,29 +133,41 @@ class PublicLadder:
         if video.handles(url):
             return ScrapeResult(await timed("video", video.read(url, self.gate, deadline)))
         adapted = await timed("adapter", self.adapt(url, options, deadline))
-        if adapted is None and retry_on_block and api_data.eligible(url, options):
-            data = await timed("plain", self._api_data.read(url, options, deadline))
-            if data is not None and data.document is not None:
-                if (slot := standing_in.get()) is not None:
-                    slot.declined()
-                return ScrapeResult(data.document, raw=data.raw)
-        if adapted is None and retry_on_block:
-            # The page itself: a copy is read with retry_on_block=False (`_recover`), an
-            # adapter URL never gets here, and a host rule against second attempts keeps
-            # the page on the browser alone.
-            return await self.http_first.read(
-                url,
-                options,
-                deadline,
-                lambda: self.tiers(url, options, deadline, retry_on_block),
-                lambda document, raw: ScrapeResult(document, raw=raw),
-            )
         if adapted is None:
+            if retry_on_block:
+                return await self._ordinary(url, options, deadline)
             return await self.tiers(url, options, deadline, retry_on_block)
         if not adapted.endpoint_failed:
             return adapted.result
         return await self._after_endpoint_failure(
             url, options, deadline, retry_on_block, adapted.result
+        )
+
+    async def _ordinary(self, url: str, options: ScrapeOptions, deadline: float) -> ScrapeResult:
+        """Only original pages without an adapter, when host policy permits retries."""
+        if api_data.eligible(url, options):
+            data = await timed("plain", self._api_data.read(url, options, deadline))
+            if data is not None and data.document is not None:
+                if (slot := standing_in.get()) is not None:
+                    slot.declined()
+                return ScrapeResult(data.document, raw=data.raw)
+        elif (
+            isinstance(read := after_check.get(), PreferredReader)
+            and current_job.get() == "scrape"
+            and not glancing.get()
+            and standing_in.get() is None
+            and copies_allowed.get()
+            and not looks_direct(url)
+        ):
+            preferred = await timed("owner", read.before_public(url, options, deadline))
+            if preferred is not None:
+                return ScrapeResult(preferred, stop_recovery=True)
+        return await self.http_first.read(
+            url,
+            options,
+            deadline,
+            lambda: self.tiers(url, options, deadline, True),
+            lambda document, raw: ScrapeResult(document, raw=raw),
         )
 
     async def _after_endpoint_failure(

@@ -10,13 +10,24 @@
     button, input { font: inherit; } input[type=url] { width: 190px; }
     ul { padding: 0; list-style: none; } li { margin: 5px 0; overflow-wrap: anywhere; }
     li button { margin-inline-start: 8px; } #notice { margin: 8px 0; }
+    #check { border: 1px solid; border-radius: 6px; padding: 10px; margin-bottom: 12px; }
+    #check h2 { margin-top: 0; } #check-url { overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
   </style>
   <script type="module" src="popup.js"></script>
 </head>
 <body>
   <h1>Hearth connected reader</h1>
   <p id="status" role="status"></p>
+  <section id="check" hidden>
+    <h2>Cloudflare needs your help</h2>
+    <p id="check-url"></p>
+    <p>Complete the check in a normal tab, then close that tab. Hearth will retry the original address once.</p>
+    <p id="check-time" role="status"></p>
+    <button id="open-check">Open in normal tab</button>
+    <button id="skip-check">Stop waiting</button>
+  </section>
   <button id="connect" hidden>Connect</button><button id="disconnect" hidden>Disconnect</button>
+  <p><label><input id="owner-checks" type="checkbox" disabled> Wait for me on Cloudflare checks during explicit connected reads</label></p>
   <section id="site-controls">
     <p><label><input id="auto-connect" type="checkbox" disabled> Connect when Chrome starts</label></p>
     <h2>Allowed sites</h2>

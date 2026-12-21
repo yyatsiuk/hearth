@@ -75,8 +75,6 @@ from hearth.reading.steps import finish_read, note_pacing, read_steps, timed
 from hearth.reading.timing import ReadTiming
 from hearth.registry import before_snapshot, observe_session
 from hearth.request_context import (
-    copies_allowed,
-    current_job,
     glancing,
     original_redirect,
 )
@@ -445,29 +443,6 @@ class Engine:
         options = await self._fallback.options(url, options)
         cache_options, cached = await self._lookup_cached(url, options)
         incomplete_copy = cached is not None and cached.ok and marked_incomplete(cached)
-        recent_answer = None
-        if (
-            not options.fresh
-            and retry_on_block
-            and trace.primary == "direct"
-            and current_job.get() in {"scrape", "batch"}
-            and copies_allowed.get()
-            and (not glancing.get() or isinstance(after_check.get(), BulkAfterCheck))
-            and (recent := self._checks.get(url)) is not None
-            and not await self.passes.newer_than(url, recent.checked_at)
-        ):
-            copy = (
-                cached
-                if admission.fallback
-                and cached
-                and cached.ok
-                and clean_url(cached.url) == url
-                and cached.meta.get("read_instead")
-                else None
-            )
-            recent_answer = ScrapeResult(mark_remote_shopping(recent.answer(url, copy)))
-            if not incomplete_copy:
-                return recent_answer
         if (
             cached
             and retry_on_block
@@ -547,13 +522,11 @@ class Engine:
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
         else:
-            result = recent_answer or await self.page_recovery.live(
+            result = await self.page_recovery.live(
                 url, options, budget.deadline, retry_on_block, cache_options
             )
-            if recent_answer is not None or result.remembered_recovery:
-                return recent_answer or replace(
-                    result, document=outcomes.stamped(trace, result.document, started)
-                )
+            if result.remembered_recovery:
+                return replace(result, document=outcomes.stamped(trace, result.document, started))
         document = reddit.explain_block(result.document)
         if not result.stop_recovery and not refused_public_http(document):
             async with watching(url, options) if document.status == "blocked" else nullcontext():

@@ -392,6 +392,28 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         return status();
       }
       case 'revoke': return popup.evaluate(`chrome.runtime.sendMessage({type:'revoke',origin:${JSON.stringify(request.origin ?? origin.origin)}})`);
+      case 'enableOwnerCheck':
+        assert.equal((await status()).ownerChecks, false);
+        await popup.evaluate("document.querySelector('#owner-checks').click()");
+        return waitFor(async () => (await status()).ownerChecks, 'owner check preference');
+      case 'openOwnerCheck': {
+        assert.equal(new URL(request.url).origin, origin.origin);
+        assert.equal(await popup.evaluate("chrome.action.getBadgeText({})"), '!');
+        const existing = new Set((await tabs()).map(t => t.id));
+        await waitFor(() => popup.evaluate("!document.querySelector('#check').hidden"), 'check offer');
+        await popup.evaluate("document.querySelector('#open-check').click()");
+        const tab = await waitFor(async () => (await tabs()).find(t => !existing.has(t.id)), 'ordinary tab');
+        await waitFor(() => popup.evaluate(`chrome.tabs.get(${tab.id}).then(t =>
+          t.url === ${JSON.stringify(request.url)} && t.status === 'complete')`), 'original address');
+        assert.equal(await popup.evaluate(`chrome.debugger.getTargets().then(
+          targets => targets.find(t => t.tabId === ${tab.id}).attached)`), false);
+        return tab.id;
+      }
+      case 'skip':
+        return popup.evaluate("document.querySelector('#skip-check').click()");
+      case 'closeOwnerCheck':
+        assert(Number.isInteger(request.tab));
+        return popup.evaluate(`chrome.tabs.remove(${request.tab})`);
       case 'tabs': return tabs();
       case 'watchTabs': return popup.evaluate(`{
         globalThis.fixtureTabs = {created: [], activated: []};

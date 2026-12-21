@@ -129,7 +129,6 @@ def _head(
     lines = [_bounded(line) for line in lines]
     if doc.diagnostics.warnings:
         warnings = ", ".join(_line(w) for w in doc.diagnostics.warnings)
-        # A remembered check's step travels with a copy as a warning (recent_checks.py).
         lines.append(_bounded(unlock_step(f"Warnings: {warnings}")))
         lines.extend(_warning_notes(doc, outline=outline))
     if "archived_copy" in doc.diagnostics.warnings and (unlock := doc.meta.get("live_unlock")):

@@ -82,7 +82,8 @@ async def _crawl_reply(report: CrawlReport) -> Reply:
 # not pay for its instructions on every turn of every session.
 _CONNECTED_BROWSER = (
     "browser='connected' reads an unprotected HTML page in the owner's Chrome. "
-    "Auto may use it for sign-in and subscription previews. Use browser='public' for public only."
+    "Auto may use it for sign-in, previews and checks, or first where it recently "
+    "resolved a check. Use browser='public' for public only."
     if _SETTINGS and _SETTINGS.connected_any_site.enabled and _SETTINGS.connected_mcp
     else (
         "browser='connected' explicitly uses the granted signed-in browser session. This "

@@ -12,6 +12,29 @@ opt-in lists, empty by default, let an ordinary scrape use the profile on its ow
 a login wall and after a visitor check. A site may still present a login or
 human-verification challenge. Hearth does not click it.
 
+## Complete a Cloudflare check in your Chrome
+
+If you want an explicit connected read to wait for you, pin **Hearth connected reader**
+in Chrome and turn on **Wait for me on Cloudflare checks** in its popup. This preference
+is off by default and saved in that profile. It grants no new sites.
+
+1. Run `hearth scrape URL --browser connected --timeout 120` or use MCP
+   `scrape(url=URL, browser="connected", timeout_s=120)`. The ordinary 30-second
+   budget leaves less time for you to respond.
+2. If a recognized Cloudflare check on the requested origin remains after eight
+   seconds, look for **!** on the extension. Open the popup, review the address,
+   then choose **Open in normal tab**. Only open a page you intend to visit.
+3. Complete the check yourself. When the page appears, close that normal tab.
+   Hearth retries the original address once in its own background tab. If the
+   site still presents a check, the read returns blocked.
+
+The normal tab is yours. The extension listens for its closure without attaching
+to it, reading its contents or copying its cookies. The site may remember your
+verification in this profile. The original read deadline still applies, including
+the retry and cleanup. **Stop waiting**, a timeout or disconnect leaves your normal
+tab open. While waiting, the connected reader is busy. Automatic fallbacks, batch
+reads and sites that prohibit retries keep their usual behavior.
+
 ## Read any site in your profile
 
 Run `hearth browser access on`. In your Chrome, open `chrome://extensions` and turn on
@@ -23,8 +46,10 @@ access until you click **Connect** or restart Chrome. Any-site mode includes MCP
 unless you explicitly set `connected_browser.allow_mcp = false`. The default is per-site
 access because loading the extension alone should not open the whole profile to agents.
 
-An explicit connected scrape opens the requested page. An ordinary single scrape tries
-the public reader first. A genuine login wall or a subscription preview, including an explicit subscriber-only cutoff, can
+An explicit connected scrape opens the requested page. An ordinary single scrape starts
+with the public reader until Hearth learns that your Chrome can read pages on that site
+where the public reader meets a check. A genuine login wall or a subscription preview,
+including an explicit subscriber-only cutoff, can
 trigger one read of that same URL before public recovery. A redirect to another page ends
 the automatic read. A preview that persists in Chrome is labelled.
 
@@ -60,13 +85,32 @@ public profile. The usual input, draft and frame omissions apply and returned pa
 content is delimited as untrusted. Page scripts run as you and visits can appear in
 your history.
 
-In either access mode, if both readers meet a check, Hearth remembers the origin for
-10 minutes, up to 256 origins per daemon. Another read in that window returns the remembered block or a
-cached copy of that URL without asking the site or opening a tab. The reply gives the
-age of the check and asks the person to open the page once in Chrome or run
-`hearth unlock URL`, then retry. `--fresh` (MCP `fresh=true`), an explicit
-`--browser connected` read and a newly saved unlock pass can try again immediately.
-A successful live read clears the record.
+### When Hearth tries your Chrome first
+
+In any-site mode, an automatic single scrape can teach Hearth a preference. The public
+reader must meet a visitor check or a plain 403, and your Chrome must return readable
+HTML on the same origin. An explicit connected read, a login wall, an incomplete Chrome
+capture or an archived copy cannot establish the preference.
+
+For up to 30 minutes, new ordinary HTML reads on that exact scheme, host and port try your
+Chrome first. A successful read says `connected_browser_preferred`. Cached public pages,
+video, site adapters and recognized files keep their usual priority. Use
+`--browser public` or MCP `browser="public"` to keep a request public. `--fresh`
+skips the page cache and still allows the learned route.
+
+Each attempt needs the current permissions and counts against the same automatic limits.
+If Chrome fails, Hearth forgets the preference and tries the public reader within the
+remaining time. A rate limit ends the read. Chrome gets at most one automatic attempt
+per request. Successful preferred reads do not extend the 30 minutes. The preference
+list holds up to 256 origins and their expiration times in memory. Disconnecting the
+profile, removing its all-sites permission or restarting the daemon clears the list.
+
+**After you pass a check in Chrome**, run the same scrape again. In either access mode,
+a previous refusal by both readers no longer stops a new request for ten minutes.
+A cached public check can go straight to Chrome, including a recently recorded check
+behind an archived copy. If Chrome still cannot read it, Hearth keeps the copy labelled.
+Other URLs get their own read. Within a single batch, Hearth still stops pending reads
+when the host refuses them. The site's request to wait always applies.
 
 The [protected rules](../src/hearth/config/connected_browser/protected.toml) cover selected
 financial institutions and payments, mail and messaging, identity and cloud consoles,
@@ -607,7 +651,8 @@ can continue during capture. Changing text gets up to 4.5 seconds, subject to th
 deadline. Text that still changes at the cutoff or a recognized data request still in
 progress carries `connected_browser_incomplete`. If the detector recognizes a visitor
 check, the tab stays open within the overall capture budget. A new main-frame document
-goes through the same admission and settle checks. The page initiates any navigation.
+goes through the same admission and settle checks. The page initiates any reload
+unless you close the separate check tab to request the single retry described above.
 A later timer can still add text after a populated page has appeared stable.
 
 If the page contains a frame, the result carries `connected_browser_frames_omitted`.
@@ -654,6 +699,8 @@ It checks the CLI and MCP reads, the listed site before connecting and the retry
 a page where the profile also gets the check, a path outside the limit (the fixture
 server receives no request carrying the cookie) and the hourly ceiling. The expanded catalog was
 exercised with synthetic connected captures and a disposable fixture profile.
+The same suite uses a local Cloudflare-style interstitial to check the optional handoff,
+including persistence of the block, stopping the wait and removing the grant.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can
 run the CLI. The daemon enforces it only for a request that says `source = "mcp"` (the

@@ -22,6 +22,7 @@ from hearth.config.connected_browser.catalog import (
 )
 from hearth.config.connected_browser.limits import ConnectedShop, ProductPages
 from hearth.connected_browser import lease, presence, quota
+from hearth.connected_browser.preferences import Preferences
 from hearth.connected_browser.protocol import (
     Authorize,
     BuildReport,
@@ -58,7 +59,7 @@ _CLOSE_GRACE_S = 2.0
 # a product call's store search page the public reader could not read ("offers"), only for a
 # shop in `[[connected_shops]]` that the user also listed in `[connected_offers_search]`,
 # within its hourly allowance.
-After = Literal["login", "check", "offers"]
+After = Literal["login", "check", "offers", "preferred"]
 
 
 @dataclass(frozen=True)
@@ -83,9 +84,11 @@ class _Read:
     automatic: bool = False
     any_site: bool = False
     after: After = "login"
-    # A check the tab shows is watched only as long as checks clear (_end_check).
+    # Automatic reads stop at the short bound. A profile can opt in to a longer owner wait.
     check_watch: asyncio.Task[None] | None = None
     check_ended: bool = False
+    offer_at: float | None = None
+    retry_allowed: bool = True
 
     async def close_lease(self) -> None:
         async with self.authorization:
@@ -121,6 +124,7 @@ class ConnectedBrowser:
         self._activity_epoch = 0.0
         self._all_hosts = False
         self._announced: tuple[int, bool, int | None] | None = None
+        self.preferences = Preferences()
         self.update = ExtensionUpdate()
         self._profile_startup: bool | None = None
         self._connected = False
@@ -204,6 +208,7 @@ class ConnectedBrowser:
             lease.forget()
             self._resume = None
         self._finish(Failure(id=self._read.id, reason="disconnected") if self._read else None)
+        self.preferences = Preferences()
         self.update = ExtensionUpdate()
         self._session = uuid4().hex
         self._suggested_sites = None
@@ -336,6 +341,8 @@ class ConnectedBrowser:
         if config.connected_any_site.enabled:
             # Any unprotected origin, after a login wall, a preview or a visitor check alike.
             return self._any_site()
+        if after == "preferred":
+            return False  # Per-site grants only authorize retries after a public result.
         if after == "check":
             return (
                 origin in config.connected_check_fallback.origins
@@ -377,19 +384,25 @@ class ConnectedBrowser:
         origin = normalize_origin(url)
         return origin == normalize_origin(read.url) and self._listed(origin, read.after)
 
+    def _access_changed(self, event: SiteAccess) -> None:
+        if not event.all_hosts:
+            self.preferences = Preferences()
+        self._all_hosts = event.all_hosts
+        if self._read and self._read.any_site and not self._any_site():
+            self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
+
     async def event(self, session: str, event: Event) -> None:
         self.check_session(session)
         if isinstance(event, Hello):
             if not event.connected:
+                self.preferences = Preferences()
                 self._resume = None
                 lease.forget()
             self._connected, self._origins = event.connected, event.origins
             if self._read and not all(self._granted(url) for url in self._read.used):
                 self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
         elif isinstance(event, SiteAccess):
-            self._all_hosts = event.all_hosts
-            if self._read and self._read.any_site and not self._any_site():
-                self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
+            self._access_changed(event)
         elif isinstance(event, Profile):
             previous = self._kept()
             self._profile_startup = event.startup
@@ -406,16 +419,17 @@ class ConnectedBrowser:
                 async with read.authorization:
                     await self._authorize(event, read)
             elif isinstance(event, CaptureCandidate):
-                await self._review_capture(self._read, event.capture)
+                await self._review_capture(self._read, event)
             elif isinstance(event, CaptureReady):
                 if self._read.reviewed and not self._read.result.done():
                     self._read.result.set_result(self._read.reviewed)
             else:
                 self._finish(event)
 
-    async def _review_capture(self, read: _Read, capture: Capture) -> None:
+    async def _review_capture(self, read: _Read, event: CaptureCandidate) -> None:
         if read.result.done():
             return
+        capture = event.capture
         try:
             document = await self._document(read, capture, read.options)
         except (ValueError, TypeError, KeyError, IndexError, RecursionError):
@@ -424,7 +438,34 @@ class ConnectedBrowser:
         if self._read is not read or read.result.done():
             return
         read.reviewed = _Reviewed(capture.final_url, document)
-        wait = _check(document)
+        check = _check(document)
+        # The extension owns this preference. Only a deliberate single-page read can
+        # offer the original address, once, within its existing capture deadline.
+        if (
+            check
+            and event.owner_check
+            and not read.automatic
+            and read.retry_allowed
+            and read.check_watch is None
+            and document.block
+            and document.block.kind == "cloudflare_challenge"
+            and normalize_origin(capture.final_url) == normalize_origin(read.url)
+        ):
+            # The site may reload its interstitial during the grace period. The
+            # extension drops owner_check once it has presented the offer.
+            now = asyncio.get_running_loop().time()
+            if read.offer_at is None:
+                read.offer_at = now + CHECK_CLEARS_S
+            self._send(
+                {
+                    "type": "capture_review",
+                    "id": read.id,
+                    "wait": True,
+                    "offer_after_ms": max(0, round((read.offer_at - now) * 1000)),
+                }
+            )
+            return
+        wait = check and read.offer_at is None
         self._send({"type": "capture_review", "id": read.id, "wait": wait})
         if wait and read.check_watch is None:
             read.check_watch = asyncio.create_task(self._end_check(read))
@@ -472,7 +513,10 @@ class ConnectedBrowser:
                     else:
                         allowed = (
                             admission.allowed
-                            and (not read.automatic or admission.retry_on_block)
+                            and (
+                                (not read.automatic and read.offer_at is None)
+                                or admission.retry_on_block
+                            )
                             and self._permitted_origin(read, event.url)
                         )
             if allowed:
@@ -652,6 +696,7 @@ class ConnectedBrowser:
                 "frame_errors": True,
                 # Older extensions ignore this; newer ones send the request record only if asked.
                 "trace": True,
+                **({} if read.automatic else {"owner_check": True}),
                 "id": read.id,
                 "url": read.url,
                 **({"any_site": True} if read.any_site else {}),
@@ -704,6 +749,7 @@ class ConnectedBrowser:
             return _failure(read.url, "Final document is outside the site grant", "blocked")
         for url in (read.url, capture.final_url):
             admission = await self.gate.allows_connected(url)
+            read.retry_allowed &= admission.retry_on_block
             if not admission.allowed or (read.automatic and not admission.retry_on_block):
                 return _failure(
                     read.url, admission.reason or "Host policy refused capture", "blocked"
@@ -757,6 +803,7 @@ class ConnectedBrowser:
         self._connected = False
         self._origins = ()
         self._session = None
+        self.preferences = Preferences()
         read = self._read
         if read:
             self._finish(Failure(id=read.id, reason="disconnected"))

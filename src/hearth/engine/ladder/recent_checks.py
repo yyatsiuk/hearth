@@ -57,38 +57,19 @@ class RecentCheck:
     when: float
     checked_at: datetime
     url: str
+    final_url: str
     block: BlockInfo
     http_status: int | None
     recovery: RecoveryFailure | None = None
 
-    def answer(self, url: str, copy: Document | None = None) -> Document:
-        minutes = int((asyncio.get_running_loop().time() - self.when) // 60)
-        age = (
-            "less than a minute"
-            if minutes < 1
-            else f"{minutes} minute{'s' if minutes != 1 else ''}"
-        )
-        step = (
-            f"Both readers met a check here {age} ago. Ask the user to open the page once "
-            f"in Chrome or run `{unlock_command(url)}`, then try a fresh read."
-        )
-        if copy is not None:
-            diagnostics = copy.diagnostics
-            return copy.model_copy(
-                update={
-                    "diagnostics": diagnostics.model_copy(
-                        update={"warnings": (*diagnostics.warnings, step)}
-                    )
-                }
-            )
-        evidence = (
-            self.block.evidence if url == self.url else f"The public reader met {self.block.kind}."
-        )
+    def public_block(self) -> Document:
+        """Offer the actual check behind an archived copy to Chrome on a new request."""
         return Document(
-            url=url,
-            final_url=url,
+            url=self.url,
+            final_url=self.final_url,
             status="blocked",
-            block=BlockInfo(kind=self.block.kind, evidence=evidence, suggestion=step),
+            cached=True,
+            block=self.block,
             diagnostics=Diagnostics(attempts=0),
             http_status=self.http_status,
             fetched_at=self.checked_at,
@@ -159,7 +140,7 @@ class RecentChecks:
         )
 
     def get(self, url: str) -> RecentCheck | None:
-        key = (_origin(url), None, "")
+        key = (_origin(url), None, url)
         recent = self._records.get(key)
         if recent is not None and asyncio.get_running_loop().time() - recent.when >= _TTL_S:
             del self._records[key]
@@ -237,7 +218,7 @@ class RecentChecks:
         key = (
             (origin, RecoveryScope.for_read(recovery), url)
             if recovery is not None
-            else (origin, None, "")
+            else (origin, None, url)
         )
         retry = public.meta.get("retry_after", "")
         failure = (
@@ -255,6 +236,7 @@ class RecentChecks:
             asyncio.get_running_loop().time(),
             datetime.now(UTC),
             url,
+            public.final_url,
             public.block,
             public.http_status,
             failure,
@@ -273,10 +255,11 @@ class RecentChecks:
             and not any(w.startswith(INCOMPLETE) for w in document.diagnostics.warnings)
         ):
             origin = _origin(document.final_url)
-            self._records.pop((origin, None, ""), None)
             # Leave bounded markers so older SQLite blocks cannot undo the success.
             for key in self._records:
-                if key[0] == origin:
+                # The check behind a stored archive still describes that copy.
+                # It can invite another live read but never answer one itself.
+                if key[0] == origin and key[1] is not None:
                     self._records[key] = None
 
 

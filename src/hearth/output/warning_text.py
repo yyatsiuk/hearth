@@ -53,6 +53,9 @@ _NOTES = {
     "connected_subscription_read": (
         "Your settings let your own Chrome read the subscription page."
     ),
+    "connected_browser_preferred": (
+        "Your Chrome read this page first because it recently answered a check on this site."
+    ),
     "connected_check_fallback": (
         "Your settings let your own Chrome read this page when the public reader could not."
     ),

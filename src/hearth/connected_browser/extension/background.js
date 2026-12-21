@@ -36,11 +36,14 @@ let read = null;
 let origins = [];
 let suggestedSites = [];
 let connectOnStartup = false;
+let ownerChecks = false;
 let connectionError = '';
 let cleanupFailed = false;
 const startup = (async () => {
   await takeOverLegacyRegistration();
   await closeJournaledTab();
+  await chrome.action.setBadgeText({text: ''});
+  ownerChecks = (await chrome.storage.local.get('ownerChecks')).ownerChecks === true;
   const {origins: saved = [], connectOnStartup: preference, ownerPaused} =
     await chrome.storage.local.get(['origins', 'connectOnStartup', 'ownerPaused']);
   paused = ownerPaused === true;
@@ -52,6 +55,7 @@ const startup = (async () => {
   await reconcileGrants();
 })();
 const state = () => ({
+  ownerChecks, check: read?.check?.state() ?? null,
   connected: port !== null && !resuming && !activation.isWaiting(),
   resuming: resuming || activation.isWaiting(), origins, suggestedSites: port ? suggestedSites : [],
   connectOnStartup, connectionError, runningBuild, updateNotice, kept, protectedRules, allHosts, stagedAnySite,
@@ -72,6 +76,10 @@ const refreshPopup = () => {
   // Normal while the popup is closed.
   chrome.runtime.sendMessage({type: 'changed'}).catch(() => {});
 };
+function checkChanged() {
+  void chrome.action.setBadgeText({text: read?.check ? '!' : ''});
+  refreshPopup();
+}
 function announce() {
   if (!keepaliveAttempt) port?.postMessage({type: 'hello', version: 1, connected: true, origins});
   refreshPopup();
@@ -264,7 +272,7 @@ async function receive(source, message) {
   }
   if (typeof message?.id !== 'string') return;
   if (message.type === 'capture_review' && read?.id === message.id) {
-    read.reviewed?.(message.wait === true);
+    read.reviewed?.(message.wait === true ? message : false);
   }
   if (message.type === 'decision' && read?.id === message.id) {
     const current = read;
@@ -289,7 +297,9 @@ async function receive(source, message) {
   }
   const anySite = message.any_site === true && allHosts;
   const current = new OwnedTab(message, source, anySite
-    ? origin => allHosts && chrome.permissions.contains(permissionFor(origin)) : granted);
+    ? origin => allHosts && chrome.permissions.contains(permissionFor(origin)) : granted, checkChanged);
+  // Older daemons accept only the original capture fields.
+  current.ownerChecks = ownerChecks && message.owner_check === true;
   current.anySite = anySite;
   read = current;
   void (async () => {
@@ -346,7 +356,7 @@ function serial(action) {
   return next;
 }
 
-async function fromPopup({type, origin, enabled, sites = [origin], configured = false}) {
+async function fromPopup({type, origin, enabled, sites = [origin], configured = false, id}) {
   await startup;
   if (type === 'connect') {
     paused = false;
@@ -355,7 +365,19 @@ async function fromPopup({type, origin, enabled, sites = [origin], configured = 
     await reconnect.ended();
     await connect();
   } else if (type === 'disconnect') await pause(true);
-  else if (type === 'startupPreference' && typeof enabled === 'boolean') {
+  else if (type === 'ownerPreference' && typeof enabled === 'boolean') {
+    await chrome.storage.local.set({ownerChecks: enabled});
+    ownerChecks = enabled;
+    if (!enabled && read?.ownerChecks) {
+      read.ownerChecks = false;
+      read.check?.finish('disabled');
+    }
+  } else if (type === 'openCheck') {
+    if (!read?.check) throw Error('This check is no longer available.');
+    await read.check.open(id);
+  } else if (type === 'skipCheck') {
+    if (read?.check && read.check.id === id) read.check.finish('skipped');
+  } else if (type === 'startupPreference' && typeof enabled === 'boolean') {
     await chrome.storage.local.set({connectOnStartup: enabled});
     connectOnStartup = enabled;
     // A waiting host has the old checkbox value. Cancel that admission before a
@@ -462,6 +484,7 @@ async function permissionsChanged() {
 }
 chrome.permissions.onAdded.addListener(() => { void serial(permissionsChanged); });
 chrome.permissions.onRemoved.addListener(() => { void serial(permissionsChanged); });
+chrome.tabs.onRemoved.addListener(id => read?.check?.closed(id));
 chrome.debugger.onEvent.addListener((source, method, event) => {
   const current = read;
   if (current && source.tabId === current.tabId && !source.sessionId) {

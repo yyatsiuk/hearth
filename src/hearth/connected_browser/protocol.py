@@ -164,6 +164,7 @@ class Failure(Message):
 class CaptureCandidate(Message):
     type: Literal["capture_candidate"]
     capture: Capture
+    owner_check: bool = Field(default=False, strict=True)
 
     @property
     def id(self) -> str:
