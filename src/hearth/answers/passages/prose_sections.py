@@ -11,6 +11,7 @@ from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.literal import text_read
 from hearth.answers.passages.page_map import MAP_CHARS
 from hearth.answers.passages.ranking import Candidate, Evidence, lexical_matcher
+from hearth.answers.passages.wanted import DATE_TERM
 
 _LINKS = re.compile(r"!?\[[^\]\n]*\](?:\([^()\n]*\)|\[[^\]\n]*\])?|https?://\S+")
 _WORD = re.compile(r"[^\W\d_]+")
@@ -45,16 +46,18 @@ def strongest_sections(
         return (), set()
     # A heading's words alone do not identify its body. Compare how many distinct
     # query words occur together in a passage, never spread throughout a long section.
-    best = max(len(c.terms) for c in ranked)
-    winners = {c.section for c in ranked if len(c.terms) == best}
+    # The asked kind of value (a date) is not one of the query's words.
+    words = [set(c.terms) - {DATE_TERM} for c in ranked]
+    best = max(map(len, words))
+    winners = {c.section for c, held in zip(ranked, words, strict=True) if len(held) == best}
     if best < 3 or 0 in winners:
         return (), set()
     local = [b.path[-1].number if b.path else 0 for b in page]
     prose_sections = {s for s, b in zip(local, page, strict=True) if s and ordinary_paragraph(b)}
     terms: dict[int, set[str]] = {}
     for section, hit in zip(local, evidence.body, strict=True):
-        if hit:
-            terms.setdefault(section, set()).update(hit)
+        if found := hit - {DATE_TERM}:
+            terms.setdefault(section, set()).update(found)
     if len(prose_sections.intersection(terms)) < 3:
         return (), set()
     shown = {
@@ -63,11 +66,11 @@ def strongest_sections(
     covered = {word for section in shown for word in terms.get(section, ())}
     # A weaker passage can be the only answer to a second part of the question.
     # Keep that heading's own text; an introduction need not bring all its siblings.
-    for candidate in ranked:
-        if not covered.issuperset(candidate.terms):
+    for candidate, held in zip(ranked, words, strict=True):
+        if not covered.issuperset(held):
             # Disjoint evidence signals a separate request (e.g. the procedure and
             # the publication's review date); no one topic justifies cutting the guide.
-            if covered.isdisjoint(candidate.terms):
+            if covered.isdisjoint(held):
                 return (), set()
             shown.add(candidate.section)
             covered.update(terms[candidate.section])

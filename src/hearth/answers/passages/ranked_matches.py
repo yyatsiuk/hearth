@@ -3,11 +3,13 @@
 import re
 from dataclasses import replace
 
+from hearth.answers.passages.back_matter import asks_for_back_matter, back_matter
 from hearth.answers.passages.blocks import Block, prefix
 from hearth.answers.passages.literal import Asked
 from hearth.answers.passages.ranking import Candidate, Evidence, lexical_matcher, rank
 from hearth.answers.passages.repeats import repeated
 from hearth.answers.passages.spelling import SUBSCRIPT, assignment, separate_scripts
+from hearth.answers.passages.wanted import DATE_TERM
 from hearth.text.match_text import compatible
 
 type _Groups = tuple[tuple[int, ...], ...]
@@ -40,7 +42,7 @@ def _distinct_matches(
 ) -> tuple[list[Candidate], Asked | None]:
     """A common script word cannot re-admit the same passage through ordinary ranking."""
     if common:
-        ranked = [c for c in ranked if not common.issuperset(c.terms)]
+        ranked = [c for c in ranked if not common.issuperset(t for t in c.terms if t != DATE_TERM)]
         if asked:
             asked = replace(asked, terms=tuple(t for t in asked.terms if t not in common))
     return ranked, asked
@@ -69,6 +71,32 @@ def ranked_matches(
         ranked, evidence = rank(page, query, max_chars, copies, phrases=True)
     ranked, asked = _distinct_matches(ranked, asked, common)
     return ranked, evidence, required, asked
+
+
+def body_matches(
+    page: tuple[Block, ...], ranked: list[Candidate], evidence: Evidence, question: str
+) -> list[Candidate]:
+    """Reference and link sections compete only with what the page's own text lacks."""
+    if asks_for_back_matter(question) or not (back := back_matter(page)):
+        return ranked
+    body = [c for c in ranked if not back.issuperset(c.unit.indices)]
+    if not body:
+        return ranked
+
+    def words(candidate: Candidate) -> set[str]:
+        # A source's own date says nothing about whether the entry answers.
+        return set(candidate.terms) - {DATE_TERM}
+
+    def weight(candidate: Candidate) -> float:
+        return sum(evidence.weights[t] for t in sorted(words(candidate)))
+
+    held = set().union(*map(words, body))
+    most = max(map(weight, body))
+    return [
+        c
+        for c in ranked
+        if not back.issuperset(c.unit.indices) or not words(c) <= held or weight(c) > most
+    ]
 
 
 def unique_matches(

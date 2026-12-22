@@ -35,6 +35,7 @@ from hearth.answers.passages.prose_sections import (
 )
 from hearth.answers.passages.quantity_item import stated_quantity
 from hearth.answers.passages.ranked_matches import (
+    body_matches,
     equation_groups,
     ranked_matches,
     ranking_query,
@@ -494,6 +495,7 @@ def _ranked(
         facts.page, query, max_chars, facts.copies, required, asked, facts.scripts.common
     )
     ranked, pinned, repeats = unique_matches(facts.page, ranked, pinned)
+    ranked = body_matches(facts.page, ranked, evidence, question)
     ranking = ranked, evidence
     matched = bool(ranked or pinned)
     # The word is there, only where ranking does not look (a caption, a heading).

@@ -4,31 +4,15 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from hearth.answers.passages.wanted import (
+    DATE,
+    DATE_REQUEST,
+    DATE_TERM,
+    MONTH,
+    date_pattern,
+)
 from hearth.text.match_text import compatible
 from hearth.text.words import script_words
-
-_MONTH = (
-    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?"
-    r"|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-)
-# Spanish reference pages spell out full dates with a preposition on either side of the month.
-_SPANISH_DATE = (
-    r"\d{1,2} de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|"
-    r"octubre|noviembre|diciembre) de [12]\d{3}"
-)
-_DATE = re.compile(
-    rf"\b(?:{_MONTH}\.? (?:\d{{4}}|\d{{1,2}})|\d{{1,2}}[ -]{_MONTH}|"
-    rf"{_SPANISH_DATE}|\d{{4}}-\d{{2}}-\d{{2}})\b",
-    re.I,
-)
-
-
-_DATE_REQUEST = re.compile(
-    r"\bwhen\b|\b(?:what|which)\s+(?:(?:was|is|were|are)\s+the\s+)?(?:exact\s+)?"
-    r"(?:date|month|day|year)\b(?:[,\s]+(?:and\s+)?(?:date|month|day|year)\b)*"
-    r"|\bdate\s*\(day[,\s]+month[,\s]+(?:and\s+)?year\)",
-    re.I,
-)
 
 
 def answer_signal(
@@ -39,7 +23,7 @@ def answer_signal(
     _, echo, tail = visible.rpartition(asked) if asked else ("", "", "")
     if echo and (not tail or (len(tail.split()) <= 2 and re.search(r'\?["}\]]', text))):
         return 0.15
-    if wants_date and _DATE.search(text):
+    if wants_date and DATE.search(text):
         return 1.5
     if place and place(text):
         return PLACE_SIGNAL
@@ -57,7 +41,7 @@ _PLACE_REQUEST = re.compile(
 # A capitalised name after a preposition of place, e.g. "veered off the road in Bhimphedi".
 _PLACE_NAME = re.compile(r"\b(?i:in|at|near|outside)\s+(?:the\s+)?((?:[A-Z][\w'\u2019-]+\s?)+)")
 _NOT_PLACES = re.compile(
-    rf"^(?:{_MONTH}|(?:mon|tues|wednes|thurs|fri|satur|sun)day|the|a|an|this|that|its|his|her)$",
+    rf"^(?:{MONTH}|(?:mon|tues|wednes|thurs|fri|satur|sun)day|the|a|an|this|that|its|his|her)$",
     re.I,
 )
 PLACE_TERM = "placevalue"
@@ -104,29 +88,6 @@ def flags(text: str) -> frozenset[str]:
     return frozenset(re.findall(r"(?<![\w-])--\w+(?:[.-]\w+)*", text))
 
 
-def _date_pattern(question: str) -> re.Pattern[str] | None:
-    # In "when installing ..., which file ...?" the clause after the comma asks
-    # the question. "What happens when ...?" likewise asks for an outcome.
-    interrogative = r"\b(?:what|which|where|who|how|why)\b"
-    clause = re.split(r",\s*(?=" + interrogative + ")", question, flags=re.I)[-1]
-    match = _DATE_REQUEST.search(clause)
-    if not match:
-        return None
-    spec = match[0].lower()
-    if spec == "when" and re.search(interrogative, clause[: match.start()], re.I):
-        return None
-    if "day" in spec or "date" in spec or spec == "when":
-        return re.compile(
-            rf"\b(?:{_MONTH}[ .-]+\d{{1,2}}(?:st|nd|rd|th)?,? [12]\d{{3}}|"
-            rf"\d{{1,2}}[- ]{_MONTH}[- ,]+[12]\d{{3}}|{_SPANISH_DATE}|"
-            r"[12]\d{3}-\d{2}-\d{2})\b",
-            re.I,
-        )
-    if "month" in spec:
-        return _DATE
-    return re.compile(r"\b[12]\d{3}\b")
-
-
 def _inflections(query: str) -> re.Pattern[str] | None:
     # Limit inflection matching to words already in this question.
     roots = []
@@ -149,14 +110,10 @@ def _inflections(query: str) -> re.Pattern[str] | None:
     return re.compile(r"\b(?:" + alternatives + r")(?:e|es|s|ed|ing|ion|ions)?\b", re.I)
 
 
-# Internal matcher feature for a date of the requested granularity, never displayed.
-DATE_TERM = "calendarvalue"
-
-
 def parse(question: str) -> Question:
     question = compatible(question)
-    date = _date_pattern(question)
-    query = _DATE_REQUEST.sub(" ", question, count=1)
+    date = date_pattern(question)
+    query = DATE_REQUEST.sub(" ", question, count=1)
     # Request scaffolding is often rarer in reference prose than the subject itself.
     query = re.sub(
         r"(?i)\b(?:was|were|been|has|have|had|how many|(?:first and last )?name of|"

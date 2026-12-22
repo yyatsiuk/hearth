@@ -120,8 +120,12 @@ _FURNITURE = re.compile(r"\d{1,4}|<!-- page \d+ -->|(?:Figure|Fig\.|Table|Exhibi
 _MAX_FURNITURE = 8
 
 
-# A note mark after a sentence ("issue.[1](#footnote-1)") does not leave it open.
-_NOTE_MARK = re.compile(r"(?:\\?\[+\d{1,3}\]?\([^)\s]*\)\]?|\[\^?\d{1,3}\]|\\?\])+$")
+# A note mark after a sentence ("issue.[1](#footnote-1)") does not leave it open. A wiki's
+# mark is written "[\[3\]](url)", and its address can hold a page title in parentheses.
+_NOTE_MARK = re.compile(
+    r"(?:\[\\\[[^\]\n]{1,30}\\\]\]\((?:[^()\s]|\([^()\s]*\))*\)"
+    r"|\\?\[+\d{1,3}\]?\([^)\s]*\)\]?|\[\^?\d{1,3}\]|\\?\])+$"
+)
 
 
 def _open_line(block: Block) -> bool:

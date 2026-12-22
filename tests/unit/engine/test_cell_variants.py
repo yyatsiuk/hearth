@@ -43,6 +43,30 @@ def table(cell: str, header: str = "<span>W</span>") -> str:
     )
 
 
+def wiki_footer(hidden_class: str) -> str:
+    return (
+        "<div class='printfooter'>Retrieved from <a href='/w/index.php?oldid=7'>a copy</a></div>"
+        "<div class='catlinks'><div class='mw-normal-catlinks'>Categories: "
+        "<ul><li><a href='/wiki/Category:Pumps'>Drainage pumps</a></li></ul></div>"
+        f"<div class='mw-hidden-catlinks {hidden_class}'>Hidden categories: "
+        "<ul><li><a href='/wiki/Category:Review'>Pages awaiting review</a></li></ul></div></div>"
+    )
+
+
+def test_what_a_wiki_hides_from_every_visitor_needs_no_sheet() -> None:
+    markdown = read(wiki_footer("mw-hidden-cats-hidden"), head="")
+
+    assert "Drainage pumps" in markdown
+    assert "Pages awaiting review" not in markdown
+    assert "Retrieved from" not in markdown
+
+
+def test_a_wiki_that_shows_its_hidden_categories_keeps_them() -> None:
+    markdown = read(wiki_footer("mw-hidden-cats-user-shown"), head="")
+
+    assert "Pages awaiting review" in markdown
+
+
 def test_a_cell_keeps_the_variant_the_style_sheet_shows() -> None:
     cell = (
         "<div class='club'><span _ngcontent-a class='code'>B04</span>"

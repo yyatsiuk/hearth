@@ -35,7 +35,8 @@ def test_quoted_phrase_and_rarity_outweigh_scattered_common_terms() -> None:
     page = f"# Queue\n\n{noise}\n\n## Back pressure\n\nKeep the queue open during a full drain."
     excerpt = select(page, 'queue "full drain"', 95)
     assert "Keep the queue" in excerpt.text and "bucket" not in excerpt.text
-    assert not select(page, "back pressure", 95).matched
+    # The heading names both asked words, so its section answers although the text has neither.
+    assert "Keep the queue" in select(page, "back pressure", 95).text
     specific = "Queue repair uses the zirconium latch."
     assert select(noise + "\n\n" + specific, "queue zirconium", 400).text == specific
 

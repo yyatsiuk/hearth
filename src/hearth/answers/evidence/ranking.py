@@ -11,7 +11,6 @@ from hearth.answers.evidence.headed import headed_first
 from hearth.answers.evidence.names import standings
 from hearth.answers.evidence.official import publisher
 from hearth.answers.evidence.query import (
-    DATE_TERM,
     VERSION,
     Question,
     answer_signal,
@@ -29,6 +28,7 @@ from hearth.answers.evidence.values import (
     has_amount,
 )
 from hearth.answers.passages.blocks import Block, assemble
+from hearth.answers.passages.ranked_matches import body_matches
 from hearth.answers.passages.ranking import (
     Candidate,
     Evidence,
@@ -39,6 +39,7 @@ from hearth.answers.passages.ranking import (
 from hearth.answers.passages.tables import Question as TableQuestion
 from hearth.answers.passages.tables import row_priority
 from hearth.answers.passages.units import Unit
+from hearth.answers.passages.wanted import DATE_TERM
 from hearth.engine.content import word_count
 from hearth.search.result_copies import page_key
 
@@ -406,7 +407,8 @@ def offers(
         subject = title[1].body[0] if title[1].body else frozenset()
         page = Page(i, items[i], body[1], subject, q, weights, standing[i])
         openings = [] if items[i].focused else _openings(page)
-        candidates = _passages(page, body[0]) + openings + _listing(page, snippet, title)
+        ranked_body = body_matches(items[i].page, body[0], body[1], question)
+        candidates = _passages(page, ranked_body) + openings + _listing(page, snippet, title)
         picks = [
             pick
             for c in candidates

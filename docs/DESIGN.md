@@ -512,7 +512,11 @@ for 5 minutes; the texts are kept in a table of 256. Rules with a single class a
 `display: none` (and Bootstrap's `d-none` utilities) hide a node page-wide, not only inside table
 cells, and a bare `screen` or `all` media query holds (`http_first/cell_variants.py`). A class that a compound rule can show (an open accordion's `.collapse.in`, a
 script's mark such as `.js .x`) is not hidden, since the plain read cannot know the state; the
-page's own `<style>` blocks get the 2-million-character budget first and linked sheets the rest. On 20
+page's own `<style>` blocks get the 2-million-character budget first and linked sheets the rest.
+Two MediaWiki classes are hidden without any sheet, since the platform's own styles always hide
+them from a visitor who has not asked for them: `mw-hidden-cats-hidden` (maintenance categories)
+and `printfooter` (the "Retrieved from" line). A first read of a wiki, which has no sheet yet,
+otherwise reads them as the page's text. On 20
 pages compared with their browser readings, those agreeing at 0.95 or more went from 14 to 17
 (no page lost text it had);
 comparisons by a daemon on 24 pages scored 0.968 or more.
@@ -1120,6 +1124,14 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   numeric lines, a printed paragraph split across PDF lines) compete as one. Large tables
   compete row by row under their headings. In scripts without spaces a word matches inside a
   run of letters, including Hangul compounds. Japanese, Chinese and Korean questions rank shared runs of two or more letters by length and section frequency. A run occurring in most sections cannot rank a passage alone. A named section keeps its answer. A bare subject keeps its lead. A question naming the page subject (including Chinese name variants) or sharing only common runs also keeps its defining lead and first labelled fact box. A measurement stated in the defining lead or in a matching field of the opening fact box takes precedence over incidental mentions. On German pages a noun prefix of at least five letters can match an inflection or compound (`answers/passages/spelling.py`).
+  A query that names a date or a year by its noun ("first flight date", "founded year",
+  "year of the merger") asks for one as "when" does: among passages that already match, one
+  holding such a value ranks higher (`answers/passages/wanted.py`, shared with evidence). A
+  section heading that names two or more asked words its text never repeats speaks for the
+  section's first paragraph. Reference and link sections (see also, external links, further
+  reading, numbered references and footnotes) do not fill the room left: they are quoted when
+  the question asks for them, when an entry holds a word the page's text lacks or matches more
+  than any passage of it, and when nothing else matches (`answers/passages/back_matter.py`).
 - **Pages with facts.** Product reads within budget can return the requested fields, including stated selector values, and a named table together with its matching FAQ answer.
   Longer product reads and focused place or job reads lead with the page's facts (section 5).
   Hours questions keep the hours, closure notices and address together (`answers/passages/hours.py`).

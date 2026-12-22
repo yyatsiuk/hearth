@@ -32,6 +32,10 @@ _ANDS = re.compile(r"\s+and\s+", re.I)
 _UTILITY = re.compile(r"^d-(?:(sm|md|lg|xl|xxl)-)?(none|[a-z-]+)$")
 # Bootstrap's breakpoints: the smallest screen width each responsive utility applies from.
 _BREAKPOINTS = {"sm": 576, "md": 768, "lg": 992, "xl": 1200, "xxl": 1400}
+# MediaWiki's own screen styles hide these from every visitor who has not asked to see them.
+# A first read of a wiki has no sheet yet (sheets.py), and its maintenance categories and
+# "Retrieved from" line then read as the page's text.
+_WIKI_HIDDEN = frozenset(("mw-hidden-cats-hidden", "printfooter"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +177,8 @@ class CellStyles:
         classes = class_attr.split()
         if not classes:
             return False
+        if _WIKI_HIDDEN.intersection(classes):
+            return True
         utility = _utility_hidden(classes, self.width)
         if utility is not None:
             return utility

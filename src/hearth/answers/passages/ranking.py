@@ -13,6 +13,7 @@ from itertools import chain, pairwise
 from hearth.answers.passages.announced import announced
 from hearth.answers.passages.blocks import (
     Block,
+    Heading,
     assemble,
     prefix,
     table_passages,
@@ -31,6 +32,7 @@ from hearth.answers.passages.spelling import (
 )
 from hearth.answers.passages.units import Unit, passages, units
 from hearth.answers.passages.value_runs import value_runs
+from hearth.answers.passages.wanted import DATE_TERM, date_pattern
 from hearth.search.features import quoted_phrases
 from hearth.text.match_text import compatible
 from hearth.text.words import WORD_OR_MARK, script_words, tokens
@@ -133,8 +135,13 @@ _EMPTY = Hit(frozenset(), 0.0, ())
 
 
 def lexical_matcher(
-    query: str, required: re.Pattern[str] | None = None, printed: Sequence[str] = ()
+    query: str,
+    required: re.Pattern[str] | None = None,
+    printed: Sequence[str] = (),
+    wanted: re.Pattern[str] | None = None,
 ) -> Callable[[str], Hit]:
+    """`wanted` is a kind of value the query asks for. It adds a feature to a passage that
+    already matches and never makes a match of its own."""
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
     words = grouped_digits(query)
     numbers = any(c.isdecimal() for c in words)
@@ -183,6 +190,8 @@ def lexical_matcher(
         if not found and not references and not quoted:
             return _EMPTY
         occurrences = tuple(w for _, w in found) + quoted + references
+        if wanted and wanted.search(plain):
+            occurrences += (DATE_TERM,)
         # Nearby terms in the caller's order distinguish an explanation of a concept
         # from unrelated mentions scattered down a long list of links.
         pairs = {(a, b) for (m, a), (n, b) in pairwise(found) if n.start() - m.end() <= 24}
@@ -358,9 +367,34 @@ def _hit(block: Block, match: Callable[[str], Hit]) -> Hit:
     return Hit(label.terms, 0.4 * label.quality, label.occurrences)
 
 
+def _spoken_for(
+    page: tuple[Block, ...], hits: list[Hit], match: Callable[[str], Hit]
+) -> dict[int, Hit]:
+    """Opening paragraphs whose section heading names what their own words never do.
+
+    "Civic charter" over "In 1907 three boatmen opened ..." answers the question the
+    heading names. One shared word is too little to say so.
+    """
+    sections: dict[Heading, list[int]] = {}
+    for i, block in enumerate(page):
+        if block.path and not block.path[-1].table and not block.path[-1].caption:
+            sections.setdefault(block.path[-1], []).append(i)
+    found = {}
+    for heading, indices in sections.items():
+        named = match(heading.title).terms - {DATE_TERM}
+        if len(named) < 2 or any(named & hits[i].terms for i in indices):
+            continue
+        opening = (i for i in indices if page[i].kind == "prose" and page[i].words >= 8)
+        if (first := next(opening, None)) is not None:
+            found[first] = match(f"{heading.title} {page[first].text}")
+    return found
+
+
 def _carried(page: tuple[Block, ...], hits: list[Hit], match: Callable[[str], Hit]) -> list[Hit]:
     """A run of short values opening a section is named by the section's heading."""
     result = list(hits)
+    for start, found in _spoken_for(page, hits, match).items():
+        result[start] = found
     for start, run in value_runs(page).items():
         block = page[start]
         if any(hits[k].terms for k in run) or not block.path:
@@ -497,9 +531,11 @@ def rank(
     required: re.Pattern[str] | None = None,
     phrases: bool = False,
 ) -> tuple[list[Candidate], Evidence]:
-    # Only the passages a reply shows use phrase-only matching. A focused answer is
-    # compared with competing passages by their words, as before.
-    match = lexical_matcher(query, required, _printed_phrases(page, query) if phrases else ())
+    # Only the passages a reply shows use phrase-only matching and the asked kind of value.
+    # A focused answer is compared with competing passages by their words, as before.
+    printed = _printed_phrases(page, query) if phrases else ()
+    wanted = date_pattern(query) if phrases else None
+    match = lexical_matcher(query, required, printed, wanted)
     return _rank(page, _evidence(page, match), limit, copies)
 
 
