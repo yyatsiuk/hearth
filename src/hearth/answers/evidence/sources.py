@@ -42,6 +42,7 @@ from hearth.engine.content import word_count
 from hearth.engine.document.empty_app import WARNING as EMPTY_APP
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.output.document.status import _source, archive_label, cache_age
+from hearth.output.link_text import PageLinks, shorten
 from hearth.output.reply_text import _line
 from hearth.output.sections import fence_after_line
 from hearth.policy.host_pause import pause_receipt
@@ -304,6 +305,11 @@ class Source:
     work: int | None = None
     passage_query: str = ""
     read_url: str = ""  # where the reading came from, an archive capture's own address included
+    links: PageLinks | None = None  # the page's own address, for its footnote marks
+
+    def shown(self, text: str) -> str:
+        """`text` of this page as the reply prints it (footnote marks lose their address)."""
+        return shorten(text, self.links).text if self.links else text
 
     @property
     def supplier(self) -> str:
@@ -459,6 +465,10 @@ def sources(
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
         local_query = passage_question(question, markdown, doc_title or "")
         lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
+        links = None
+        if doc and doc.ok and record is None:  # a record keeps its addresses
+            links = PageLinks.footnotes(doc.url, doc.final_url)
+            lookup = shorten(lookup, links).text
         visible = lookup or _visible_links(markdown, question)
         original = (
             tuple(amount_lists(blocks(visible, limit), question, limit, money=amount == "money"))
@@ -506,7 +516,7 @@ def sources(
                 _unread_reason(doc, partial_record),
                 page_date,
                 snippet_date,
-                whole=visible.strip() if doc and doc.ok else "",
+                whole=(shorten(visible, links).text if links else visible).strip(),
                 own=stand.own,
                 government=stand.government,
                 later=stand.later,
@@ -514,6 +524,7 @@ def sources(
                 work=works[i],
                 passage_query=local_query,
                 read_url=_read_at(doc),
+                links=links,
             )
         )
     return _bodies_without_amounts(result, docs, question, limit, max_chars, amount)

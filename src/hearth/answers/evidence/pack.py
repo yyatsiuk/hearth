@@ -215,7 +215,7 @@ class _Pack:
             # Reconsider the opening already shown when another source leaves room unused.
             room = self.room - len(self.body)
             if i in self.views:
-                room += len(view.page[0])
+                room += len(self.items[i].shown(view.page[0]))
             else:
                 room -= len(self.items[i].header) + 1 + (2 if self.body else 0)
             quote = opening(self.items[i].page, room)
@@ -227,7 +227,7 @@ class _Pack:
         return options
 
     def _keep_list(self, i: int, intro: int, view: View) -> None:
-        room = self.room - len(self.body) + len(view.page[0])
+        room = self.room - len(self.body) + len(self.items[i].shown(view.page[0]))
         pieces, end = list_quote(self.items[i].page, intro, view.pieces, room, self.seen)
         if end and self._put(i, replace(view, pieces=pieces, list_end=max(view.list_end, end))):
             shown = set(view.pieces)

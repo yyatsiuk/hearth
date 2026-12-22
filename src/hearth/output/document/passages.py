@@ -292,6 +292,9 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
     citation = record.reference if record else ""
     if len(citation) + 2 >= limit:
         citation = ""
+    # Quoted passages drop footnote addresses even where other links stay whole.
+    if record is None:
+        links = links.quoting() if links else PageLinks.footnotes(doc.url, doc.final_url)
 
     chosen, limit = query_selection(doc.markdown, query, limits, citation, names, seen)
     # A record's citation is charged in shown characters; its pages are not shortened.

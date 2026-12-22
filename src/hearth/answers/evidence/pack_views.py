@@ -91,7 +91,8 @@ def _sections(
     owners = _snippet_owners(views, ordered)
     for i in ordered:
         view = views[i]
-        fields = [view.page[0]] if view.pieces else []
+        # Ranked and cut as stored, shown shorter: the packer measures what is shown.
+        fields = [items[i].shown(view.page[0])] if view.pieces else []
         if fields and render_rows and items[i].lookup:
             fields[0] = row_hints(fields[0])
         notes = []

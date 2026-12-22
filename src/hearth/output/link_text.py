@@ -7,11 +7,14 @@ keeps absolute links (DESIGN section 5); only the text of one reply is written s
 reply's header says how to read the short form once.
 
 An edit is a position in the stored text, so a continuation from a printed offset is exact.
+
+Quoted passages also drop the address of a footnote mark that points into the same page, in
+every reply that quotes them, `evidence`, `search` and the command line included.
 """
 
 import re
 from bisect import bisect_left
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 from urllib.parse import SplitResult, urlsplit
 
@@ -23,6 +26,8 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 _UNUSABLE = re.compile(r"[\s\\]")
 # A label left at the start of a line would turn into a heading, list item, quote or rule.
 _BLOCK_MARK = re.compile(r"(?:#{1,6}|[>+*-]|\d+[.)]|[-=~`_*]{3,})(?:\s|$)")
+# All a footnote mark shows: a number, a letter or "note 3", in square brackets or not.
+_FOOTNOTE_MARK = re.compile(r"(\[)?\s*(?:\d+|[a-z]|note\s+\d+)\s*(?(1)\])", re.I)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,12 +78,23 @@ class PageLinks:
 
     pages: frozenset[str]
     origin: str
+    passages: bool = False  # quoted passages: a footnote mark into the page loses its address
+    marks_only: bool = False  # and no other link is written shorter
 
     @classmethod
     def of(cls, requested: str, final: str) -> "PageLinks":
         pages = {_page_key(p, _origin(p)) for url in (requested, final) if (p := _parts(url))}
         landed = _parts(final) or _parts(requested)
         return cls(frozenset(pages), _origin(landed) if landed else "")
+
+    @classmethod
+    def footnotes(cls, requested: str, final: str) -> "PageLinks":
+        """For passages that otherwise keep their addresses."""
+        return replace(cls.of(requested, final), origin="", passages=True, marks_only=True)
+
+    def quoting(self) -> "PageLinks":
+        """The same page, for the passages a reply quotes."""
+        return replace(self, passages=True)
 
 
 def _address(target: str) -> tuple[str, str] | None:
@@ -96,20 +112,47 @@ def _plain_label(label: str, following: str) -> str:
     return label if following in {"(", "["} else label.replace("\\[", "[").replace("\\]", "]")
 
 
+def _footnote(label: str, address: str, links: PageLinks) -> bool:
+    """Whether a link shows only a footnote mark and leads to a place in this page."""
+    shown = label.replace("\\[", "[").replace("\\]", "]").strip()
+    if not _FOOTNOTE_MARK.fullmatch(shown):
+        return False
+    if address.startswith("#"):
+        return len(address) > 1 and not route_fragment(address[1:])
+    parts = _parts(address)
+    return bool(parts and parts.fragment and _page_key(parts, _origin(parts)) in links.pages)
+
+
+def _label_only(link: InlineLink, line: str) -> tuple[str, bool] | None:
+    """A link into this page as its label alone; None keeps the link."""
+    # An empty label is a bare icon: dropping it leaves nothing to read. A label that
+    # starts the line would become markup once its brackets are gone.
+    blank = not line[: link.start].strip()
+    if not link.label.strip() or (blank and _BLOCK_MARK.match(link.label.lstrip())):
+        return None
+    return _plain_label(link.label, line[link.end : link.end + 1]), True
+
+
+def _mark_only(link: InlineLink, line: str) -> tuple[str, bool] | None:
+    """A footnote link as its mark: a bare `1` after `400.` or a word keeps brackets."""
+    before = line[: link.start][-1:]
+    if before.strip() and before not in "([" and not link.label.startswith(("[", "\\[")):
+        following = line[link.end : link.end + 1]
+        return _plain_label(f"\\[{link.label}\\]", following), True
+    return _label_only(link, line)
+
+
 def _own_text(link: InlineLink, line: str, links: PageLinks) -> tuple[str, bool] | None:
     if link.image or not (found := _address(link.target)):
         return None
     address, rest = found
-    if not (parts := _parts(address)):
+    if links.passages and _footnote(link.label, address, links):
+        return _mark_only(link, line)
+    if links.marks_only or not (parts := _parts(address)):
         return None
     origin = _origin(parts)
     if _page_key(parts, origin) in links.pages:
-        # An empty label is a bare icon: dropping it leaves nothing to read. A label that
-        # starts the line would become markup once its brackets are gone.
-        blank = not line[: link.start].strip()
-        if not link.label.strip() or (blank and _BLOCK_MARK.match(link.label.lstrip())):
-            return None
-        return _plain_label(link.label, line[link.end : link.end + 1]), True
+        return _label_only(link, line)
     if not links.origin or origin != links.origin:
         return None
     rooted = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")

@@ -278,6 +278,8 @@ and its charts and figures as PNG files under `~/.hearth/shots/` and lists their
 long PDF is read a window of pages at a time; `--first-page N` reads the window that starts
 at page N. `--images` lists the content images as Markdown links, and `--full` keeps the
 content around the main text; both are `images=true` and `mode="full"` for the MCP tool.
+Passages quoted for a query, here and by `evidence`, show a footnote mark into the same page
+as its mark alone (`[23]`), without the address; a read without a query keeps it.
 `--allow-local` is required for a `file://` URL, which only the CLI reads, and only as a
 UTF-8 text file. `outline` also takes `--full` and `--first-page`, and its `--section` lists
 one section's subsections.
