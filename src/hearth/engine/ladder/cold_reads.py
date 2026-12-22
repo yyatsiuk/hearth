@@ -3,9 +3,10 @@
 Two ordinary reads of one uncached page that start together each pay for the page and its host
 slot, and the second often runs out its deadline queued behind the first. Here the first caller
 (the leader) reads. The rest (followers) wait for it to finish, then run the same cache check
-every later caller runs. Nothing but the cache carries a reading from one caller to another:
-a follower never receives the leader's document, so the leader's cache rules (`no-store`, a
-timeout, a block, a record that expired) bind it exactly as they bind a caller who comes later.
+every later caller runs. A follower never receives the leader's document directly, so the
+leader's cache rules (a timeout, a block, a record that expired) bind it exactly as they bind a
+caller who comes later. A `no-store` reading is in no cache; a follower from the leader's named
+session finds it in the page held open (cache/open_pages.py), and any other follower reads it.
 
 Only the plainest reads take part (`cold_key`). The wait is the caller's own queue time, bounded
 by its own deadline; a follower woken by a leader that stored nothing reads the page itself.

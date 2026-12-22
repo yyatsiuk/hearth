@@ -197,6 +197,9 @@ ttl_blocked_s = 600
 ttl_not_found_s = 600        # a 404 or 410 is remembered this long; fresh=true asks again
 ttl_search_s = 900
 max_bytes = 314572800
+open_page_s = 300             # a no-store page answers its MCP session again this long; 0 to 3600, 0 turns it off
+open_pages = 8                # such pages held at once, oldest first out; 0 to 64
+open_pages_bytes = 33554432   # memory they may take together; 0 or more
 
 [crawl]
 workers = 8                   # 1 to 32

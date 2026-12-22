@@ -23,6 +23,7 @@ from starlette.requests import Request
 from hearth.config.private_files import secure_artifact
 from hearth.models import Document, SearchResponse, SearchStatus
 from hearth.reading.peer import peer_identity
+from hearth.request_context import client_scope
 from hearth.system.directories import Directory, open_directory
 from hearth.system.files import private_mode
 from hearth.system.locks import lock
@@ -182,7 +183,9 @@ class ReadJournal:
         pid, connected = peer_identity(request)
         token = _caller.set(Caller(self, source, tool.removeprefix("cli_"), pid, connected))
         try:
-            yield
+            # Pages held open for one agent's session answer that session only.
+            with client_scope(pid if source == "mcp" else None):
+                yield
         finally:
             _caller.reset(token)
 

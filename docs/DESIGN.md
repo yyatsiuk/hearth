@@ -342,9 +342,9 @@ pacing, the egress bridge and table files deal in requests and files, so they ig
 fragment.
 
 **What the cache keeps.** Lifetimes are hearth's own (decision 9), not the response's. One response
-rule is honoured: a reading that came from an HTTP response marked `Cache-Control: no-store` is read
-for the call and stored nowhere (RFC 9111 section 5.2.2.5): not the document, its retained input or
-a data file's table source. It also replaces older stored copies of that page, since it is newer
+rule is honoured: nothing of a reading that came from an HTTP response marked `Cache-Control:
+no-store` is written to disk (RFC 9111 section 5.2.2.5): not the document, its retained input or a
+data file's table source. It also replaces older stored copies of that page, since it is newer
 than they are. A block, a site's 404 or 410 and a copy hold no page content and are remembered as
 before. `private` does not stop storing, because the cache serves one person. `no-cache` and
 `max-age=0` ask for a check before each reuse; hearth's check is its own lifetimes and `fresh`, so it
@@ -352,6 +352,35 @@ does not read them. A rendered page uses the main response headers on the browse
 An empty result still waiting for data at the deadline is returned with a warning and left
 out of the cache. Pending data also disqualifies a capture from teaching host trust even
 when the page shows no recognized empty-result wording.
+
+**A page stays open for its next question.** An agent reads a page with one `query`, then another,
+then an `offset`. For a `no-store` page each was a new load: one filing was loaded four times in
+35 s, where a browser would have kept its tab open. So a whole, public reading (Chrome, plain HTTP
+or a data file) that only `no-store` keeps out of the cache is held in memory
+(`cache/open_pages.py`), for 5 minutes after the page was read, not extended by use, and at most 8
+pages or 32 MiB, oldest first (`[cache] open_page_s`, `open_pages`, `open_pages_bytes`; 0 turns it
+off). A page the cache would answer with for less, such as one with stock or prices (60 s), is held
+for that long. Which reading answers which request is the cache's own rule. The reply says "Open
+page · read 2 min ago", and `fresh=true` reloads it.
+
+The hold belongs to the agent session that read the page: the MCP server's process, so one session
+never sees another's. A read that names no session is neither held nor answered from the hold, and
+asks the site as before: each CLI command is its own process, and a Windows connection does not say
+which process opened it. Never held: a signed-in, paid, recovered, blocked or failed reading, one
+still waiting for data, a page a stored pass's cookies would go to, and the reads of a crawl or an
+eval. A copy is released when its time ends, on `fresh=true`, when the daemon stops and when a newer
+reading of the same request from its session replaces it; a newer reading the cache keeps releases
+every session's copy. It is never written to disk or logged. A row query about a held data file
+writes it to the call's scratch file, as its first read did, and removes it when the call ends.
+
+RFC 9111 section 5.2.2.5 says a cache must not store a `no-store` response, must drop it from
+volatile memory as soon as it can, and must not use it to answer another request. Section 6 is about
+applications that keep their own copies above HTTP: it finds reuse reasonable "for requests that
+are directly related to the request that fetched it", and warns that reuse for unrelated requests
+would surprise people. A follow-up from the same session is that related case: the same agent asking
+again, minutes later, about the page it just read. As section 6 asks, the reuse is visible and under
+the caller's control: the reply says "Open page", `fresh=true` reloads it, and `open_page_s = 0`
+turns the hold off.
 
 **One page, two recovery settings.** The cache keeps a read with browser recovery and one without
 apart, because recovery changes what a block answers. A page that read ok and a site's 404 or 410 are
@@ -447,8 +476,8 @@ Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 6
 
 When ordinary anonymous scrapes miss the cache for the same address, options and route, the
 first reads the page. Each follower waits within its own wall deadline, then checks the cache
-again. It reads for itself if no reusable entry was stored. Cancelling one caller leaves the
-others running. Fresh reads, projections, screenshots, connected reads and reads with a saved
+and the pages held open again. It reads for itself if no reusable entry was stored or held for its
+client. Cancelling one caller leaves the others running. Fresh reads, projections, screenshots, connected reads and reads with a saved
 pass do not wait for another caller's result.
 
 #### Two-minute memory

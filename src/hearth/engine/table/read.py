@@ -8,11 +8,13 @@ from collections.abc import Iterator
 from contextlib import AsyncExitStack, ExitStack, aclosing, contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
 import psutil
 
+from hearth.cache.open_pages import OpenPages
 from hearth.config import CacheSettings, hearth_home
 from hearth.config.child import child_context
 from hearth.engine.adapters.registries import record_address
@@ -274,15 +276,33 @@ def _source(raw: RawResource, downloader: _TableDownload) -> TableSource | Docum
     )
 
 
+# Where the file came from: the site, the stored source, or the copy held for this client.
+type _Origin = Literal["download", "store", "open"]
+
+
 async def _source_or_reply(
-    store: TableStore, downloader: _TableDownload, url: str, options: ScrapeOptions
-) -> tuple[TableSource, bool] | RawResource | Document:
+    store: TableStore,
+    downloader: _TableDownload,
+    url: str,
+    options: ScrapeOptions,
+    held: OpenPages | None,
+) -> tuple[TableSource, _Origin] | RawResource | Document:
     started = time.time()
     async with store.downloading():
         stored = await store.pin(downloader.path, options, started)
         if stored is not None:
             await stored.check_hops(downloader.gate)
-            return stored, True
+            return stored, "store"
+        if (
+            held
+            and not options.fresh
+            and (page := held.file(store.key, TableSource, options.max_age_s))
+        ):
+            opened, body = page
+            await opened.check_hops(downloader.gate)
+            # The scan reads a file: the call's own scratch one, as after a download.
+            await asyncio.to_thread(downloader.path.write_bytes, body)
+            return opened, "open"
         raw = await downloader.fetch(url, timeout=options.budget_s)
         source = await asyncio.to_thread(_source, raw, downloader)
         if not isinstance(source, TableSource):
@@ -294,10 +314,18 @@ async def _source_or_reply(
             await store.publish(downloader.path, source)
         # A whole read of a file within the inline cap keeps the ordinary reader and cache.
         kept = downloader.focused or downloader.prefix_only or source.kind in {"zip", "gzip"}
-        return (source, False) if kept and source.kind != "other_office" else raw
+        if not kept or source.kind == "other_office":
+            return raw
+        size = downloader.path.stat().st_size
+        if held and not raw.storable and size <= held.settings.open_pages_bytes:
+            body = await asyncio.to_thread(downloader.path.read_bytes)
+            held.hold_file(url, store.key, source, body, source.fetched_at)
+        return source, "download"
 
 
-def _whole(url: str, path: Path, source: TableSource, stored: bool) -> Document:
+def _whole(
+    url: str, path: Path, source: TableSource, stored: bool, marks: dict[str, str]
+) -> Document:
     if path.stat().st_size > direct.TEXT_CAP:
         raise BodyTooLarge(f"Response exceeds size cap of {direct.TEXT_CAP} bytes")
     raw = RawResource(
@@ -311,7 +339,8 @@ def _whole(url: str, path: Path, source: TableSource, stored: bool) -> Document:
     document = from_raw(raw)
     if document is None:
         raise ValueError("Expected a retained data file")
-    return document.model_copy(update={"cached": stored, "tier": "cache" if stored else "direct"})
+    update = {"cached": stored, "tier": "cache" if stored else "direct"}
+    return document.model_copy(update={**update, "meta": {**document.meta, **marks}})
 
 
 def _lookup(url: str, source: TableSource, stored: bool, markdown: str, **meta: str) -> Document:
@@ -338,7 +367,7 @@ def _scan_deadline(focus: Focus, options: ScrapeOptions, deadline: float) -> flo
     return min(scan_deadline, focus.deadline) if focus.deadline is not None else scan_deadline
 
 
-async def fetch_table(
+async def fetch_table(  # noqa: PLR0913 - the resources a data file is read with
     source: DirectClient,
     url: str,
     focus: Focus | None,
@@ -347,6 +376,7 @@ async def fetch_table(
     cache: CacheSettings | None = None,
     *,
     slots: asyncio.Semaphore | None = None,
+    held: OpenPages | None = None,
 ) -> RawResource | Document:
     if not table_url(url):
         return await source.fetch(url, timeout=options.budget_s)
@@ -363,18 +393,19 @@ async def fetch_table(
         path = stack.enter_context(scratch_directory(root)) / "input"
         reads_rows = focus is not None or export is not None
         downloader = _TableDownload(source, path, focused=reads_rows, whole=whole)
-        entry = await _source_or_reply(store, downloader, url, options)
+        entry = await _source_or_reply(store, downloader, url, options, held)
         if isinstance(entry, (Document, RawResource)):
             return entry
-        resource, stored = entry
+        resource, origin = entry
+        stored = origin != "download"
+        marks = {"open_page": "true"} if origin == "open" else {}
         if export is not None and resource.kind != "other_office":
             deadline = _scan_deadline(Focus(export.query, 0), options, deadline)
             summary, target = await export_rows_to_file(
                 path, resource.encoding, export, deadline, resource.declared
             )
-            return _lookup(
-                url, resource, stored, summary, table_export=str(target), saved_summary=summary
-            )
+            marks = {**marks, "table_export": str(target), "saved_summary": summary}
+            return _lookup(url, resource, stored, summary, **marks)
         large = path.stat().st_size > direct.TEXT_CAP
         packed = resource.kind in {"zip", "gzip"}
         if whole and resource.kind != "other_office" and (large or packed):
@@ -382,9 +413,10 @@ async def fetch_table(
             scan_by = _scan_deadline(ask, options, deadline)
             body = await _worker(path, ask, resource.encoding, scan_by, declared=resource.declared)
             lead = preview_lead(path, TRANSFER_LIMIT)
-            return _lookup(url, resource, stored, f"{lead}\n{body}", table_preview="true")
+            marks = {**marks, "table_preview": "true"}
+            return _lookup(url, resource, stored, f"{lead}\n{body}", **marks)
         if focus is None or resource.kind == "other_office":
-            return await asyncio.to_thread(_whole, url, path, resource, stored)
+            return await asyncio.to_thread(_whole, url, path, resource, stored, marks)
         result = await _worker(
             path,
             focus,
@@ -392,7 +424,7 @@ async def fetch_table(
             _scan_deadline(focus, options, deadline),
             declared=resource.declared,
         )
-        return _lookup(url, resource, stored, result)
+        return _lookup(url, resource, stored, result, **marks)
 
 
 async def needs_source(

@@ -345,6 +345,14 @@ class CacheSettings(_Section):
     ttl_not_found_s: int = 600
     ttl_search_s: int = 900
     max_bytes: int = 300 * 1024 * 1024
+    # A page whose response forbids storing it (Cache-Control: no-store) stays in memory, so
+    # the next question about it does not load it again (cache/open_pages.py). Seconds after
+    # the page was read, not extended by use. 0 turns the hold off, as does 0 for either bound.
+    open_page_s: int = Field(default=300, ge=0, le=3600)
+    # How many such pages are held, and the memory they may take together; the oldest goes
+    # first. A 94,500-word page with 1,500 links took 693 KiB.
+    open_pages: int = Field(default=8, ge=0, le=64)
+    open_pages_bytes: int = Field(default=32 * 1024 * 1024, ge=0)
 
 
 class CrawlSettings(_Section):

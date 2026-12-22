@@ -176,20 +176,19 @@ class _Sibling:
 
 
 def _overtaken(
-    conn: sqlite3.Connection, key: str, siblings: tuple[_Sibling, ...], created: float
+    held: Callable[[str], float | None], key: str, siblings: tuple[_Sibling, ...], created: float
 ) -> bool:
-    """Whether a newer reading, or a vanished source, keeps this one from being written."""
-    names = (key, *(sibling.key for sibling in siblings))
-    rows = {
-        name: conn.execute("SELECT created FROM documents WHERE key=?", (name,)).fetchone()
-        for name in names
-    }
+    """Whether a newer reading, or a vanished source, keeps this one from being written.
+
+    `held` says when the reading now stored under a key was read.
+    """
+    times = {name: held(name) for name in (key, *(sibling.key for sibling in siblings))}
     sources = [sibling.key for sibling in siblings if sibling.require_source]
     # A projection needs the reading it came from: the other view's, or the one under this key
     # that it replaces. A 404 may already have replaced that and itself expired.
-    if sources and not any((row := rows[name]) and row[0] == created for name in (key, *sources)):
+    if sources and created not in {times[name] for name in (key, *sources)}:
         return True
-    return any((row := rows[sibling.key]) and row[0] > created for sibling in siblings)
+    return any((at := times[sibling.key]) is not None and at > created for sibling in siblings)
 
 
 def _placement(
@@ -282,7 +281,12 @@ class SQLiteCache:
             # An offline projection, or a read that began earlier, may finish after a newer one.
             if siblings:
                 conn.execute("BEGIN IMMEDIATE")
-            if siblings and _overtaken(conn, key, siblings, created):
+
+            def held(name: str) -> float | None:
+                row = conn.execute("SELECT created FROM documents WHERE key=?", (name,)).fetchone()
+                return float(row[0]) if row else None
+
+            if siblings and _overtaken(held, key, siblings, created):
                 return
             written = conn.execute(
                 {

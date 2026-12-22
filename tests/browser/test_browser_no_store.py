@@ -1,4 +1,7 @@
-"""Cache-Control on rendered HTML applies to simultaneous and later reads alike."""
+"""Cache-Control on rendered HTML applies to simultaneous and later reads alike.
+
+A `no-store` page is kept nowhere on disk, and stays open in memory for the next read.
+"""
 
 import asyncio
 
@@ -8,12 +11,15 @@ from tests.support.probe_site import serve
 from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.models import ScrapeOptions
+from hearth.request_context import client_scope
 
 pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("store", [False, True])
-async def test_only_cacheable_rendered_pages_are_shared_and_replayed(store: bool) -> None:
+async def test_a_rendered_page_is_replayed_from_the_cache_or_the_page_held_open(
+    store: bool,
+) -> None:
     with serve() as origin:
         path = "/notice"
         origin.html[path] = (
@@ -27,11 +33,16 @@ async def test_only_cacheable_rendered_pages_are_shared_and_replayed(store: bool
         origin.headers[path] = {"Cache-Control": "private" if store else "private, No-Store"}
         url = origin.url(path, host="127.0.0.1")
         settings = Settings(http_first={"enabled": False}, browser={"mode": "headless"})
-        async with Engine(settings) as engine:
-            docs = await asyncio.gather(*(engine.scrape(url, ScrapeOptions()) for _ in range(2)))
-            origin.html[path] = origin.html[path].replace("8 PM", "9 PM")
-            later = await engine.scrape(url, ScrapeOptions())
-        assert all(doc.ok and "8 PM" in doc.markdown for doc in docs)
-        assert later.ok and ("8 PM" if store else "9 PM") in later.markdown
-        assert len(origin.timestamps(path)) == (1 if store else 3)
-        assert sum(doc.cached for doc in (*docs, later)) == (2 if store else 0)
+        with client_scope(101):  # one agent session: only a named one has pages held
+            async with Engine(settings) as engine:
+                docs = await asyncio.gather(
+                    *(engine.scrape(url, ScrapeOptions()) for _ in range(2))
+                )
+                origin.html[path] = origin.html[path].replace("8 PM", "9 PM")
+                later = await engine.scrape(url, ScrapeOptions())
+                asked = len(origin.timestamps(path))
+                reloaded = await engine.scrape(url, ScrapeOptions(fresh=True))
+        assert all(doc.ok and "8 PM" in doc.markdown for doc in (*docs, later))
+        assert asked == 1 and sum(doc.cached for doc in (*docs, later)) == 2
+        assert later.meta.get("open_page") == (None if store else "true")
+        assert reloaded.ok and not reloaded.cached and "9 PM" in reloaded.markdown

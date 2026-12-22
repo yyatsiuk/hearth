@@ -9,6 +9,20 @@ from typing import Any, Literal, Protocol
 Job = Literal["scrape", "batch", "crawl", "eval"]
 current_job: ContextVar[Job] = ContextVar("hearth_job", default="scrape")
 
+# The agent session a read belongs to, for the pages held open for it (cache/open_pages.py):
+# the MCP server's process id. None for the CLI, where each command is its own process, and
+# where a connection does not name its process (Windows): nothing is held for those.
+client_session: ContextVar[int | None] = ContextVar("hearth_client_session", default=None)
+
+
+@contextmanager
+def client_scope(session: int | None) -> Iterator[None]:
+    token = client_session.set(session)
+    try:
+        yield
+    finally:
+        client_session.reset(token)
+
 
 @contextmanager
 def request_scope(job: Job) -> Iterator[None]:

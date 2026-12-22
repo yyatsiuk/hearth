@@ -81,7 +81,8 @@ def _method(doc: Document | None) -> str:
     if doc.meta.get("read_instead"):
         method += " · copy " + _line(doc.meta["read_instead"])
     if doc.cached:
-        age = f"cached {cache_age(doc)}"
+        held = doc.meta.get("open_page")
+        age = f"read {cache_age(doc)} ago" if held else f"cached {cache_age(doc)}"
         return age if method == "cache" else age + " · " + method
     return method
 

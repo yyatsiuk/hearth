@@ -55,9 +55,12 @@ _CURRENT = re.compile(r"\b(?:current(?:ly)?|latest|now|today|in effect)\b", re.I
 
 
 def _cached_line(doc: Document, query: str | None) -> str:
-    line = f"Cached · {cache_age(doc)} old"
+    held = doc.meta.get("open_page")
+    line = f"Open page · read {cache_age(doc)} ago" if held else f"Cached · {cache_age(doc)} old"
     if marked_incomplete(doc):
         return f"{line}. This copy is incomplete. Use {_fresh()} to ask the site again."
+    if held:
+        return f"{line} and still held in memory. Use {_fresh()} to reload it."
     age = (datetime.now(UTC) - doc.fetched_at).total_seconds()
     if query and age >= _STALE_FOR_CURRENT_S and _CURRENT.search(query):
         # uscis.gov G-1055, 2026-11-26: a copy 43 hours old hid a row a fresh read showed.

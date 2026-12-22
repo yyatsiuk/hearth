@@ -11,6 +11,7 @@ from typing import Protocol
 import httpx
 from playwright.async_api import Error
 
+from hearth.cache.open_pages import OpenPages
 from hearth.config import Settings
 from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import BROWSER_CLOSED, EgressUnavailable, browser_target_gone
@@ -102,8 +103,10 @@ class PublicLadder:
         public_html: PublicHTMLHTTP,
         browser_http: BrowserHTTP,
         table_slots: asyncio.Semaphore,
+        open_pages: OpenPages,
     ) -> None:
         self.settings = settings
+        self._open_pages = open_pages
         self.gate = gate
         self.direct = direct
         self.endpoints = endpoints
@@ -218,6 +221,7 @@ class PublicLadder:
                     request_deadline(deadline),
                     self.settings.cache,
                     slots=self._table_slots,
+                    held=self._open_pages,
                 )
                 if isinstance(download, Document):
                     return ScrapeResult(download)

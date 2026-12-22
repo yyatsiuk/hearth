@@ -21,7 +21,7 @@ from hearth.engine.direct.client import DirectClient
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.raw_resource import RawResource
-from hearth.request_context import glance, live_only, request_scope
+from hearth.request_context import client_scope, glance, live_only, request_scope
 from tests.support.browser_read import install_browser_read
 from tests.support.engine_defaults import SchemeGate
 
@@ -161,22 +161,55 @@ async def test_four_callers_of_one_cold_page_cost_one_read(
     assert len(engine._cold) == 0
 
 
+def _forbidding_storage() -> RawResource:
+    headers = {"cache-control": "no-store"}
+    return RawResource(PAGE, PAGE, 200, headers, BODY.encode(), datetime.now(UTC))
+
+
 async def test_a_page_the_site_forbids_storing_is_read_by_each_caller_after_the_first(
     engine_with: Callable[..., Awaitable[Engine]],
 ) -> None:
-    raw = RawResource(
-        PAGE, PAGE, 200, {"cache-control": "no-store"}, BODY.encode(), datetime.now(UTC)
-    )
-    reader, cache = Reader(hold=1, raw=raw), MemoryCache()
+    reader, cache = Reader(hold=1, raw=_forbidding_storage()), MemoryCache()
     engine = await engine_with(reader, cache)
     tasks = [_start(engine) for _ in range(CALLERS)]
     await _until(lambda: len(reader.calls) >= 1)
     reader.release.set()
     documents = await asyncio.gather(*tasks)
-    # Nothing was stored, so nothing can be shared: each follower read the page itself.
+    # Nothing was stored and no session is named, so each follower read the page itself.
     assert [d.status for d in documents] == ["ok"] * CALLERS
     assert len(reader.calls) == CALLERS and cache.puts == []
     assert len(engine._cold) == 0
+
+
+async def test_followers_of_a_page_the_site_forbids_storing_take_the_page_held_open(
+    engine_with: Callable[..., Awaitable[Engine]],
+) -> None:
+    reader, cache = Reader(hold=1, raw=_forbidding_storage()), MemoryCache()
+    engine = await engine_with(reader, cache)
+    tasks = [_start(engine, within=client_scope(101)) for _ in range(CALLERS)]
+    await _until(lambda: len(reader.calls) >= 1)
+    reader.release.set()
+    documents = await asyncio.gather(*tasks)
+    # Nothing was stored; the leader's reading is still open for the session that asked.
+    assert [d.status for d in documents] == ["ok"] * CALLERS
+    assert len(reader.calls) == 1 and cache.puts == []
+    assert sorted(d.cached for d in documents) == [False] + [True] * (CALLERS - 1)
+    assert len(engine._cold) == 0
+
+
+async def test_another_clients_follower_of_such_a_page_reads_it_itself(
+    engine_with: Callable[..., Awaitable[Engine]],
+) -> None:
+    reader, cache = Reader(hold=1, raw=_forbidding_storage()), MemoryCache()
+    engine = await engine_with(reader, cache)
+    first = _start(engine, within=client_scope(101))
+    await _until(lambda: len(reader.calls) >= 1)
+    other = _start(engine, within=client_scope(202))
+    await asyncio.sleep(0.05)
+    reader.release.set()
+    documents = await asyncio.gather(first, other)
+    assert [d.cached for d in documents] == [False, False]
+    assert len(reader.calls) == 2 and cache.puts == []
 
 
 async def test_a_record_dropped_after_the_write_is_checked_not_assumed(

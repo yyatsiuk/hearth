@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from hearth.cache.open_pages import OpenPages
 from hearth.cache.recovery import recovery_independent
 from hearth.cache.store import SQLiteCache, deadline_limited_block
 from hearth.changes.models import ChangesReport, Target
@@ -50,13 +51,13 @@ from hearth.engine.detect.verdict import stale_page_verdict
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
-from hearth.engine.extract.page_completeness import AWAITING_DATA
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder import outcomes
 from hearth.engine.ladder.cold_reads import APART, ColdReads, Place, cold_key
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.ladder.open_reads import may_hold_open, may_store, open_input, view_input
 from hearth.engine.ladder.page_recovery import PageRecovery
 from hearth.engine.ladder.public import PublicLadder
 from hearth.engine.ladder.recent_checks import RecentChecks, recent_checks
@@ -65,14 +66,13 @@ from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal
 from hearth.engine.ladder.signed_in import BulkAfterCheck, after_check, noted
 from hearth.engine.result import ScrapeResult
 from hearth.engine.table.read import needs_source
-from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows, reusable_workbook
+from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows
 from hearth.models import Document, ScrapeOptions
 from hearth.output.warning_text import marked_incomplete
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
-from hearth.raw_resource import cache_directives
-from hearth.reading.focus import PDF_SEARCH, current_focus, table_export, table_url
+from hearth.reading.focus import current_focus, table_export
 from hearth.reading.request_budget import RequestBudget
 from hearth.reading.steps import finish_read, note_pacing, read_steps, timed
 from hearth.reading.timing import ReadTiming
@@ -86,51 +86,6 @@ from hearth.system import desktop
 from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
-
-
-def _view_input(result: ScrapeResult, doc: Document) -> bytes | None:
-    if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
-        return None
-    # A workbook delivered by a page route needs its bytes for later row queries and saves.
-    # Named data files already keep a separately admitted source in TableStore.
-    if (
-        result.raw
-        and doc.meta.get("workbook") == "xlsx"
-        and not table_url(doc.url)
-        and reusable_workbook(result.raw)
-    ):
-        return result.raw.body
-    if result.adapter and doc.meta.get("native_record"):
-        return result.adapter.native_body
-    if (
-        doc.content_type == "pdf"
-        and result.raw
-        and (
-            doc.meta.get(PDF_SEARCH) == "true"
-            or (doc.meta.get("pdf_last_page") != doc.meta.get("pdf_pages"))
-        )
-    ):
-        return result.raw.body
-    return None
-
-
-def may_store(result: ScrapeResult, doc: Document) -> bool:
-    """Whether the response a reading came from lets a cache keep it (RFC 9111 section 5.2.2.5).
-
-    The page content is what `no-store` protects. A refusal, a 404 and a copy hold none; the
-    block is remembered so that the site is not asked again (docs/DESIGN.md section 5).
-    """
-    if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
-        return True
-    # A rendered page often has no raw download. Its main response headers live on the
-    # snapshot, and the same directive protects the Markdown produced from that snapshot.
-    if AWAITING_DATA in doc.diagnostics.warnings:
-        return False
-    if result.snapshot is not None:
-        directives = cache_directives(result.snapshot.headers.get("cache-control", ""))
-        if "no-store" in directives:
-            return False
-    return result.raw is None or result.raw.storable
 
 
 class Engine:
@@ -159,6 +114,7 @@ class Engine:
         )
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
         self._owns_cache = cache is None
+        self.open_pages = OpenPages(self.settings.cache)
         self.gate = gate if gate is not None else PolicyGate(self.settings)
         self._checks = (
             recent_checks(self.gate) if isinstance(self.gate, PolicyGate) else RecentChecks()
@@ -211,6 +167,7 @@ class Engine:
             public_html=self._public_html,
             browser_http=self._browser_http,
             table_slots=self._table_slots,
+            open_pages=self.open_pages,
         )
 
         copies = CopyReader(
@@ -239,6 +196,7 @@ class Engine:
     async def close(self) -> None:
         # Background comparisons may hold a browser page; stop them before the browser.
         await self.http_first.close()
+        await self.open_pages.close()
         try:
             await self._attachments.close()
         finally:
@@ -476,7 +434,7 @@ class Engine:
         requested = options
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
-        cache_options, cached = await self._lookup_cached(url, options)
+        cache_options, cached, store = await self._lookup_cached(url, options)
         incomplete_copy = cached is not None and cached.ok and marked_incomplete(cached)
         if (
             cached
@@ -485,8 +443,10 @@ class Engine:
             and await self.passes.newer_than(url, cached.fetched_at)
         ):
             cached = None  # the cached block predates a pass for this site; read with it
-        cached, workbook = await cached_workbook(self.cache, self.gate, url, cache_options, cached)
+        cached, workbook = await cached_workbook(store, self.gate, url, cache_options, cached)
         native = await self._cached_native(url, cache_options, cached)
+        # An open page holding a whole data file is the file: rows are read from its text.
+        whole_file = store is self.open_pages and cached is not None and has_rows(cached)
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
@@ -495,6 +455,7 @@ class Engine:
             and (
                 native is not None
                 or SUMMARY_CHARS in cached.meta
+                or whole_file
                 or not await needs_source(cached, url, self.settings.cache, self.gate)
             )
             and clean_url(cached.url) == url
@@ -636,19 +597,27 @@ class Engine:
 
     async def _lookup_cached(
         self, url: str, options: ScrapeOptions
-    ) -> tuple[ScrapeOptions, Document | None]:
+    ) -> tuple[ScrapeOptions, Document | None, DocumentCache]:
+        """The reusable reading, the options it is kept under and where it came from."""
+        if options.fresh:
+            self.open_pages.release(url)  # a reload: the page still open goes first
         # Screenshot files are written per read; a cached document would point at old images.
         reuse = not options.fresh and not options.screenshots
-        cache_options = self._browser_http.options(self._recovery.options(options), url)
-        cached = await timed("cache_read", self.cache.get(url, cache_options)) if reuse else None
-        if cached is None and reuse and cache_options.browser_recovery:
-            # A batch, evidence or deep-search read is taken with recovery off and cached
-            # under that key. Its ok reading, or the site's own 404, is what this read would
-            # get: recovery acts only on a block (cache/recovery.py).
-            unrecovered = cache_options.model_copy(update={"browser_recovery": False})
-            earlier = await timed("cache_read", self.cache.get(url, unrecovered))
-            if earlier is not None and recovery_independent(earlier):
-                cached, cache_options = earlier, unrecovered
+        asked = self._browser_http.options(self._recovery.options(options), url)
+        store, cache_options, cached = self.cache, asked, None
+        # The disk cache first; then the page still open, for what a response forbade storing.
+        for store in (self.cache, self.open_pages) if reuse else ():
+            cache_options, cached = asked, await timed("cache_read", store.get(url, asked))
+            if cached is None and asked.browser_recovery:
+                # A batch, evidence or deep-search read is taken with recovery off and cached
+                # under that key. Its ok reading, or the site's own 404, is what this read would
+                # get: recovery acts only on a block (cache/recovery.py).
+                unrecovered = asked.model_copy(update={"browser_recovery": False})
+                earlier = await timed("cache_read", store.get(url, unrecovered))
+                if earlier is not None and recovery_independent(earlier):
+                    cached, cache_options = earlier, unrecovered
+            if cached is not None:
+                break
         if cached is not None and failed_recovery(cached) and self._checks.recorded_recovery(url):
             # The origin record below owns this failure. A later success on another URL
             # clears it too; an old blocked row in SQLite must not resurrect it.
@@ -658,7 +627,7 @@ class Engine:
             destination = await self.gate.allows(cached.final_url)
             if not destination.allowed and not destination.dns_unavailable:
                 cached = None
-        return cache_options, cached
+        return cache_options, cached, store
 
     async def _cached_native(
         self, url: str, options: ScrapeOptions, doc: Document | None
@@ -682,11 +651,17 @@ class Engine:
                 url,
                 stored_options,
                 doc,
-                source=_view_input(result, doc),
+                source=view_input(result, doc),
                 storable=may_store(result, doc),
             )
         elif may_store(result, doc):
             await self.cache.put(url, stored_options, doc)
+        # A pass's cookies can be the person's own session: such a page is not held.
+        held = may_hold_open(result, doc) and not (
+            await self._carries_pass(url) or await self._carries_pass(doc.final_url)
+        )
+        source = open_input(result, doc) if held else None
+        await self.open_pages.put(url, stored_options, doc, source=source, storable=held)
 
 
 def _held(budget: RequestBudget, trace: RouteTrace, started: float) -> ScrapeResult | None:

@@ -3,6 +3,9 @@
 RFC 9111 section 5.2.2.5. hearth's cache is a private cache, so `private` does not stop it, and
 `no-cache` and `max-age=0` ask for revalidation, which hearth answers with its own lifetimes and
 `fresh` (docs/DESIGN.md section 5): only `no-store` is honoured.
+
+These are the rules for what is kept on disk, so the engine here holds no page open in memory
+(test_open_pages.py).
 """
 
 from pathlib import Path
@@ -11,6 +14,7 @@ import httpx
 import pytest
 
 from hearth.cache.store import SQLiteCache
+from hearth.config import CacheSettings, Settings
 from hearth.engine import Engine
 from hearth.engine.direct.client import DirectClient
 from hearth.models import ScrapeOptions
@@ -43,6 +47,7 @@ class Site:
 def engine_for(site: Site, path: Path) -> Engine:
     gate = SchemeGate()
     return Engine(
+        Settings(cache=CacheSettings(open_page_s=0)),
         cache=SQLiteCache(path / "cache.db"),
         gate=gate,
         direct=DirectClient(gate, transport=httpx.MockTransport(site)),
