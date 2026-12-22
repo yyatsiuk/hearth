@@ -1563,10 +1563,10 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   before it drains. Windows locks are not inherited, so the starter keeps the startup lock until the
   daemon answers. The daemon is started through a helper that exits, because Claude Code ends the
   process tree below a stdio server. `_HEARTH_LOOPBACK=1` runs this form on macOS and Linux.
-- A starter takes the home lock and passes it to the detached daemon through exit. It waits for
-  `/v1/health`, which carries the code version, build and policy identity (section 7, Daemon
-  identity). It drains on socket loss or after 30 idle minutes, never while a crawl runs or an
-  unlock window is open.
+- A starter takes the home lock and passes it to the detached daemon through exit. It waits up to
+  45 s for `/v1/health`, which carries the code version, build and policy identity (section 7,
+  Daemon identity); a daemon that exits is reported at once. It drains on socket loss or after 30
+  idle minutes, never while a crawl runs or an unlock window is open.
 - A daemon that outlives its macOS login session cannot launch Chrome: on 2026-12-08, after a
   login-session restart, every launch failed with `kLSNoExecutableErr` (-10827) until the daemon
   was replaced by hand. The daemon compares its audit session with the live GUI sessions in the

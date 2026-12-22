@@ -83,6 +83,10 @@ def lifecycle_action(
 # locks, and until then the process still looks like the owner of the home.
 _ENDING_S = 2.0
 
+# On Windows a virus scanner reads every module the first time a new install runs, and on a Mac
+# under heavy load a start took 15.4 s (2026-12-21). A daemon that exits is reported at once.
+_START_S = 45
+
 
 async def probe_health(socket: Path | None = None) -> Health | None:
     if socket is None:
@@ -174,7 +178,7 @@ def _prepare_lock(lock: Path | None = None) -> int:
 async def _startup_lock(lock: Path | None = None) -> AsyncIterator[None]:
     descriptor = _prepare_lock(lock)
     # On loopback the holder keeps the lock until its daemon answers.
-    deadline = time.monotonic() + (_start_limit() + 5 if uses_loopback() else 15)
+    deadline = time.monotonic() + (_START_S + 5 if uses_loopback() else 15)
     try:
         while not try_lock(descriptor):
             if time.monotonic() >= deadline:
@@ -332,11 +336,6 @@ def _gone(address: Path, identity: sockets.Identity | None) -> bool:
     return identity is None or current != identity
 
 
-def _start_limit() -> int:
-    # A virus scanner reads every module the first time a new install runs on Windows.
-    return 45 if uses_loopback() else 15
-
-
 async def _await_started(
     process: Process,
     expected: str,
@@ -344,8 +343,7 @@ async def _await_started(
     expected_policy: tuple[PolicyIdentity, ...] | None = None,
     expected_policy_hash: str = "",
 ) -> Health:
-    limit = _start_limit()
-    deadline = time.monotonic() + limit
+    deadline = time.monotonic() + _START_S
     try:
         while time.monotonic() < deadline:
             try:
@@ -367,7 +365,7 @@ async def _await_started(
             if process.poll() is not None:
                 raise DaemonUnavailable(await asyncio.to_thread(_startup_error))
             await asyncio.sleep(0.1)
-        raise DaemonUnavailable(f"Daemon did not become healthy within {limit} seconds")
+        raise DaemonUnavailable(f"Daemon did not become healthy within {_START_S} seconds")
     except BaseException:
         await _cleanup_failed_start(process, binding)
         raise

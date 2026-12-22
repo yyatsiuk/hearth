@@ -246,6 +246,27 @@ async def test_startup_does_not_credit_a_different_pid(monkeypatch) -> None:
 
 
 @unix_sockets
+async def test_a_start_on_a_busy_machine_is_waited_for(monkeypatch) -> None:
+    clock = iter(range(0, 60, 5))
+    now = [0]
+
+    async def health_after_30_s() -> lifecycle.Health | None:
+        now[0] = next(clock)
+        ready = lifecycle.Health(version=hearth.__version__, build_id="installed", pid=40)
+        return ready if now[0] >= 30 else None
+
+    monkeypatch.setattr(lifecycle, "time", Mock(monotonic=lambda: now[0]))
+    monkeypatch.setattr(lifecycle, "probe_health", health_after_30_s)
+    cleanup = AsyncMock()
+    monkeypatch.setattr(lifecycle, "_cleanup_failed_start", cleanup)
+    process = Mock(pid=40, poll=Mock(return_value=None))
+    with socket.socket(socket.AF_UNIX) as listener:
+        binding = daemon_main.Binding(listener, (1, 2))
+        assert (await lifecycle._await_started(process, "installed", binding)).pid == 40
+    cleanup.assert_not_awaited()
+
+
+@unix_sockets
 @needs_fcntl
 def test_legacy_launch_cannot_lose_a_bound_listener_or_a_start_lock() -> None:
     layout = daemon_paths.paths()
