@@ -33,6 +33,7 @@ from hearth.engine.extract.drawn_tables import (
     normalize_grid,
 )
 from hearth.engine.extract.duplicate_blocks import deduplicate_blocks
+from hearth.engine.extract.edge_tables import has_column_headings, text_beside
 from hearth.engine.extract.gallery_captions import prune_gallery_captions
 from hearth.engine.extract.inline_text import spaced
 from hearth.engine.extract.key_value_rows import normalize_key_value_rows
@@ -269,6 +270,9 @@ def _boilerplate(
         edge_bar = box.height < height * 0.15 and (
             box.y < 80 or box.y > snapshot.scroll_size[1] - 100
         )
+        if node.tag == "table" and score == 1.5:  # the position would decide
+            peripheral = peripheral and text_beside(node, snapshot.root)
+            edge_bar = edge_bar and not has_column_headings(node)
         score += 1.5 if peripheral or edge_bar else 0
     # In-flow asides hold callouts and examples; links, fixed overlays and rails are chrome.
     if aside:
