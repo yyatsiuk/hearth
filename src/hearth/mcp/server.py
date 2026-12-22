@@ -328,6 +328,18 @@ server = _Server(
 )
 
 
+def lists_packaged_tools() -> bool:
+    """Whether the last tool list sent is this build's own. A running daemon supplies the list
+    and can hold another's, which the stored opening (hearth.mcp.opening) must not keep."""
+    seen, optional = server._seen, session_build.optional
+    if seen is None or isinstance(optional, Exception):
+        return False
+    try:
+        return seen.revision == packaged_catalog(server._tool_set, optional=optional).revision
+    except (ImportError, ValueError, OSError):
+        return False
+
+
 def main(tool_set: ToolSet | None = None) -> None:
     """Serve over stdio; `tool_set` (the `--tools` argument) overrides `[mcp] tools`."""
     settings = None

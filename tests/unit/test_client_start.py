@@ -106,6 +106,13 @@ def test_help_starts_without_the_readers() -> None:
 
 
 @pytest.mark.slow
+def test_the_stored_opening_is_answered_without_the_models_or_the_sdk() -> None:
+    modules = _modules_after("import hearth.launch, hearth.mcp.relay")
+    heavy = modules & {"hearth.config", "hearth.models", "mcp", "pydantic", "httpx", "typer"}
+    assert not heavy, sorted(heavy)
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "args",
     [

@@ -68,7 +68,7 @@ Design = "https://github.com/yyatsiuk/hearth/blob/main/docs/DESIGN.md"
 Changelog = "https://github.com/yyatsiuk/hearth/blob/main/CHANGELOG.md"
 
 [project.scripts]
-hearth = "hearth.cli:app"
+hearth = "hearth.launch:main"
 
 [project.optional-dependencies]
 browser-http = ["curl-cffi==0.17.0"]

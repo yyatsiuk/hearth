@@ -1680,6 +1680,13 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   (lifecycle, wire models and HTTP transport). The CLI registers its commands earlier. All lists wait for discovery.
   Calls wait for the full load, including batch recovery, only if discovery succeeds. On an unchanged build, a code failure warns and calls import on demand.
   A whole client follows updates. An incomplete client with a changed build drains its stdio replies and exits on a call. Lists can use held definitions.
+- On macOS and Linux `hearth mcp` answers a session's opening requests (`initialize` or
+  `server/discover`, `subscriptions/listen` and the lists) from `mcp-opening.json` in the home while
+  the server imports, and SIGINT ends it at once. An answer is used only for the same request,
+  arguments, `HEARTH_*` variables, `config.toml`, machine policy and Python, and while no loaded
+  module, the packaged declarations, the installed packages or a checkout's HEAD have changed. The server
+  still gets every line; a reply that differs from the one sent replaces it and announces a changed
+  list. A daemon's list that differs from the packaged one is not stored.
 - The daemon build ID covers Python files. Browser reads use the current ad-host list,
   and search checks the ranker file's version before ranking.
 - Pages are decoded and turned into text in worker threads, which share Python's interpreter lock

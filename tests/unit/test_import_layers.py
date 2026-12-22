@@ -76,6 +76,7 @@ LAYERS = {
     "F": ("daemon", "tools.errors", "registry", "offers", "setup", "evalkit"),
     "G": (
         "cli",
+        "launch",
         "mcp",
         "mcp_server",
         "connected_browser.cli",

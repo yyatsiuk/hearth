@@ -121,6 +121,8 @@ Production modules may import their own layer and lower layers.
 | `output/document/` | The reply for one read: header assembly and the entry points in `__init__.py`, warning and plain-HTTP notes in `notes.py`, status line, failure block and cache age in `status.py`, passage replies for a read with a query in `passages.py` |
 | `output/reply_text.py` | The three small text helpers (`_line`, `_bounded`, `_delimiters`) every reply renderer shares; it imports the standard library only |
 | `reading/` | Separate bookkeeping for a read: the call's projection, paging, step and queue timing, a private journal and its report, and how long an evidence call may keep reading |
+| `launch.py`, `mcp/relay.py` | The `hearth` command; `hearth mcp` runs its server behind two pipes, so the session's opening can be answered while the server imports |
+| `mcp/opening.py`, `mcp/opening_store.py` | Which opening answers are sent from the store, and the configuration digest and file stamps that make them usable; standard library only, they run before the server imports |
 | `mcp/session_build.py` | Pins the stdio client build and loads its call, recovery and catalog paths after initialization |
 | `mcp/`, `cli/` | The two front doors; thin, they call the daemon |
 | `unlock/plain_window.py`, `unlock/session.py` | Open the ordinary Chrome window where a person completes a site check |
