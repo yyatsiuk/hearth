@@ -31,7 +31,8 @@ _LINE_CHARS = 160
 def _part(block: Block) -> str:
     """ "address", "phone" or "label" for a short line of a business's contact block."""
     text = block.text.strip()
-    if block.kind != "prose" or len(text) > _LINE_CHARS or text.count("\n") > 3:
+    # A heading with nothing under it is a block without text.
+    if not text or block.kind != "prose" or len(text) > _LINE_CHARS or text.count("\n") > 3:
         return ""
     first = text.splitlines()[0].strip()
     if _STREET.match(first) or any(_CITY.match(line.strip()) for line in text.splitlines()):
