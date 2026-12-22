@@ -28,6 +28,9 @@ from tests.unit.engine.test_http_first_router import (
 )
 
 SETTINGS = Settings(http_first={"enabled": True})
+# Chrome beside the plain request from the start: for the race once both reads run. The wait
+# before Chrome is tested in test_http_first_chrome_later.py.
+BESIDE = Settings(http_first={"enabled": True}, evidence={"render_after_s": 0})
 
 
 class Slot:
@@ -93,7 +96,7 @@ async def test_a_render_not_back_when_the_call_needs_the_page_is_answered_by_its
     site = Site(monkeypatch)
     site.hold = asyncio.Event()  # Chrome never finishes the page
     cache = Cache()
-    async with Engine(SETTINGS, gate=SchemeGate(), cache=cache, passes=None) as engine:
+    async with Engine(BESIDE, gate=SchemeGate(), cache=cache, passes=None) as engine:
         slot = Slot(asyncio.get_running_loop().time() + 5)
         needed_after(slot, 0.3)
         document, took = await read(engine, slot, "/slow")
@@ -118,7 +121,7 @@ async def test_a_render_back_first_is_the_reading_and_its_plain_request_is_cance
     site = Site(monkeypatch)
     site.delay, site.gate = 0.2, asyncio.Event()  # the plain response never comes
     cache = Cache()
-    async with Engine(SETTINGS, gate=SchemeGate(), cache=cache, passes=None) as engine:
+    async with Engine(BESIDE, gate=SchemeGate(), cache=cache, passes=None) as engine:
         slot = Slot(asyncio.get_running_loop().time() + 5)
         needed_after(slot, 0.05)  # needed early, but there is no plain reading to take
         document, took = await read(engine, slot, "/page")

@@ -22,7 +22,7 @@ from hearth.ports import DispatchLease, Gatekeeper
 from hearth.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.reading.request_budget import current_budget, dispatch_trace, network_slot
 from hearth.reading.request_feedback import RequestFeedback
-from hearth.request_context import checking_page_date
+from hearth.request_context import checking_page_date, plain_sent
 
 PDF_CAP = 50 * 1024 * 1024
 TEXT_CAP = 5 * 1024 * 1024
@@ -226,6 +226,8 @@ class DirectClient:
                 raise UnusablePublicBody("Host policy keeps this address on its ordinary reader")
             budget = current_budget.get()
             feedback = RequestFeedback(self.gate, url, budget, plain=self._plain_attempt)
+            if (sent := plain_sent.get()) is not None:
+                sent.set()  # the host's queue has let it go
             try:
                 with budget.timing.site.measure() if budget else nullcontext():
                     raw = await self._transfer(

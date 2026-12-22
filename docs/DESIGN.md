@@ -1944,13 +1944,23 @@ A comparison heading such as “Battery” stays with its values and their conti
 The pages share one wall-clock deadline, `wait_s` from receipt, queue included, less
 0.25 s for the reply: reads composed by the client from one-page batches had kept running
 after the caller left. Each page is read as a glance with the paid fallback refused, and a
-page HTTP first may ask is also asked over plain HTTP at once, as an urgent request
+page HTTP first may ask is asked over plain HTTP at once, as an urgent request
 (`request_context.urgent`: first in its host's queue, under the same concurrency and
-spacing). A render back within `[evidence] prefer_render_s` (1 s) is the page's reading;
-after that, a plain reading that passed the checks stands in and the render stops
-(`http_stand_in`, `engine/http_first/stand_in.py`). Stand-ins hold nearly all of the
-rendered text on most pages. When the caller goes away everything stops; nothing of a call
-runs after its reply. A glance render and a stand-in are never cached, since they can hold
+spacing). Its render waits: Chrome starts when the plain request ends without a passing
+reading, or `[evidence] render_after_s` (0.8 s) after the host's queue let that request go
+(queue time does not count; 0 starts both at once). A reading that passes first is the
+page's reading at once and Chrome is never started for it (a named page that the connected
+browser may take is not held: its render is what shows a login wall). A render once started is the
+page's reading if back within `[evidence] prefer_render_s` (1 s) of the call's reads
+beginning; after that, a plain reading that passed the checks stands in and the render stops
+(`http_stand_in`, `engine/http_first/stand_in.py`). Either kind of stand-in counts toward
+ending the call early only once that window has passed, so renders back within it are still
+read. Asked the same 40 questions twice, one call at a time beside a build without the wait, Chrome
+loaded 148 pages instead of 402 and took 120 s of processor time instead of 211 s; the call
+took as long (median difference -25 ms), and both builds used 274 pages, 25 of them different
+each way, as many as a build differs from itself (2026-12-22).
+Stand-ins hold nearly all of the rendered text on most pages. When the caller goes away
+everything stops; nothing of a call runs after its reply. A glance render and a stand-in are never cached, since they can hold
 less than the page; a file, a site API's answer or a trusted host's plain reading is cached
 as usual, and a stand-in leaves the host's HTTP-first record alone.
 

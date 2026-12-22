@@ -299,9 +299,11 @@ class EarlyReadSet(ReadSet):
         if self._target is None:
             return True
         for page in self._pages:
-            # A plain offer carries its URL only. Its text is available when the
-            # normal render-preference window closes, so it cannot certify agreement yet.
-            if page.running and page.offered is not None:
+            # A plain reading cannot certify agreement before the normal render-preference
+            # window closes: a render the window waits for may still say otherwise.
+            if (page.running and page.offered is not None) or (
+                page.stand_in and self.clock() < self._prefer_until
+            ):
                 return False
             if page.read and page.task is not None and page.index not in self._claims:
                 doc = page.task.result()

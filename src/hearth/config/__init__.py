@@ -139,6 +139,11 @@ class EvidenceSettings(_Section):
     Outside the policy fingerprint: this controls which reading represents a page.
     """
 
+    # A page asked over plain HTTP starts in Chrome only when that request ends without a
+    # reading, or this long after the host's queue let it go; a reading that passes first is
+    # the page's, and Chrome is not started. 0 starts both at once. Over 80 calls each way
+    # (2026-12-22) 0.8 s cut Chrome's page loads from 402 to 148; the calls took as long.
+    render_after_s: float = Field(default=0.8, ge=0, le=30)
     # A glance render back this long after the call began is the page's reading. After it, a
     # plain HTTP reading that passed the checks stands in for a page still rendering. With
     # spare reads, 1 s against 3 s side by side (2026-11-19): 2.50 s against 3.15 s at the

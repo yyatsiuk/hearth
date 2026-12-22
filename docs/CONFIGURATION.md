@@ -100,6 +100,7 @@ timeout_s = 5                # 1 to 30; the plain request; a slower answer goes 
 after_s = 8                  # 0 to 120; Chrome still busy after this: also ask over HTTP (0 = off)
 
 [evidence]
+render_after_s = 0.8         # 0 to 30; Chrome waits this long for a page's plain request before it starts (0 = at once)
 prefer_render_s = 1          # 0 to 30; an evidence page rendered by then is read so; after, plain HTTP stands in
 
 [evidence_spares]
@@ -474,10 +475,14 @@ as `scrape` after its public result. Up to two attempts run in sequence inside t
 budget and use the same hourly limits. MCP access follows `connected_browser.allow_mcp`.
 
 Each page is a glance
-(no scroll pass, settling capped at 2 s) and, where HTTP first may ask it, is also asked over
-plain HTTP at once. `[evidence] prefer_render_s` (default 1) is the preference window: a
-render back by then is the page's reading; after it, a plain reading that passed HTTP
-first's checks stands in for a page still rendering. The call returns as soon as every page
+(no scroll pass, settling capped at 2 s) and, where HTTP first may ask it, is asked over
+plain HTTP at once. Chrome starts for such a page only when that request ends without a
+reading that passed HTTP first's checks, or `[evidence] render_after_s` (default 0.8) after
+the host's queue let the request go; a reading that passes first is the page's, and Chrome is
+not started (`render_after_s = 0` starts both at once, as does a named page that the
+connected browser may read). `[evidence] prefer_render_s`
+(default 1) is the preference window for a render that did start: one back by then is the
+page's reading; after it, the plain reading stands in for a page still rendering. The call returns as soon as every page
 has a reading; a page with neither keeps rendering until the deadline. A stand-in says `plain HTTP` on its source line (`meta.html_source =
 "http_stand_in"`). Glance renders and stand-ins are never written to the page cache, so a
 later `scrape` reads the whole page; what an evidence call reads whole (a file, a site API, a

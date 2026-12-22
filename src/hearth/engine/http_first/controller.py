@@ -65,8 +65,9 @@ from hearth.engine.http_first.rescue import (
 )
 from hearth.engine.http_first.sheets import LinkedSheets
 from hearth.engine.http_first.shell import REASON as SHELL
-from hearth.engine.http_first.stand_in import race, stood_in
+from hearth.engine.http_first.stand_in import held_back, race, stood_in
 from hearth.engine.impersonate.controller import BrowserHTTP
+from hearth.engine.ladder.signed_in import after_check
 from hearth.engine.ladder.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
 from hearth.origin import normalize_origin
@@ -81,6 +82,7 @@ from hearth.request_context import (
     copies_allowed,
     current_job,
     glancing,
+    plain_sent,
     standing_in,
     urgent,
 )
@@ -407,14 +409,26 @@ class HTTPFirst:
     ) -> R:
         """An evidence call's page: the glance render, or its plain reading standing in.
 
+        Chrome is held back while the plain request may still answer (`stand_in.held_back`,
+        `[evidence] render_after_s`; 0 starts both at once). A page the person's own browser
+        may take is not held: its render is what shows a wall there.
+
         The host's record is left alone: a glance and the plain reading can both miss what
         loads on scrolling and agree for that reason, and the call leaves nothing running
         after it returns, so no comparison follows it. A plain reading that is a page
         template is the exception: it resets the record by itself (`_distrust`).
         """
-        reading = asyncio.ensure_future(browser())
-        plain = asyncio.create_task(self._rescue(url, options, deadline))
+        after_s = 0 if after_check.get() else self._current.evidence.render_after_s
+        reading = None if after_s else asyncio.ensure_future(browser())
+        sent = asyncio.Event()
+        plain = asyncio.create_task(self._rescue(url, options, deadline, sent))
         try:
+            if reading is None:
+                if (early := await held_back(plain, sent, after_s)) is not None:
+                    assert early.document is not None
+                    slot.offer(early.document.final_url)
+                    return served(stood_in(early.document), early.raw)
+                reading = asyncio.ensure_future(browser())
             offered = await race(reading, plain, slot)
             if offered is not None:
                 assert offered.document is not None
@@ -494,8 +508,18 @@ class HTTPFirst:
             return
         await self._record(url, browser, plain)
 
-    async def _rescue(self, url: str, options: ScrapeOptions, deadline: float) -> PlainRead:
-        """The page over plain HTTP, answered before the request's deadline less the margin."""
+    async def _rescue(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        sent: asyncio.Event | None = None,
+    ) -> PlainRead:
+        """The page over plain HTTP, answered before the request's deadline less the margin.
+
+        `sent` is set once the host's queue lets the request go.
+        """
+        plain_sent.set(sent)  # this task's own context
         ends = request_deadline(deadline) - MARGIN_S
         # Its own task: its queue waits must not pause the request's budget, which the
         # browser read beside it is using, and it may outlive a reply as the comparison.

@@ -1,11 +1,12 @@
 """A page of an `evidence` call: its glance render, or its plain reading standing in.
 
 docs/DESIGN.md section 10, Evidence for a question. The page is asked over plain HTTP at
-once beside its glance render, with the rescue's request, checks and extraction. The render
-is the page's reading when it is back within the call's preference window. After it, a plain
-reading that passed the checks answers for a page still rendering (`StandIn.needed`). A page
-with neither keeps rendering until the call's deadline. Nothing of the page's read runs on
-after it returns: the losing reading is cancelled.
+once, with the rescue's request, checks and extraction. Its glance render waits
+(`held_back`): a plain reading that passes first is the page's reading and Chrome is not
+started. Once started, the render is the page's reading when it is back within the call's
+preference window. After it, a plain reading that passed the checks answers for a page still
+rendering (`StandIn.needed`). A page with neither keeps rendering until the call's deadline.
+Nothing of the page's read runs on after it returns: the losing reading is cancelled.
 """
 
 from __future__ import annotations
@@ -43,6 +44,25 @@ def holds_less(document: Document) -> bool:
     if document.meta.get("html_source") == SOURCE:
         return True
     return document.content_type == "html" and document.tier in {"browser", "browser_recovery"}
+
+
+async def held_back[P: Plain](
+    plain: asyncio.Task[P], sent: asyncio.Event, after_s: float
+) -> P | None:
+    """The wait before Chrome starts: until the plain request ends, or `after_s` after the
+    host's queue let it go (`sent`).
+
+    Returns a passing plain reading: the page is read and needs no render. None: start Chrome.
+    """
+    leaving = asyncio.ensure_future(sent.wait())
+    try:
+        await asyncio.wait({plain, leaving}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        leaving.cancel()
+    await asyncio.wait({plain}, timeout=after_s)
+    if plain.done() and (answer := plain.result()).document is not None:
+        return answer
+    return None
 
 
 async def race[P: Plain](

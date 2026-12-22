@@ -70,19 +70,16 @@ async def test_a_glance_that_may_hold_less_is_never_served_as_the_page(
         # A deep search's render: no scroll pass, waits cut to 2 s.
         glanced = await deep_read(engine, HOST + "/deep")
         after_glance = await engine.scrape(HOST + "/deep", LATER)
-        # An evidence call's plain reading standing in for a render that was not back.
-        site.hold = asyncio.Event()
+        # An evidence call's plain reading standing in for a render never started.
         slot = Slot(asyncio.get_running_loop().time() + 5)
-        asyncio.get_running_loop().call_later(0.2, slot.call_needs_it.set)
         with evidence_page(slot):
             stood_in = await engine.scrape(HOST + "/standin", ScrapeOptions(timeout_s=5))
-        site.hold = None
         after_stand_in = await engine.scrape(HOST + "/standin", LATER)
         await engine.http_first.drain()
     assert glanced.tier == "browser" and stood_in.meta["html_source"] == "http_stand_in"
     assert not after_glance.cached and not after_stand_in.cached
-    # Each page was read again in the browser.
-    assert site.renders == [HOST + "/deep", HOST + "/deep", HOST + "/standin", HOST + "/standin"]
+    # Each scrape read its page in the browser.
+    assert site.renders == [HOST + "/deep", HOST + "/deep", HOST + "/standin"]
 
 
 class _Record:

@@ -3,10 +3,11 @@
 docs/DESIGN.md section 10, Evidence for a question. The call names its results in rank
 order and how many pages to read. The first that many are read at once through the engine,
 each as a glance under batch pacing, with the paid fallback refused. A page HTTP first may
-ask is also asked over plain HTTP at once (engine/http_first/stand_in.py). A render is a
-page's reading, and so is a reading the ladder answers without one (a file, a site API, a
-trusted host, the cache); once the preference window has passed, so is a plain reading that
-passed the checks standing in for a render not back.
+ask is asked over plain HTTP at once, and rendered if that request may not answer
+(engine/http_first/stand_in.py). A render is a page's reading, and so is a reading the ladder
+answers without one (a file, a site API, a trusted host, the cache); so is a plain reading
+that passed the checks, at once when no render was started, else once the preference window
+has passed and the render is not back.
 
 The results below the first `pages` are spares ([evidence_spares]). A read that ends
 without a usable reading gives its place to the next result, and a page with neither a
@@ -150,6 +151,12 @@ class _Page:
         if not task.done() or task.cancelled():
             return False
         return task.exception() is None and task.result().ok
+
+    @property
+    def stand_in(self) -> bool:
+        """Its reading is the plain one, standing in for a render."""
+        task = self.task
+        return self.read and task is not None and task.result().meta.get("html_source") == SOURCE
 
     def expire(self) -> None:
         """Stop an ineligible read while other pages continue past the original deadline."""
@@ -445,11 +452,17 @@ class ReadSet:
         )
 
     def _enough(self, now: float) -> bool:
-        """Whether the call holds enough readings and may give up the reads still running."""
+        """Whether the call holds enough readings and may give up the reads still running.
+
+        A plain reading counts once the preference window has passed, whether its render
+        still runs or was never started (stand_in.py): counted sooner, it would end the call
+        before renders the window waits for.
+        """
         if self._holding():
             return False
-        held = sum(page.read for page in self._pages)
-        if now >= self._prefer_until:
+        windowed = now >= self._prefer_until
+        held = sum(page.read and (windowed or not page.stand_in) for page in self._pages)
+        if windowed:
             held += sum(page.running and page.offered is not None for page in self._pages)
         if held < self._need:
             return False

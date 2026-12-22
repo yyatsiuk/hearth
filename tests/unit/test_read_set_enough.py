@@ -9,10 +9,12 @@ from hearth.answers.evidence.read_set import ReadSet
 from hearth.answers.evidence.sources import receipt
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
 from hearth.daemon import evidence as daemon_evidence
-from hearth.models import SearchResponse, SearchResult
+from hearth.engine.http_first.stand_in import stood_in
+from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
+from hearth.request_context import standing_in
 from hearth.tools.requests import ENOUGH_HEADER, SPARES_HEADER
 from tests.support.jumping_clock import clock, elapsed, jumping_clock  # noqa: F401 - a fixture
-from tests.unit.test_read_set import Engine, Script, urls
+from tests.unit.test_read_set import Engine, Plain, Script, urls
 from tests.unit.test_read_set_spares import words
 
 pytestmark = pytest.mark.usefixtures("jumping_clock")
@@ -205,6 +207,83 @@ async def test_a_first_result_past_first_kept_s_gets_a_spare_while_the_call_is_s
     # One reading of two until the first result's time is over; then the third result is read.
     assert 0.3 <= took < 0.6, took
     assert words(pages) == ["enough_sources", "Rendered", "Rendered"]
+
+
+# A page whose plain reading passes before Chrome starts is read at once (stand_in.py).
+HELD = Script(render_s=None, plain_s=0.02)
+
+
+class Held(Engine):
+    async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        script = self.scripts[url]
+        if script.render_s is not None:
+            return await super().scrape(url, options)
+        answer = await self._plain(url, script)
+        slot = standing_in.get()
+        assert slot is not None and answer.document is not None
+        slot.offer(answer.document.final_url)
+        return stood_in(answer.document)
+
+
+@pytest.mark.parametrize(
+    ("render_s", "ends", "last"),
+    [(0.3, 0.3, "Rendered"), (1.5, 0.5, "enough_sources")],
+)
+async def test_readings_made_without_chrome_do_not_end_the_call_before_the_window(
+    render_s: float, ends: float, last: str
+) -> None:
+    names = urls(5)
+    scripts = dict.fromkeys(names[:3], HELD)
+    engine = Held({**scripts, **dict.fromkeys(names[3:], Script(render_s=render_s))})
+    now = asyncio.get_running_loop().time()
+    reads = ReadSet(
+        engine,
+        names,
+        pages=5,
+        deadline=now + 2,
+        prefer_until=now + 0.5,
+        spares=KEEP_TWO,
+        enough=EvidenceEnoughSettings(),
+    )
+    pages = await reads.read()
+    # Three readings at 0.02 s are enough only once the preference window has passed, as
+    # plain readings waiting for their renders are: a render back in it is still read.
+    assert elapsed(now) == pytest.approx(ends, abs=0.02)
+    assert words(pages) == ["Plain", "Plain", "Plain", last, last]
+
+
+async def test_a_reading_made_without_chrome_does_not_corroborate_before_the_window() -> None:
+    class Weights(Held):
+        async def _plain(self, url: str, script: Script) -> Plain:
+            answer = await super()._plain(url, script)
+            if answer.document is None:
+                return answer
+            text = "Maximum weight: 100 kg."
+            if "agree.test" in url:
+                text = "The vessel specification states a maximum weight of 100 kg."
+            return Plain(answer.document.model_copy(update={"markdown": text}))
+
+    names = [f"https://{h}/ferry" for h in ("first.test", "record.test", "agree.test")]
+    engine = Weights({names[0]: HELD, names[1]: Script(render_s=0.16), names[2]: HELD})
+    now = asyncio.get_running_loop().time()
+    reads = EarlyReadSet(
+        engine,
+        pages=3,
+        until=now + 1,
+        prefer_s=0.4,
+        most=3,
+        spares=KEEP_TWO,
+        enough=EvidenceEnoughSettings(readings=2),
+    )
+    reads.order(
+        names,
+        deadline=now + 1,
+        reply_after_s=0.04,
+        question="What is the maximum weight of the ferry in kilograms?",
+    )
+    pages = await reads.read()
+    assert pages[1].document is not None and pages[1].document.ok
+    assert elapsed(now) == pytest.approx(0.16, abs=0.02)
 
 
 class _Request:

@@ -1,6 +1,6 @@
 """Task-local job identity inherited by all of a job's outgoing requests."""
 
-from asyncio import Future
+from asyncio import Event, Future
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -119,13 +119,18 @@ def glance() -> Iterator[None]:
 # seconds (engine/http_first/stand_in.py). The host's limits and spacing still apply.
 urgent: ContextVar[bool] = ContextVar("hearth_urgent", default=False)
 
+# Given by an evidence call's plain request: set once the host's queue lets the request go, so
+# that the wait before Chrome starts leaves queue time out (engine/http_first/stand_in.py).
+plain_sent: ContextVar[Event | None] = ContextVar("hearth_plain_sent", default=None)
+
 
 class StandIn(Protocol):
     """One page of an `evidence` call's reads (read_set.py), as the page's read sees it.
 
-    The page is asked over plain HTTP at once beside its glance render. A plain reading that
-    passed the checks is offered; it answers for the page when the preference window has
-    passed and the render is not back (`needed`).
+    The page is asked over plain HTTP at once, and its glance render starts if that request
+    may not answer. A plain reading that passed the checks is offered; it answers for the
+    page at once when no render was started, else when the preference window has passed and
+    the render is not back (`needed`).
     """
 
     @property
