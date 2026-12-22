@@ -1653,6 +1653,10 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   A whole client follows updates. An incomplete client with a changed build drains its stdio replies and exits on a call. Lists can use held definitions.
 - The daemon build ID covers Python files. Browser reads use the current ad-host list,
   and search checks the ranker file's version before ranking.
+- Pages are decoded and turned into text in worker threads, which share Python's interpreter lock
+  with the event loop. The daemon lets a thread keep it for 0.2 ms, not Python's 5 ms, while the
+  loop waits: beside four pages a 280 KB local download took 797 ms at the median with the default
+  and 48 ms with 0.2 ms, with as many pages done (2026-12-21).
 - Health answers outside the browser lease. Leases are counted on the event loop apart from
   the Chrome lock, which covers only launches, context setup and teardown; under heavy local
   load (`tests/support/daemon_load.py`) health had waited on that lock past the client's

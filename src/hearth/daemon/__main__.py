@@ -30,6 +30,11 @@ from hearth.daemon.token_guard import TokenGuard
 from hearth.system.files import TEMP_VARIABLES, USER_TEMP
 
 _CLAIM_S = 5
+# How long a worker thread may keep the interpreter while the event loop waits for it.
+# Python's 5 ms is paid at every hand-over: beside four pages being turned into text a
+# 280 KB local download took 797 ms at the median, 48 ms at 0.2 ms and 9 ms with no page,
+# with as many pages done (2026-12-21).
+_TURN_S = 0.0002
 
 
 def prepare_home(home: Path) -> None:
@@ -175,6 +180,17 @@ def _temporary_folder(root: Path) -> Iterator[Path]:
                 owner.write_text(record, encoding="utf-8")
 
 
+@contextmanager
+def _short_turns() -> Iterator[None]:
+    """Threads hand the interpreter over quickly; an in-process caller's setting comes back."""
+    before = sys.getswitchinterval()
+    sys.setswitchinterval(_TURN_S)
+    try:
+        yield
+    finally:
+        sys.setswitchinterval(before)
+
+
 def main(argv: Sequence[str] = ()) -> None:
     # Arguments come only from the entry point below: an in-process caller (a test) must
     # not have its own command line parsed as the daemon's.
@@ -192,7 +208,7 @@ def main(argv: Sequence[str] = ()) -> None:
     try:
         prepare_home(paths().home)
         root = private_directory(paths().chrome_profiles.resolve())
-        with _temporary_folder(root) as directory:
+        with _temporary_folder(root) as directory, _short_turns():
             os.environ[USER_TEMP] = next(filter(None, map(os.environ.get, TEMP_VARIABLES)), "")
             for name in TEMP_VARIABLES:
                 os.environ[name] = str(directory)
