@@ -17,6 +17,7 @@ from hearth.daemon.scrape_call import Reads
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.models import Document, ScrapeOptions
 from hearth.output.document import render_header, render_outline_document
+from hearth.output.lean_tables import lean_tables
 from hearth.output.paths import OutputPathError
 from hearth.tools.caller import replying
 from hearth.tools.errors import could_not_complete, output_refusal
@@ -139,9 +140,8 @@ def register(app: FastAPI, reads: Reads) -> None:
         if isinstance(reply, StreamingResponse):
             return reply
         if body.source == "mcp":
-            reply = reply.model_copy(
-                update={"catalog": tool_registry.catalog(body.tool_set).revision}
-            )
+            revision = tool_registry.catalog(body.tool_set).revision
+            reply = reply.model_copy(update={"text": lean_tables(reply.text), "catalog": revision})
         if reply.tool_error:
             request.state.log_fields = {"status": "error"}
         return reply

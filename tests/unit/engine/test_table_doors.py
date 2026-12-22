@@ -95,7 +95,7 @@ async def tool(name: str, **arguments: Any) -> str:
 async def test_mixed_batch_keeps_rows_and_ordinary_passages(doors: None) -> None:
     reply = await tool("batch_scrape", urls=[_CSV, _BOOK, _PAGE], query=_QUERY, max_chars_each=340)
     for item in reply.split("## ")[1:3]:
-        assert "1 matched · 0 omitted" in item and "| East Bay | 2012 | 234.56 |" in item
+        assert "1 matched · 0 omitted" in item and "|East Bay|2012|234.56|" in item
         assert "123.45" not in item
     assert "Showing the whole document" in reply and "published each spring" in reply
 
@@ -106,8 +106,8 @@ async def test_one_batch_query_selects_two_rows_in_one_workbook_scan(doors: None
         reply = await tool("batch_scrape", urls=[_BOOK], query="East Bay 2011, 2012 weekly_rate")
     worker.assert_awaited_once()
     assert "Rows: 2 matched · 0 omitted." in reply
-    assert "| East Bay | 2011 | 123.45 |" in reply
-    assert "| East Bay | 2012 | 234.56 |" in reply
+    assert "|East Bay|2011|123.45|" in reply
+    assert "|East Bay|2012|234.56|" in reply
 
 
 @pytest.mark.slow
@@ -115,7 +115,7 @@ async def test_one_batch_query_selects_two_rows_in_one_workbook_scan(doors: None
 async def test_evidence_quotes_the_row_under_its_source(doors: None, named: bool) -> None:
     reply = await tool("evidence", question=_QUERY, **({"urls": [_PAGE, _BOOK]} if named else {}))
     assert _BOOK in reply and "1 matched · 0 omitted" in reply
-    assert "| East Bay | 2012 | 234.56 |" in reply and "123.45" not in reply
+    assert "|East Bay|2012|234.56|" in reply and "123.45" not in reply
 
 
 @pytest.mark.slow
@@ -129,7 +129,7 @@ async def test_evidence_names_missing_selectors_for_its_source(doors: None) -> N
 async def test_search_attaches_the_table_lookup(doors: None) -> None:
     reply = await tool("search", query=_QUERY, scrape_top=1, max_chars_each=340)
     assert _BOOK in reply and "1 matched · 0 omitted" in reply
-    assert "| East Bay | 2012 | 234.56 |" in reply
+    assert "|East Bay|2012|234.56|" in reply
 
 
 async def test_size_refusals_distinguish_whole_file_from_focused_cap(
@@ -166,7 +166,7 @@ async def test_partial_scan_receipt_survives_each_door(
 @pytest.mark.slow
 async def test_small_search_budget_keeps_whole_data_rows_and_an_honest_count(doors: None) -> None:
     reply = await tool("search", query="Other weekly_rate", scrape_top=1, max_chars_each=200)
-    assert "220 matched" in reply and "| Other | 2011 | 2.34 |" in reply
+    assert "220 matched" in reply and "|Other|2011|2.34|" in reply
     assert "208 omitted" not in reply and "Continue with offset" not in reply
 
 
@@ -186,14 +186,14 @@ async def test_explicit_full_batch_save_keeps_full_text_and_names_the_conflictin
 async def test_evidence_spends_unused_space_on_the_matching_row(doors: None) -> None:
     urls = [_BOOK, *[_BASE + f"other{i}.txt" for i in range(4)]]
     reply = await tool("evidence", question=_QUERY, urls=urls, max_chars=1000)
-    assert "| East Bay | 2012 | 234.56 |" in reply
+    assert "|East Bay|2012|234.56|" in reply
     assert "5 pages read" in reply and len(reply) <= 1000
 
 
 @pytest.mark.slow
 async def test_deep_search_does_not_call_a_matching_workbook_unreadable(doors: None) -> None:
     reply = await tool("search", query=_QUERY, scrape_top=1, deep=True)
-    assert "| East Bay | 2012 | 234.56 |" in reply
+    assert "|East Bay|2012|234.56|" in reply
     assert "unreadable" not in reply and "size_limit" not in reply
 
 
@@ -215,7 +215,7 @@ async def test_a_batch_bounds_concurrent_table_workers(
 
     monkeypatch.setattr("hearth.engine.table.read._worker", worker)
     text = await tool("batch_scrape", urls=[_CSV] * 6, query=_QUERY)
-    assert text.count("| East Bay | 2012 | 234.56 |") == 6
+    assert text.count("|East Bay|2012|234.56|") == 6
     assert peak <= 2
 
 
@@ -231,4 +231,4 @@ async def test_search_replaces_a_legacy_whole_file_failure(doors: None) -> None:
         status_of=search_status,
     )
     reply = await tool("search", query=_QUERY, scrape_top=1, deep=True)
-    assert "unreadable" not in reply and "| East Bay | 2012 | 234.56 |" in reply
+    assert "unreadable" not in reply and "|East Bay|2012|234.56|" in reply

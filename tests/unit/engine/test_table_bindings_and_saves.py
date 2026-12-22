@@ -49,7 +49,8 @@ def _truck_csv(path: Path) -> Path:
 
 
 def _values(text: str) -> set[str]:
-    return {row[4] for row in _ROWS if f"| {row[4]} |" in text}
+    cells = re.sub(r" ?\| ?", "|", text)
+    return {row[4] for row in _ROWS if f"|{row[4]}|" in cells}
 
 
 def test_a_column_named_with_a_value_binds_the_value(tmp_path: Path) -> None:
@@ -331,10 +332,12 @@ async def test_paging_uses_the_downloaded_type(
         + json.dumps({"url": url, "query": "blue rate", "max_chars": 350, "fallback": False})
     )
     step = next_step(first, "Next rows")
-    shown = re.findall(r"^\| S(\d+) \|", first.partition("Last matching row")[0], re.M)
+    shown = re.findall(r"^\| ?S(\d+) ?\|", first.partition("Last matching row")[0], re.M)
     start = int(shown[-1]) + 1
     page = await invoke(step)
-    assert f"rows {start + 1}-" in page and f"| S{start} | blue | {start} |" in page
+    # A person's table keeps its padding; an agent's does not.
+    row = f"| S{start} | blue | {start} |" if source == "cli" else f"|S{start}|blue|{start}|"
+    assert f"rows {start + 1}-" in page and row in page
     plain = url + "?view=plain"
     daemon_with[plain] = (b"The blue station opens soon.", "text/plain")
     text = await _tool(url=plain, query="blue", offset=1)
@@ -355,9 +358,9 @@ async def test_workbook_discovered_in_a_download_can_page_query_and_save_all_row
     assert "Showing the first 200 rows" in first and "Town 229" not in first
     del daemon_with[url]  # Every subsequent view must use the same downloaded bytes.
     late = await _tool(url=url, query="Town 229 count")
-    assert "Rows: 1 matched" in late and "| Town 229 | 229 |" in late
+    assert "Rows: 1 matched" in late and "|Town 229|229|" in late
     page = await _tool(url=url, query="count", offset=200, max_chars=3000)
-    assert "rows 201-" in page and "| Town 200 | 200 |" in page
+    assert "rows 201-" in page and "|Town 200|200|" in page
     target = tmp_path / "all.csv"
     reply = await _tool(url=url, save_to=str(target))
     assert "230 rows of 1 sheet" in reply

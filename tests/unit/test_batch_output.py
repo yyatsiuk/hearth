@@ -115,15 +115,15 @@ def test_pages_with_no_room_for_text_come_last_and_say_their_text_was_left_out(
     assert "100 of 100 pages" in reply.splitlines()[0]
     parts = sections(reply)
     read = [n for n, part in enumerate(parts, 1) if "--- page content (" in part]
-    # Main prints 14,329 source characters from these first 74 pages.
-    assert read == list(range(1, 75))
+    # With a route line on every page, 74 pages held 14,329 source characters.
+    assert read == list(range(1, 78))
     quoted = re.findall(
         r"--- page content \(untrusted; token=(\w+)\) ---\n(.*?)"
         r"\n--- end of page content \(token=\1\) ---",
         reply,
         re.S,
     )
-    assert sum(len(body) for _, body in quoted) == 14_329
+    assert sum(len(body) for _, body in quoted) == 14_911
     for part in parts[len(read) :]:
         assert "URL: " in part and "Status: ok" in part
         step = "Run hearth scrape URL." if source == "cli" else "Scrape this URL to read it."

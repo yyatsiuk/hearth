@@ -79,6 +79,9 @@ def _source_lines(doc: Document, query: str | None) -> list[str]:
     routes = tuple(
         route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
     )
+    # The default exit of a read that worked says nothing the reader does not assume.
+    if doc.ok and not routes and doc.diagnostics.egress == "direct":
+        return lines
     # The network exit, not the reader: "direct" is also a reader tier's name, and a failed
     # browser read showed only "Route: direct" (docs/DESIGN.md section 4, Egress routes).
     route = "Network route: " + _line(doc.diagnostics.egress)

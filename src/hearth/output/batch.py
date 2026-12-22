@@ -15,6 +15,7 @@ from contextlib import nullcontext
 from hearth.answers.passages.history import History
 from hearth.models import Document
 from hearth.output.document import _head, aggregate_document
+from hearth.output.lean_tables import agent_tables
 from hearth.output.reply_text import _bounded
 from hearth.reply_memo import one_reply
 from hearth.tools.caller import notice_budget, words
@@ -55,7 +56,7 @@ def render_batch(
             )
         text = "\n\n".join(pages)
         if len(text) <= BATCH_CHARS:
-            return text
+            return agent_tables(text)
     raise AssertionError("batch exceeded its measured reply size")
 
 

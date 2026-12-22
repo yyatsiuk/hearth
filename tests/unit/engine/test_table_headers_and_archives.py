@@ -285,13 +285,13 @@ async def test_a_shown_whole_read_of_a_large_file_lists_columns_and_how_to_query
         assert "A query reads all of its rows" in text
         assert "Sheet Estimates: 6 columns: Index, Variant, Region, country or area, Year, " in text
         assert "Total Population, as of 1 July (thousands), Births" in text
-        assert "| 1 | Estimates | World | 2000 |" in text
+        assert "|1|Estimates|World|2000|" in text
         rows = await mcp_server.server.call_tool(
             "scrape", {"url": url, "query": "Kenya 2020 Births", "fallback": False}
         )
         assert isinstance(rows, CallToolResult)
         found = "\n".join(item.text for item in rows.content if item.type == "text")
-        assert "| Kenya | 2020 | 7006 |" in found
+        assert "|Kenya|2020|7006|" in found
     finally:
         await engine.close()
 

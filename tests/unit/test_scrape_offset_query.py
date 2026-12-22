@@ -55,7 +55,7 @@ async def test_an_offset_inside_a_table_keeps_its_header(monkeypatch: pytest.Mon
     reply = await _call(monkeypatch, text, query="Town 41 count", offset=offset, max_chars=400)
 
     body = BODY.findall(reply)[0][1]
-    assert "| Place | Count |" in body and "| Town 41 | 287 |" in body
+    assert "|Place|Count|" in body and "|Town 41|287|" in body
     assert "Town 3 |" not in body
 
 

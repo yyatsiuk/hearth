@@ -301,7 +301,8 @@ adapters, robots, Firecrawl); SearXNG is outside this process. A proxied Chrome 
 non-proxied WebRTC UDP. Every document records the ordered routes used in
 `diagnostics.egress` and on a `Network route:` line, which names the network exit, not the
 reader; the status line names the reader (`Status: NOT_FOUND (error_page) · HTTP 200 · via
-browser`). Routing partitions cache entries. [CONFIGURATION.md](CONFIGURATION.md) shows the
+browser`). A read that worked and only went directly prints no such line, since that is the
+default (section 8, Lean replies). Routing partitions cache entries. [CONFIGURATION.md](CONFIGURATION.md) shows the
 Keychain setup.
 
 ## 5. The fetch ladder
@@ -1371,6 +1372,32 @@ Over 124 real `scrape` replies 37% of the characters were link addresses: 8% wer
 - A root-relative address passed back to `scrape` fails with `unsupported_scheme` and advice to add the host (`https://HOST/wiki/Page`); the host is the one named in the reply's header.
 
 The rules are in `output/link_text.py`; they reuse the matcher of `strip_links` (`output/sections.py`).
+
+### Lean replies
+
+The same facts in fewer characters. All of it changes one reply's text only, after the text was
+chosen and cut: the stored document, the cache, saved files, JSON output and every printed offset
+and total are as before.
+
+- **Tables** (MCP replies; a person at the command line gets them as before). A Markdown table is
+  written as `|a|b|` over `|-|-|`: no cell padding, no alignment colons, one hyphen a column. No
+  cell's text changes. Only a header with a rule line of its own width under it, and the rows that
+  follow, count as a table, outside fenced code and indented less than four spaces; a boxed diagram
+  or a column layout in plain text keeps its spaces (`output/lean_tables.py`).
+- **The route line.** `Network route:` is left out of a successful read that went only `direct`.
+  Every other line of hearth's own stays. The address in a `Next:` line is what the next call needs,
+  so it stays whole, and so do warnings, status, cache age, what was left out and how to get it, and
+  the markers around page text.
+- **Measured.** On hearth's 120 readable stored eval pages the table rule took 0.6% of the characters
+  of first replies (31 pages), the route line 0.1%. Replayed over the recorded hard questions on
+  2026-12-22 and counted with a Qwen3 tokenizer (two recordings, not the agent's own model), the
+  table rule took 1.3 to 1.7% of the input tokens. No model was asked, so this is an estimate.
+- **Link addresses all stay.** Leaving out the addresses that share no word with what the session
+  asked took another 2.7 to 3.5%, mostly in a few long sessions, and hid 21 links the eval cases
+  require.
+- **Text shown before is not replaced by a pointer across calls.** The daemon cannot tell whether an
+  earlier reply is still in the agent's context: the client compacts or clears a conversation
+  without telling an MCP server. Repeated passages are still folded within one reply (above).
 
 ### Structured reads
 
