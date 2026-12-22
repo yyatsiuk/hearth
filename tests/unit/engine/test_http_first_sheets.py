@@ -87,6 +87,14 @@ def test_at_most_four_sheets_in_the_order_the_page_lists_them() -> None:
     assert stylesheet_links(raw_of(page(head))) == tuple(HOST + f"/s{i}.css" for i in range(4))
 
 
+def test_a_page_that_opens_with_an_xml_declaration_links_its_sheets_too() -> None:
+    # Company filings are XHTML; the parser refuses text that still declares its encoding.
+    html = "<?xml version='1.0' encoding='ASCII'?>\n" + page(
+        "<link rel='stylesheet' href='/a.css'>"
+    )
+    assert stylesheet_links(raw_of(html)) == (HOST + "/a.css",)
+
+
 def test_a_link_in_the_body_is_not_a_head_style_sheet() -> None:
     html = page(body="<link rel='stylesheet' href='/late.css'>")
     assert stylesheet_links(raw_of(html)) == ()

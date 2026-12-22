@@ -44,6 +44,16 @@ class HostRecord:
             return replace(self, streak=streak, changed=now)
         return replace(self, streak=streak, trusted=True, since_check=0, changed=now)
 
+    def unanswered(self, agreements: int, now: float) -> HostRecord:
+        """A plain request brought no response, so no two readings were compared.
+
+        A trusted host's next reads go to the browser instead of waiting for plain HTTP
+        again, and one agreeing comparison restores the trust.
+        """
+        if not self.trusted:
+            return self
+        return replace(self, streak=agreements - 1, trusted=False, since_check=0, changed=now)
+
     def served(self, every: int, now: float, can_check: bool = True) -> tuple[HostRecord, bool]:
         """A trusted host's page was served over HTTP; True when a spot check starts.
 
@@ -141,10 +151,22 @@ class HostRecords:
         return replace(record, trusted=False) if host in self._distrusted else record
 
     async def compared(self, url: str, agreed: bool, agreements: int) -> HostRecord:
+        return await self._changed(
+            url, lambda record: record.compared(agreed, agreements, self._clock()), agreed
+        )
+
+    async def unanswered(self, url: str, agreements: int) -> HostRecord:
+        return await self._changed(
+            url, lambda record: record.unanswered(agreements, self._clock()), False
+        )
+
+    async def _changed(
+        self, url: str, update: Callable[[HostRecord], HostRecord], agreed: bool
+    ) -> HostRecord:
         host = host_of(url)
 
         def change(record: HostRecord) -> tuple[HostRecord, HostRecord]:
-            updated = record.compared(agreed, agreements, self._clock())
+            updated = update(record)
             return updated, updated
 
         try:

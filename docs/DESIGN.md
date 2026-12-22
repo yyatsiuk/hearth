@@ -487,12 +487,18 @@ host's run; `agreements` (3) in a row make it trusted. Every `spot_check_every`-
 read is checked in the browser, and under 0.9 (`KEEP`) the host loses trust. Agreement is the
 smaller of recall and precision on four-word runs. The thresholds come from a calibration on
 the eval's HTML cases (`evals/tools/http_first_calibrate.py`) and a replay over stored reads.
+A plain request with no response (a timeout, a failed connection) or with a page over the size
+limit compares nothing (`checks.unanswered`): the agreements so far stay. Counted as
+disagreements, the timeouts of one busy minute kept a large encyclopedia and a filings site on
+Chrome for the rest of a run (2026-12-21).
 
 **Trusted host.** The plain request goes through `DirectClient` (admission, pacing, the
 private-network guard, 4 MiB, no cookies) in `timeout_s` (5). It must be a 200 HTML answer on
 the same host with no rate limit, challenge or refresh, extracting `ok` with 50 words. An
 unfilled value (`NaN`, `undefined`) or a shop template (`http_first/shell.py`) sends it to
-Chrome and resets the host; any failure goes to Chrome as if HTTP was never tried. The reply
+Chrome and resets the host; any failure goes to Chrome as if HTTP was never tried. A host that
+did not answer loses its trust, so its next reads do not wait too, and one agreeing comparison
+restores it; a page over the size limit leaves the trust alone. The reply
 says "Read over plain HTTP, not rendered in Chrome" (`meta.html_source="http_first"`). A host
 refusing plain requests is skipped for ten minutes (`http_first/refusals.py`). The record is
 a table in the cache database (`http_first_hosts`). The plain response is parsed with lxml

@@ -227,10 +227,7 @@ def _refused(request: httpx.Request) -> httpx.Response:
         lambda _: httpx.Response(200, json={"article": True}),
         lambda _: httpx.Response(200, headers={"cf-mitigated": "challenge"}, html=ARTICLE),
         lambda _: httpx.Response(301, headers={"location": "https://login.example-forum.com/"}),
-        lambda _: httpx.Response(200, html=ARTICLE + "<!--" + "x" * 5000 + "-->"),
         _shell,
-        _timeout,
-        _refused,
     ],
     ids=[
         "403",
@@ -239,16 +236,12 @@ def _refused(request: httpx.Request) -> httpx.Response:
         "json",
         "challenge",
         "other-host",
-        "too-large",
         "shell",
-        "timeout",
-        "refused",
     ],
 )
-async def test_a_trusted_host_falls_back_to_the_browser_on_every_failure(
+async def test_a_trusted_host_whose_answer_is_not_its_page_must_earn_trust_again(
     monkeypatch: pytest.MonkeyPatch, serve: Callable[[httpx.Request], httpx.Response]
 ) -> None:
-    monkeypatch.setattr(client_module, "HTML_CAP", 4096)
     site = Site(monkeypatch, serve)
     async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
         await trust(engine)
@@ -259,6 +252,58 @@ async def test_a_trusted_host_falls_back_to_the_browser_on_every_failure(
     assert site.renders == [HOST + "/page"]
     # The browser read what plain HTTP could not; the host must earn trust again.
     assert not record.trusted and record.streak == 0
+
+
+def _too_large(_: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, html=ARTICLE + "<!--" + "x" * 5000 + "-->")
+
+
+@pytest.mark.parametrize("serve", [_timeout, _refused], ids=["timeout", "refused"])
+async def test_a_trusted_host_that_does_not_answer_is_one_agreement_from_trust(
+    monkeypatch: pytest.MonkeyPatch, serve: Callable[[httpx.Request], httpx.Response]
+) -> None:
+    site = Site(monkeypatch, serve)
+    async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        await trust(engine)
+        assert (await read(engine, "/a")).tier == "browser"
+        # The next read does not wait for the plain request again.
+        assert not (await engine.http_first.store.get(HOST)).trusted
+        site.serve = lambda _: httpx.Response(200, html=ARTICLE)
+        assert (await read(engine, "/b")).tier == "browser"  # and its comparison agrees
+        assert (await read(engine, "/c")).tier == "direct"
+    assert site.renders == [HOST + "/a", HOST + "/b"]
+
+
+async def test_one_page_over_the_size_limit_leaves_trust_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client_module, "HTML_CAP", 4096)
+    site = Site(monkeypatch, _too_large)
+    async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        await trust(engine)
+        assert (await read(engine, "/long")).tier == "browser"
+        site.serve = lambda _: httpx.Response(200, html=ARTICLE)
+        assert (await read(engine, "/short")).tier == "direct"
+    assert site.renders == [HOST + "/long"]
+
+
+@pytest.mark.parametrize(
+    "serve", [_timeout, _refused, _too_large], ids=["timeout", "refused", "too-large"]
+)
+async def test_a_comparison_without_a_plain_reading_keeps_the_agreements_so_far(
+    monkeypatch: pytest.MonkeyPatch, serve: Callable[[httpx.Request], httpx.Response]
+) -> None:
+    monkeypatch.setattr(client_module, "HTML_CAP", 4096)
+    site = Site(monkeypatch)
+    async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        await read(engine, "/a")
+        await read(engine, "/b")
+        site.serve = serve
+        await read(engine, "/c")
+        assert (await engine.http_first.store.get(HOST)).streak == 2
+        site.serve = lambda _: httpx.Response(200, html=ARTICLE)
+        await read(engine, "/d")
+        assert (await engine.http_first.store.get(HOST)).trusted
 
 
 async def test_a_page_the_browser_cannot_read_either_leaves_trust_alone(

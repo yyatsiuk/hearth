@@ -22,6 +22,11 @@ MIN_WORDS = 50
 _PLAIN_SOURCES = frozenset({"http", "http_first", "http_rescue", "http_stand_in", "served_html"})
 # Why a plain reading that is an empty result beside a script goes to the browser.
 EMPTY_SHELL = "scripted_empty"
+# Why there is no plain reading when the response passed the client's size limit.
+TOO_LARGE = "too_large"
+# How the reasons begin that say no reading was made: no response came, or the rescue failed.
+NO_RESPONSE = "no_response_"
+RESCUE_FAILED = "rescue_"
 _EMPTY_LINE = re.compile(EMPTY_RESULT, re.IGNORECASE)
 _SCRIPT = re.compile(rb"<script\b([^>]*)>", re.IGNORECASE)
 # Scripts that are data or templates: they draw nothing in, so a page with only these is static.
@@ -39,6 +44,15 @@ def unfilled_plain_read(document: Document) -> bool:
 def shell_plain_read(document: Document) -> bool:
     """A plain reading cached before the template check that the check now refuses."""
     return document.meta.get("html_source") in _PLAIN_SOURCES and shell_reading(document)
+
+
+def unanswered(reason: str) -> bool:
+    """Whether there was no plain reading to compare, whatever the host's pages are like.
+
+    One busy minute timed out five comparisons with a large encyclopedia and one with a filings
+    site; counted as disagreements they undid agreements of 0.98 and more (2026-12-21).
+    """
+    return reason == TOO_LARGE or reason.startswith((NO_RESPONSE, RESCUE_FAILED))
 
 
 def shows_empty_result(markdown: str) -> bool:

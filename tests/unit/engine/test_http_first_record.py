@@ -29,6 +29,15 @@ def test_a_disagreement_before_trust_resets_the_streak() -> None:
     assert not record.compared(True, 3, 4).compared(True, 3, 5).trusted
 
 
+def test_an_unanswered_request_costs_trust_but_not_the_agreements_before_it() -> None:
+    trusted = HostRecord("a", streak=9, trusted=True, since_check=4)
+    waiting = trusted.unanswered(3, 5.0)
+    assert (waiting.streak, waiting.trusted, waiting.since_check) == (2, False, 0)
+    assert waiting.compared(True, 3, 6.0).trusted
+    earning = HostRecord("a", streak=1)
+    assert earning.unanswered(3, 5.0) == earning
+
+
 def test_every_nth_served_read_starts_a_spot_check() -> None:
     record = HostRecord("h").compared(True, 1, 0)
     due = []

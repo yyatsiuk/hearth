@@ -69,8 +69,10 @@ def _encoding(raw: RawResource) -> str:
         return "utf-8"
 
 
-def _text(raw: RawResource) -> str:
-    text = raw.body.decode(_encoding(raw), errors="replace").lstrip("﻿")
+def _text(raw: RawResource, body: bytes | None = None) -> str:
+    """The response's text, or that of `body`, a part of it."""
+    source = raw.body if body is None else body
+    text = source.decode(_encoding(raw), errors="replace").lstrip("﻿")
     # lxml refuses str input that still declares an encoding; NUL ends libxml2's input.
     return _XML_DECLARATION.sub("", text, count=1).replace("\x00", "�")
 
@@ -290,9 +292,7 @@ def stylesheet_links(raw: RawResource, limit: int = MAX_SHEETS) -> tuple[str, ..
         head = head[:end]
     parser = lxml.html.HTMLParser(recover=True, remove_comments=True, no_network=True)
     try:
-        document = lxml.html.document_fromstring(
-            head.decode(_encoding(raw), errors="replace"), parser=parser
-        )
+        document = lxml.html.document_fromstring(_text(raw, head), parser=parser)
     except (lxml.etree.ParserError, lxml.etree.XMLSyntaxError):
         return ()
     page = urlsplit(raw.final_url)

@@ -24,23 +24,29 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import httpx
+
 from hearth.config import HTTPFirstSettings, Settings
 from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.context import current_trace, route_scope
 from hearth.engine.browser.pass_use import PassUse
-from hearth.engine.direct.client import DirectClient, RawResource, looks_direct
+from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import render_required
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.http_first.agreement import Agreement, agreement
 from hearth.engine.http_first.checks import (
     EMPTY_SHELL,
     MIN_WORDS,
+    NO_RESPONSE,
+    RESCUE_FAILED,
+    TOO_LARGE,
     document_verdict,
     empty_plain_read,
     plain_verdict,
     scripted_empty,
     shell_plain_read,
     shows_empty_result,
+    unanswered,
     unfilled_plain_read,
 )
 from hearth.engine.http_first.client import plain_client
@@ -295,9 +301,18 @@ class HTTPFirst:
             and comparable(result.document, url)
             and not _empty_in_both(plain, result.document)
         ):
-            await self.store.compared(url, False, self.config.agreements)
-            log.info("HTTP-first: %s untrusted (%s)", host_of(url), plain.reason)
+            await self._missed(url, plain.reason)
         return result
+
+    async def _missed(self, url: str, reason: str) -> None:
+        """A trusted host's page had to be read in the browser after all."""
+        if reason == TOO_LARGE:
+            return  # about this page's size, not about how the host's pages read
+        if unanswered(reason):
+            await self.store.unanswered(url, self.config.agreements)
+        else:
+            await self.store.compared(url, False, self.config.agreements)
+        log.info("HTTP-first: %s untrusted (%s)", host_of(url), reason)
 
     async def _dated_page(
         self, url: str, options: ScrapeOptions, deadline: float
@@ -501,7 +516,7 @@ class HTTPFirst:
         except Exception as exc:
             # The rescue never affects a reply beyond failing to provide one.
             log.warning("HTTP-first rescue failed (%s)", type(exc).__name__)
-            return PlainRead(None, None, f"rescue_{type(exc).__name__}")
+            return PlainRead(None, None, f"{RESCUE_FAILED}{type(exc).__name__}")
 
     async def _served(self, url: str, options: ScrapeOptions, document: Document) -> None:
         every = self.config.spot_check_every
@@ -575,6 +590,10 @@ class HTTPFirst:
             # An empty result a script may fill in says nothing about the host either way: a read
             # that gave up on the page's data request would otherwise "agree" with the markup.
             log.info("HTTP-first comparison: %s empty result, no record", host_of(url))
+            return
+        if unanswered(plain.reason):
+            # Nothing to compare: a slow minute or one long page must not undo the agreements.
+            log.info("HTTP-first comparison: %s %s, no record", host_of(url), plain.reason)
             return
         found = (
             agreement(browser.markdown, plain.document.markdown)
@@ -690,6 +709,10 @@ class HTTPFirst:
                 return await self._client.fetch(url, timeout=seconds)
         except asyncio.CancelledError:
             raise
+        except BodyTooLarge:
+            return TOO_LARGE
+        except (TimeoutError, httpx.TransportError) as exc:
+            return f"{NO_RESPONSE}{type(exc).__name__}"
         except Exception as exc:
-            # Refusals, timeouts, oversized bodies and denied redirects: the browser reads it.
+            # Denied redirects and bodies that are not a page: the browser reads it.
             return f"fetch_{type(exc).__name__}"
