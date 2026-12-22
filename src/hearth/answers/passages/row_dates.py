@@ -114,6 +114,15 @@ def asked_date(query: str) -> tuple[str, Key] | None:
     return found[0] if len(found) == 1 and found[0][1][2] else None
 
 
+def full_dates(text: str) -> tuple[tuple[int, int, Key], ...]:
+    """Every full date written in a text: where it starts, where it ends, and its key."""
+    return tuple(
+        (match.start(), match.end(), parsed[0])
+        for match in _ASKED_DATE.finditer(text)
+        if (parsed := _date_at(match[0])) and parsed[0][2]
+    )
+
+
 def prints_day(text: str, key: Key) -> bool:
     """Whether a month's row prints the key's day: "10/19", "Oct 19"."""
     _, month, day = key

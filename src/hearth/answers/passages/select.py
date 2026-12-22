@@ -42,6 +42,7 @@ from hearth.answers.passages.scripts import missing_script_terms
 from hearth.answers.passages.spelling import has_attached_number
 from hearth.answers.passages.statute import provision
 from hearth.answers.passages.subjects import missed_field
+from hearth.answers.passages.table_named_reply import with_named_rows
 from hearth.answers.passages.tables import Question, focus
 from hearth.answers.passages.unmatched import unmatched
 from hearth.engine.content import has_cjk, word_count
@@ -125,6 +126,7 @@ def selection(
         )
     if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
+    chosen = with_named_rows(chosen, markdown, matching_query, max_chars, seen)
     notice = leading_notice(markdown)
     if (
         notice

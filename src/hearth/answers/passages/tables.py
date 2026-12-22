@@ -42,7 +42,11 @@ from hearth.text.period_text import DATE as _PERIOD_DATE
 from hearth.text.period_text import DAY as _PERIOD_DAY
 from hearth.text.period_text import QUALIFIER as _PERIOD_QUALIFIER
 
-_TOKEN = re.compile(r"\d{1,2}/\d{1,2}/\d{4}|[a-z]{1,2}-\d+[a-z]*|[^\W_]+", re.I)
+# A date, a code and a version are one value each. Split into digit groups, "2.14.1" was a
+# repeat of "2.14.0", and "1.9.0 and 1.8.0" spelled a row "9.0.1" (a release table).
+_TOKEN = re.compile(
+    r"\d{1,2}/\d{1,2}/\d{4}|[a-z]{1,2}-\d+[a-z]*|(?<![^\W_])v?\d+(?:\.\d+)+[a-z]*|[^\W_]+", re.I
+)
 _STOP = frozenset(
     ("a", "an", "the", "of", "for", "is", "are", "was", "were", "does", "do", "did", "how",
      "what", "which", "when", "at", "on", "in", "and", "by", "to", "with", "from", "as", "s",
@@ -73,7 +77,7 @@ _CODE_LIST = re.compile(r"^\d{3,}(?:/\d{3,})+$")
 _MAX_COHORT_ROWS = 12
 _COUNTED_COHORT = re.compile(r"\btop\s+(\d{1,2})\s+([^\W\d_]+)", re.I)
 _FOOTNOTE = re.compile(r"\s*\(\d+\)\s*$")
-_US = re.compile(r"\bu\.s\.(?!\w)|\bunited states of america\b", re.I)
+US_SPELLINGS = re.compile(r"\bu\.s\.(?!\w)|\bunited states of america\b", re.I)
 _AS_OF = re.compile(r"\s+as of\s+(?=\d|[a-z]+\s+\d)", re.I)
 _PERIOD_YEARS = re.compile(r"(?:19|20)\d{2}(?:\s+(?:19|20)\d{2})*")
 _YEAR_FIRST = re.compile(rf"(?:19|20)\d{{2}}\s+{_PERIOD_DAY.pattern}", re.I)
@@ -88,7 +92,7 @@ def _published_date(value: str) -> date:
 
 def _words(text: str) -> tuple[str, ...]:
     plain = (
-        _US.sub("united states", compatible(LINK_TARGET.sub("]", text)))
+        US_SPELLINGS.sub("united states", compatible(LINK_TARGET.sub("]", text)))
         .lower()
         .replace("<br>", " ")
     )
@@ -115,7 +119,8 @@ class Question:
         raw = compatible(query).lower()
         count, counted, listed = list_request(raw, _words)
         phrase = " " + " ".join(words) + " "
-        return cls(frozenset(words), phrase, raw, count, counted, listed, named_words(query))
+        names = named_words(query) | frozenset(w for w in words if "." in w)
+        return cls(frozenset(words), phrase, raw, count, counted, listed, names)
 
 
 def _column(table: Table, q: Question) -> tuple[int | None, int]:
@@ -130,6 +135,16 @@ def _column(table: Table, q: Question) -> tuple[int | None, int]:
     best = max(matches.values())
     columns = [i for i, score in matches.items() if score == best]
     return (columns[0], best) if len(columns) == 1 else (None, 0)
+
+
+def projected_column(table: Table, q: Question) -> int | None:
+    """The one asked column a wide table or an age schedule is cut down to."""
+    column, _ = _column(table, q)
+    if column is None:
+        return None
+    headers = cells(table.headers[0])
+    age = _AGE.fullmatch(" ".join(_words(headers[column])))
+    return column if age or len(headers) > 20 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,7 +338,7 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
         yield Match(20 + score, listed, True, table=table, listed=True, first=first)
     headers = cells(table.headers[0])
     age = column is not None and _AGE.fullmatch(" ".join(_words(headers[column])))
-    project = column if age or len(headers) > 20 else None
+    project = projected_column(table, q)
     labels = []
     qualifier = _words(headers[0]) if uniform_cells(headers) else ()
     # A statistical series is identified jointly by its caption (basis and units),

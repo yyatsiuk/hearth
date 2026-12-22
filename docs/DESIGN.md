@@ -1116,7 +1116,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   unique in its column (`answers/passages/row_keys.py`); a table named by its subject
   (`answers/passages/subjects.py`); a list question's first rows; card grids as compact records;
   list items with their values (`answers/passages/value_items.py`); a value with the line that dates
-  it (`answers/passages/stamps.py`). An ordinary word alone cannot identify a row. A row whose value cells are empty (an infobox's "Population (2018 census)") brings the rows it labels, the bullet rows beneath it or, where a row name repeats under two labels, the rows up to the next one, and a chosen row brings its label row (`answers/passages/label_rows.py`). A named entity and a populated column can identify a missing answer even when the heading adds units or notes.
+  it (`answers/passages/stamps.py`). An ordinary word alone cannot identify a row. A question naming several row keys (versions, dates, codes, amounts, or names in a key column) gets every row it names before any other row, however little the row says, and the reply names the ones that did not fit (`answers/passages/table_named_rows.py`, `answers/passages/table_named_reply.py`). The whole key must be written: "1.1" is not "1.11"; a two-part version with no row of its own names its family ("2.14" for 2.14.0 and 2.14.1); an excluded key or a compared amount names nothing. A question for the row after or before a named one gets the rows on both sides in the table's order, across tables that share their columns. A key written like the table's keys with no row is said to have none. A version or a decimal is one word, not its digit groups. A row whose value cells are empty (an infobox's "Population (2018 census)") brings the rows it labels, the bullet rows beneath it or, where a row name repeats under two labels, the rows up to the next one, and a chosen row brings its label row (`answers/passages/label_rows.py`). A named entity and a populated column can identify a missing answer even when the heading adds units or notes.
 - **Ranking otherwise.** An exact option name identifies its entry. A complete section number and title identify the section and its children. A question matching the page’s own question gives its attributed accepted response priority. Each fitting group leaves the remaining budget for other matches. A named record leads with its fields. If a fitting passage about that record supplies missing question words, the one covering the most follows. Download labels and how-to headings can also identify a section.
   Otherwise words and quoted phrases rank passages, with common words weighing less, a nearby
   heading adding a little and early position a bounded bonus. The next passage earns most from terms still missing, a new
@@ -1194,11 +1194,19 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   (or tables that share their column names, one per year, which are one list) and the whole
   list fits the budget with its prose columns left out, the list is shown whole: every row, the
   column that names a row, the label column, the columns the question names and every short
-  column, then `[All N rows shown; columns left out: ...]`. It never fires when the question asks for some rows (a count such as "top 10", or "latest", or one date), names a
-  row (a word that is no heading or column but is a short cell value, or a number beside a word for
-  the rows, as in "holding 10"), shares no word with the heading, caption or column names, when the table is a grid of long
-  cells, or when fitting the list would leave only its names; and a list that does not fit keeps the selection as it
-  was. A cell of a shown list is written as its text (`[Name](https://host/page)` is `Name`, a
+  column, then `[All N rows shown; columns left out: ...]`. It never fires when the question asks for some rows (a count such as "top 10", or "latest", or one date), shares no
+  word with the heading, caption or column names, when the table is a grid of long cells, or when
+  fitting the list would leave only its names. Nor does it when the question names a row (a word
+  that is no heading or column but is a short cell value, or a number beside a word for the rows,
+  as in "holding 10") and does not ask about the set ("how many", "all", "most"). A list whose
+  headings hold two of the question's words may take its room from the other blocks, though never
+  the rows of a list the words fit as well, and not at all when another fits better; in such a
+  list only the name and label columns name a row, so a word of a description cell does not. A box
+  of two columns takes room only for a question about the set. When the list is not shown whole
+  and the question writes a value that repeats down one of its columns (a category or a year), all
+  the rows carrying it are shown, as `[All N rows with X shown; ...]`: any of two values of one
+  column, both of values from two. Rows of the list that are left out are counted as omitted. A
+  list that cannot be shown either way keeps the selection as it was. A cell of a shown list is written as its text (`[Name](https://host/page)` is `Name`, a
   picture is dropped); widths are still counted with the link marks, because that is where the
   long-cell test was tuned and a list of dates and places stays a grid when its links are
   written as text. The list is read from the source table lines. The row parser keeps four
