@@ -76,7 +76,8 @@
         "readOnlyHint": true
       },
       "_meta": {
-        "anthropic/alwaysLoad": true
+        "anthropic/alwaysLoad": true,
+        "anthropic/maxResultSizeChars": 64000
       }
     },
     {
@@ -156,6 +157,9 @@
       },
       "annotations": {
         "readOnlyHint": true
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 64000
       }
     },
     {
@@ -214,6 +218,9 @@
       },
       "annotations": {
         "readOnlyHint": true
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 64000
       }
     },
     {
@@ -273,6 +280,9 @@
       },
       "annotations": {
         "readOnlyHint": true
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 64000
       }
     },
     {
@@ -336,6 +346,9 @@
       },
       "annotations": {
         "readOnlyHint": true
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 64000
       }
     },
     {
@@ -457,6 +470,9 @@
       },
       "annotations": {
         "readOnlyHint": true
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 64000
       }
     },
     {
@@ -511,6 +527,9 @@
       },
       "annotations": {
         "readOnlyHint": true
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 64000
       }
     },
     {

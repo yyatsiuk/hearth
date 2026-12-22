@@ -2,6 +2,7 @@
 
 import importlib
 from functools import cache
+from typing import Any
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
@@ -10,7 +11,7 @@ from starlette.responses import StreamingResponse
 
 from hearth import registry
 from hearth.tools.catalog import finish_catalog
-from hearth.tools.registration import CLI_ONLY, ToolResult, cli_manager, tool_manager
+from hearth.tools.registration import CLI_ONLY, REPLY_CHARS, ToolResult, cli_manager, tool_manager
 from hearth.tools.reply import Reply, ReplyCall, ToolCatalog
 from hearth.tools.schema import lean_schema, without_arguments
 from hearth.tools.sets import UPFRONT_TOOLS, ToolSet, listed
@@ -23,6 +24,13 @@ def load_tools() -> None:
     importlib.import_module("hearth.daemon.library_tools")
     importlib.import_module("hearth.daemon.unlock_tool")
     importlib.import_module("hearth.daemon.save_tool")
+
+
+def _client_meta(name: str, meta: dict[str, Any]) -> dict[str, Any] | None:
+    """What the listing tells a client beside the definition: load it at once, reply size."""
+    upfront = {"anthropic/alwaysLoad": True} if name in UPFRONT_TOOLS else {}
+    size = {REPLY_CHARS: meta[REPLY_CHARS]} if REPLY_CHARS in meta else {}
+    return {**upfront, **size} or None
 
 
 @cache
@@ -43,7 +51,7 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
                 lean_schema(item.parameters), (item.meta or {}).get(CLI_ONLY, ())
             ),
             annotations=item.annotations,
-            _meta={"anthropic/alwaysLoad": True} if item.name in UPFRONT_TOOLS else None,
+            _meta=_client_meta(item.name, item.meta or {}),
         )
         for item in tool_manager.list_tools()
         if names is None or item.name in names

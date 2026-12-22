@@ -121,6 +121,7 @@ _EVIDENCE_BROWSER = (
         "browser_http=false forces HTML rendering. " + _CONNECTED_BROWSER
     ),
     annotations=READS,
+    long_reply=True,
     cli_only=("save_to",),
 )
 async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -253,6 +254,7 @@ async def outline(
         "max_chars_each per page; the reply holds at most 60,000 characters."
     ),
     annotations=READS,
+    long_reply=True,
     cli_only=("out_dir",),
 )
 async def batch_scrape(
@@ -292,6 +294,7 @@ async def batch_scrape(
         "CSV/XLSX rows (max_chars_each per page)."
     ),
     annotations=READS,
+    long_reply=True,
 )
 async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     query: str,
@@ -351,6 +354,7 @@ async def _search_reply(
         "despite pacing; set, it is a hard limit." + _EVIDENCE_BROWSER
     ),
     annotations=READS,
+    long_reply=True,
 )
 async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     question: Annotated[str, Field(min_length=1, max_length=4096)],
@@ -400,6 +404,7 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
         "search, for each query."
     ),
     annotations=READS,
+    long_reply=True,
 )
 async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     queries: Annotated[list[str], Field(min_length=1, max_length=10)],
@@ -532,6 +537,7 @@ async def crawl_status(job_id: str) -> Reply:
         "kubernetes, php or ruby for its latest release; since is YYYY-MM-DD."
     ),
     annotations=READS,
+    long_reply=True,
 )
 async def changes(
     target: str,

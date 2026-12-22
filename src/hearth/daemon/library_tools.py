@@ -102,6 +102,7 @@ async def library_add(
 @tool(
     description="Search mirrored documentation.",
     annotations=READS,
+    long_reply=True,
 )
 async def library_search(
     query: str, site: str | None = None, limit: Annotated[int, Field(ge=1, le=50)] = 10

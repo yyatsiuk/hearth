@@ -1080,6 +1080,17 @@ each set. `tools/list` asks the daemon (150 ms) and falls back to the packaged d
 calls pass the argument object through, so an added optional argument works before a host
 refreshes its catalog, and a reply notes once when the catalog changed.
 
+#### Reply size
+
+Claude Code writes a tool reply over 50,000 characters or 25,000 tokens to a file and shows the
+agent its path, unless the tool declares `anthropic/maxResultSizeChars`. hearth bounds a batch at
+60,000 characters and a page at the caller's `max_chars`, so on 2026-12-21 a batch of 56,833
+characters came back as an error naming a file, and the agent asked again. The tools whose
+replies can pass the client's limit (`scrape`, `batch_scrape`, `search`, `batch_search`,
+`evidence`, `changes`, `library_search`) declare 64,000 (`tools/registration.LONG_REPLY`): their
+own bound with its headers. A page asked for at a greater length still goes to a file. The field is
+read by the client and is not part of what the model sees.
+
 #### Read-only marks
 
 A client runs the calls of one model message side by side only when each tool says it only
