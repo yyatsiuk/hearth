@@ -1394,7 +1394,7 @@ optional columns. Its offset continues the same view. A full record name in the 
 select a record beyond the first page even without quotes. A selection answers in one reply
 and explains when it cannot use an offset. A question that picks records
 (an identifier, a quoted value, a glob, a date window, `newest`, a `$` path such as
-`$.results[0]`) gets the selection reply. A resolved path such as `info.requires_dist` returns its value before sibling arrays are considered. One large object is
+`$.results[0]`) gets the selection reply. A key in brackets may stand in double or single quotes. A resolved path such as `info.requires_dist` returns its value before sibling arrays are considered. One large object is
 shown as labelled leaves by path within 3,000 characters. Every other list in the answer is
 named with its path and length (`Other lists: $.items (40 records), $.tags (3 values)`), and a
 small list of records is shown under its own header when it fits the room left; a later page of the

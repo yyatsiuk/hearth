@@ -19,7 +19,8 @@ type Data = dict[str, Data] | list[Data] | Scalar
 type Path = tuple[str | int, ...]
 
 _KEY = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
-_STEP = re.compile(r'\.([\w-]+)|\[(0|[1-9]\d{0,8})\]|\[("(?:[^"\\]|\\.)*")\]')
+_STEP = re.compile(r"""\.([\w-]+)|\[(0|[1-9]\d{0,8})\]|\[("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\]""")
+_TO_DOUBLE_QUOTED = re.compile(r'\\.|"', re.S)
 _XML_PAYLOAD = re.compile(r"(?m)^<XML>\s*\n(.*?)\n</XML>\s*$", re.S)
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
@@ -46,6 +47,14 @@ def address(path: Path) -> str:
     return "".join(parts)
 
 
+def _double_quoted(key: str) -> str:
+    """JSONPath allows a key in single quotes; JSON reads only the double-quoted form."""
+    if key.startswith('"'):
+        return key
+    swap = {"\\'": "'", '"': '\\"'}
+    return '"' + _TO_DOUBLE_QUOTED.sub(lambda found: swap.get(found[0], found[0]), key[1:-1]) + '"'
+
+
 def exact_path(query: str) -> Path | None:
     """Recognize a whole source address, including quoted keys and array indices."""
     text = query.strip().removeprefix("`").removesuffix("`")
@@ -61,7 +70,7 @@ def exact_path(query: str) -> Path | None:
             parts.append(int(index))
         else:
             try:
-                decoded = json.loads(quoted)
+                decoded = json.loads(_double_quoted(quoted))
             except ValueError:
                 return None
             assert isinstance(decoded, str)

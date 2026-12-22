@@ -38,6 +38,26 @@ def test_exact_path_preserves_hyphenated_keys_and_record_boundaries() -> None:
     assert "Matching fields" not in missing
 
 
+@pytest.mark.parametrize(
+    ("query", "shown"),
+    [
+        ("$.harbour['Boats at anchor']", '$.harbour["Boats at anchor"] 27'),
+        ("$['harbour'].quay", "$.harbour.quay 8"),
+        (r"$.harbour['Pilot\'s log']", '$.harbour["Pilot\'s log"] 31'),
+        ("$.harbour['The \"Tern\"']", r'$.harbour["The \"Tern\""] 45'),
+    ],
+)
+def test_a_path_may_quote_its_keys_with_single_quotes(query: str, shown: str) -> None:
+    harbour = {"Boats at anchor": 27, "quay": 8, "Pilot's log": 31, 'The "Tern"': 45}
+    doc = page("https://example.com/data.json", text=json.dumps({"harbour": harbour})).model_copy(
+        update={"content_type": "json"}
+    )
+    text = _body(render_document(doc, 400, query=query))
+    assert shown in text
+    others = {str(value) for value in harbour.values()} - {shown.rsplit(" ", 1)[1]}
+    assert not any(f" {other}" in text or f":{other}" in text for other in others)
+
+
 def test_latest_pattern_with_nested_record_filter() -> None:
     tags = [
         {
