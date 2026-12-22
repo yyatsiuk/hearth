@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
 from hearth.engine.extract.code.diff import (
@@ -21,6 +22,7 @@ from hearth.engine.extract.image_alts import (
     numbered_photos,
     repeated_descriptions,
 )
+from hearth.engine.extract.list_entries import list_entries
 from hearth.engine.extract.list_numbers import is_markdown_numbering, label, ordinals
 from hearth.engine.extract.markdown_math import (
     equation_blocks,
@@ -32,6 +34,7 @@ from hearth.engine.extract.markdown_math import (
 from hearth.engine.extract.markdown_scripts import ScriptDelimiter, mark_scripts
 from hearth.engine.extract.markdown_tables import table
 from hearth.engine.extract.markdown_tex import mark_tex
+from hearth.engine.extract.table_entries import settled_table
 from hearth.engine.extract.twin_links import twin_links
 from hearth.engine.extract.value_slots import unfilled_value
 from hearth.models import ScrapeOptions
@@ -254,22 +257,41 @@ class _Emitter:
         return link
 
     def _list(self, node: ContentNode) -> str:
+        listing = replace(node, children=list_entries(node))
         # Structural section collections (e.g. Javadoc details/member lists) hold full
         # <section>/<article> entries; indenting them as nested bullets breaks headings and fences.
-        if is_section_list(node):
-            parts = [
-                part
-                for child in node.children
-                if child.tag == "li" and (part := _tidy(self.children(child)).strip())
-            ]
-            return "\n\n".join(parts)
-        items = [c for c in node.children if c.tag == "li"]
-        lines: list[str] = []
-        for child, (prefix, indent) in zip(items, _markers(node, items), strict=True):
-            content = _tidy(self.children(child)).strip().splitlines() or [""]
-            lines.append(prefix + content[0])
-            lines.extend(" " * indent + line if line else "" for line in content[1:])
-        return "\n".join(lines)
+        sections = is_section_list(listing)
+        markers = iter(_markers(listing, [c for c in listing.children if c.tag == "li"]))
+        text = ""
+        apart = False
+        for entry in listing.children:
+            content = _tidy(self.children(entry)).strip()
+            block = sections or entry.tag != "li"
+            if not block:
+                prefix, indent = next(markers)
+                first, *later = content.splitlines() or [""]
+                lines = (prefix + first, *(" " * indent + line if line else "" for line in later))
+                content = "\n".join(lines)
+            elif not content:
+                continue
+            text += ("\n\n" if block or apart else "\n") + content
+            apart = block
+        return text.lstrip("\n")
+
+    def _table(self, node: ContentNode) -> str:
+        settled = settled_table(node)
+        body = table(settled.table, self.render)
+        caption = next((c for c in settled.table.children if c.tag == "caption"), None)
+        if caption and (title := self.render(caption).strip()):
+            # Keep a caption's section heading (CDC). Mark plain captions for row queries.
+            if not any(child.tag in _HEADING_TAGS for child in _walk(caption)):
+                title = "Table: " + " ".join(title.split())
+            body = f"{title}\n\n{body}"
+        before, after = (
+            self.children(Block("div", children=run)).strip()
+            for run in (settled.before, settled.after)
+        )
+        return "\n\n" + "\n\n".join(part for part in (before, body, after) if part) + "\n\n"
 
     def _code(self, node: ContentNode) -> str:
         text, language = extract_code(node)
@@ -328,14 +350,7 @@ class _Emitter:
                 and (blocks := equation_blocks(node, self.render)) is not None
             ):
                 return blocks
-            body = table(node, self.render)
-            caption = next((c for c in node.children if c.tag == "caption"), None)
-            if caption and (title := self.render(caption).strip()):
-                # Keep a caption's section heading (CDC). Mark plain captions for row queries.
-                if not any(child.tag in _HEADING_TAGS for child in _walk(caption)):
-                    title = "Table: " + " ".join(title.split())
-                body = f"{title}\n\n{body}"
-            return "\n\n" + body + "\n\n"
+            return self._table(node)
         if tag == "img":
             return self._image(node)
         if tag == "input":
