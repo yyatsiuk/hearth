@@ -21,7 +21,7 @@ from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.latest_rows import dated_question
 from hearth.answers.passages.list_requests import nouns
 from hearth.answers.passages.table_asked_part import asked_values, carries, make_room
-from hearth.answers.passages.table_blocks import IMAGE, LINK_TARGET, Table, parse_tables
+from hearth.answers.passages.table_blocks import IMAGE, LINK_TARGET, Table, all_tables
 from hearth.answers.passages.table_shown import RULE, shown_blocks, shown_in_part, table_span
 from hearth.answers.passages.tables import Question
 from hearth.engine.content import word_count
@@ -385,7 +385,7 @@ def complete_tables(chosen: Selection, page: Sequence[Block], query: str, limit:
     if q.count is not None or dated_question(query):
         return chosen  # "top 10", "latest", one date: the rows asked for are already chosen
     visible = chosen.visible
-    lists = _families(list(parse_tables(page)))
+    lists = _families(list(all_tables(tuple(page))))
     for group in lists:
         stay = _to_keep(group, lists, q, chosen.visible)
         visible = _completed(group, visible, q, limit, stay)

@@ -2,7 +2,7 @@
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from hearth.answers.passages.blocks import Block
@@ -17,6 +17,7 @@ from hearth.answers.passages.spelling import (
     separate_scripts,
     substring_word,
 )
+from hearth.reply_memo import per_reply, per_reply_by_identity
 from hearth.text.match_text import compatible
 from hearth.text.reference_names import signature_names
 from hearth.text.words import STOP
@@ -50,9 +51,14 @@ class _Section:
     item: bool = False
 
 
-def _words(text: str, asked: set[str] | None = None) -> set[str]:
+def _plain_words(text: str) -> tuple[str, frozenset[str]]:
     plain = text_read(text).replace(r"\_", "_").casefold()
-    words = set(_WORD.findall(plain)) - _STOP
+    return plain, frozenset(_WORD.findall(plain)) - _STOP
+
+
+def _words(text: str, asked: set[str] | None = None) -> set[str]:
+    plain, found = _plain_words(text)
+    words = set(found)
     if asked and (spaced := separate_scripts(plain)) != plain:
         # Keep complete mixed names; a Latin word in a heading can also name this section.
         words.update(
@@ -71,7 +77,10 @@ def _sections(page: tuple[Block, ...]) -> Iterator[_Section]:
 
 
 def _distinctive(
-    page: tuple[Block, ...], sections: list[_Section], titles: list[set[str]], asked: set[str]
+    page: tuple[Block, ...],
+    sections: list[_Section],
+    titles: Sequence[frozenset[str]],
+    asked: set[str],
 ) -> set[str]:
     # Count a word once per local section, including its heading. Only sections with a
     # query word can distinguish one of its terms from the others (e.g. "methods").
@@ -102,6 +111,25 @@ def _distinctive(
     general = {w for h in shared for w in _words(h.title, asked)}
     local = {w for w, n in counts.items() if n * 2 <= len(sections) and n <= 2 * rarest}
     return (local | outside.difference(counts)) - general
+
+
+@per_reply_by_identity
+def _outline(page: tuple[Block, ...]) -> tuple[tuple[_Section, ...], tuple[str, ...]]:
+    """The page's nameable sections and their titles without numbering."""
+    sections = tuple(_sections(page))
+    return sections, tuple(_NUMBERING.sub("", compatible(s.title)) for s in sections)
+
+
+@per_reply
+def _titled(names: tuple[str, ...], asked: frozenset[str]) -> tuple[frozenset[str], ...]:
+    """The words of each section name, split once for one question."""
+    return tuple(frozenset(_words(name, set(asked))) for name in names)
+
+
+@per_reply_by_identity
+def _distinctive_words(page: tuple[Block, ...], asked: frozenset[str]) -> frozenset[str]:
+    sections, names = _outline(page)
+    return frozenset(_distinctive(page, list(sections), _titled(names, asked), set(asked)))
 
 
 def _procedure_query(query: str, names: list[str]) -> str:
@@ -262,8 +290,8 @@ def named_section(
     page: tuple[Block, ...], query: str, limit: int, *, exact: bool = False
 ) -> tuple[Block, ...]:
     """The uniquely best named subtree, with nested entries, in their original order."""
-    sections = list(_sections(page))
-    names = [_NUMBERING.sub("", compatible(s.title)) for s in sections]
+    nameable, headings = _outline(page)
+    sections, names = list(nameable), list(headings)
     group = _named_definition(page, sections, query, limit) or _asked_definition(
         page, sections, names, query, limit
     )
@@ -275,12 +303,12 @@ def named_section(
     # Compare the complete figure in a heading such as "手数料1,280円".
     digits = grouped_digits(query)
     asked = _words(digits if digits != query and any(map(has_attached_number, names)) else query)
-    titles = [_words(name, asked) for name in names]
+    titles = _titled(headings, frozenset(asked))
     hits = [t & asked for t in titles]
     if (
         not any(hits)
         or (exact and asked not in titles)
-        or not (distinctive := _distinctive(page, sections, titles, asked))
+        or not (distinctive := _distinctive_words(page, frozenset(asked)))
     ):
         return ()
     scored = []
@@ -304,7 +332,7 @@ def named_section(
         return ()
     section = winners[0]
     group = page[section.start : section.end]
-    title = _words(_NUMBERING.sub("", section.title), asked)
+    title = frozenset(_words(_NUMBERING.sub("", section.title), asked))
     if title == asked or (best[0] and asked - title <= _API_FIELDS):
         # A signature request names fields of this item. An index can echo all of them.
         return _procedure_blocks(group, section.title, limit) if procedural else group

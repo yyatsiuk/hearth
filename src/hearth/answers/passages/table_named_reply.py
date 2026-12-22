@@ -16,7 +16,7 @@ from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.history import History
 from hearth.answers.passages.labelled import product_price_history
 from hearth.answers.passages.ranked_select import _focused_selection
-from hearth.answers.passages.table_blocks import Table, parse_tables
+from hearth.answers.passages.table_blocks import Table, all_tables
 from hearth.answers.passages.table_named_rows import (
     At,
     Named,
@@ -242,7 +242,7 @@ def with_named_rows(
     if not may_name(query):
         return chosen
     page = column_tables(product_price_history(blocks(markdown, limit), query))
-    tables = tuple(parse_tables(page))
+    tables = all_tables(page)
     named = find_named(tables, query) if tables else Named()
     held = tuple((key, rows) for key, rows in named.keys if rows)
     text = plain_cell(query)

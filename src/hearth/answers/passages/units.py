@@ -10,6 +10,7 @@ from hearth.answers.passages.stamps import stamped_values
 from hearth.answers.passages.table_headers import NUMBERED_CAPTION
 from hearth.answers.passages.table_notes import table_note_indices
 from hearth.answers.passages.value_runs import value_runs
+from hearth.reply_memo import per_reply
 
 # Some extractors emit the filename and line-number gutter as paragraphs before the code.
 _GUTTER = re.compile(r"(?:\d+|[\w.-]+\.\w+)")
@@ -128,11 +129,19 @@ _NOTE_MARK = re.compile(
 )
 
 
+@per_reply
+def _without_note_marks(text: str) -> str:
+    return _NOTE_MARK.sub("", text)
+
+
 def _open_line(block: Block) -> bool:
-    text = _NOTE_MARK.sub("", block.text.rstrip())
+    if block.kind != "prose" or len(block.text) < _PRINTED_LINE:  # marks only shorten it
+        return False
+    text = block.text.rstrip()
+    if text.endswith((")", "]")):  # every note mark ends with one of them
+        text = _without_note_marks(text)
     return (
-        block.kind == "prose"
-        and len(text) >= _PRINTED_LINE
+        len(text) >= _PRINTED_LINE
         and "\n" not in text
         and not is_list_item(text)
         and not text.endswith((".", "!", "?", ":"))

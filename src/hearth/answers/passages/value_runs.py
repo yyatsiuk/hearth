@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 
 from hearth.answers.passages.blocks import Block, is_list_item
+from hearth.reply_memo import per_reply_by_identity
 
 _LINK = re.compile(r"\[([^\[\]\n]*)\]\([^\s)]*\)")
 _ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+")
@@ -35,6 +36,12 @@ def _short(block: Block) -> bool:
 
 
 def value_runs(page: Sequence[Block]) -> dict[int, tuple[int, ...]]:
+    """The result is shared between callers: do not change it."""
+    return _value_runs(tuple(page))
+
+
+@per_reply_by_identity
+def _value_runs(page: tuple[Block, ...]) -> dict[int, tuple[int, ...]]:
     """Consecutive short lines in one section, at least half of them carrying a number.
 
     Their labels ("Monday", "Afternoon (PDT)") and values ("8 a.m. - 12 a.m.", "1:00 pm")

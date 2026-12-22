@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from hearth.answers.passages.blocks import Block
+from hearth.reply_memo import per_reply_by_identity
 
 _LABEL = re.compile(r"[A-Za-z][A-Za-z ()/&.'-]{0,30}")
 _MIN_COLUMNS = 3
@@ -72,6 +73,7 @@ def _cell(text: str) -> str:
     return " ".join(text.replace("|", "\\|").split())
 
 
+@per_reply_by_identity
 def column_tables(page: tuple[Block, ...]) -> tuple[Block, ...]:
     """The page, with each drawn table of at least three columns made one table block."""
     result: list[Block] = []

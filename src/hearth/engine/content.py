@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from hearth.reply_memo import per_reply
+
 # Han, Kana and Hangul need character units: whitespace alone marks whole articles thin.
 CJK_RANGES = (
     "\u1100-\u11ff\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff"
@@ -29,6 +31,9 @@ HIDDEN_STYLE = re.compile(
 
 def content_units(text: str) -> int:
     """Count CJK characters individually, plus ordinary whitespace-separated words."""
+    # ASCII text holds no CJK character, and asking that costs nothing.
+    if text.isascii():
+        return len(_WORD_TOKEN.findall(text))
     remainder, characters = _CJK.subn(" ", text)
     return characters + len(_WORD_TOKEN.findall(remainder))
 
@@ -46,19 +51,22 @@ def word_count(text: str) -> int:
     return content_units(_COMMENT.sub(" ", text) if "<!--" in text else text)
 
 
+@per_reply
 def token_count(text: str) -> int:
     """Whitespace-separated tokens, each CJK character one: the size of a short label or row.
 
     Table pipes and rules count here, as the layout thresholds that use it were set with them.
     Block positions and skip markers use `word_count`.
     """
+    if text.isascii():
+        return len(text.split())
     remainder, characters = _CJK.subn(" ", text)
     return characters + len(remainder.split()) if characters else len(text.split())
 
 
 def has_cjk(text: str) -> bool:
     """Whether word counts of this text count characters (see `content_units`)."""
-    return _CJK.search(text) is not None
+    return not text.isascii() and _CJK.search(text) is not None
 
 
 @dataclass(frozen=True, slots=True)

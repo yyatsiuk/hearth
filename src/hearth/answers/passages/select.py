@@ -46,6 +46,7 @@ from hearth.answers.passages.table_named_reply import with_named_rows
 from hearth.answers.passages.tables import Question, focus
 from hearth.answers.passages.unmatched import unmatched
 from hearth.engine.content import has_cjk, word_count
+from hearth.reply_memo import one_reply, per_reply
 from hearth.text.match_text import compatible
 
 _QUANTITY_ASKED = re.compile(
@@ -88,6 +89,7 @@ def focus_or_rank(
     return with_hours(page, focused, query, limit), ranked_page
 
 
+@one_reply()
 def selection(
     markdown: str,
     query: str,
@@ -164,7 +166,7 @@ def _question_passages(
         # "latest", or "10/19/2026" printed as "10/19" in a "2026-Oct" row, is answered.
         absent = tuple(t for t in absent if t.casefold() not in pick.answered)
     values = absent_values(markdown, query)
-    words = word_count(markdown)
+    words = _page_words(markdown)
     note = absent_line(absent, asked, original_query, words, values, markdown)
     forms, compounds = other_forms(markdown, asked)
     if compounds:
@@ -218,14 +220,14 @@ def _with_product_facts(
     answer = _document_positions(product_detail(page, query), len(markdown) - len(facts.rest))
     if len(markdown) <= max_chars:
         return (
-            _focused_selection(answer, seen, word_count(markdown), limit=max_chars)
+            _focused_selection(answer, seen, _page_words(markdown), limit=max_chars)
             if answer
             else None
         )
     block = facts_block(facts, page)
     room = max_chars - len(block) - 2
     if answer and len(assemble(answer)[0]) <= room:
-        chosen = _focused_selection(answer, seen, word_count(markdown), limit=room)
+        chosen = _focused_selection(answer, seen, _page_words(markdown), limit=room)
         return _with_lead(block, markdown, chosen)
     return _led(block, facts.rest, markdown, query, max_chars, names, seen)
 
@@ -264,7 +266,7 @@ def _posting_answer(
     passages = chosen.excerpt.text if chosen and chosen.excerpt.matched else ""
     text = block + (f"\n\n{passages}" if passages else "")
     shown = word_count(block) + (chosen.excerpt.shown_words if passages and chosen else 0)
-    excerpt = Excerpt(text, True, shown, word_count(markdown), ())
+    excerpt = Excerpt(text, True, shown, _page_words(markdown), ())
     own = blocks(block, max(1, len(block)))  # the block is what the reply shows first
     return Selection(excerpt, own + (chosen.visible if passages and chosen else ()))
 
@@ -298,9 +300,15 @@ def _with_lead(block: str, markdown: str, chosen: Selection) -> Selection:
         excerpt,
         text=text,
         shown_words=excerpt.shown_words + word_count(block),
-        total_words=word_count(markdown),
+        total_words=_page_words(markdown),
     )
     return replace(chosen, excerpt=excerpt)
+
+
+@per_reply
+def _page_words(markdown: str) -> int:
+    """The whole page's word count, which every selection from it states."""
+    return word_count(markdown)
 
 
 def _source_blocks(markdown: str, query: str, max_chars: int) -> tuple[Block, ...]:
@@ -365,7 +373,7 @@ def _selection(
     asked: Asked | None = None,
 ) -> Selection:
     original = _source_blocks(markdown, query, max_chars)
-    total = word_count(markdown)
+    total = _page_words(markdown)
     if reading_size(markdown) > max_chars:
         original = scoped_release(original, query)
     if pick := dated_pick(original, query, max_chars):

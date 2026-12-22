@@ -31,11 +31,12 @@ from hearth.answers.passages.table_blocks import (
     SUBHEADING,
     Row,
     Table,
-    parse_tables,
+    all_tables,
 )
 from hearth.answers.passages.table_headers import NUMBER_CELL, explicit_caption, uniform_cells
 from hearth.answers.passages.table_notes import with_table_notes
 from hearth.answers.passages.timetables import timetable
+from hearth.reply_memo import per_reply
 from hearth.text.markdown_cells import cells
 from hearth.text.match_text import compatible
 from hearth.text.period_text import DATE as _PERIOD_DATE
@@ -90,6 +91,7 @@ def _published_date(value: str) -> date:
         return date.min
 
 
+@per_reply
 def _words(text: str) -> tuple[str, ...]:
     plain = (
         US_SPELLINGS.sub("united states", compatible(LINK_TARGET.sub("]", text)))
@@ -114,6 +116,7 @@ class Question:
     names: frozenset[str] = frozenset()  # words written as names, codes or numbers
 
     @classmethod
+    @per_reply
     def parse(cls, query: str) -> "Question":
         words = _words(query)
         raw = compatible(query).lower()
@@ -491,7 +494,7 @@ def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block,
     q = Question.parse(query)
     if not q.words:
         return ()
-    tables = tuple(parse_tables(page))
+    tables = all_tables(page)
     candidates = chain(
         _latest_dated(tables, q), chain.from_iterable(_table_matches(table, q) for table in tables)
     )

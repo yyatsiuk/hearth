@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from hearth.answers.passages.blocks import Block
+from hearth.reply_memo import per_reply_by_identity
 
 # A second copy of an article, not a label or a delivery line that each product card repeats
 # (walmart.com's "Delivery as soon as tomorrow" under other items) nor the next apartment's
@@ -31,6 +32,11 @@ def _key(block: Block) -> tuple[str, ...]:
 
 def repeated(page: Sequence[Block]) -> frozenset[int]:
     """The blocks of a run of sections that repeats an earlier run block for block."""
+    return _repeated(tuple(page))
+
+
+@per_reply_by_identity
+def _repeated(page: tuple[Block, ...]) -> frozenset[int]:
     keys = [_key(block) for block in page]
     first: dict[tuple[str, ...], list[int]] = {}
     shifts: dict[int, set[int]] = defaultdict(set)  # distance back to an earlier copy

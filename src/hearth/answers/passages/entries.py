@@ -12,6 +12,7 @@ from hearth.answers.passages.table_notes import with_table_notes
 from hearth.engine.content import word_count
 from hearth.engine.extract.product.text_price import amounts
 from hearth.output.sections import strip_links
+from hearth.reply_memo import per_reply, per_reply_by_identity
 from hearth.text.markdown_cells import cells
 from hearth.text.match_text import compatible
 from hearth.text.words import STOP
@@ -27,6 +28,12 @@ type Family = tuple[list[Entry], list[Entry]]
 def headed_ranges(
     page: tuple[Block, ...], *, include_list_headings: bool = False
 ) -> dict[Heading, tuple[int, int]]:
+    """Where each heading's blocks start and end. The result is shared: do not change it."""
+    return _ranges(tuple(page), include_list_headings)
+
+
+@per_reply_by_identity
+def _ranges(page: tuple[Block, ...], include_list_headings: bool) -> dict[Heading, tuple[int, int]]:
     bounds: dict[Heading, tuple[int, int]] = {}
     for i, block in enumerate(page):
         for h in block.path:
@@ -266,16 +273,21 @@ def _terms(text: str) -> set[str]:
     }
 
 
-def _link_labels(block: Block) -> Iterator[str]:
-    if block.kind == "prose":
-        for raw in block.text.splitlines():
-            line = _LIST_PREFIX.sub("", raw).strip()
-            if (
-                line.startswith("[")
-                and "](" in line
-                and not strip_links(line, keep_labels=False).strip()
-            ):
-                yield strip_links(line)
+def _link_labels(block: Block) -> tuple[str, ...]:
+    return _labels_in(block.text) if block.kind == "prose" and "](" in block.text else ()
+
+
+@per_reply
+def _labels_in(text: str) -> tuple[str, ...]:
+    """The labels of the lines that are nothing but links."""
+    lines = (_LIST_PREFIX.sub("", raw).strip() for raw in text.splitlines())
+    return tuple(
+        strip_links(line)
+        for line in lines
+        if line.startswith("[")
+        and "](" in line
+        and not strip_links(line, keep_labels=False).strip()
+    )
 
 
 def _document_links(

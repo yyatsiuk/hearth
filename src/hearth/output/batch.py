@@ -16,6 +16,7 @@ from hearth.answers.passages.history import History
 from hearth.models import Document
 from hearth.output.document import _head, aggregate_document
 from hearth.output.reply_text import _bounded
+from hearth.reply_memo import one_reply
 from hearth.tools.caller import notice_budget, words
 
 # The bound batch_search keeps for a whole reply.
@@ -34,6 +35,7 @@ _CLOSE = 50
 _PROBES = 10
 
 
+@one_reply()
 def render_batch(
     documents: Sequence[Document], max_chars_each: int = 8000, query: str | None = None
 ) -> str:

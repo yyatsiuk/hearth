@@ -7,6 +7,7 @@ from itertools import pairwise
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import Document, SearchResult
+from hearth.reply_memo import per_reply
 from hearth.text.article_datelines import PageDatelines, date_fields, page_date_text
 from hearth.text.dates import When, month_number, on_read_day, parse_when, plausible
 from hearth.text.page_date_context import (
@@ -409,6 +410,7 @@ def _document_dates(
 _LINK_TARGET = re.compile(r"\]\([^\n)]*\)|https?://[^\s<>]+|<!--.*?-->", re.S)
 
 
+@per_reply
 def _later_text_date(markdown: str, after: date, through: date) -> bool:
     visible = _LINK_TARGET.sub(" ", markdown)
     return any(

@@ -34,6 +34,7 @@ from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import UNFILLED_VALUES, explanation
 from hearth.reading.continuation import next_read, save_call
 from hearth.reading.focus import PDF_REPLY_FULL
+from hearth.reply_memo import one_reply
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.tools.caller import arg, command, sizing, unlock_step, words
@@ -185,6 +186,7 @@ def _links_note(links: PageLinks | None, used: Shortened) -> list[str]:
     return []
 
 
+@one_reply()
 def render_document(  # noqa: PLR0913 - one keyword for each way the reply is shaped
     doc: Document,
     max_chars: int | None = None,

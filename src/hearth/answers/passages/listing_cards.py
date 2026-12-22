@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item, without_captions
 from hearth.answers.passages.field_values import asked_values, satisfied, stated
 from hearth.engine.content import word_count
+from hearth.reply_memo import per_reply_by_identity
 
 type Words = Callable[[str], tuple[str, ...]]
 
@@ -229,12 +230,18 @@ def _by_fields(
     return _top(named) if len(common) >= 2 else []
 
 
+@per_reply_by_identity
+def _all_cards(page: tuple[Block, ...]) -> tuple[tuple[_Card, ...], tuple[_Card, ...]]:
+    """The cards a page lists, and those it writes as lines."""
+    return tuple(_cards(page)), tuple(_prose_cards(page))
+
+
 def listing_cards(
     page: Sequence[Block], query: frozenset[str], words: Words, limit: int, raw: str = ""
 ) -> tuple[Block, ...]:
     """Cards naming the most question words, in page order, without captions or carousel dots."""
     best: tuple[int, list[_Card]] = (0, [])
-    listed = list(_cards(page))
+    listed, written = _all_cards(tuple(page))
     for cards in _grids(page, listed):
         matching = _top([(card, _named(card, query, words)) for card in cards])
         # The titles must name the question's subject. One shared word is incidental: a
@@ -246,7 +253,7 @@ def listing_cards(
     # headings ("Sweet deals near ...") is one grid of results.
     fielded = [
         card
-        for cards in _grids(page, (*listed, *_prose_cards(page)))
+        for cards in _grids(page, (*listed, *written))
         if _by_fields(cards, query, words, raw)
         for card in cards
     ]

@@ -9,6 +9,7 @@ from hearth.answers.passages.forms import filing_header, form_headings, is_fee_r
 from hearth.answers.passages.label_rows import label_scopes
 from hearth.answers.passages.table_headers import table_caption, table_header_end, uniform_cells
 from hearth.engine.content import word_count
+from hearth.reply_memo import per_reply_by_identity
 from hearth.text.markdown_cells import cells
 
 LINK_TARGET = re.compile(r"\]\(https?://[^\s)]+\)")
@@ -185,6 +186,11 @@ def _missing_note(block: Block) -> str:
             )
             return lead + "\n\n" + note if lead and len(lead) < 500 and lead not in note else note
     return ""
+
+
+@per_reply_by_identity
+def all_tables(page: tuple[Block, ...]) -> tuple[Table, ...]:
+    return tuple(parse_tables(page))
 
 
 def parse_tables(

@@ -5,6 +5,7 @@ from bisect import bisect_left
 from collections.abc import Sequence
 
 from hearth.answers.passages.blocks import Block, assemble, prefix
+from hearth.reply_memo import per_reply
 
 # A Han or Kana character is one word, as the status line counts it (engine/content.py),
 # and a word of English prose is six characters with its space (the project's design
@@ -18,6 +19,7 @@ _HAN_KANA = re.compile(
 )
 
 
+@per_reply
 def reading_size(text: str) -> int:
     """The text's length in characters of English prose of the same number of words."""
     return len(text) + (_WORD_CHARS - 1) * len(_HAN_KANA.findall(text))

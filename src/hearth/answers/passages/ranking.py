@@ -33,6 +33,7 @@ from hearth.answers.passages.spelling import (
 from hearth.answers.passages.units import Unit, passages, units
 from hearth.answers.passages.value_runs import value_runs
 from hearth.answers.passages.wanted import DATE_TERM, date_pattern
+from hearth.reply_memo import per_reply, per_reply_by_identity
 from hearth.search.features import quoted_phrases
 from hearth.text.match_text import compatible
 from hearth.text.words import WORD_OR_MARK, script_words, tokens
@@ -134,6 +135,7 @@ class Hit:
 _EMPTY = Hit(frozenset(), 0.0, ())
 
 
+@per_reply
 def lexical_matcher(
     query: str,
     required: re.Pattern[str] | None = None,
@@ -536,7 +538,12 @@ def rank(
     printed = _printed_phrases(page, query) if phrases else ()
     wanted = date_pattern(query) if phrases else None
     match = lexical_matcher(query, required, printed, wanted)
-    return _rank(page, _evidence(page, match), limit, copies)
+    return _rank(page, _page_evidence(page, match), limit, copies)
+
+
+@per_reply_by_identity
+def _page_evidence(page: tuple[Block, ...], match: Callable[[str], Hit]) -> Evidence:
+    return _evidence(page, match)
 
 
 def _printed_phrases(page: tuple[Block, ...], query: str) -> tuple[str, ...]:

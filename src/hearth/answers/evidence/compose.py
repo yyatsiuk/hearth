@@ -42,6 +42,7 @@ from hearth.engine.content import word_count
 from hearth.models import Document, SearchResponse
 from hearth.output.reply_text import _line
 from hearth.output.table_hints import row_hints
+from hearth.reply_memo import one_reply
 from hearth.search.result_copies import LeftOut
 from hearth.tools.caller import replying
 
@@ -429,6 +430,7 @@ def _render(
     )
 
 
+@one_reply()
 def render(
     response: SearchResponse,
     documents: Sequence[Document],

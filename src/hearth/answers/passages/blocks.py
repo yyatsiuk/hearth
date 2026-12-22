@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import sys
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
@@ -20,9 +21,12 @@ from hearth.answers.passages.table_headers import (
 from hearth.engine.content import word_count
 from hearth.engine.pdf.table_text import ALIGNMENT_NOTE
 from hearth.output.sections import encloses, fence_after_line, heading
+from hearth.reply_memo import per_reply, per_reply_by_identity
 from hearth.text.markdown_cells import cells
 
 type Kind = Literal["prose", "code", "table", "row"]
+# A longer paragraph is cut into pieces of at most this many characters.
+_PIECE_CHARS = 1000
 # The PDF reader opens each page with this line (engine/pdf/reader.py).
 _PAGE_MARKER = re.compile(r"^<!-- page (\d+)(?: \(OCR\))? -->$", re.M)
 # A passage that starts away from its page's marker names the page on a line of its own.
@@ -42,7 +46,8 @@ _CAPTION_EDGES = re.compile(
 
 def without_captions(text: str) -> str:
     """Text with image alt captions removed. A caption is never the text that answers."""
-    if "Image: " not in text and "](" not in text:
+    # Neither pattern can match without one of these, which most linked text lacks.
+    if "[Image: " not in text and "]](" not in text:
         return text
     return _IMAGE_ALT.sub(" ", _CAPTION_EDGES.sub(" ", text))
 
@@ -232,16 +237,40 @@ def _unaligned_rows(
         word_start += words
 
 
-def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
+type _Span = tuple[int, int, Kind | Literal["unaligned"] | tuple[int, str]]
+
+
+def _layout(markdown: str) -> tuple[tuple[str, ...], tuple[int, ...], tuple[_Span, ...]]:
+    """What a parse reads off the page whatever the room: its lines, their offsets and spans."""
     lines = markdown.splitlines(keepends=True)
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line))
+    return tuple(lines), tuple(offsets), tuple(_spans(lines))
+
+
+def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
+    page, enough = _with_full_pieces(markdown)
+    return page if max_chars >= enough else _with_cut_pieces(markdown, max_chars)
+
+
+@per_reply
+def _with_full_pieces(markdown: str) -> tuple[tuple[Block, ...], int]:
+    return _parse(markdown, sys.maxsize)
+
+
+@per_reply
+def _with_cut_pieces(markdown: str, max_chars: int) -> tuple[Block, ...]:
+    return _parse(markdown, max_chars)[0]
+
+
+def _parse(markdown: str, max_chars: int) -> tuple[tuple[Block, ...], int]:
+    """The blocks within `max_chars`, and the smallest room that cuts them as any larger does."""
+    lines, offsets, spans = _layout(markdown)
     path: tuple[Heading, ...] = ()
     result: list[Block] = []
-    word_start = number = 0
-    limit = min(1000, max_chars)
-    spans = list(_spans(lines))
+    word_start = number = context = 0
+    limit = min(_PIECE_CHARS, max_chars)
     for i, (first, last, kind) in enumerate(spans):
         start = offsets[first]
         text = markdown[start : offsets[last]].rstrip("\r\n")
@@ -252,7 +281,9 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
                 if indent > len(label) - len(label.lstrip(" \t")):
                     break
                 path = path[:-1]
-            limit = min(1000, max(1, max_chars - sum(len(h.line) + 2 for h in path)))
+            under = sum(len(h.line) + 2 for h in path)
+            context = max(context, under)
+            limit = min(_PIECE_CHARS, max(1, max_chars - under))
         if isinstance(kind, tuple):
             # A list's ATX heading names the value beneath it but is not an outline selector.
             number += int(text.startswith("#"))
@@ -268,7 +299,9 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
             word_start += new_path[-1].words
             path = new_path
             # Subdivide oversized prose within the space left by this heading path.
-            limit = min(1000, max(1, max_chars - sum(len(h.line) + 2 for h in path)))
+            under = sum(len(h.line) + 2 for h in path)
+            context = max(context, under)
+            limit = min(_PIECE_CHARS, max(1, max_chars - under))
             continue
         if kind == "unaligned":
             result.extend(_unaligned_rows(text, start, word_start, path))
@@ -291,7 +324,7 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
         word_start += block.words
     if path and not path[-1].caption and (not result or result[-1].path != path):
         result.append(Block("", "prose", len(markdown), word_start, 0, path))
-    return _on_pages(markdown, result)
+    return _on_pages(markdown, result), _PIECE_CHARS + context
 
 
 def _on_pages(markdown: str, page: list[Block]) -> tuple[Block, ...]:
@@ -321,11 +354,25 @@ def with_table_caption(
     )
     if not captions:
         return block
+    return _captioned((*captions, block))
+
+
+# A table captioned or split into rows is the same objects for every room that wants them,
+# so what was worked out for them is found again.
+@per_reply_by_identity
+def _captioned(parts: tuple[Block, ...]) -> Block:
+    """The last block under the others, its captions, in its heading path."""
+    *captions, block = parts
     context = tuple(
         Heading(-1 - part.start, 7, part.text, part.text, part.word_start, part.words, caption=True)
         for part in captions
     )
     return replace(block, path=(*block.path, *context))
+
+
+@per_reply_by_identity
+def _rows_of(table: tuple[Block]) -> tuple[Block, ...]:
+    return tuple(table_rows(table[0]))
 
 
 def table_passages(page: tuple[Block, ...], limit: int) -> Iterator[tuple[Block, ...]]:
@@ -337,7 +384,7 @@ def table_passages(page: tuple[Block, ...], limit: int) -> Iterator[tuple[Block,
             and len(block.text) + len(prefix(None, block)) > limit
             and block.text.count("\n") >= 2
         ):
-            yield tuple(table_rows(block))
+            yield _rows_of((block,))
         else:
             yield (block,)
 

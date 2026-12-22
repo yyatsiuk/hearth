@@ -11,6 +11,7 @@ import re
 from collections.abc import Sequence
 
 from hearth.answers.passages.blocks import Block, is_list_item
+from hearth.reply_memo import per_reply_by_identity
 
 _DATE = re.compile(
     r"\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}\b|"
@@ -43,6 +44,12 @@ def _stamp(block: Block) -> bool:
 
 
 def stamped_values(page: Sequence[Block]) -> dict[int, tuple[int, ...]]:
+    """The result is shared between callers: do not change it."""
+    return _stamped_values(tuple(page))
+
+
+@per_reply_by_identity
+def _stamped_values(page: tuple[Block, ...]) -> dict[int, tuple[int, ...]]:
     """Units of [label,] value, stamp: keyed by their first block."""
     units: dict[int, tuple[int, ...]] = {}
     for j in range(1, len(page)):

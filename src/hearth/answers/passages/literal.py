@@ -29,6 +29,7 @@ from hearth.answers.passages.spelling import (
 )
 from hearth.answers.passages.table_headers import NUMBER_CELL
 from hearth.engine.extract.product.text_price import shows_price
+from hearth.reply_memo import per_reply
 from hearth.text.markdown_cells import cells
 from hearth.text.match_text import LINK_TARGET, compatible
 from hearth.text.words import WORD_OR_MARK
@@ -81,7 +82,7 @@ class Asked:
         # Asked belongs to this selection. A later page or a replaced question starts fresh.
         if self._page is not None and self._page.markdown is markdown:
             return self._page
-        read = text_read(markdown)
+        read = _page_read(markdown)
         page = _PageText(markdown, read, _words(read))
         object.__setattr__(self, "_page", page)
         return page
@@ -90,6 +91,12 @@ class Asked:
 def text_read(markdown: str) -> str:
     """The page's words as a reader sees them: link labels kept, their addresses dropped."""
     return _ESCAPE.sub(r"\1", LINK_TARGET.sub("]", compatible(markdown)))
+
+
+@per_reply
+def _page_read(markdown: str) -> str:
+    """`text_read` of a whole page: the one reading long enough to be worth keeping."""
+    return text_read(markdown)
 
 
 def _content(words: Sequence[str]) -> list[str]:
@@ -141,6 +148,7 @@ def named_words(query: str) -> frozenset[str]:
     return frozenset(part for w in found for part in _WORDS.findall(w.casefold()))
 
 
+@per_reply
 def _words(text: str) -> str:
     # Punctuation is not part of a phrase: "type 'datetime' is" prints "type datetime is".
     # "&" is "and" ("R&B", "R and B"); a number's separators are not words ("1,726").
@@ -272,6 +280,7 @@ def terms_matcher(
     return holds
 
 
+@per_reply
 def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     if not asked.terms:
         return ()
@@ -413,6 +422,7 @@ def priced_numbers(text: str) -> bool:
     return False
 
 
+@per_reply
 def other_forms(markdown: str, asked: Asked) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Forms the page prints for asked words it does not print as asked ("Sun", "Nov")."""
     if not asked.terms:

@@ -9,6 +9,7 @@ lacks or matches more than any passage of it, and when nothing else matches.
 import re
 
 from hearth.answers.passages.blocks import Block, Heading, is_list_item
+from hearth.reply_memo import per_reply_by_identity
 
 # Headings under which everything points elsewhere.
 _POINTERS = frozenset(
@@ -47,6 +48,7 @@ def _points_away(block: Block) -> bool:
     return bool(titles & _SOURCE_LISTS or (titles & _MIXED and _BACKLINK.search(block.text)))
 
 
+@per_reply_by_identity
 def back_matter(page: tuple[Block, ...]) -> frozenset[int]:
     return frozenset(i for i, block in enumerate(page) if _points_away(block))
 

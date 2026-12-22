@@ -13,6 +13,7 @@ from hearth.models import (
 from hearth.output.document import aggregate_document
 from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
+from hearth.reply_memo import one_reply
 from hearth.search.health import (
     EMPTY_LANGUAGE,
     FORM_PARTIAL_PREFIX,
@@ -232,6 +233,7 @@ def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
     return _render(response, max_chars_each, {}, None)
 
 
+@one_reply()
 def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
     """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
     if responses and all(

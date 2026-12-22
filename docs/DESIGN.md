@@ -1142,6 +1142,21 @@ replies can pass the client's limit (`scrape`, `batch_scrape`, `search`, `batch_
 own bound with its headers. A page asked for at a greater length still goes to a file. The field is
 read by the client and is not part of what the model sees.
 
+#### Work done once per reply
+
+A batch over its bound renders each page about twenty times while it shares the room, and every
+rendering selects from the page more than once. While one reply is built, a result that depends on
+the page and the query alone (its blocks, word counts, ranks, shortened links) is computed once
+and reused (`reply_memo.py`). It holds at most a fixed number of characters' worth and is dropped
+with the reply, so a `no-store` page leaves nothing in the daemon. On 2026-12-21 a recorded batch
+of 24 long articles with a query took 319 s of processor time to build and takes 19 to 30 s with
+this and cheaper scans, depending on the machine's load. The reply is the same apart from the
+random tokens around page text. Peak memory while it is built went from 120 MB to about 350 MB.
+
+The first sizing pass measures pages without the `In context:` line the reply then prints, so a
+nearly full batch with a query overflows the bound and is sized a second time. Correcting the
+measurement would change which text each page shows, so it is left as it is.
+
 #### Read-only marks
 
 A client runs the calls of one model message side by side only when each tool says it only

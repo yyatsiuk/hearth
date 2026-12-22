@@ -12,14 +12,15 @@ An edit is a position in the stored text, so a continuation from a printed offse
 import re
 from bisect import bisect_left
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import NamedTuple
 from urllib.parse import SplitResult, urlsplit
 
 from hearth.output.sections import InlineLink, fence_after_line, inline_links
+from hearth.reply_memo import per_reply
 from hearth.text.urls import route_fragment
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+_UNUSABLE = re.compile(r"[\s\\]")
 # A label left at the start of a line would turn into a heading, list item, quote or rule.
 _BLOCK_MARK = re.compile(r"(?:#{1,6}|[>+*-]|\d+[.)]|[-=~`_*]{3,})(?:\s|$)")
 
@@ -48,7 +49,7 @@ def _origin(parts: SplitResult) -> str:
 
 
 def _parts(address: str) -> SplitResult | None:
-    if any(c.isspace() or c == "\\" for c in address):
+    if _UNUSABLE.search(address):
         return None
     try:
         parts = urlsplit(address)
@@ -59,11 +60,11 @@ def _parts(address: str) -> SplitResult | None:
     return parts if ok else None
 
 
-def _page_key(parts: SplitResult) -> str:
+def _page_key(parts: SplitResult, origin: str) -> str:
     """The page an address shows: a plain anchor is the same page, a client-side route is not."""
     query = f"?{parts.query}" if parts.query else ""
     route = route_fragment(parts.fragment)
-    return _origin(parts) + (parts.path or "/") + query + (f"#{route}" if route else "")
+    return origin + (parts.path or "/") + query + (f"#{route}" if route else "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +76,7 @@ class PageLinks:
 
     @classmethod
     def of(cls, requested: str, final: str) -> "PageLinks":
-        pages = {_page_key(p) for url in (requested, final) if (p := _parts(url))}
+        pages = {_page_key(p, _origin(p)) for url in (requested, final) if (p := _parts(url))}
         landed = _parts(final) or _parts(requested)
         return cls(frozenset(pages), _origin(landed) if landed else "")
 
@@ -101,14 +102,15 @@ def _own_text(link: InlineLink, line: str, links: PageLinks) -> tuple[str, bool]
     address, rest = found
     if not (parts := _parts(address)):
         return None
-    if _page_key(parts) in links.pages:
+    origin = _origin(parts)
+    if _page_key(parts, origin) in links.pages:
         # An empty label is a bare icon: dropping it leaves nothing to read. A label that
         # starts the line would become markup once its brackets are gone.
         blank = not line[: link.start].strip()
         if not link.label.strip() or (blank and _BLOCK_MARK.match(link.label.lstrip())):
             return None
         return _plain_label(link.label, line[link.end : link.end + 1]), True
-    if not links.origin or _origin(parts) != links.origin:
+    if not links.origin or origin != links.origin:
         return None
     rooted = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
     rooted += f"#{parts.fragment}" if parts.fragment else ""
@@ -116,15 +118,16 @@ def _own_text(link: InlineLink, line: str, links: PageLinks) -> tuple[str, bool]
     return None if rooted.startswith("//") else (f"[{link.label}]({rooted}{rest})", False)
 
 
-def _line_edits(line: str, base: int, links: PageLinks) -> list[LinkEdit]:
-    edits = []
-    for link in inline_links(line):
-        if own := _own_text(link, line, links):
-            edits.append(LinkEdit(base + link.start, base + link.end, own[0], own[1]))
-    return edits
+def _own_links(line: str, links: PageLinks) -> tuple[tuple[int, int, str, bool], ...]:
+    """The links of one line that a reply writes shorter, at their places within it."""
+    return tuple(
+        (link.start, link.end, own[0], own[1])
+        for link in inline_links(line)
+        if (own := _own_text(link, line, links))
+    )
 
 
-@lru_cache(maxsize=8)
+@per_reply
 def link_edits(text: str, links: PageLinks) -> tuple[LinkEdit, ...]:
     """The links of `text` that a reply writes shorter, never inside code, in order."""
     if "](" not in text or (not links.pages and not links.origin):
@@ -137,7 +140,10 @@ def link_edits(text: str, links: PageLinks) -> tuple[LinkEdit, ...]:
         was_fenced = fence is not None
         fence = fence_after_line(fence, bare)
         if not was_fenced and fence is None and "](" in bare:
-            edits.extend(_line_edits(bare, base, links))
+            edits.extend(
+                LinkEdit(base + start, base + end, short, same_page)
+                for start, end, short, same_page in _own_links(bare, links)
+            )
         base += len(line)
     return tuple(edits)
 

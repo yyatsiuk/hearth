@@ -3,11 +3,13 @@
 import re
 from unicodedata import normalize
 
+from hearth.reply_memo import per_reply
 from hearth.text.ordinals import plain_ordinal
 
 # CH4 and m2 can find CH₄ and m². Preserve an index on a numeric base so 10⁷
 # cannot become the literal number 107 during lookup.
 _MARKS = re.compile(r"([™℠]|(?<=\d)[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀-₉₊₋]+)")
+_MARK_CHAR = re.compile(r"[™℠⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀-₉₊₋]")
 # Keep literal tags and markup in code. A fence may sit inside a block quotation;
 # exiting that quotation also ends an unclosed fence.
 _CODE = re.compile(
@@ -19,12 +21,14 @@ _CODE = re.compile(
     r"|^(?: {4}|\t)[^\n]*",
     re.M,
 )
-_TAG = re.compile(r"(?<!\\)</?su[bp]>")
+# Each pattern opens with its character, then looks behind it: the engine can jump there.
+_TAG = re.compile(r"<(?<!\\<)/?su[bp]>")
 _DESTINATION = r"\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)"
 LINK_TARGET = re.compile(r"\]" + _DESTINATION)
-_LINK = re.compile(r"(?<!\\)\[(?P<label>[^\[\]\n]+)\]" + _DESTINATION)
-_EMPHASIS = re.compile(r"(?<![\\*])(?P<stars>\*{1,3})(?P<label>[^\s*<>]+)(?P=stars)(?!\*)")
-_FORMATTED_AFTER_DIGIT = re.compile(r"\d[.\-\u2010\u2011]?(?:\*|\[)")
+_LINK = re.compile(r"\[(?<!\\\[)(?P<label>[^\[\]\n]+)\]" + _DESTINATION)
+_EMPHASIS = re.compile(r"(?P<stars>\*(?<![\\*]\*)\*{0,2})(?P<label>[^\s*<>]+)(?P=stars)(?!\*)")
+# `*` or `[` after a digit and perhaps its mark, led by the set so the engine can jump to it.
+_FORMATTED_AFTER_DIGIT = re.compile(r"[*\[](?:(?<=\d.)|(?<=\d[.\-\u2010\u2011].))")
 
 
 def _joined_label(mark: re.Match[str]) -> str:
@@ -51,6 +55,17 @@ def _script_spelling(mark: re.Match[str]) -> str:
     return ""
 
 
+def _may_hold_code(text: str) -> bool:
+    """Whether `_CODE` can match at all: a backtick, a tilde fence or an indented line."""
+    return (
+        "`" in text
+        or "~~~" in text
+        or "\n    " in text
+        or "\n\t" in text
+        or text.startswith(("    ", "\t"))
+    )
+
+
 def _prose_spelling(text: str) -> str:
     if "](" in text:
         text = _LINK.sub(_joined_label, text)
@@ -60,6 +75,14 @@ def _prose_spelling(text: str) -> str:
 
 
 def compatible(text: str) -> str:
+    # Most strings have nothing to respell, and asking costs less than remembering them.
+    if text.isascii() and "*" not in text and "](" not in text and "<su" not in text:
+        return text
+    return _respelled(text)
+
+
+@per_reply
+def _respelled(text: str) -> str:
     if (
         "<sup>" in text
         or "<sub>" in text
@@ -67,7 +90,7 @@ def compatible(text: str) -> str:
     ):
         parts: list[str] = []
         start = 0
-        for code in _CODE.finditer(text):
+        for code in _CODE.finditer(text) if _may_hold_code(text) else ():
             parts.extend((_prose_spelling(text[start : code.start()]), code[0]))
             start = code.end()
         parts.append(_prose_spelling(text[start:]))
@@ -76,7 +99,7 @@ def compatible(text: str) -> str:
     # dropped the product's own row on the stored Walmart page.
     if text.isascii():
         return text
-    if _MARKS.search(text):
+    if _MARK_CHAR.search(text):
         return "".join(
             part if i % 2 else normalize("NFKC", part) for i, part in enumerate(_MARKS.split(text))
         )

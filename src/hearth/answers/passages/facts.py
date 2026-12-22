@@ -7,6 +7,7 @@ from itertools import pairwise
 
 from hearth.answers.passages.blocks import Block, Heading, assemble, is_list_item
 from hearth.answers.passages.labelled import _record, _same_scope
+from hearth.reply_memo import per_reply_by_identity
 from hearth.text.match_text import compatible
 
 _LABEL = re.compile(r"(?:\*\*([^\n*]{2,95})\*\*:?|([^\n.!?]{2,95}):)")
@@ -115,7 +116,12 @@ def _caption(page: Sequence[Block], i: int) -> int:
 
 
 def bindings(page: Sequence[Block]) -> dict[int, tuple[int, ...]]:
-    """Keep labels, ranges and figure captions in the same ranked unit."""
+    """Keep labels, ranges and figure captions in the same ranked unit. Do not change it."""
+    return _bindings(tuple(page))
+
+
+@per_reply_by_identity
+def _bindings(page: tuple[Block, ...]) -> dict[int, tuple[int, ...]]:
     result = {}
     i = 0
     while i + 1 < len(page):

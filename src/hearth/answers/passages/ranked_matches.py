@@ -10,11 +10,13 @@ from hearth.answers.passages.ranking import Candidate, Evidence, lexical_matcher
 from hearth.answers.passages.repeats import repeated
 from hearth.answers.passages.spelling import SUBSCRIPT, assignment, separate_scripts
 from hearth.answers.passages.wanted import DATE_TERM
+from hearth.reply_memo import per_reply
 from hearth.text.match_text import compatible
 
 type _Groups = tuple[tuple[int, ...], ...]
 
 
+@per_reply
 def _phrase_plurals(query: str, markdown: str) -> str:
     # A search for "industrial zone" missed the zoning rule written as "industrial zones".
     # Recover a missing query term without giving an already-matched noun a second vote.

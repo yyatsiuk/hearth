@@ -9,6 +9,8 @@ _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 _BARE_HOST = re.compile(rf"(?:{_LABEL}(?:\.{_LABEL})+\.?|\[[a-f0-9:.]+\])(?::[0-9]+)?", re.I)
 _IPV4 = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_SPACE = re.compile(r"\s")
 
 
 def with_https(value: str) -> str:
@@ -80,7 +82,7 @@ def normalize_url(url: str, *, keep_query: bool = False, keep_route: bool = Fals
     cache keys, search results and crawl links. Host admission, pacing and request matching, which
     deal in what is sent over the network, do not keep it.
     """
-    if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
+    if _CONTROL.search(url) or "\\" in url:
         raise ValueError("URL contains control characters or a backslash")
     parsed = urlsplit(url)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
@@ -91,7 +93,7 @@ def normalize_url(url: str, *, keep_query: bool = False, keep_route: bool = Fals
     # DNS names retain their IDNA form; IP rules use canonical literals.
     with suppress(ValueError):
         host = str(ipaddress.ip_address(host))
-    if "%" in host or any(c.isspace() for c in host):
+    if "%" in host or _SPACE.search(host):
         raise ValueError("Invalid host")
     authority = f"[{host}]" if ":" in host else host
     port = parsed.port

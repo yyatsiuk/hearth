@@ -2,10 +2,11 @@
 
 import re
 from collections.abc import Iterator
-from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qsl, unquote, unquote_plus, urlsplit
 
 from hearth.output.sections import fence_after_line, sections
 from hearth.output.untrusted_line import untrusted_line, untrusted_url
+from hearth.reply_memo import per_reply
 from hearth.text.urls import normalize_url
 from hearth.tools.caller import words
 
@@ -21,6 +22,9 @@ _TABLE_TYPES = {"csv", "tsv", "xls", "xlsx"}
 _DOCUMENT_SUFFIXES = (".pdf", ".json", ".xml", ".yaml", ".yml")
 _DATA_SUFFIXES = (".csv", ".tsv", ".xlsx", ".xls", ".tsv.gz", ".csv.gz")
 MAX_DOWNLOADS = 3
+# Whatever `_rank` offers, its decoded address holds one of these, so no other link needs
+# to be normalised. A new way to rank a link adds its word here.
+_MAY_OFFER = re.compile(r"csv|tsv|xls|zip|pdf|json|xml|yaml|yml|download|data|export")
 
 
 def _prose_links(markdown: str) -> Iterator[re.Match[str]]:
@@ -88,6 +92,7 @@ def _rank(url: SplitResult, label: str, page_host: str | None, in_downloads: boo
     return None
 
 
+@per_reply
 def data_downloads(markdown: str, page_url: str) -> tuple[tuple[str, str], ...]:
     """Up to three distinct links, preferring table files and data endpoints over PDFs."""
     try:
@@ -106,7 +111,9 @@ def data_downloads(markdown: str, page_url: str) -> tuple[tuple[str, str], ...]:
         if match["address"] is None:
             continue
         label, address = match["label"], match["address"]
-        if address in found or (url := _target(address, page)) is None:
+        if address in found or not _MAY_OFFER.search(unquote_plus(address).lower()):
+            continue
+        if (url := _target(address, page)) is None:
             continue
         in_downloads = any(start <= match.start() < end for start, end in regions)
         if (rank := _rank(url, label, page.hostname, in_downloads)) is not None:

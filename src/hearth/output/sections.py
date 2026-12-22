@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 
 from hearth.models import Document
+from hearth.reply_memo import per_reply
 from hearth.text.match_text import compatible
 from hearth.text.reference_names import signature_names
 from hearth.text.statute import heading_id
@@ -20,6 +21,10 @@ from hearth.tools.caller import arg, words
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
 _FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 _CHARS_PER_TOKEN = 4  # The common estimate for English prose with Markdown.
+# Where a scan for links has something to decide; it jumps over the rest.
+_IN_TEXT = re.compile(r"[\\`\[!]")
+_IN_LABEL = re.compile(r"[\\`\[\]]")
+_IN_TARGET = re.compile(r"[\\()]")
 
 
 def _code_span_end(text: str, start: int) -> int:
@@ -49,27 +54,29 @@ def _match_inline_link(text: str, start: int) -> InlineLink | None:
     image = text[start] == "!"
     label_start = start + 2 if image else start + 1
     j = label_start
-    while j < n:
-        if text[j] == "\\" and j + 1 < n:
+    while found := _IN_LABEL.search(text, j):
+        j = found.start()
+        if text[j] == "\\":
             j += 2
         elif text[j] == "`":
             j = _code_span_end(text, j)
         elif text[j] == "[":
             # An unescaped `[` inside a candidate label means an inner link starts later.
             return None
-        elif text[j] == "]":
-            break
         else:
-            j += 1
-    if j + 1 >= n or text[j] != "]" or text[j + 1] != "(":
+            break
+    else:
+        return None
+    if j + 1 >= n or text[j + 1] != "(":
         return None
     k = j + 2
     depth = 1
-    while k < n and depth > 0:
-        if text[k] == "\\" and k + 1 < n:
+    while depth and (found := _IN_TARGET.search(text, k)):
+        k = found.start()
+        if text[k] == "\\":
             k += 2
             continue
-        depth += (text[k] == "(") - (text[k] == ")")
+        depth += 1 if text[k] == "(" else -1
         k += 1
     if depth:
         return None
@@ -82,15 +89,17 @@ def inline_links(text: str) -> Iterator[InlineLink]:
     A naive `\\[([^\\]]*)\\]\\([^)]*\\)` regex starts on an escaped `\\[` before a real link
     (`\\&\\[Self::[Item](url)`) and moves `[` into the middle of the signature.
     """
+    if "](" not in text:  # every link holds this pair
+        return
     i = 0
-    n = len(text)
-    while i < n:
+    while found := _IN_TEXT.search(text, i):
+        i = found.start()
         ch = text[i]
-        if ch == "\\" and i + 1 < n:
+        if ch == "\\":
             i += 2
         elif ch == "`":
             i = _code_span_end(text, i)
-        elif (ch == "[" or (ch == "!" and i + 1 < n and text[i + 1] == "[")) and (
+        elif (ch == "[" or text.startswith("[", i + 1)) and (
             matched := _match_inline_link(text, i)
         ):
             yield matched
@@ -101,6 +110,11 @@ def inline_links(text: str) -> Iterator[InlineLink]:
 
 def strip_links(text: str, *, keep_labels: bool = True) -> str:
     """Replace inline Markdown links with their labels without crossing escapes or code spans."""
+    return _stripped(text, keep_labels) if "](" in text else text
+
+
+@per_reply
+def _stripped(text: str, keep_labels: bool) -> str:
     out: list[str] = []
     at = 0
     for link in inline_links(text):
@@ -149,6 +163,7 @@ def fence_after_line(fence: str | None, line: str) -> str | None:
     return _fence_after(fence, marker[1], marker[2]) if marker else fence
 
 
+@per_reply
 def sections(markdown: str) -> tuple[Section, ...]:
     """Headings outside code fences, each spanning its own text and its subsections."""
     found: list[Section] = []
