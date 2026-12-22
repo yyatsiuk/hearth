@@ -26,7 +26,7 @@ from hearth.offers.cars.contracts import (
 )
 from hearth.offers.cars.contracts import Kind as CarKind
 from hearth.offers.schema import CAR_TOPICS, offer_arguments, offer_family, offer_tool
-from hearth.tools.registration import ToolResult
+from hearth.tools.registration import READS, ToolResult
 from hearth.tools.reply import Reply, ReplyCall
 
 _family = ToolManager()
@@ -141,7 +141,9 @@ _family.add_tool(cars, description="Public car lookup.", structured_output=False
 
 
 def definition() -> Tool:
-    return offer_tool({item.name: item.parameters for item in _family.list_tools()})
+    listed = offer_tool({item.name: item.parameters for item in _family.list_tools()})
+    # A lookup writes only hearth's own cache.
+    return listed.model_copy(update={"annotations": READS})
 
 
 async def dispatch(name: str, body: ReplyCall) -> ToolResult:

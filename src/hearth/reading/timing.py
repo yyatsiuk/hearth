@@ -210,6 +210,11 @@ def render_step(suggestion: str, *, outline: bool) -> str:
         if command() == "scrape" and "out_dir" in suggestion:
             return f"For matching rows, pass {arg('query')}."
         if command() in {"scrape", "batch_scrape"}:
+            # A read no longer writes for an MCP caller, so its advice leaves no save out.
+            for flags in ("omit out_dir and pass query", "omit out_dir"):
+                suggestion = suggestion.replace(flags, words("call scrape(url, query)", flags))
+            flags = "omit save_to and section"
+            suggestion = suggestion.replace(flags, words("call scrape with no section", flags))
             for name in ("out_dir", "save_to", "section", "query"):
                 suggestion = suggestion.replace(name, arg(name))
             return suggestion

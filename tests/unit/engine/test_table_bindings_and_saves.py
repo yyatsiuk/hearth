@@ -159,8 +159,10 @@ async def daemon_with(
         yield files
 
 
-async def _tool(**arguments: Any) -> str:
-    reply = await mcp_server.server.call_tool("scrape", {"fallback": False, **arguments})
+async def _tool(*, save_to: str | None = None, **arguments: Any) -> str:
+    """A scrape, or with `save_to` the `save` of the same read."""
+    name, saving = ("save", {"path": save_to}) if save_to else ("scrape", {})
+    reply = await mcp_server.server.call_tool(name, {"fallback": False, **saving, **arguments})
     assert reply.content[0].type == "text"
     return reply.content[0].text
 

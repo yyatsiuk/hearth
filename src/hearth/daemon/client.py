@@ -169,7 +169,7 @@ class ServiceClient:
         ):
             raise ServiceError("Invalid tool name")
         endpoint = f"/v1/reply/tools/{name}"
-        if name == "batch_scrape":
+        if name == "batch_scrape" or (name == "save" and call.arguments.get("urls") is not None):
             return await self._rendered_batch(endpoint, call)
         return Reply.model_validate(await self.request("POST", endpoint, call))
 

@@ -18,8 +18,11 @@ needs and drops the rest:
 
 Every call the lean schema allows, the full schema allows too; calls are validated against
 the full schema in the daemon.
+
+An argument only the command line passes is not listed at all (`without_arguments`).
 """
 
+from collections.abc import Collection
 from typing import Any
 
 # Keys whose value maps a name to a schema: a property may be called "title" or "default".
@@ -44,6 +47,12 @@ def lean_schema(schema: Any) -> Any:
         else:
             lean[key] = lean_schema(value)
     return lean
+
+
+def without_arguments(schema: dict[str, Any], names: Collection[str]) -> dict[str, Any]:
+    """The same argument object without the named properties."""
+    properties = {k: v for k, v in schema["properties"].items() if k not in names}
+    return {**schema, "properties": properties}
 
 
 def _argument(schema: Any) -> Any:

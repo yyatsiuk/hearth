@@ -2,6 +2,7 @@
 
 import re
 
+from hearth.reading.continuation import save_call
 from hearth.tools.caller import arg, command, sizing, words
 
 # Match only the scanner's count and its own instructions. Column labels, missing values,
@@ -17,6 +18,12 @@ _COUNT = re.compile(
     r"|offset=(?P<past>\d+) is past the last match"
     r"|Increase max_chars(?P<row> to show row [\d,]+)?)\."
 )
+
+
+def _rows_save() -> str:
+    """How to write every matched row: the query goes with the save."""
+    call = words(save_call("rows.csv", rows=True), "-o FILE with this query")
+    return f"{call} writes every matched row"
 
 
 def next_row(body: str) -> int | None:
@@ -45,9 +52,7 @@ def row_hints(body: str, *, record_query: bool = False, separate_step: bool = Fa
         "max_chars_each" if command() in {"batch_scrape", "search", "batch_search"} else "max_chars"
     )
     if separate_step and match["next"]:
-        save = (
-            f" {arg('save_to')} with this query writes every matched row." if match["save"] else ""
-        )
+        save = f" {_rows_save()}." if match["save"] else ""
         return prefix + match[1].rstrip() + save + count[match.end() :]
     if record_query and match["next"]:
         step = f"Increase {size} for more matching rows"
@@ -59,9 +64,7 @@ def row_hints(body: str, *, record_query: bool = False, separate_step: bool = Fa
         if match["larger"]:
             step += words(", or a larger max_chars", ", or raise --max-chars")
         if match["save"]:
-            step += (
-                f"; {arg('save_to')} with this query writes every matched row (CSV for a .csv path)"
-            )
+            step += f"; {_rows_save()} (CSV for a .csv path)"
         if command() != "scrape":
             step = words(
                 f"Next: scrape(url, query, offset={start})",

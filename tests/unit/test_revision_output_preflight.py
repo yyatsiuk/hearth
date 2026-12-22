@@ -10,7 +10,7 @@ from tests.support.reply_service import installed_replies
 from tests.unit.test_batch_output_files import service_client
 
 
-@pytest.mark.parametrize("tool", ["scrape", "batch_scrape", "crawl"])
+@pytest.mark.parametrize("tool", ["save", "save-pages", "crawl"])
 async def test_mcp_existing_file_is_refused_before_any_read(
     tool: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -19,13 +19,13 @@ async def test_mcp_existing_file_is_refused_before_any_read(
     monkeypatch.chdir(tmp_path)
     installed_replies(monkeypatch)
     payload: dict[str, object] = {"url": "https://example-forum.com/"}
-    if tool == "scrape":
-        payload["save_to"] = str(target)
-    else:
+    if tool == "crawl":
         payload["out_dir"] = str(target)
-        if tool == "batch_scrape":
-            payload = {"urls": [payload["url"]], "out_dir": str(target)}
-    result = await mcp_server.server.call_tool(tool, payload)
+    else:
+        payload["path"] = str(target)
+        if tool == "save-pages":
+            payload = {"urls": [payload["url"]], "path": str(target)}
+    result = await mcp_server.server.call_tool(tool.removesuffix("-pages"), payload)
     assert isinstance(result, CallToolResult) and not result.is_error
     text = "\n".join(item.text for item in result.content if item.type == "text")
     assert "MCP cannot overwrite" in text and "new" in text

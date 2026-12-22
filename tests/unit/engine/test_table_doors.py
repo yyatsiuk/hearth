@@ -173,10 +173,9 @@ async def test_small_search_budget_keeps_whole_data_rows_and_an_honest_count(doo
 async def test_explicit_full_batch_save_keeps_full_text_and_names_the_conflicting_option(
     doors: None, tmp_path: Path
 ) -> None:
-    reply = await tool(
-        "batch_scrape", urls=[_PAGE, _CSV], out_dir=str(tmp_path / "saved"), query=_QUERY
-    )
-    assert "omit out_dir" in reply and "Pass query" not in reply
+    reply = await tool("save", urls=[_PAGE, _CSV], path=str(tmp_path / "saved"))
+    assert "call scrape(url, query) with row values" in reply and "Pass query" not in reply
+    assert "out_dir" not in reply and "save_to" not in reply
     assert any(
         "published each spring" in p.read_text(encoding="utf-8")
         for p in (tmp_path / "saved").glob("*.md")

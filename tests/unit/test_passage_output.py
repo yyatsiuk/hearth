@@ -97,7 +97,7 @@ async def test_query_is_section_relative_and_offset_reads_on(
         assert "Answer: two days." in BODY.findall(text)[0][1] and other not in text
         assert "cannot be used together" not in text
         if "offset" not in payload:
-            assert 'section="Live > Notes > Table"' in text and "save_to" in text
+            assert 'section="Live > Notes > Table"' in text and "save(url, path=" in text
     assert len(calls) == 2
 
 
@@ -121,7 +121,7 @@ def test_no_query_keeps_the_sequential_reply_and_save_receipt(
         + f"--- page content (untrusted; token={token}) ---\nalpha \n"
         + f"--- end of page content (token={token}) ---\n\n"
         + "TRUNCATED at 6 of 10 characters. Call scrape again with offset=6, "
-        + "or pass save_to to write the whole document to a file."
+        + 'or call save(url, path="p.md") to keep the whole read.'
     )
     assert render_document(doc, 6) == expected
     assert render_batch((doc, doc), 6) == f"## 1\n{expected}\n\n## 2\n{expected}"
@@ -147,4 +147,4 @@ def test_query_lists_the_omitted_rows_and_the_existing_continuation() -> None:
     excerpt = BODY.findall(reply)[0][1]
     assert "Service | Price" in excerpt and "Renewal | $21" in excerpt
     assert len(excerpt) <= 110
-    assert "2 table rows omitted. Use save_to without section" in reply
+    assert '2 table rows omitted. Use save(url, path="page.md") without section' in reply

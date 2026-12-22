@@ -14,9 +14,9 @@ from hearth.output.warning_text import (
     ABSTRACT_PREVIEW,
     explanation,
 )
-from hearth.reading.continuation import next_read
+from hearth.reading.continuation import next_read, save_call
 from hearth.reading.focus import PDF_SEARCH
-from hearth.tools.caller import arg, command, scrape_step, sizing, words
+from hearth.tools.caller import arg, command, save_step, scrape_step, sizing, words
 
 # A bare token is easy to read past; these two change how the content should be used.
 _WARNING_NOTES = {
@@ -314,7 +314,7 @@ def _passage_footer(excerpt: Excerpt, *, offset: int | None = None) -> str:
         omitted.append(excerpt.update_omission)
     rows = bool(excerpt.omitted_rows)
     save = (
-        f"Omit {arg('query')}. Read {arg('offset', offset)}. {arg('save_to')}"
+        f"Omit {arg('query')}. Read {arg('offset', offset)}. {save_call('page.md')}"
         if offset is not None
         else _save_step(rows=rows or bool(excerpt.update_omission))
     )
@@ -332,8 +332,8 @@ def _save_step(*, rows: bool = False) -> str:
             else "Use save_to without section (CLI: -o)"
         )
     if command() != "scrape":
-        return "Use " + scrape_step('save_to="p.md"', "-o FILE")
-    step = f"Use {arg('save_to')} without {arg('section')}"
+        return "Use " + save_step("p.md", "hearth scrape URL -o FILE")
+    step = f"Use {save_call('page.md')} without {arg('section')}"
     return step + f" or {arg('query')}" if rows else step
 
 

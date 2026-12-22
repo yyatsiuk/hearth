@@ -47,7 +47,7 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   DNS, VPN and network access, which can include private addresses.
 - **Prompt injection.** Page content is returned between delimiters carrying a fresh
   random token and is labelled untrusted. Agents must treat it as data.
-- **File writes.** `save_to` and `out_dir` are confined to the client's working directory,
+- **File writes.** The paths of `save`, `map`, `crawl` and `-o` are confined to the client's working directory,
   temp directories, `$HEARTH_HOME/out` and configured roots, with symlink escapes refused.
 - **Local cache.** `$HEARTH_HOME/cache.db` holds page text, URLs, retained PDF, workbook or publisher
   inputs, and search queries and results. By default ordinary pages last 24 hours, files

@@ -60,7 +60,7 @@ def test_fifty_pages_of_eight_thousand_characters_share_the_bound() -> None:
     assert len(reply) <= BATCH_CHARS
     assert reply.splitlines()[0] == (
         "Shortened to fit 60,000 characters: 50 of 50 pages. "
-        "Pass out_dir to write every page whole."
+        'Call save(urls, path="pages") to write every page whole.'
     )
     for n in range(1, 51):
         part = reply.split(f"## {n}\n", 1)[1].split("\n\n## ", 1)[0]

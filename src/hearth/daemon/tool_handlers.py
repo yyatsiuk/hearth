@@ -48,6 +48,7 @@ from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing
 from hearth.search.output import render_search_json
 from hearth.tools import tool
+from hearth.tools.registration import ADDS, READS
 from hearth.tools.reply import Reply
 from hearth.tools.requests import (
     BatchRowRequest,
@@ -92,7 +93,7 @@ _CONNECTED_BROWSER = (
         "connected_check_fallback site with a limits entry, can trigger one signed-in read. Use "
         "browser='public' for public-only reads. Inputs, editable drafts and frames "
         "are omitted; files and screenshots are unsupported. Page scripts run normally. "
-        "Each offset re-reads the live page; use save_to for a stable long-document copy."
+        "Each offset re-reads the live page; save(url, path, browser='connected') keeps one copy."
     )
     if _SETTINGS and _SETTINGS.connected_mcp
     else "browser='connected' (a signed-in session) is switched off in this install."
@@ -112,13 +113,15 @@ _EVIDENCE_BROWSER = (
         "CSV/XLSX, code, and videos as timestamped transcripts. "
         "query selects passages (initially up to 4,600 chars), JSON/XML fields or a "
         "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name "
-        "(RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. "
-        "Use section for a heading, offset for paging (with query, passages come from the "
-        "text after it), or save_to for the full text. "
+        "(RTE 101 binds 101 to RTE). "
+        "Use section for a heading, offset for paging or more rows (with query, from the text "
+        "after it). "
         "fresh=true bypasses cache. mode='full' includes surrounding page content. "
         "images=true lists links. fallback=false disables paid Firecrawl. "
-        "browser_http=false forces rendering for HTML. " + _CONNECTED_BROWSER
+        "browser_http=false forces HTML rendering. " + _CONNECTED_BROWSER
     ),
+    annotations=READS,
+    cli_only=("save_to",),
 )
 async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     url: str,
@@ -211,6 +214,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         "Map a long page before reading it: numbered headings with token sizes, in a few "
         "hundred tokens. Works on PDFs and video chapters. Set timeout_s for a longer read."
     ),
+    annotations=READS,
 )
 async def outline(
     url: str,
@@ -246,9 +250,10 @@ async def outline(
     description=(
         "Read public URLs; a blocked page may get one read in the user's Chrome. "
         "Pass query for matching passages or CSV/XLSX rows within "
-        "max_chars_each per page; the reply holds at most 60,000 characters. "
-        "Use out_dir to save the full pages. fresh=true bypasses cache."
+        "max_chars_each per page; the reply holds at most 60,000 characters."
     ),
+    annotations=READS,
+    cli_only=("out_dir",),
 )
 async def batch_scrape(
     urls: Annotated[list[str], Field(min_length=1, max_length=100)],
@@ -286,6 +291,7 @@ async def batch_scrape(
         "pages for ranking, dates and short passages. scrape_top adds passages or matching "
         "CSV/XLSX rows (max_chars_each per page)."
     ),
+    annotations=READS,
 )
 async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     query: str,
@@ -337,15 +343,14 @@ async def _search_reply(
 @tool(
     description=(
         "Find citable passages for a question: searches, then reads the top pages. Pass "
-        "urls to compare known sources without searching; for one known URL use "
-        "scrape(url, query) for a focused read. For CSV/XLSX include row values and the exact "
-        "column name in question. Keep the named publisher, date and field in "
-        "question. Snippets can differ from page contents; check source dates. wait_s "
-        "(default 6) runs after the search (with urls: after the request arrives). Left "
-        "unset, the reply may wait up to 6 s more for a top-three result still being read, "
-        "and every named url is asked despite hearth's own pacing; a set wait_s is a hard "
-        "limit." + _EVIDENCE_BROWSER
+        "urls to compare known sources without searching. Keep in question the named "
+        "publisher, date and field, and for CSV/XLSX the row values and exact column name. "
+        "Snippets can differ from pages; check dates. wait_s (default 6) runs after the "
+        "search (with urls: after the request arrives). Unset, the reply may wait up to 6 s "
+        "more for a top-three result still being read, and every named url is asked "
+        "despite pacing; set, it is a hard limit." + _EVIDENCE_BROWSER
     ),
+    annotations=READS,
 )
 async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     question: Annotated[str, Field(min_length=1, max_length=4096)],
@@ -394,6 +399,7 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
         "Run several searches concurrently; deep, scrape_top and fallback work as in "
         "search, for each query."
     ),
+    annotations=READS,
 )
 async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     queries: Annotated[list[str], Field(min_length=1, max_length=10)],
@@ -436,6 +442,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
         "More than 100 URLs come back as a summary with every URL written to a file. "
         "save_to takes a new .md, .markdown, .txt or .json path."
     ),
+    annotations=ADDS,
 )
 async def site_map(
     url: str,
@@ -475,6 +482,7 @@ async def site_map(
         "stays in the start URL's folder; include globs match paths, "
         '["/*"] is the whole site.'
     ),
+    annotations=ADDS,
 )
 async def crawl(
     url: str,
@@ -508,6 +516,7 @@ async def crawl(
 
 @tool(
     description="Read progress or the final file index for a crawl job returned by crawl.",
+    annotations=READS,
 )
 async def crawl_status(job_id: str) -> Reply:
     call = current.get()
@@ -517,11 +526,12 @@ async def crawl_status(job_id: str) -> Reply:
 
 @tool(
     description=(
-        "Releases of a library since a date, newest first, with their release notes. "
+        "Releases of a library since a date, newest first, with notes. "
         "target is pypi:<name>, npm:<name>, github:<owner>/<repo> "
         "or a PyPI, npm or GitHub project URL, or python, node, go, rust, postgresql, "
         "kubernetes, php or ruby for its latest release; since is YYYY-MM-DD."
     ),
+    annotations=READS,
 )
 async def changes(
     target: str,

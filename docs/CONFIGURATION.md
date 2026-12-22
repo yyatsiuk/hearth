@@ -330,15 +330,15 @@ second DNS lookup cannot bypass admission.
 
 ## MCP tool sets
 
-`hearth mcp` lists the six `core` tools by default, and `hearth setup --register` writes
+`hearth mcp` lists the seven `core` tools by default, and `hearth setup --register` writes
 no `--tools`, so a registration follows the home's `[mcp] tools`.
 
 | Set | Tools | Input tokens a turn |
 |---|---|---:|
-| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock` | 2,980 before `unlock` |
-| `small` | `evidence`, `scrape`, `search`, `changes` | 2,733 |
-| `research` | the `core` tools and `batch_search` | 3,319 before `unlock` |
-| `all` | all sixteen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 6,052 before `unlock` |
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock`, `save` | 2,980 before `unlock` and `save` |
+| `small` | `evidence`, `scrape`, `search`, `changes`, `save` | 2,733 before `save` |
+| `research` | the `core` tools and `batch_search` | 3,319 before `unlock` and `save` |
+| `all` | all seventeen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 6,052 before `unlock` and `save` |
 
 Tokens are what a turn costs with the set loaded and no tool called (Sonnet 5.5 in Claude
 Code's print mode, 2026-11-30; 590 with no server).
@@ -375,11 +375,11 @@ the next `offset` can be earlier than the limit to keep a paragraph, line or wor
 Code fences are closed and reopened at slice boundaries. Untrusted-content delimiters
 carry a fresh random token on every response.
 
-`save_to` (MCP), `-o` (CLI) and `out_dir` may write inside the client's working directory,
+`save`, `map`'s `save_to` and `crawl`'s `out_dir` (MCP) and `-o` (CLI) may write inside the client's working directory,
 the system temp directories, `$HEARTH_HOME/out` and any `[output] extra_roots`. Symlinks are
 resolved, files are created through directory descriptors so a symlink cannot redirect
 them, and final file symlinks are not followed. MCP paths may not contain hidden
-components, and `save_to` requires `.md`, `.markdown`, `.txt` or `.json`. Existing files are
+components, and a saved page requires `.md`, `.markdown`, `.txt`, `.json`, `.xml`, `.atom` or `.rss` (`.csv` for table rows). Existing files are
 kept by default. Crawl and batch output reserves `index.json` and `index.md` before fetching;
 reusing a directory requires the CLI's `--overwrite` (MCP cannot overwrite). Successful pages
 are numbered Markdown files with front matter; failed pages appear only in the indexes.

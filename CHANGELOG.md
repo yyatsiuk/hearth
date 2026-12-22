@@ -12,6 +12,7 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- MCP tools say whether they only read, so an agent runs the reads of one message side by side instead of one after another. `scrape` and `batch_scrape` no longer take `save_to` or `out_dir` over MCP: the new `save` tool writes files, and an old call is refused with the `save(...)` call to make. The command line is unchanged.
 - A connected read follows a page's automatic GET form, as Reddit's visitor check uses, instead
   of returning the empty check page. A POST form is still never sent.
 - A page that answers 200 with a `Retry-After` header is read, not reported as rate limited,
@@ -55,7 +56,7 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 ### Added
 
 - A local daemon that owns the browser, the cache and request pacing, behind a CLI and an
-  MCP server over stdio. The MCP server lists five core tools by default; `--tools research`
+  MCP server over stdio. The MCP server lists seven core tools by default; `--tools research`
   and `--tools all` list more.
 - `scrape`: reads a URL as Markdown. Pages are rendered in the installed Chrome when a plain
   request is not enough. Long pages are paged, and `query`, `section` and `offset` return only

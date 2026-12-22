@@ -156,7 +156,7 @@ def test_aggregate_keeps_other_results_when_one_line_exceeds_budget() -> None:
     )
     for rendered in (render_search(response), render_batch((short, long))):
         assert "Useful short content." in rendered and long.url in rendered
-        assert "save_to" in rendered
+        assert "save(url, path=" in rendered
     assert "Engine health: good: ok" in render_search(response)
 
 

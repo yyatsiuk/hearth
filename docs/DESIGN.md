@@ -120,7 +120,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 8 | Adapters for sites with a supported data endpoint | Scraping their HTML | Each returns the whole page as data, and several (Stack Overflow, npm, PyPI after a few visits) challenge an automated browser. Reddit refuses anonymous clients on every route, so its adapter uses the OAuth API with the user's own app credentials and reports `blocked` without them. |
 | 9 | SQLite cache | Redis | No server to run. Page text and URLs last 24 h by default, files and published transcripts 7 d, search queries and results 15 min. Blocks, incomplete reads, substitute copies and site 404/410s last up to 10 min. Stock lasts up to 1 min, weather alerts 30 s, forecasts 5 min and other time-sensitive records 1 min, 5 min or 1 h. |
 | 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly and reporting engine health on every search. |
-| 11 | Output budgets with loud truncation and `save_to` | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
+| 11 | Output budgets with loud truncation and a saved copy (`save`, `-o`) | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
 | 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. The recovery browser can also retain its cookie store when `[browser_recovery] profile = "persistent"`. Evals never use passes. |
 | 13 | PDFium (pypdfium2) for PDFs, with pypdf for inspecting conflicting font encodings | PyMuPDF, pure-Python page extraction | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf/layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
 | 14 | Eval captures outside the repository (`~/.hearth/evals`) | Committing snapshots | Snapshots are third-party content and tens of megabytes. Cases (URL plus short verbatim passages) are committed; captures are reproducible with one command. |
@@ -858,7 +858,7 @@ NWS or Open Library refusal names `[official_sources] contact`. Forecasts cache 
 minutes and active alerts thirty seconds. For periodic SEC filings, search reads the issuer
 directory and recent submissions (section 10, Primary records in search). The Federal Register
 reads the document's HTML body in a second request to the same host and caches the combined
-Markdown; `save_to` writes it whole.
+Markdown; `save` writes it whole.
 
 ### Publisher records for evidence
 
@@ -1034,12 +1034,13 @@ left alone, because it is a file name and a registrable domain at once.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `save_to`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows, from the text after `offset` when one is given; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows, from the text after `offset` when one is given; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
 | `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters. Both search tools return an error when the backend answered no request for any query (unreachable, or every response failed). |
-| `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `fresh`, `out_dir` | One outcome per URL, bounded to 60,000 characters; `out_dir` writes whole pages and an index |
+| `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `fresh` | One outcome per URL, bounded to 60,000 characters |
+| `save` | `path`, `url` or `urls`; with `url`: `query`, `section`, `mode`, `browser`, `browser_http`, `timeout_s`, `first_page`; `fresh`, `fallback` | Writes one new file (rows as CSV with `query` and a `.csv` path), or for `urls` a folder of whole pages and an index (Read-only marks) |
 | `outline` | `url`, `mode`, `fresh`, `section`, `first_page`, `timeout_s` (up to 120 s) | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Counts, discovery notes, up to 100 URLs inline, the rest in a file (section 4, Map and sitemaps) |
 | `crawl`, `crawl_status` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude`; `job_id` | Index of written files, or a job id after 100 s, with the scope line |
@@ -1048,7 +1049,7 @@ left alone, because it is a file name and a registrable domain at once.
 | `unlock` | `url` | Opens the page in an ordinary Chrome window for the user to pass its check, then the page (8,000 characters, paging through `scrape`), or that the window is still waiting (section 5, Unlock and passes) |
 
 A batch fails (CLI exit 1) only when no URL was read. A batch reply that does not fit gives
-each page in order an equal part of the room left and says that `out_dir` writes them whole.
+each page in order an equal part of the room left and says that `save(urls, path)` writes them whole.
 A long page is read like a file: `outline` costs a few hundred tokens, then `section` (number,
 title, `A > B` breadcrumb, prefix) returns one section from the cached reading. Headings in code fences are ignored.
 A query beyond the ordinary PDF window or into a native JSON record uses the cached input. Paging hints carry the original view.
@@ -1059,12 +1060,35 @@ A session pays for every tool definition on every turn, so the listing keeps wha
 needs to form a valid call and what a validator checks (`tools/schema.py`): no `title`
 annotations, no `default: null` or `anyOf [type, null]`, no `default: false`, no `type`
 beside a string `enum`. A description sentence goes when the same listing or the reply that
-needs it already says it. The signed-in browser's instructions appear only when
+needs it already says it. Annotations carry only what differs from the MCP defaults. The signed-in browser's instructions appear only when
 `connected_browser.allow_mcp` is on. `evals/tools/tool_calls.py` checks that a model still
 writes valid first calls from the listing; [BENCHMARKS.md](BENCHMARKS.md) has the cost of
 each set. `tools/list` asks the daemon (150 ms) and falls back to the packaged declarations;
 calls pass the argument object through, so an added optional argument works before a host
 refreshes its catalog, and a reply notes once when the catalog changed.
+
+#### Read-only marks
+
+A client runs the calls of one model message side by side only when each tool says it only
+reads. On 2026-12-21 Claude Code ran three 3-second calls in 9.0 s without
+`readOnlyHint: true` and in 3.3 s with it; Codex applies the same rule
+(`supports_parallel_tool_calls || annotations.read_only_hint`). 14 of 21 recorded groups of
+hearth calls included `scrape`. So writing a copy of a read is a tool of its own, `save`, and
+`scrape` and `batch_scrape` take no output path. `save` runs their handlers, so the path rules
+and the writes are the ones `-o` uses.
+
+| Tools | Mark | What they write |
+|---|---|---|
+| `scrape`, `batch_scrape`, `outline`, `search`, `batch_search`, `evidence`, `changes`, `crawl_status`, `library_search`, `library_list`, `offers` | `readOnlyHint: true` | Only hearth's own folder: the cache and its records, kept PDF bytes, screenshots when asked, and the library's housekeeping |
+| `save`, `map`, `crawl` | `destructiveHint: false` | New files; an existing file is never replaced over MCP |
+| `library_add`, `library_sync`, `unlock` | none | Replace or remove mirrors; open a window and notify the user |
+
+Only fields that differ from the MCP defaults are sent. The mark says nothing about the web:
+`scrape` with `browser="connected"` still loads a page in the user's Chrome, and a fallback can
+still spend provider credits. A client with an older listing may still send `save_to` or
+`out_dir`: the call is refused with the `save(...)` call to make, and nothing is read or
+written. Calls that arrive together keep each host's pacing, which the daemon holds. Library
+commands take a lock, because two of them could delete the same old mirror at once.
 
 #### Agents see little before they choose a tool
 
@@ -1088,10 +1112,10 @@ of them Codex called hearth on 10 instead of 3 (14 and 13 correct).
 
 | Set | Tools |
 |---|---|
-| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock` |
-| `small` | `evidence`, `scrape`, `search`, `changes` |
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock`, `save` |
+| `small` | `evidence`, `scrape`, `search`, `changes`, `save` |
 | `research` | `core` and `batch_search` |
-| `all` | all sixteen, `outline`, `map`, `crawl`, `crawl_status`, the library tools and `offers` included |
+| `all` | all seventeen, `outline`, `map`, `crawl`, `crawl_status`, the library tools and `offers` included |
 
 The default is lean because the listing is paid on every turn, and on public questions the
 small sets answered as well as `all` at about half the input tokens. `offers` is the largest
@@ -1213,7 +1237,7 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   lines under a row; it used to drop a longer run of lines with an empty first cell without a
   mark, in a focused read and in the omitted-rows count. Such a run now continues as further
   rows under the same label, so what does not fit is counted in "N table rows omitted" and the
-  reply names `save_to`.
+  reply names `save`.
 
   Measured on 2026-12-18 with the final code, against main as it stood that day, each run on a copy
   of one stored cache and no network unless said.
@@ -1249,7 +1273,7 @@ Over 124 real `scrape` replies 37% of the characters were link addresses: 8% wer
 
 - A link to the page itself keeps its label and loses its address (`[38]`); a link to another client-side route of the same document (`#/south` on `#/north`) is another page and keeps it. A link to the page's own origin, the one in `final_url`, is written from the root (`[Kyiv](/wiki/Kyiv)`). Links to other hosts, schemes and ports stay as they are, and so do images (`images=true` lists them with full addresses), anything inside a code span or fenced code, and a link whose label is empty or would start a heading or list once its brackets were gone.
 - When at least one address was shortened the header says it once: `Links starting with / are on https://host; links to this page show only their text.`
-- The stored document, the cache, `save_to` and `-o` files, JSON output, `outline`, `map`, crawls, the library, records, data files, `search` and `evidence` keep absolute links (section 5).
+- The stored document, the cache, `save` and `-o` files, JSON output, `outline`, `map`, crawls, the library, records, data files, `search` and `evidence` keep absolute links (section 5).
 - `max_chars` and the 4,600 and 8,500 character budgets count the characters shown. Without a query a page ends where its shown text fills `max_chars`, never inside a shortened link. `offset`, the printed range ("Characters 2,093-10,468 of 41,739") and the total always count the stored document, so continuing from a printed offset misses and repeats nothing. With a query the budget (4,600, or 8,500 when the rules above widen it) is decided on the stored text exactly as before, and the passages are ranked on the stored text, so ranking sees the words it always saw. If the page has shortened links, the selection is then repeated with room grown by the page's own ratio of stored to shown characters, and kept when it shows more than the first one and no more than the budget (at most three more selections, `output/link_text.py`). Where the passages already fit, as on most documentation pages, the content is the same and the reply is shorter. "In context" offsets point into the stored page.
 - A root-relative address passed back to `scrape` fails with `unsupported_scheme` and advice to add the host (`https://HOST/wiki/Page`); the host is the one named in the reply's header.
 
@@ -1290,7 +1314,7 @@ document: it is shown as an object and the empty child is named ("$.notes is an 
 XML lists (Atom entries, RSS items) use the same rows. **SDMX-JSON** data messages
 (`answers/data/sdmx_json.py`) are one row per observation with the varying dimensions' labels, period,
 value and unit, and what is the same in every row said once. `offset` counts records
-(`Next records: offset=25`); `save_to` with `.json`, `.xml`, `.atom` or `.rss` writes the exact
+(`Next records: offset=25`); `save` to a `.json`, `.xml`, `.atom` or `.rss` path writes the exact
 body received. A site adapter's own view is not JSON content and reads as it is.
 
 **Filtering workbook rows.** Once a sheet has a header and the question fixes values
@@ -1343,7 +1367,7 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
   wide for 12 columns comes as `column: value` lines; a long table shows its value column with the series unit when declared.
 - At most 12 rows and 12 columns within the smaller of `max_chars` and 2,400 characters by
   default; a larger `max_chars` shows more rows (up to 1,000), and `offset` continues the
-  consecutive matches even for CSV or XLSX discovered by content. Query a column name alone to page its rows. For workbooks and data-file URLs, `save_to` writes all rows or every match (up to
+  consecutive matches even for CSV or XLSX discovered by content. Query a column name alone to page its rows. For workbooks and data-file URLs, `save` writes all rows or every match (up to
   20,000), as CSV for a `.csv` path or Markdown tables otherwise, and says "PARTIAL" with the
   reason when a limit stopped it. A CSV or TSV read inline at an address with no data-file name
   is saved the same way, never as the page text with front matter. A save counts the formula cells
@@ -1361,7 +1385,7 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
 ### Output
 
 Web content in a tool result is delimited and labelled as untrusted. Paging states truncation
-at the top and bottom with the next `offset`. `save_to` and `out_dir` must resolve inside the
+at the top and bottom with the next `offset`. Paths given to `save`, `map` (`save_to`) and `crawl` (`out_dir`) must resolve inside the
 working directory, the system temp directories, `~/.hearth/out` or roots added in config. An
 index longer than 30 pages comes back as counts, failures and the path of the full `index.md`.
 
@@ -1374,7 +1398,7 @@ behind one seam. The rest of `src/hearth`, the core, imports none of them, and
 by name and keeps what its `register()` returns: the `offers` tool and its dispatch, the
 `hearth offers` command group, and three page hooks of a browser read. A
 `ModuleNotFoundError` naming that module or an offer package means the kinds are absent; any
-other error propagates. Without them `all` lists fourteen tools, an `offers` call answers "The
+other error propagates. Without them `all` lists sixteen tools, an `offers` call answers "The
 priced-offer tools (offers) are not installed in this hearth.", and `hearth doctor` says so.
 
 ### Live offers

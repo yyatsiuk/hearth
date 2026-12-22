@@ -37,8 +37,8 @@ _OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, bro
 @tool(
     description=(
         "For a page whose blocked reply names this tool: opens it in an ordinary Chrome window "
-        "and alerts the user to pass the check there; hearth never clicks or solves it. Returns "
-        "the page once passed, or says the window is still waiting: call again with the same url."
+        "and alerts the user to pass the check; hearth never clicks or solves it. Returns "
+        "the page once passed; while it waits, call again with the same url."
     ),
 )
 async def unlock(url: str) -> Reply:

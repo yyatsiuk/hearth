@@ -376,8 +376,8 @@ class SearchSettings(_Section):
 
 class OutputSettings(_Section):
     default_max_chars: int = 30_000
-    # Extra directories that save_to and out_dir may write into, besides the client's
-    # working directory, the system temp directories and $HEARTH_HOME/out.
+    # Extra directories that a save (the `save` tool, CLI -o) may write into, besides the
+    # client's working directory, the system temp directories and $HEARTH_HOME/out.
     extra_roots: tuple[str, ...] = ()
 
     @field_validator("extra_roots")

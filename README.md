@@ -111,6 +111,7 @@ Open a new agent session and ask it to read a page with hearth.
 | `batch_scrape` | Reads several URLs in one call. |
 | `search` | Searches the web through local SearXNG and reports which engines answered. |
 | `evidence` | Searches, reads the first results and returns the passages that answer a question, with sources and dates. |
+| `save` | Writes a read to a new file, or several reads to a folder. |
 | `changes` | Lists a PyPI, npm or GitHub project's releases since a date, with their notes. |
 | `unlock` | Opens a page behind a check in Chrome so you can pass it, then returns the page. |
 

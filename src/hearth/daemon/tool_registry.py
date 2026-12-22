@@ -10,9 +10,9 @@ from starlette.responses import StreamingResponse
 
 from hearth import registry
 from hearth.tools.catalog import finish_catalog
-from hearth.tools.registration import ToolResult, cli_manager, tool_manager
+from hearth.tools.registration import CLI_ONLY, ToolResult, cli_manager, tool_manager
 from hearth.tools.reply import Reply, ReplyCall, ToolCatalog
-from hearth.tools.schema import lean_schema
+from hearth.tools.schema import lean_schema, without_arguments
 from hearth.tools.sets import UPFRONT_TOOLS, ToolSet, listed
 
 
@@ -22,6 +22,7 @@ def load_tools() -> None:
     importlib.import_module("hearth.daemon.tool_handlers")
     importlib.import_module("hearth.daemon.library_tools")
     importlib.import_module("hearth.daemon.unlock_tool")
+    importlib.import_module("hearth.daemon.save_tool")
 
 
 @cache
@@ -38,7 +39,10 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
         Tool(
             name=item.name,
             description=item.description,
-            input_schema=lean_schema(item.parameters),
+            input_schema=without_arguments(
+                lean_schema(item.parameters), (item.meta or {}).get(CLI_ONLY, ())
+            ),
+            annotations=item.annotations,
             _meta={"anthropic/alwaysLoad": True} if item.name in UPFRONT_TOOLS else None,
         )
         for item in tool_manager.list_tools()
@@ -65,6 +69,11 @@ async def run(name: str, body: ReplyCall) -> ToolResult:
             )
     if entry is not None:
         return await entry.dispatch(name, body)
+    if body.source == "mcp":
+        from hearth.daemon.save_tool import refused_write  # noqa: PLC0415 - execution only
+
+        if refusal := refused_write(name, body.arguments):
+            return refusal
     manager = cli_manager if body.source == "cli" and cli_manager.get_tool(name) else tool_manager
     context: Context[None, None] = Context()
     result = await manager.call_tool(name, body.arguments, context)

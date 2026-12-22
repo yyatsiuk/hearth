@@ -16,7 +16,7 @@ from hearth.answers.passages.history import History
 from hearth.models import Document
 from hearth.output.document import _head, aggregate_document
 from hearth.output.reply_text import _bounded
-from hearth.tools.caller import arg, notice_budget, sizing, words
+from hearth.tools.caller import notice_budget, words
 
 # The bound batch_search keeps for a whole reply.
 BATCH_CHARS = 60_000
@@ -74,10 +74,10 @@ def _limits(
 
 
 def _note(shortened: int, total: int) -> str:
-    dest = "out_dir (CLI: -o)" if sizing() else arg("out_dir")
+    step = words('Call save(urls, path="pages")', "Pass -o DIR")
     return (
         f"Shortened to fit {BATCH_CHARS:,} characters: {shortened} of {total} pages. "
-        f"Pass {dest} to write every page whole."
+        f"{step} to write every page whole."
     )
 
 

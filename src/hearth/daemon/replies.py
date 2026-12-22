@@ -104,7 +104,7 @@ async def _single_reply(name: str, body: ReplyCall, request: Request, reads: Rea
         lambda: _run(name, body),
         expired,
         reads.service.unwinding_reads,
-        connected=name == "scrape" and body.arguments.get("browser") == "connected",
+        connected=name in {"scrape", "save"} and body.arguments.get("browser") == "connected",
     )
 
 
@@ -121,13 +121,17 @@ def register(app: FastAPI, reads: Reads) -> None:
     @app.post("/v1/reply/tools/{name}", response_model=Reply)
     async def tool_reply(name: str, body: ReplyCall, request: Request) -> ToolResult:
         token = current.set(ToolCall(body, request, reads))
+        # A save of several pages is a batch read; of one page, a single read.
+        several = name == "save" and body.arguments.get("urls") is not None
         try:
             with replying(body.source, name, body.tool_set):
                 reply = await (
-                    _single_reply(name, body, request, reads)
-                    if name in {"scrape", "outline"}
-                    else _while_connected(name, body, request)
-                    if name in _DISCONNECT_SENSITIVE or registry.facts(name).stop_on_disconnect
+                    _while_connected(name, body, request)
+                    if several
+                    or name in _DISCONNECT_SENSITIVE
+                    or registry.facts(name).stop_on_disconnect
+                    else _single_reply(name, body, request, reads)
+                    if name in {"scrape", "outline", "save"}
                     else _run(name, body)
                 )
         finally:

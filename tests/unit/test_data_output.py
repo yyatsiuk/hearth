@@ -68,7 +68,7 @@ def test_latest_pattern_with_nested_record_filter() -> None:
     )
     assert "$.results[2]" in text and '"last_updated":"2026-11-20"' in text
     assert "$.results[2].images[1]" in text and '"size":202' in text
-    assert "1 of 3 items" in text and "1 of 2 items" in text and "save_to" in text
+    assert "1 of 3 items" in text and "1 of 2 items" in text and "save(url, path=" in text
     assert not any(value in _body(text) for value in ("101", "303", "404", "alpine"))
 
 

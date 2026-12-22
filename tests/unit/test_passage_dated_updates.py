@@ -147,7 +147,9 @@ def test_current_status_caps_each_run_in_source_order_and_marks_its_history() ->
     assert "Apr 5" in reply and "Severity\n\nClosed\n\nMay 4" in reply
     assert "May 2 Crews checked the gate.\n\n[… 6 words skipped …]" in reply
     assert reply.count("3 older updates omitted.") == 1
-    assert reply.endswith("Use save_to without section or query to write every update.")
+    assert reply.endswith(
+        'Use save(url, path="page.md") without section or query to write every update.'
+    )
 
 
 @pytest.mark.parametrize(

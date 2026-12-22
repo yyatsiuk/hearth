@@ -84,7 +84,7 @@ async def test_listed_tools_are_lean_and_calls_still_validate_against_the_full_s
     scrape = next(tool for tool in listed if tool.name == "scrape")
     assert scrape.input_schema["required"] == ["url"]
     assert scrape.input_schema["properties"]["max_chars"]["default"] > 0
-    assert scrape.input_schema["properties"]["save_to"] == {"type": "string"}
+    assert "save_to" not in scrape.input_schema["properties"]  # Only the command line passes it.
     # The schema a call is checked against is the one pydantic wrote, untouched: it still
     # takes an explicit null, and still refuses what the full schema refuses.
     arguments = {"url": "https://example.com", "max_chars": 0, "save_to": None, "offset": None}

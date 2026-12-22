@@ -600,7 +600,7 @@ grants, signed-in reads, updates and reconnecting.
   are preserved. Egress-pinned hosts are refused because the extension cannot enforce
   Hearth's transport pins on an existing browser.
 - Returns ordinary Markdown with wall detection, code, headings, tables and output
-  budgets. Captures and extracted documents are not cached. Explicit `save_to`/`-o`
+  budgets. Captures and extracted documents are not cached. Explicit `save`/`-o`
   still writes the requested result to the caller's chosen permitted destination.
 - Closes only the tab it created on success, refusal, timeout, disconnect or cancellation.
   A same-browser-session journal cleans up a leftover owned tab after a worker restart.
@@ -709,7 +709,7 @@ packaged MCP server always does; the CLI does not, and a scrape or batch body th
 credential that tells them apart. `allow_mcp = false` therefore keeps the MCP tools out of
 the connected browser; it does not keep out a process that can call the daemon directly. The CLI can read already-granted origins. Even a top-level GET may change
 account state (for example logout or mark-as-read). Choose grants accordingly. Every
-output `offset` re-reads the live page; use `save_to`/`-o` for a stable long-document copy.
+output `offset` re-reads the live page; use `save`/`-o` for a stable long-document copy.
 HTTP 429 or any Retry-After, including on a redirect, stops before the next document
 request and records the cooldown.
 

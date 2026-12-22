@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from threading import Lock
 
 from hearth.config import LibrarySettings
 from hearth.library.index import Hit, LibraryIndex, SearchHits
 from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
 from hearth.output.reply_text import _delimiters
 from hearth.tools.caller import words
+
+# Library commands run side by side in one daemon; unguarded, two delete the same old copy.
+_MAINTENANCE = Lock()
 
 
 def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None) -> list[Mirror]:
@@ -18,19 +22,21 @@ def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None)
     Returns the live mirrors; runs on every library command, so a crawl that finished in the
     background is picked up without a completion hook.
     """
-    prune(library)
-    used = LibraryIndex(library).last_used()
-    projects = pinned(library)
-    # A mirror a synced project depends on counts as used when that project last synced.
-    for project in projects:
-        roots = {package.get("docs") for package in project.get("packages", [])}
-        for mirror in current(library):
-            if mirror.root in roots:
-                used[mirror.directory] = max(used.get(mirror.directory, 0.0), project["synced_at"])
-    enforce_budget(library, settings.max_bytes, used, keep)
-    live = current(library)
-    write_guide(library, live, settings.max_bytes, projects)
-    return live
+    with _MAINTENANCE:
+        prune(library)
+        used = LibraryIndex(library).last_used()
+        projects = pinned(library)
+        # A mirror a synced project depends on counts as used when that project last synced.
+        for project in projects:
+            roots = {package.get("docs") for package in project.get("packages", [])}
+            for mirror in current(library):
+                if mirror.root in roots:
+                    at = max(used.get(mirror.directory, 0.0), project["synced_at"])
+                    used[mirror.directory] = at
+        enforce_budget(library, settings.max_bytes, used, keep)
+        live = current(library)
+        write_guide(library, live, settings.max_bytes, projects)
+        return live
 
 
 def _flat(text: str, limit: int) -> str:

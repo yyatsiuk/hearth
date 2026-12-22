@@ -15,6 +15,7 @@ from hearth.library.requests import add_request
 from hearth.models import CrawlResult
 from hearth.output.render import CRAWL_INLINE, render_crawl
 from hearth.tools import cli_tool, tool
+from hearth.tools.registration import READS
 from hearth.tools.reply import Reply
 
 
@@ -100,6 +101,7 @@ async def library_add(
 
 @tool(
     description="Search mirrored documentation.",
+    annotations=READS,
 )
 async def library_search(
     query: str, site: str | None = None, limit: Annotated[int, Field(ge=1, le=50)] = 10
@@ -135,6 +137,7 @@ async def library_sync(
 
 @tool(
     description="List mirrored documentation: sites, root URLs, pages and size.",
+    annotations=READS,
 )
 async def library_list() -> Reply:
     return await current.get().finish(_mirrors)

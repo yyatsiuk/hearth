@@ -73,7 +73,7 @@ registration.
 Any other agent that supports MCP can run hearth too. Setup ends by printing the command to
 add as a local (stdio) server; it is the absolute path of the installed entry point
 (`command -v hearth` prints it) followed by `mcp`. The server then keeps your project as its working
-directory, which is where `save_to` may write.
+directory, which is where `save` may write.
 
 **Codex** (`~/.codex/config.toml`)
 
@@ -107,12 +107,14 @@ workspace) takes the same entry with `"tools": {"scrape": {"eager": true}}` adde
 Antigravity shows its model only the names of hearth's tools.
 
 `hearth mcp` lists the `core` set by default: `evidence`, `scrape`, `search`, `changes`,
-`batch_scrape` and `unlock`, about 2,980 input tokens a turn before `unlock` joined it.
-`--tools small` leaves out `batch_scrape` and `unlock` (about 2,730), `--tools research` adds
-`batch_search` (about 3,320), and `--tools all` lists all sixteen tools, `offers` included
-(about 6,050). [BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) has the
-measurement, taken before `unlock` added 516 characters of definition to each set but `small`. `[mcp] tools` in `config.toml` selects a set for every registration
-without `--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
+`batch_scrape`, `unlock` and `save`, about 2,980 input tokens a turn before `unlock` and
+`save` joined it. `--tools small` leaves out `batch_scrape` and `unlock` (about 2,730),
+`--tools research` adds `batch_search` (about 3,320), and `--tools all` lists all
+seventeen tools, `offers` included (about 6,050).
+[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) has the measurement, taken
+before `unlock` added 516 characters of definition to each set but `small`, and before
+`save`. `[mcp] tools` in `config.toml` selects a set for every registration without
+`--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
 
 ## Compatibility
 
@@ -158,16 +160,17 @@ During the 0.x series, a minor release may change a CLI command or flag, an MCP 
 
 ## Tools
 
-An agent connected over MCP gets the six `core` tools by default and sixteen in the full
+An agent connected over MCP gets the seven `core` tools by default and seventeen in the full
 set (`all`). Each tool's description is written for the agent and is the only documentation
 it sees. Page content in every result sits between delimiters that mark it as untrusted.
 
 | Tool | What it does |
 |---|---|
-| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read (with `query`, passages come from the text after it), and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
+| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read (with `query`, passages come from the text after it). `screenshots` saves the page top and its figures as PNG files. |
 | `offers` | Finds and compares priced offers behind search forms: flights and fare calendars, hotels, holiday rentals, airport rental cars, a London–Paris train, US cars for sale and their public price and history, US homes for rent or sale, one product's offers across stores, and job postings. It lists the sources and gaps. Listed only in the `all` set. [Travel options](#travel-availability) · [Car options](#us-cars-for-sale) · `hearth offers --help` lists every kind |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
-| `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
+| `batch_scrape` | Reads several URLs in one call, with passages for a shared question. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
+| `save` | Writes a read to a new file: a whole page, one section, or a CSV or XLSX file's matching rows. With several URLs it writes a folder of whole pages and an index. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
 | `search` | Searches the web through the local SearXNG and reports engine health. For explicit three-item comparisons it searches each item. `deep` checks readability and shows a matching page passage with its publication date when available. `scrape_top` requests longer passages. |
 | `batch_search` | Runs one to ten searches at once, each with its own engine health. |
@@ -195,7 +198,7 @@ are the ones each kind of work leans on.
 | Surveying a topic | `batch_search` runs up to ten searches at once, `search` with `deep` reads the first results and shows a passage from each readable page that matches the query. For an explicit three-item comparison, it searches each item and alternates their results. `batch_scrape` asks one question of several pages. |
 | Reading papers and reports | arXiv papers in full with their math and who cites them, long PDFs a window of pages at a time (scanned ones by OCR), and Word, PowerPoint and Excel files. |
 | Using talks and threads as sources | Video transcripts with timestamps that link to the moment, and whole Hacker News, Reddit and Stack Exchange threads. |
-| Keeping the sources | `save_to`, `batch_scrape` to a folder and `crawl` write Markdown files the agent can search and cite later. |
+| Keeping the sources | `save` and `crawl` write Markdown files the agent can search and cite later. |
 
 Dated searches favor listings for the requested period when their dates are comparable.
 Use `scrape` with `query` for a fact on a URL you already have. For JSON and XML, a query

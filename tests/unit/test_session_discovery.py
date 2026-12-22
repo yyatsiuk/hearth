@@ -99,7 +99,7 @@ async def test_unchanged_install_with_missing_daemon_transport(
     else:
         tools = await session.list_tools()
         assert "offers" in {tool.name for tool in tools}
-        assert len(tools) == 16
+        assert len(tools) == 17
 
 
 async def test_update_during_full_load_preserves_the_first_tool_list(
@@ -124,7 +124,7 @@ async def test_update_during_full_load_preserves_the_first_tool_list(
     try:
         await asyncio.wait_for(entered.wait(), 10)
         before = await asyncio.wait_for(session.list_tools(), 5)
-        assert len(before) == 16 and "offers" in {tool.name for tool in before}
+        assert len(before) == 17 and "offers" in {tool.name for tool in before}
         changed.set()
     finally:
         release.set()

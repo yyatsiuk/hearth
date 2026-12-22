@@ -2,7 +2,7 @@
   "builtins": [
     {
       "name": "scrape",
-      "description": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. Use section for a heading, offset for paging (with query, passages come from the text after it), or save_to for the full text. fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces rendering for HTML. browser='connected' (a signed-in session) is switched off in this install.",
+      "description": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE). Use section for a heading, offset for paging or more rows (with query, from the text after it). fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces HTML rendering. browser='connected' (a signed-in session) is switched off in this install.",
       "inputSchema": {
         "properties": {
           "url": {
@@ -26,9 +26,6 @@
           },
           "fresh": {
             "type": "boolean"
-          },
-          "save_to": {
-            "type": "string"
           },
           "fallback": {
             "type": "boolean"
@@ -75,6 +72,9 @@
         ],
         "type": "object"
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "_meta": {
         "anthropic/alwaysLoad": true
       }
@@ -115,11 +115,14 @@
           "url"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
       "name": "batch_scrape",
-      "description": "Read public URLs; a blocked page may get one read in the user's Chrome. Pass query for matching passages or CSV/XLSX rows within max_chars_each per page; the reply holds at most 60,000 characters. Use out_dir to save the full pages. fresh=true bypasses cache.",
+      "description": "Read public URLs; a blocked page may get one read in the user's Chrome. Pass query for matching passages or CSV/XLSX rows within max_chars_each per page; the reply holds at most 60,000 characters.",
       "inputSchema": {
         "properties": {
           "urls": {
@@ -136,9 +139,6 @@
             "minimum": 1,
             "type": "integer"
           },
-          "out_dir": {
-            "type": "string"
-          },
           "fallback": {
             "type": "boolean"
           },
@@ -153,6 +153,9 @@
           "urls"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -208,11 +211,14 @@
           "query"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
       "name": "evidence",
-      "description": "Find citable passages for a question: searches, then reads the top pages. Pass urls to compare known sources without searching; for one known URL use scrape(url, query) for a focused read. For CSV/XLSX include row values and the exact column name in question. Keep the named publisher, date and field in question. Snippets can differ from page contents; check source dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Left unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite hearth's own pacing; a set wait_s is a hard limit.",
+      "description": "Find citable passages for a question: searches, then reads the top pages. Pass urls to compare known sources without searching. Keep in question the named publisher, date and field, and for CSV/XLSX the row values and exact column name. Snippets can differ from pages; check dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite pacing; set, it is a hard limit.",
       "inputSchema": {
         "properties": {
           "question": {
@@ -264,6 +270,9 @@
           "question"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -324,6 +333,9 @@
           "queries"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -351,6 +363,9 @@
           "url"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false
       }
     },
     {
@@ -394,6 +409,9 @@
           "out_dir"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false
       }
     },
     {
@@ -409,11 +427,14 @@
           "job_id"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
       "name": "changes",
-      "description": "Releases of a library since a date, newest first, with their release notes. target is pypi:<name>, npm:<name>, github:<owner>/<repo> or a PyPI, npm or GitHub project URL, or python, node, go, rust, postgresql, kubernetes, php or ruby for its latest release; since is YYYY-MM-DD.",
+      "description": "Releases of a library since a date, newest first, with notes. target is pypi:<name>, npm:<name>, github:<owner>/<repo> or a PyPI, npm or GitHub project URL, or python, node, go, rust, postgresql, kubernetes, php or ruby for its latest release; since is YYYY-MM-DD.",
       "inputSchema": {
         "properties": {
           "target": {
@@ -433,6 +454,9 @@
           "target"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -484,6 +508,9 @@
           "query"
         ],
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -513,11 +540,14 @@
       "inputSchema": {
         "properties": {},
         "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
       "name": "unlock",
-      "description": "For a page whose blocked reply names this tool: opens it in an ordinary Chrome window and alerts the user to pass the check there; hearth never clicks or solves it. Returns the page once passed, or says the window is still waiting: call again with the same url.",
+      "description": "For a page whose blocked reply names this tool: opens it in an ordinary Chrome window and alerts the user to pass the check; hearth never clicks or solves it. Returns the page once passed; while it waits, call again with the same url.",
       "inputSchema": {
         "properties": {
           "url": {
@@ -528,6 +558,67 @@
           "url"
         ],
         "type": "object"
+      }
+    },
+    {
+      "name": "save",
+      "description": "Write url to new file path, or urls, whole with an index, into folder path. url only: query keeps matching CSV/XLSX rows (CSV for .csv), section one section.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "query": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "main",
+              "full"
+            ]
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "fallback": {
+            "type": "boolean"
+          },
+          "browser": {
+            "enum": [
+              "auto",
+              "public",
+              "connected"
+            ]
+          },
+          "browser_http": {
+            "type": "boolean"
+          },
+          "timeout_s": {
+            "type": "number"
+          },
+          "first_page": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false
       }
     }
   ],
@@ -743,10 +834,13 @@
         "required": [
           "kind"
         ]
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     }
   },
-  "granted_scrape": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. Use section for a heading, offset for paging (with query, passages come from the text after it), or save_to for the full text. fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces rendering for HTML. browser='connected' explicitly uses the granted signed-in browser session. This experimental HTML read is uncached. Default auto mode tries the public reader first. A login page at a configured login_fallback_origins site, or a visitor check at a connected_check_fallback site with a limits entry, can trigger one signed-in read. Use browser='public' for public-only reads. Inputs, editable drafts and frames are omitted; files and screenshots are unsupported. Page scripts run normally. Each offset re-reads the live page; use save_to for a stable long-document copy.",
-  "any_site_scrape": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. Use section for a heading, offset for paging (with query, passages come from the text after it), or save_to for the full text. fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces rendering for HTML. browser='connected' reads an unprotected HTML page in the owner's Chrome. Auto may use it for sign-in, previews and checks, or first where it recently resolved a check. Use browser='public' for public only.",
-  "any_site_evidence": "Find citable passages for a question: searches, then reads the top pages. Pass urls to compare known sources without searching; for one known URL use scrape(url, query) for a focused read. For CSV/XLSX include row values and the exact column name in question. Keep the named publisher, date and field in question. Snippets can differ from page contents; check source dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Left unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite hearth's own pacing; a set wait_s is a hard limit. Named pages can use the owner's browser when any-site mode is enabled."
+  "granted_scrape": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE). Use section for a heading, offset for paging or more rows (with query, from the text after it). fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces HTML rendering. browser='connected' explicitly uses the granted signed-in browser session. This experimental HTML read is uncached. Default auto mode tries the public reader first. A login page at a configured login_fallback_origins site, or a visitor check at a connected_check_fallback site with a limits entry, can trigger one signed-in read. Use browser='public' for public-only reads. Inputs, editable drafts and frames are omitted; files and screenshots are unsupported. Page scripts run normally. Each offset re-reads the live page; save(url, path, browser='connected') keeps one copy.",
+  "any_site_scrape": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE). Use section for a heading, offset for paging or more rows (with query, from the text after it). fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces HTML rendering. browser='connected' reads an unprotected HTML page in the owner's Chrome. Auto may use it for sign-in, previews and checks, or first where it recently resolved a check. Use browser='public' for public only.",
+  "any_site_evidence": "Find citable passages for a question: searches, then reads the top pages. Pass urls to compare known sources without searching. Keep in question the named publisher, date and field, and for CSV/XLSX the row values and exact column name. Snippets can differ from pages; check dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite pacing; set, it is a hard limit. Named pages can use the owner's browser when any-site mode is enabled."
 }

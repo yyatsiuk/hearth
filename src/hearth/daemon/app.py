@@ -68,6 +68,7 @@ _READ_SHUTDOWN_S = 5
 _READ_LOG_NAMES = {
     "outline": "scrape",
     "batch_scrape": "batch",
+    "save": "scrape",  # A save of several pages logs itself as a batch.
     "library_add": "crawl",
     "cli_library_add": "crawl",
 }

@@ -55,6 +55,10 @@ def _help(command: str) -> set[str]:
     return set(_FLAG.findall(table)) & declared
 
 
+# One `save(...)` call in a hint; its paths hold no parentheses.
+_SAVE_CALL = re.compile(r"save\(([^()]*)\)")
+
+
 def _check(surface: Surface, command: str, hint: str) -> None:
     if surface == "cli":
         assert not re.search(
@@ -73,9 +77,12 @@ def _check(surface: Surface, command: str, hint: str) -> None:
         for line in hint.splitlines():
             if line.startswith(("--- page ", "--- end of page ")):  # delimiter lines, not hints
                 continue
-            target = "scrape" if "scrape(" in line or "Call scrape" in line else command
-            keys = re.findall(r"\b([a-z][a-z_]+)(?==)", line)
-            keys += re.findall(r"\b([a-z]+_[a-z]+)\b", line.replace("home_check", ""))
+            for call in _SAVE_CALL.findall(line):
+                assert set(re.findall(r"\b([a-z_]+)(?==)", call)) <= set(specs["save"]), line
+            rest = _SAVE_CALL.sub("save", line)
+            target = "scrape" if "scrape(" in rest or "Call scrape" in rest else command
+            keys = re.findall(r"\b([a-z][a-z_]+)(?==)", rest)
+            keys += re.findall(r"\b([a-z]+_[a-z]+)\b", rest.replace("home_check", ""))
             for key in keys:
                 assert key in specs[target], line
 

@@ -32,7 +32,7 @@ from hearth.output.sections import locate, render_outline, section_view, section
 from hearth.output.table_hints import next_row, row_hints
 from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import UNFILLED_VALUES, explanation
-from hearth.reading.continuation import next_read
+from hearth.reading.continuation import next_read, save_call
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.tools.caller import arg, command, sizing, unlock_step, words
@@ -347,7 +347,7 @@ def _sequential(
             [
                 "",
                 f"TRUNCATED at {end:,} of {total:,} characters. "
-                f"Use {arg('save_to')} to save the complete read.",
+                f"Use {save_call('page.md')} to save the complete read.",
                 "Next: " + continuation,
             ]
         )
@@ -359,7 +359,12 @@ def _sequential(
                 + words(
                     f"Call scrape again with offset={end}", f"Run hearth scrape URL --offset {end}"
                 )
-                + f", or pass {arg('save_to')} to write the whole document to a file.",
+                # As long for MCP as the sentence it replaced, so batch pages keep their text.
+                + ", or "
+                + words(
+                    f"call {save_call('p.md')} to keep the whole read.",
+                    "pass -o FILE to write the whole document to a file.",
+                ),
             ]
         )
     return lines, used

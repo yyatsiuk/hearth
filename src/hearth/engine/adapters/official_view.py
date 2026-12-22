@@ -57,7 +57,7 @@ class RecordView:
         prefix = f"Full text: {len(self.body.split()):,} words. "
         original = (
             f"Read with section or query, start at offset={self.start}, "
-            "or save the whole document with save_to."
+            'or call save(url, path="page.md") for the whole document.'
         )
         help_line = words(
             original, f"Use --section, --query or --offset {self.start}. Save with -o FILE."

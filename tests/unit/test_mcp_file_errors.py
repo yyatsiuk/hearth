@@ -14,11 +14,11 @@ from tests.support.reply_service import installed_replies
     [
         ("map", {"save_to": ".hidden/result.md"}, "hidden"),
         ("map", {"save_to": "result.csv"}, "extension"),
-        ("scrape", {"save_to": ".hidden/result.md"}, "hidden"),
-        ("scrape", {"save_to": "result.py"}, "extension"),
-        ("scrape", {"save_to": "/hearth-outside-roots/result.md"}, "allowed root"),
-        ("batch_scrape", {"out_dir": ".hidden"}, "hidden"),
-        ("batch_scrape", {"out_dir": "/hearth-outside-roots"}, "allowed root"),
+        ("save", {"path": ".hidden/result.md"}, "hidden"),
+        ("save", {"path": "result.py"}, "extension"),
+        ("save", {"path": "/hearth-outside-roots/result.md"}, "allowed root"),
+        ("save-pages", {"path": ".hidden"}, "hidden"),
+        ("save-pages", {"path": "/hearth-outside-roots"}, "allowed root"),
         ("crawl", {"out_dir": ".hidden"}, "hidden"),
         ("crawl", {"out_dir": "/hearth-outside-roots"}, "allowed root"),
     ],
@@ -33,9 +33,10 @@ async def test_mcp_file_refusal_is_actionable_before_any_read(
     monkeypatch.chdir(tmp_path)
     installed_replies(monkeypatch)  # No fixture operation can perform a read.
     payload: dict[str, object] = dict(arguments)
-    payload["urls" if tool == "batch_scrape" else "url"] = (
-        ["https://example-forum.com/"] if tool == "batch_scrape" else "https://example-forum.com/"
-    )
+    if tool == "save-pages":
+        tool, payload["urls"] = "save", ["https://example-forum.com/"]
+    else:
+        payload["url"] = "https://example-forum.com/"
     try:
         result = await mcp_server.server.call_tool(tool, payload)
     except Exception as exc:

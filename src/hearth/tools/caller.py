@@ -72,6 +72,11 @@ def arg(name: str, value: int | str | None = None) -> str:
     return words(f"{name}={value}", f"{flag} {value}")
 
 
+def save_step(path: str, cli: str = "-o FILE", choices: str = "") -> str:
+    """The call that writes a read to a file: `save`, or -o on the command line."""
+    return words(f'save(url, path="{path}"{choices})', cli)
+
+
 def scrape_step(mcp: str, cli: str) -> str:
     """An explicit switch to the single-page reader for options an aggregate lacks."""
     return words(f"scrape(url, {mcp})", f"hearth scrape URL {cli}")
@@ -112,12 +117,9 @@ def _unlock_call(match: re.Match[str]) -> str:
 
 def data_body(xml: bool = False) -> str:
     kind, endings = ("XML", ".xml, .atom or .rss") if xml else ("JSON", ".json")
-    save = "save_to (CLI: -o)" if sizing() else arg("save_to")
+    suffix = ".xml" if xml else ".json"
     if command() != "scrape":
-        suffix = ".xml" if xml else ".json"
-        return (
-            "Save the exact body: "
-            + scrape_step(f'save_to="FILE{suffix}"', f"-o FILE{suffix}")
-            + "."
-        )
+        step = save_step(f"FILE{suffix}", f"hearth scrape URL -o FILE{suffix}")
+        return f"Save the exact body: {step}."
+    save = "save_to (CLI: -o)" if sizing() else save_step(f"data{suffix}")
     return f"{save} with a path ending in {endings} writes the exact {kind} body."

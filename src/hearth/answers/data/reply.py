@@ -19,12 +19,20 @@ from hearth.answers.data.json_records import (
 )
 from hearth.answers.data.json_rows import RowsReply, asked_fields, rows_view
 from hearth.answers.data.xml_lists import harmonized
-from hearth.reading.continuation import next_read
+from hearth.reading.continuation import next_read, save_call
 from hearth.structured.fields import Question, matching_reply
 from hearth.structured.json_terms import Ask
 from hearth.structured.shape import MAX_ROWS, PREVIEW_CHARS, at_path, preview
 from hearth.structured.tree import Data, Path, exact_path, parse, requested_path
-from hearth.tools.caller import arg, command, data_body, scrape_step, sizing, words
+from hearth.tools.caller import (
+    arg,
+    command,
+    data_body,
+    save_step,
+    scrape_step,
+    sizing,
+    words,
+)
 
 # Short JSON responses often contain only a handful of complete records.
 _SMALL_JSON_CHARS = 8 * 1024
@@ -36,9 +44,9 @@ def _raw_step() -> str:
     if sizing():
         return "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page."
     if command() != "scrape":
-        return "Get all data with " + scrape_step('save_to="p.md"', "-o FILE") + "."
+        return "Get all data with " + save_step("p.md", "hearth scrape URL -o FILE") + "."
     return (
-        f"Use {arg('save_to')} for all data, or omit {arg('query')} "
+        f"Use {save_call('p.md')} for all data, or omit {arg('query')} "
         f"and set {arg('offset', 0)} to page."
     )
 

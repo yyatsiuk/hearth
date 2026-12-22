@@ -7,10 +7,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from hearth.models import ScrapeOptions
-from hearth.tools.caller import command, words
+from hearth.tools.caller import command, save_step, words
 
 type Value = str | int | float | bool
 _request: ContextVar[dict[str, Value] | None] = ContextVar("paged_read", default=None)
+# The reading choices that change what a saved copy holds, or whether the read succeeds.
+_SAVED = ("first_page", "mode", "browser", "browser_http", "fallback", "timeout_s")
 
 
 @contextmanager
@@ -53,6 +55,14 @@ def full_requested() -> bool:
     """The current scrape explicitly requested the surrounding page content."""
     request = _request.get()
     return request is not None and request.get("mode") == "full"
+
+
+def save_call(path: str, *, rows: bool = False) -> str:
+    """`save` for the page being read, with the choices its copy needs."""
+    request = _request.get() or {}
+    choices = ", query=query" if rows else ""
+    choices += "".join(f", {key}={json.dumps(request[key])}" for key in _SAVED if key in request)
+    return save_step(path, choices=choices)
 
 
 def next_read(
