@@ -156,6 +156,13 @@ engines:
   # engine as a failed engine. Of 63 recorded searches, the first ten results matched
   # in 62; the one difference was a duplicate merged by search/same_page.py.
   - name: yandex
+    # SearXNG's yandex engine asks over HTTP/3; this asks over HTTP/2. Measured 2026-12-22 on
+    # two throwaway instances of the pinned image, Yandex only, a new query each time. 20
+    # searches 40 s apart: median 0.73 s over HTTP/2 against 1.08 s over HTTP/3, and HTTP/2
+    # was faster in all 20 pairs. 8 searches 5 s apart: mean 0.75 s both ways. No timeouts and
+    # no refusals either way, so this run does not show that the line prevents the timeouts
+    # seen in use after pauses of 33 to 60 s.
+    enable_http3: false
     disabled: false
   - name: naver
     # 2026-12-01, pinned throwaway, one capture per engine per case; both mixes replayed

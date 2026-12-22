@@ -210,6 +210,16 @@ def test_the_shipped_search_still_asks_every_engine_the_model_knows() -> None:
     assert model_applies(shipped, asked, NONE)
 
 
+def test_the_shipped_search_asks_yandex_without_http3() -> None:
+    """SearXNG's Yandex engine asks over HTTP/3, which was slower after a 40 s pause."""
+    settings = yaml.safe_load(
+        (Path(__file__).parents[2] / "searxng" / "settings.yml").read_text("utf-8")
+    )
+    yandex = next(e for e in settings["engines"] if e["name"] == "yandex")
+
+    assert yandex.get("enable_http3") is False
+
+
 def test_a_complete_quote_precedes_a_partial_even_when_the_page_model_prefers_it() -> None:
     partial = fused("partial", {"yahoo": 1}, title="Wind power")
     complete = fused("complete", {"naver": 2}, title="Solar power")
