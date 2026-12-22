@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from conftest import PAGES
@@ -166,3 +168,31 @@ async def test_unmarked_scroll_meter_keeps_the_value_seen_before_its_reset(
     async with Engine() as engine:
         doc = await engine.scrape(fixture_server + "/reset")
     assert doc.ok and "Arrivals: **16**" in doc.markdown
+
+
+async def test_an_animated_page_redraws_no_faster_than_a_screen_shows(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without a frame limit one small animation drew 18,000 frames a second on three cores.
+    monkeypatch.setitem(
+        PAGES,
+        "/turntable",
+        """<style>@keyframes turn {to {transform: rotate(360deg)}}
+        #plate {width: 40px; height: 40px; background: teal; animation: turn 1s linear infinite}
+        </style><main><h1>Turntable report</h1><div id="plate"></div>
+        <p>The plate turns while the workshop log is open on the bench.</p>
+        <p id="log">Loading...</p></main>
+        <script>let frames = 0; const start = performance.now();
+        const draw = () => {
+          frames++;
+          const seconds = (performance.now() - start) / 1000;
+          if (seconds < 0.5) return requestAnimationFrame(draw);
+          log.textContent = `The bench counted ${Math.round(frames / seconds)} frames a second.`;
+        };
+        requestAnimationFrame(draw);</script>""",
+    )
+    async with Engine() as engine:
+        doc = await engine.scrape(fixture_server + "/turntable")
+    assert doc.ok, doc.error
+    counted = re.search(r"counted (\d+) frames a second", doc.markdown)
+    assert counted and int(counted[1]) <= 500  # the fastest screens show 480 to 500

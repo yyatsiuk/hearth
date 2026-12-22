@@ -589,7 +589,10 @@ timestamp, with a `[mm:ss]` at least every 10 s. No captions is `ok` with `no_tr
 Chrome is launched hidden (`open -g -j`) with a throwaway profile, `--enable-automation` (a
 unit test asserts it and the absence of any flag that hides automation) and its balanced
 HTTPS-first mode off, which otherwise blocked http addresses after upgrading them itself.
-Pages are opened as background targets so Chrome never takes focus.
+Pages are opened as background targets so Chrome never takes focus. Frames keep the screen's rate:
+with `--disable-frame-rate-limit`, a page with one small animation drew about 18,000 a second and
+took 3 processor cores for as long as it was open, against 0.2 (2026-12-21). A read that waits for
+two frames after a scroll step also has a timer, for a window that gets no frames.
 
 Linux cannot start an application hidden. There each Chrome gets a screen of its own in memory,
 an Xvfb on a random number behind a random key (`system/virtual_display.py`), which exits with it.

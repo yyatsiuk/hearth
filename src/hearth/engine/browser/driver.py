@@ -104,8 +104,6 @@ def hidden_launch_args(
         "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
-        # Keep two-frame scroll observations independent of the Mac display's frame cap.
-        "--disable-frame-rate-limit",
         f"--window-size={settings.viewport_width},{settings.viewport_height}",
         *_routing_args(proxied),
         *_system_args(settings),
