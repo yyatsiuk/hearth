@@ -9,7 +9,7 @@ from threading import Event
 
 import pytest
 
-from hearth.config import Settings
+from hearth.config import Settings, hearth_home
 from hearth.config.policy_files import PolicyError, load_policy
 from hearth.policy.gate import PolicyGate
 from tests.support.platform import needs_symlinks, posix_only
@@ -96,6 +96,32 @@ def test_policy_replaced_with_symlink_during_inspection_is_refused(
     monkeypatch.setattr(Path, "lstat", swap_after_stat)
     with pytest.raises(PolicyError, match="regular file"):
         load_policy(path, "machine", required=True)
+
+
+def test_every_change_of_the_policy_file_is_seen_without_resolving_its_path_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each browser request asks many times: resolving both paths was 7% of the daemon's work.
+    machine = tmp_path / "machine-policy.toml"
+    home = hearth_home() / "config.toml"
+    assert machine.is_file() and not home.exists()
+    settings = Settings()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "resolve", lambda *_, **__: pytest.fail("resolved the path again"))
+        assert not settings.policy_files_changed()
+
+        home.write_text("", encoding="utf-8")
+        assert settings.policy_files_changed()
+        home.unlink()
+        assert not settings.policy_files_changed()
+
+        edited = tmp_path / "edited.toml"
+        edited.write_bytes(machine.read_bytes())
+        edited.replace(machine)  # The same text in another file, as editors save.
+        assert settings.policy_files_changed()
+        machine.unlink()
+        assert settings.policy_files_changed()
 
 
 async def test_admission_reads_policy_off_the_event_loop(

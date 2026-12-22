@@ -44,6 +44,7 @@ from hearth.config.policy_files import (
     PolicyIdentity,
     PolicySettings,
     PolicySource,
+    file_changed,
     file_stamp,
     load_policy,
     machine_policy_path,
@@ -649,7 +650,7 @@ class Settings(BaseSettings):
 
     def policy_files_changed(self) -> bool:
         return any(
-            file_stamp(path) != source.stamp
+            file_changed(path, source.stamp)
             for path, source in zip(self._policy_paths, (self._machine, self._home), strict=True)
         )
 

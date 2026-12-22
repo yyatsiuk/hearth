@@ -112,8 +112,24 @@ def file_stamp(path: Path) -> FileStamp:
     # Resolve only regular files: a self-referential symlink must be refused as a
     # special file, not raise from Path.resolve before validation can report it.
     resolved = _resolved_policy_path(path) if stat.S_ISREG(info.st_mode) else path.absolute()
+    return (resolved, *_facts(info))
+
+
+def file_changed(path: Path, stamp: FileStamp) -> bool:
+    """Whether the file is another than the one `stamp` was taken of.
+
+    Every browser request asks this many times. The same device, inode, times and size are the
+    same file whatever leads to it, so the path is not resolved again (`file_stamp` does).
+    """
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return len(stamp) != 1
+    return stamp[1:] != _facts(info)
+
+
+def _facts(info: os.stat_result) -> tuple[int, int, int, int, int, int]:
     return (
-        resolved,
         info.st_dev,
         info.st_ino,
         info.st_size,
