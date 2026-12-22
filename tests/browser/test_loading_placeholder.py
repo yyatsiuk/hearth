@@ -90,3 +90,25 @@ async def test_a_page_that_asks_the_reader_to_wait_holds_the_read() -> None:
     assert "The coast line runs every ten minutes" in document.markdown
     assert document.diagnostics.settle_ms is not None
     assert 3600 <= document.diagnostics.settle_ms < 8500, document.diagnostics
+
+
+async def test_a_line_that_names_what_is_being_loaded_holds_the_read() -> None:
+    # 2026-12-22: a dashboard was read as its filters and "Loading table data..." (28 words);
+    # the table came a second later.
+    with fixture_site() as root:
+        async with Engine() as engine:
+            document = await engine.scrape(root + "loading-line-beside-filters")
+    assert document.ok, document.error
+    assert "North quay" in document.markdown and "412" in document.markdown
+    assert document.diagnostics.settle_ms is not None
+    assert 3400 <= document.diagnostics.settle_ms < 8500, document.diagnostics
+
+
+async def test_a_widget_still_loading_below_a_finished_post_does_not_hold_the_read() -> None:
+    with fixture_site() as root:
+        async with Engine() as engine:
+            document = await engine.scrape(root + "loading-comments-short-post")
+    assert document.ok, document.error
+    assert "The garden opens again in April." in document.markdown
+    assert document.diagnostics.settle_ms is not None
+    assert document.diagnostics.settle_ms < 3000, document.diagnostics

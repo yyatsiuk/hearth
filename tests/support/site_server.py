@@ -143,6 +143,20 @@ class Handler(BaseHTTPRequestHandler):
                 "'<h1>Bus timetable</h1><p>The coast line runs every ten minutes from six "
                 "to nine.</p>', 3600);</script>"
             ),
+            # A dashboard's filters and a line that names what is still being fetched.
+            "/loading-line-beside-filters": (
+                "<meta charset='utf-8'><title>Harbour dashboard</title><header><a href='/'>Home"
+                "</a></header><main><p>Filter by year</p><p>2025</p><div id='rows'>Loading table "
+                "data...</div></main><script>setTimeout(() => "
+                "document.querySelector('#rows').innerHTML = '<table><tr><th>Harbour</th><th>"
+                "Ships</th></tr><tr><td>North quay</td><td>412</td></tr><tr><td>South quay</td>"
+                "<td>388</td></tr></table>', 3600);</script>"
+            ),
+            # A finished short post above a comments widget that never answers.
+            "/loading-comments-short-post": (
+                "<meta charset='utf-8'><title>First post</title><main><h1>First post</h1><p>The "
+                "garden opens again in April.</p><div>Loading comments...</div></main>"
+            ),
             "/loading-placeholder-forever": (
                 "<meta charset='utf-8'><title>API reference</title>"
                 "<header><a href='/'>Docs</a></header>"

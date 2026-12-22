@@ -188,3 +188,26 @@ def test_cap_before_the_new_end_needs_readable_growth(added_text: bool) -> None:
         assert "12 items observed" in sample.warnings(90)[0]
     else:
         assert not sample.warnings(90)
+
+
+@pytest.mark.parametrize(
+    ("url", "method", "body", "headers", "holds"),
+    [
+        ("https://tracker.example.net/collect", "POST", None, {}, False),
+        ("https://search.example.net/query", "POST", b'{"q": "x"}', {}, True),
+        ("https://search.example.net/query", "POST", None, {"content-type": "text/plain"}, True),
+        ("https://api.example.com/list", "POST", None, {}, True),  # the site's own service
+        ("https://api.example.net/list", "GET", None, {}, True),
+    ],
+)
+def test_a_bodyless_post_to_another_site_asks_for_nothing(
+    url: str, method: str, body: bytes | None, headers: dict[str, str], holds: bool
+) -> None:
+    page = Mock(url="https://www.example.com/a")
+    with ScrollActivity(page, 1000, 6000) as activity:
+        request = Mock(
+            resource_type="fetch", url=url, method=method, post_data_buffer=body, headers=headers
+        )
+        dict(call.args for call in page.on.call_args_list)["request"](request)
+        assert activity.pending(1000, 6000, False) is holds
+        assert activity.inert is not holds

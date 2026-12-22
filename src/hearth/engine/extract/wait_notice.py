@@ -4,8 +4,9 @@ Some pages draw a notice first and fetch or format their text after it: a law pa
 2026-12-19 showed "the text is being formatted, wait a few seconds, or read the page again"
 for several seconds with the whole act missing, and a plain wait for quiet text took it for the
 finished page (36 words, `thin_content`). Two places use the wording: the settle script keeps
-sampling while a short line asks the reader to wait, and a reading that still ends on one says
-the page was still loading, so the next step is to read it again and not to look for a login.
+sampling while a short line asks the reader to wait or names what is being loaded, and a
+reading that still ends on one says the page was still loading, so the next step is to read it
+again and not to look for a login.
 
 The wording is the page's own request to the reader (English, Ukrainian, Russian) and applies
 only to a short line of a thin page: an article that tells its readers to wait for a bus is long.
@@ -26,6 +27,10 @@ WAIT_TEXT = (
     r"please\s+wait|wait\s+(?:a\s+)?(?:few|couple\s+of)\s+seconds|still\s+loading"
     r"|(?:за|по)чекайте|завантажується|завантажиться\s+повністю"
     r"|подождите|загружается|идёт\s+загрузка"
+    # A whole line that names what is on its way: "Loading table data..." beside a dashboard's
+    # filters, read as the finished page (2026-12-22). Not a widget below a finished text
+    # ("Loading comments..."); a bare "Loading..." is page_completeness.py's to judge.
+    r"|^\s*(?:loading|завантаження|загрузка)\s+(?!more\b|comments?\b)[^.\u2026]{1,60}(?:\.{2,}|\u2026)\s*$"
 )
 _WAIT = re.compile(WAIT_TEXT, re.IGNORECASE)
 

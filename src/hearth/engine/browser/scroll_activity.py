@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from urllib.parse import urlsplit
 
 from playwright.async_api import Page, Request, Response
 
@@ -10,6 +11,22 @@ from playwright.async_api import Page, Request, Response
 # stylesheets apply when they load, so any text they add is observed as growth instead.
 _DATA_TYPES = frozenset({"document", "xhr", "fetch"})
 GROWTH_QUIET_S = 0.6
+
+
+def _asks_for_nothing(request: Request, page_url: str) -> bool:
+    """A POST without a body to another site tells that site something and asks nothing.
+
+    Such a request (Google's tag, www.manchester.ac.uk, 2026-12-22) never ended and held the
+    read until the 4 s cap of its scroll pass.
+    """
+    # A body Chrome does not report (a blob) still has its type.
+    if request.method != "POST" or request.post_data_buffer or "content-type" in request.headers:
+        return False
+    # Two labels: under a suffix like ac.uk other sites count as the page's own, and are waited for.
+    ours, theirs = (
+        (urlsplit(url).hostname or "").split(".")[-2:] for url in (page_url, request.url)
+    )
+    return ours != theirs
 
 
 def carries_data(request: Request, response: Response) -> bool:
@@ -59,6 +76,8 @@ class ScrollActivity:
             return
         # Tailwind docs prefetch future routes during scroll without changing current content.
         if request.headers.get("next-router-prefetch") == "1":
+            return
+        if _asks_for_nothing(request, self.page.url):
             return
         self.requests |= {request}
         self.stirred = True

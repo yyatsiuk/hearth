@@ -50,6 +50,36 @@ def test_only_a_short_line_counts_as_the_pages_message() -> None:
     assert asks_to_wait(NOTICE_EN) and asks_to_wait(f"Intro\n\n{NOTICE_UK}\n\nMore")
 
 
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "Loading table data...",
+        "Loading country data\u2026",
+        "Loading the timetable ...",
+        "Загрузка данных...",
+    ],
+)
+def test_a_line_that_names_what_is_being_loaded_says_the_page_is_not_finished(notice: str) -> None:
+    # 2026-12-22: a dashboard was read as its filters and "Loading table data..." (28 words).
+    assert asks_to_wait(f"Filter by year\n\n2025\n\n{notice}\n\nMade by a studio")
+    assert WARNING in reading(page(notice)).diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Loading...",  # judged with the rest of the page (page_completeness.py)
+        "Loading comments...",  # a widget below the text
+        "Loading more posts...",
+        "Loading dock rules",
+        "Loading the van took an hour. We left at noon...",
+        "The crew is loading table data...",
+    ],
+)
+def test_a_line_about_loading_that_is_no_such_message_does_not_count(line: str) -> None:
+    assert not asks_to_wait(line)
+
+
 def test_the_pattern_is_usable_by_the_pages_own_script() -> None:
     # The settle script builds a JavaScript RegExp from the same text: no Python-only syntax.
     assert "(?P<" not in WAIT_TEXT and "(?i" not in WAIT_TEXT
