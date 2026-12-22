@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import math
 import re
 import select
 import subprocess
@@ -37,7 +38,7 @@ from hearth.engine.pdf.table_text import PdfTable
 from hearth.engine.pdf.tables import page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.raw_resource import RawResource
-from hearth.reading.focus import PDF_SEARCH
+from hearth.reading.focus import PDF_REPLY_FULL, PDF_SEARCH
 from hearth.worker_process import scratch_directory
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
@@ -47,6 +48,12 @@ from hearth.worker_process import scratch_directory
 PDF_PAGE_CAP = 300
 PDF_TIMEOUT_S = 15.0
 _STOP_MARGIN_S = 0.5  # Parse time kept back to assemble and write a document stopped early.
+# A query's reply ranks all the text read, after the parser has stopped: 0.6-0.9 s per million
+# characters (2026-12-21). With only the margin above, 152 OCR pages ended as "Read timed out".
+_RANK_S_PER_CHAR = 1.5e-6
+# Further parsing once the pages read hold all a reply shows. A PDF that ends within it is
+# read whole; a page begun within it may take as long again (a slow first OCR).
+_FULL_S = 3.0
 logger = logging.getLogger(__name__)
 _SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)+\.?\s+[^\W\d_]")
 
@@ -129,6 +136,7 @@ class _Read:
     ocr: tuple[int, ...] = ()  # Page numbers (0-based) whose text came from OCR.
     ocr_late: int | None = None  # A page whose OCR did not finish before the time limit.
     wanted_ocr: bool = False  # A page had no usable text layer.
+    full: bool = False  # The pages read hold all the reply shows.
 
 
 def _recognised(
@@ -171,8 +179,16 @@ def _window_bookmarks(pdf: PdfSource, window: range) -> dict[int, tuple[Bookmark
     return bookmarks_by_page(pdf.outline(located), pdf.page_count)
 
 
-def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
-    """Pages of the window in order, stopping early when the next page might miss stop_at."""
+def _pages_markdown(
+    pdf: PdfSource,
+    window: range,
+    stop_at: float,
+    *,
+    ranked: bool = False,
+    shown: int | None = None,
+) -> _Read:
+    """Pages of the window in order, stopping early when the next page might miss stop_at,
+    or `_FULL_S` after they hold the `shown` characters. `ranked` text is a query's."""
     marks = _window_bookmarks(pdf, window)
     pages: list[str] = []
     table_edges: list[PageTables | None] = []
@@ -185,15 +201,19 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
     slowest = 0.0
     wanted = False
     late: int | None = None
+    held, full_at = 0, math.inf  # Characters read; when a full reply stops waiting for more.
     for number in window:
-        # Twice the slowest page so far: one dense page can take seconds (pdf-cases tokio).
-        if pages and time.monotonic() + 2 * slowest > stop_at:
-            break
         started = time.monotonic()
-        page, needs_ocr, recognised, ocr_seconds = _read_page(pdf, number, stop_at)
+        end = stop_at - (_RANK_S_PER_CHAR * held if ranked else 0)
+        # Twice the slowest page so far: one dense page can take seconds (pdf-cases tokio).
+        if pages and (started >= full_at or started + 2 * slowest > end):
+            break
+        page, needs_ocr, recognised, ocr_seconds = _read_page(
+            pdf, number, min(end, full_at + _FULL_S)
+        )
         wanted = wanted or needs_ocr
         if page is None:
-            late = number
+            late = number if full_at == math.inf else None  # A full reply does without it.
             break
         if recognised:
             ocr.append(number)
@@ -212,6 +232,9 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
         links.extend(page.links)
         words += count
         slowest = max(slowest, time.monotonic() - started)
+        held += len(markdown)
+        if shown is not None and held >= shown:
+            full_at = min(full_at, time.monotonic() + _FULL_S)
     pages = series.apply(pages)
     return _Read(
         tuple(join_continuations(pages, table_edges, window.start + 1)),
@@ -220,6 +243,7 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
         ocr=tuple(ocr),
         ocr_late=late,
         wanted_ocr=wanted,
+        full=full_at < math.inf,
     )
 
 
@@ -250,8 +274,10 @@ def _parse_pdf(
     budget_s: float = PDF_TIMEOUT_S,
     *,
     searching: bool = False,
+    shown: int | None = None,
 ) -> Document:
-    """The window from `first_page`; with `searching`, every page to the end in the time."""
+    """The window from `first_page`; with `searching`, every page to the end in the time.
+    `shown` is how many characters the reply shows, when that is all the caller takes."""
     stop_at = time.monotonic() + budget_s - _STOP_MARGIN_S
     base = _base(raw)
     try:
@@ -266,7 +292,9 @@ def _parse_pdf(
                 return _failure(base, "pdf_page_range", reason)
             last_page = total if searching else min(total, first_page - 1 + PDF_PAGE_CAP)
             window = range(first_page - 1, last_page)
-            read = _pages_markdown(pdf, window, stop_at)
+            read = _pages_markdown(
+                pdf, window, stop_at, ranked=searching, shown=None if searching else shown
+            )
             title = pdf.title
     except PdfiumError as exc:
         # A document that opens can still hold pages PDFium cannot load.
@@ -314,20 +342,20 @@ def _parsed_document(
                 update={"pages": len(read.pages), "words": read.words}
             ),
             "diagnostics": Diagnostics(
-                warnings=_warnings(read, partial=partial, timed_out=last < window.stop)
+                warnings=_warnings(read, partial=partial, cut=last < window.stop)
             ),
         }
     )
 
 
-def _warnings(read: _Read, *, partial: bool, timed_out: bool) -> tuple[str, ...]:
+def _warnings(read: _Read, *, partial: bool, cut: bool) -> tuple[str, ...]:
     warnings: tuple[str, ...] = ("pdf_pages_without_text",) if not all(read.pages) else ()
     if read.ocr:
         warnings += ("pdf_ocr",)
     if partial:
         warnings += ("pdf_partial",)
-    if timed_out:
-        warnings += ("pdf_time_limit",)
+    if cut:
+        warnings += (PDF_REPLY_FULL if read.full else "pdf_time_limit",)
     # Count extracted page text, excluding our synthetic page-number comments.
     if read.words < 50:
         warnings += ("thin_content",)
@@ -407,10 +435,12 @@ def read_pdf(
     deadline: float | None = None,
     first_page: int = 1,
     searching: bool = False,
+    shown: int | None = None,
 ) -> Document:
     """Isolate native PDF work so the scrape deadline can terminate it, not abandon a thread.
 
-    `searching` (a read with a query) reads past the page cap to the end or the time limit.
+    `searching` (a read with a query) reads past the page cap to the end or the time limit;
+    `shown` lets any other read stop once its reply is full.
     """
     if deadline is None:
         from hearth.reading.request_budget import request_deadline  # noqa: PLC0415 - adapter reads
@@ -426,7 +456,7 @@ def read_pdf(
             return _failure(base, "timeout", "PDF parsing timed out")
         # The worker gets a wall-clock deadline: monotonic clocks are not shared by processes.
         stop = time.time() + remaining
-        with spawn(directory, stop, first_page, searching=searching) as process:
+        with spawn(directory, stop, first_page, searching=searching, shown=shown) as process:
             try:
                 _wait_for_parser(process, deadline - 0.05)
             except subprocess.TimeoutExpired:
@@ -452,7 +482,9 @@ def read_pdf(
         return document
 
 
-def _worker(directory: Path, stop: float, first_page: int, *, searching: bool) -> None:
+def _worker(
+    directory: Path, stop: float, first_page: int, *, searching: bool, shown: int | None
+) -> None:
     raw = RawResource.load(directory / "input")
     # Carry only the reader's own diagnostic across the process boundary. Native stderr
     # can contain arbitrary messages from the PDF and is reserved for process failures.
@@ -463,7 +495,8 @@ def _worker(directory: Path, stop: float, first_page: int, *, searching: bool) -
         notice.setLevel(logging.WARNING)
         source_log.addHandler(notice)
         try:
-            document = _parse_pdf(raw, first_page, stop - time.time(), searching=searching)
+            budget_s = stop - time.time()
+            document = _parse_pdf(raw, first_page, budget_s, searching=searching, shown=shown)
         finally:
             source_log.removeHandler(notice)
     (directory / "document.json").write_bytes(document.model_dump_json().encode())
@@ -475,4 +508,5 @@ if __name__ == "__main__":
         float(sys.argv[2]),
         int(sys.argv[3]),
         searching=sys.argv[4:5] == ["search"],
+        shown=int(sys.argv[5]) if sys.argv[5:] else None,
     )

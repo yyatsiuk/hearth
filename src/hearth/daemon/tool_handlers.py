@@ -45,7 +45,7 @@ from hearth.output.render import (
     save_map,
 )
 from hearth.reading.continuation import paginating
-from hearth.reading.focus import Export, exporting, focused, previewing
+from hearth.reading.focus import Export, exporting, focused, previewing, showing
 from hearth.search.output import render_search_json
 from hearth.tools import tool
 from hearth.tools.registration import ADDS, READS
@@ -178,6 +178,9 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     # A row query fills the max_chars the caller sets; unset, it keeps the compact table
     # reply and names the next rows and the save instead.
     rows_limit = max_chars if "max_chars" in call.body.arguments else None
+    # How far into the document the reply reaches. A query, a section, a save and a JSON
+    # reply take it whole.
+    whole = query or section or save_to or call.body.json_output
     with (
         focused(
             query if not (save_to or section) else None,
@@ -187,6 +190,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         ),
         previewing(not (query or save_to or section)),
         exporting(export),
+        showing(None if whole else (offset or 0) + max_chars),
     ):
         doc = await call.scrape(request)
     preview = doc.meta.get("table_preview") == "true"

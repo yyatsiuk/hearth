@@ -33,6 +33,7 @@ from hearth.output.table_hints import next_row, row_hints
 from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import UNFILLED_VALUES, explanation
 from hearth.reading.continuation import next_read, save_call
+from hearth.reading.focus import PDF_REPLY_FULL
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
 from hearth.tools.caller import arg, command, sizing, unlock_step, words
@@ -110,7 +111,9 @@ def _head(
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
     when = archive_label(doc) or f"fetched {fetched}"
     label = _label(doc.diagnostics.warnings)
-    count = f" · {doc.stats.words:,} words" if count_words else ""
+    # A reading that stopped once its reply was full does not know the document's totals.
+    read = " read" if PDF_REPLY_FULL in doc.diagnostics.warnings else ""
+    count = f" · {doc.stats.words:,} words{read}" if count_words else ""
     status = f"Status: {label} · {kind} via {_source(doc)}{count} · {when}"
     lines.append(status + _status_routes(doc))
     dates = document_dates(doc)
@@ -282,7 +285,13 @@ def _whole_reply(
         from hearth.engine.table.excerpt import excerpt  # noqa: PLC0415 - table output only
 
         markdown = excerpt(markdown, max_chars)
-    return _sequential(markdown, max_chars, offset, table=table, links=None if table else links)
+    read = ""
+    if PDF_REPLY_FULL in doc.diagnostics.warnings:
+        pages = f"{doc.meta.get('pdf_first_page')}-{doc.meta.get('pdf_last_page')}"
+        read = f" read from pages {pages}"
+    return _sequential(
+        markdown, max_chars, offset, table=table, links=None if table else links, read=read
+    )
 
 
 def _saved_line(doc: Document, saved_path: str, section: str | None) -> str:
@@ -305,8 +314,10 @@ def _sequential(
     *,
     table: bool = False,
     links: PageLinks | None = None,
+    read: str = "",
 ) -> tuple[list[str], Shortened]:
-    """The page from `offset`, and which short link forms it uses.
+    """The page from `offset`, and which short link forms it uses; `read` qualifies the
+    totals of a text that is only part of the document.
 
     `max_chars` counts the characters shown; every printed offset and total counts the stored
     text, so an agent that continues from a printed offset misses and repeats nothing.
@@ -326,12 +337,12 @@ def _sequential(
     continuation = next_read(offset=end) if end < total else None
     if offset or end < total:
         showing = (
-            f"Characters {offset + 1:,}-{end:,} of {total:,}."
+            f"Characters {offset + 1:,}-{end:,} of {total:,}{read}."
             if offset < end
             else f"No characters after {total:,}."
         )
         if sizing():
-            showing = f"Showing characters {offset:,}-{end:,} of {total:,}."
+            showing = f"Showing characters {offset:,}-{end:,} of {total:,}{read}."
         if end < total:
             if command() == "scrape" and continuation is None:
                 showing += f" Continue with {arg('offset', end)}."
@@ -346,7 +357,7 @@ def _sequential(
         lines.extend(
             [
                 "",
-                f"TRUNCATED at {end:,} of {total:,} characters. "
+                f"TRUNCATED at {end:,} of {total:,} characters{read}. "
                 f"Use {save_call('page.md')} to save the complete read.",
                 "Next: " + continuation,
             ]
@@ -355,7 +366,7 @@ def _sequential(
         lines.extend(
             [
                 "",
-                f"TRUNCATED at {end:,} of {total:,} characters. "
+                f"TRUNCATED at {end:,} of {total:,} characters{read}. "
                 + words(
                     f"Call scrape again with offset={end}", f"Run hearth scrape URL --offset {end}"
                 )

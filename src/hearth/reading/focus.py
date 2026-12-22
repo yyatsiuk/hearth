@@ -59,6 +59,12 @@ current_focus: ContextVar[Focus | None] = ContextVar("hearth_read_focus", defaul
 # Meta of a PDF read for a query: every page the time allowed, not one window (pdf.py). The
 # cache keeps it apart from the window an ordinary read stores (cache.py).
 PDF_SEARCH = "pdf_search"
+# Warning of a PDF parsed only until its reply was full (engine/pdf/reader.py). The cache
+# keeps it from a read that shows more (cache/store.py).
+PDF_REPLY_FULL = "pdf_reply_full"
+# Characters of the document a scrape's reply shows (offset + max_chars), so a long PDF can
+# stop there; None for every caller that takes the document whole.
+reply_chars: ContextVar[int | None] = ContextVar("hearth_reply_chars", default=None)
 # A whole read whose reply is shown, not saved: a data file over the inline cap then answers
 # with its columns and first rows instead of a size error (the scrape tool sets it).
 table_preview: ContextVar[bool] = ContextVar("hearth_table_preview", default=False)
@@ -71,6 +77,15 @@ named_pdf_query: ContextVar[bool] = ContextVar("hearth_named_pdf_query", default
 
 def searching_pdf() -> bool:
     return named_pdf_query.get() or current_focus.get() is not None
+
+
+@contextmanager
+def showing(chars: int | None) -> Iterator[None]:
+    token = reply_chars.set(chars)
+    try:
+        yield
+    finally:
+        reply_chars.reset(token)
 
 
 @contextmanager

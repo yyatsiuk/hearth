@@ -22,6 +22,7 @@ def pdf_view(doc: Document, body: bytes, options: ScrapeOptions, searching: bool
     """Parse the other page range from this download, keeping how the PDF was obtained."""
     from hearth.engine.pdf.reader import read_pdf  # noqa: PLC0415 - only for a different PDF window
     from hearth.raw_resource import RawResource  # noqa: PLC0415
+    from hearth.reading.focus import reply_chars  # noqa: PLC0415
     from hearth.reading.request_budget import request_deadline  # noqa: PLC0415
 
     raw = RawResource(doc.url, doc.final_url, doc.http_status or 200, {}, body, doc.fetched_at)
@@ -30,6 +31,7 @@ def pdf_view(doc: Document, body: bytes, options: ScrapeOptions, searching: bool
         first_page=options.first_page,
         deadline=request_deadline(time.monotonic() + options.budget_s),
         searching=searching,
+        shown=reply_chars.get(),
     )
     warnings = tuple(w for w in doc.diagnostics.warnings if not w.startswith("pdf_"))
     return parsed.model_copy(

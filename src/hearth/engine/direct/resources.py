@@ -13,7 +13,7 @@ from hearth.engine.pdf.reader import read_pdf, save_bytes
 from hearth.engine.table.column_errors import column_step
 from hearth.engine.table.delimited import Declared, declaration, declared, delimited
 from hearth.models import BlockInfo, Diagnostics, Document
-from hearth.reading.focus import searching_pdf
+from hearth.reading.focus import reply_chars, searching_pdf
 from hearth.structured.tree import compact, parse
 
 # The 2xx statuses whose defined meaning is an empty body: 204 is success with no content
@@ -164,7 +164,13 @@ def from_raw(  # noqa: PLR0911 - one return for each kind of response
         return None
     if kind == "pdf":
         # A read with a query searches past the page window (pdf.py, PDF_PAGE_CAP).
-        return read_pdf(raw, deadline=deadline, first_page=first_page, searching=searching_pdf())
+        return read_pdf(
+            raw,
+            deadline=deadline,
+            first_page=first_page,
+            searching=searching_pdf(),
+            shown=reply_chars.get(),
+        )
     if kind == "binary" and (office := office_kind(raw)):
         return _office_document(raw, office, base)
     if kind == "binary" and (table := _table_text(raw)) is not None:

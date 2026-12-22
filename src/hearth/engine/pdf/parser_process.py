@@ -56,7 +56,7 @@ def log_font_warning(directory: Path, logger: logging.Logger) -> None:
 
 @contextmanager
 def spawn(
-    directory: Path, stop: float, first_page: int, *, searching: bool
+    directory: Path, stop: float, first_page: int, *, searching: bool, shown: int | None
 ) -> Iterator[subprocess.Popen[bytes]]:
     command = [
         python_executable(),
@@ -67,6 +67,7 @@ def spawn(
         str(stop),
         str(first_page),
         "search" if searching else "window",
+        *([str(shown)] if shown is not None else []),
     ]
     with (
         open(directory / "stderr.txt", "wb", opener=private_file_opener) as errors,

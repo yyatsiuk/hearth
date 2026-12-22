@@ -370,8 +370,21 @@ A reply that read every page says "searched all N pages"; one stopped by the tim
 pages it searched and the `first_page` that reaches the rest. Each passage that does not open at
 its page's own `<!-- page N -->` line starts with a `[page N]` line.
 Parsing and OCR use the time left in the call. The early-stop estimate uses the slowest page’s parsing time, excluding OCR
-(`pdf_time_limit`, not cached). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
+(`pdf_time_limit`, not cached). A query's reply ranks all the text read after the parser has stopped
+(0.6-0.9 s per million characters), so such a read also keeps 1.5 µs back for each character it holds:
+with the fixed 0.5 s margin alone, a 148-152 page OCR reading outlasted the call and returned nothing
+(2026-12-21). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
 large PDF's tail by range was tried and not built: pages in the gap lose words silently.
+
+**A full reply ends the parse.** A `scrape` with no query, section or save shows the document up to
+`offset` + `max_chars`. Once the pages read hold that much, parsing goes on for 3 s (`_FULL_S`; a
+page begun within it may take as long again) and stops with `pdf_reply_full`: the reply names the
+pages read, the page count and the next `first_page`, and labels its character and word totals as
+read. A file that ends within that time is read whole. The cache serves such a reading only to a
+reply it covers; a read that takes more (a later offset, `outline`, `section`, `save`, a query,
+`evidence`, CLI `--json`) parses again, from the kept download when there is one. On invented files
+(2026-12-21, 12,000 characters) 60 scanned pages took 5.6 s for 18.2 s before, and 300 text pages
+3.6 s for 4.4 s.
 
 **Scanned pages (OCR).** A page with no text layer, or under 20 words over a large image, is
 rendered at 200 dpi and read by Apple's Vision framework in the same subprocess
@@ -766,7 +779,7 @@ jobs than were read says so (`board_list_not_read`).
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
-| `ok` + warnings | `thin_content`, `document_link`, `still_loading`, `possible_paywall`, `pdf_partial`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N`, `http_202_no_content`, `http_204_no_content` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
+| `ok` + warnings | `thin_content`, `document_link`, `still_loading`, `possible_paywall`, `pdf_partial`, `pdf_reply_full`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N`, `http_202_no_content`, `http_204_no_content` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
 
 A short page (under 1,000 units) whose visible body, outside navigation, header, footer and
 sidebars, holds one element whose whole label asks the reader to log in to read more ("Log in to

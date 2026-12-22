@@ -31,7 +31,7 @@ from hearth.config.private_database import private_database
 from hearth.egress.context import cache_partition
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
-from hearth.reading.focus import PDF_SEARCH, searching_pdf
+from hearth.reading.focus import PDF_REPLY_FULL, PDF_SEARCH, reply_chars, searching_pdf
 from hearth.system.files import remove_tree
 from hearth.system.locks import lock
 from hearth.text.links import home_landing
@@ -96,6 +96,14 @@ def _page_window(document: Document) -> bool:
         and meta.get(PDF_SEARCH) != "true"
         and meta.get("pdf_last_page", "") != meta.get("pdf_pages", "")
     )
+
+
+def _stopped_short(document: Document) -> bool:
+    """A PDF parsed only until an earlier reply was full, and this read takes more of it."""
+    if PDF_REPLY_FULL not in document.diagnostics.warnings:
+        return False
+    shown = reply_chars.get()
+    return shown is None or len(document.markdown) < shown
 
 
 def source_epoch(root: Path, extra: tuple[Path, ...] = ()) -> str:
@@ -165,6 +173,23 @@ def _drop_older(conn: sqlite3.Connection, keys: tuple[str, ...], created: float)
 class _Sibling:
     key: str
     require_source: bool  # An offline projection must still have its original reading.
+
+
+def _overtaken(
+    conn: sqlite3.Connection, key: str, siblings: tuple[_Sibling, ...], created: float
+) -> bool:
+    """Whether a newer reading, or a vanished source, keeps this one from being written."""
+    names = (key, *(sibling.key for sibling in siblings))
+    rows = {
+        name: conn.execute("SELECT created FROM documents WHERE key=?", (name,)).fetchone()
+        for name in names
+    }
+    sources = [sibling.key for sibling in siblings if sibling.require_source]
+    # A projection needs the reading it came from: the other view's, or the one under this key
+    # that it replaces. A 404 may already have replaced that and itself expired.
+    if sources and not any((row := rows[name]) and row[0] == created for name in (key, *sources)):
+        return True
+    return any((row := rows[sibling.key]) and row[0] > created for sibling in siblings)
 
 
 def _placement(
@@ -257,15 +282,8 @@ class SQLiteCache:
             # An offline projection, or a read that began earlier, may finish after a newer one.
             if siblings:
                 conn.execute("BEGIN IMMEDIATE")
-            for sibling in siblings:
-                row = conn.execute(
-                    "SELECT created FROM documents WHERE key=?", (sibling.key,)
-                ).fetchone()
-                # A 404 may already have replaced the source and itself expired.
-                if sibling.require_source and (row is None or row[0] != created):
-                    return
-                if row and row[0] > created:
-                    return
+            if siblings and _overtaken(conn, key, siblings, created):
+                return
             written = conn.execute(
                 {
                     "documents": "INSERT INTO documents VALUES (?, ?, ?, ?) ON CONFLICT(key) "
@@ -462,9 +480,10 @@ class SQLiteCache:
                 expanded = None
         if search and expanded is not None:
             return expanded
-        if window is not None and (not search or not _page_window(window)):
+        short = window is not None and _stopped_short(window)
+        if window is not None and not short and (not search or not _page_window(window)):
             return window
-        other = window if search else expanded
+        other = window if search or short else expanded
         if (
             other is None
             or other.url != url
@@ -474,7 +493,9 @@ class SQLiteCache:
         body, expires = source
         view = await asyncio.to_thread(cache_inputs.pdf_view, other, body, options, search)
         if view.ok:
-            await self.put(url, options, view, expires=expires)
+            # A view that still holds less than the file keeps the file for the next one.
+            partial = "pdf_partial" in view.diagnostics.warnings
+            await self.put(url, options, view, expires=expires, source=body if partial else None)
         return view
 
     def _input(self, key: str, created: float, max_age: int | None) -> tuple[bytes, float] | None:

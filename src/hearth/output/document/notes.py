@@ -15,7 +15,7 @@ from hearth.output.warning_text import (
     explanation,
 )
 from hearth.reading.continuation import next_read, save_call
-from hearth.reading.focus import PDF_SEARCH
+from hearth.reading.focus import PDF_REPLY_FULL, PDF_SEARCH
 from hearth.tools.caller import arg, command, save_step, scrape_step, sizing, words
 
 # A bare token is easy to read past; these two change how the content should be used.
@@ -170,6 +170,8 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         why = "; parsing timed out." if embedded else "; parsing stopped at the time limit."
         if meta.get("pdf_ocr_pages") == "0":
             why += " OCR returned text for 0 pages."
+    elif PDF_REPLY_FULL in doc.diagnostics.warnings:
+        why = "; reading stopped once the reply was full."
     elif last < total:
         count = last - first + 1
         why = (
