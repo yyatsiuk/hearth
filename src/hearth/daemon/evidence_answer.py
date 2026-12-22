@@ -82,6 +82,9 @@ async def run(
     settings = gate.settings
     scoped = site_filter(body.query, body.options.site)
     queue_allowance = min(body.wait_s, SITE_QUEUE_ALLOWANCE_S) if scoped.active else 0
+    enough = settings.evidence_enough
+    if not body.extend:  # a `wait_s` the caller set: the first results keep all of it
+        enough = enough.model_copy(update={"first_kept_s": 0.0})
     reads = EarlyReadSet(
         engine,
         pages=body.pages,
@@ -93,7 +96,7 @@ async def run(
         queue_allowance_s=queue_allowance,
         spares=settings.evidence_spares,
         # A search restricted to one site reads `pages` (evidence_client.enough).
-        enough=None if scoped.active else settings.evidence_enough,
+        enough=None if scoped.active else enough,
         # A site restriction has its own allowance for pages queued behind each other.
         extend_s=settings.evidence_extend.extra_s if body.extend and not scoped.active else 0,
     )

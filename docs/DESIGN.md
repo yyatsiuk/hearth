@@ -1887,18 +1887,34 @@ as usual, and a stand-in leaves the host's HTTP-first record alone.
 place to the next result at once; a page with nothing in hand gets the next result read beside
 it after `after_s` (1.5 s) when no plain reading can come, or `pending_after_s` (3 s) while one
 is on its way; at most `running` (2) extra reads at once and `extra` (3) a call. The first
-`keep_first` (2) results are never given up while their read runs: they are the pages most
-likely to answer.
+`keep_first` (2) results and primary listings get no spare and are not given up while their
+read runs, up to the limits under Enough readings: they are the pages most likely to answer.
 
 #### Enough readings
 
 `[evidence_enough]`: a whole-web call returns once it holds `readings` (3) usable readings and
-its primary reads and first `keep_first` results have ended. A secondary kept result after
-the first is waited for at most `later_kept_s` (2.5 s); the first is waited for until the
-deadline. The fourth and fifth readings had cost most of the read phase without adding
-answers. A site-restricted search and named pages still wait for `pages` readings
+its primary listings and first `keep_first` results have ended or had their time. The first
+result and a primary listing are waited for at most `first_kept_s` (3.5 s) into their read,
+another kept result at most `later_kept_s` (2.5 s). A first result that is no primary listing
+is also waited for past its limit until the results ranked second and third have ended or
+have a plain reading in hand, or the second has had its `later_kept_s`; a copy takes no rank,
+and a result never started is not waited for. A caller that sets `wait_s` keeps the
+first result and primary listings to the deadline. Nothing is given up while the call holds
+fewer than `readings`; a result past its limit then gets a spare beside it, as any page does.
+A result given up is listed as `not waited for` beside its address and search snippet, so the
+caller can read it. The fourth and fifth readings had cost most of the read phase without
+adding answers. A site-restricted search and named pages still wait for `pages` readings
 (`answers.evidence.client.enough`), because one host reads its pages two at a time and the answer is
 often a later result. Only a client that sends `X-Hearth-Evidence-Enough: 1` gets this.
+
+`first_kept_s` was measured on 56 recorded calls replayed through the read set (2026-12-21).
+The 90th percentile of the time from a call's start to the end of its reads fell from 5.9 to
+4.6 s, the median and 75th percentile did not move, and every page that held an answer was
+still read; the latest of those arrived 3.0 s into its read, and a 3 s limit lost one.
+Ending the whole read phase at 3.5 to 4 s reached about 4 s only by leaving such pages
+unread. Giving the first result up without waiting for the second and third reached 4.5 s
+and was rejected, because on an earlier replay (2026-11-19) the first result never arrived
+and the third, 5.5 s into its read, held the only answer.
 
 #### Reading while the search runs
 
@@ -1935,7 +1951,8 @@ order within each priority. For government questions a lower-ranked government l
 #### Waiting for the first results
 
 At the deadline, pending primary pages can use the existing `[evidence_extend] extra_s`
-(6 s, `reading/window.py`). When fewer than `pages` readings are ready, the first three results
+(6 s, `reading/window.py`); a call that holds `readings` has normally given them up before
+then (`first_kept_s`). When fewer than `pages` readings are ready, the first three results
 in reading order can also use that time, including time queued at a host or reader. The call
 returns when those reads end. Every other read ends at the deadline. Only a caller that leaves `wait_s` unset gets
 this (`EvidenceRequest.extend`); a `wait_s` the caller sets is a hard limit. The cost falls on

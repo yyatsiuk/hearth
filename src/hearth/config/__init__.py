@@ -179,16 +179,23 @@ class EvidenceEnoughSettings(TuningSection):
     """When an `evidence` call has read enough (docs/DESIGN.md section 10, Enough readings).
 
     The call returns once it holds `readings` usable readings and its first results
-    (`[evidence_spares] keep_first`) have ended; the results not read by then speak through
-    their search snippets. Only a client that says it renders such a reply gets this
-    (`tools/requests.ENOUGH_HEADER`); a call without it returns at `pages` readings.
+    (`[evidence_spares] keep_first`) and primary listings have ended or had their time below;
+    the results not read by then speak through their search snippets. Only a client that
+    says it renders such a reply gets this (`tools/requests.ENOUGH_HEADER`); a call without
+    it returns at `pages` readings.
     """
 
     readings: int = Field(default=3, ge=1, le=5)
     # With `readings` in hand, a result after the first among `[evidence_spares] keep_first`
-    # is waited for at most this long into its read; 0 waits for it until the deadline. The
-    # first result is always waited for until the deadline.
+    # is waited for at most this long into its read; 0 waits for it until the deadline.
     later_kept_s: float = Field(default=2.5, ge=0, le=30)
+    # The same for the first result and primary listings; 0 waits for them until the
+    # deadline, as a call whose caller set `wait_s` does. A first result that is no primary
+    # listing also waits for the second and third to end. 56 recorded calls replayed
+    # (2026-12-21): the 90th percentile of the time to the end of the reads fell from 5.9 to
+    # 4.6 s and every page that held an answer was still read; the latest such page arrived
+    # 3.0 s into its read.
+    first_kept_s: float = Field(default=3.5, ge=0, le=30)
 
 
 class EvidenceExtendSettings(TuningSection):

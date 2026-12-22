@@ -12,7 +12,13 @@ import pytest
 
 import hearth.daemon.app as app_module
 from hearth.answers.evidence import client as evidence_client
-from hearth.config import EvidenceEarlySettings, PolicySettings, SearchSettings, Settings
+from hearth.config import (
+    EvidenceEarlySettings,
+    EvidenceEnoughSettings,
+    PolicySettings,
+    SearchSettings,
+    Settings,
+)
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
 from hearth.search.client import SearxngClient
 from hearth.search.fusion import EngineList
@@ -152,6 +158,7 @@ async def daemon(
     engine: TimedEngine,
     early: EvidenceEarlySettings,
     backend: ListBackend,
+    **tuning: Any,
 ) -> AsyncIterator[Callable[[], httpx.AsyncClient]]:
     monkeypatch.setattr(app_module, "create_engine", lambda *args, **kwargs: engine)
     monkeypatch.setattr(app_module, "configure_logging", lambda *args: logging.getLogger("test"))
@@ -163,7 +170,7 @@ async def daemon(
         ),
     )
     settings = Settings(
-        policy_defaults=PolicySettings(allow_private_hosts=True), evidence_early=early
+        policy_defaults=PolicySettings(allow_private_hosts=True), evidence_early=early, **tuning
     )
     async with serve_daemon(settings) as connect:
         yield connect
@@ -238,6 +245,40 @@ async def test_a_search_restricted_to_one_site_waits_for_every_page(
         monkeypatch, tmp_path, EvidenceEarlySettings(), pages=5, slow=slow, within=within
     )
     assert sum(p.document is not None and p.document.ok for p in reply.pages) == read
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("extend", "waited"), [(True, False), (False, True)])
+async def test_only_a_wait_left_unset_limits_the_wait_for_the_first_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extend: bool, waited: bool
+) -> None:
+    async def slow_first(
+        self: TimedEngine, url: str, options: ScrapeOptions | None = None
+    ) -> Document:
+        if url == site("a"):
+            await asyncio.sleep(1.5)
+        return page(url, text="Read " + url)
+
+    monkeypatch.setattr(TimedEngine, "scrape", slow_first)
+    body = EvidenceRequest(
+        cwd=str(tmp_path),
+        query="question",
+        options=SearchOptions(engines=ENGINES),
+        wait_s=3,
+        extend=extend,
+    )
+    lists = {key: (0.0, names) for key, (_, names) in LISTS.items()}
+    settings = {"evidence_enough": EvidenceEnoughSettings(first_kept_s=0.3)}
+    async with (
+        daemon(
+            monkeypatch, TimedEngine(), EvidenceEarlySettings(), ListBackend(lists), **settings
+        ) as connect,
+        connect() as http,
+    ):
+        response = await http.post("/v1/evidence", json=body.model_dump(mode="json"))
+    first = EvidenceAnswer.model_validate(response.json()).pages[0]
+    assert first.url == site("a") and first.document is not None
+    assert first.document.ok is waited, first.document.error
 
 
 class _Client:

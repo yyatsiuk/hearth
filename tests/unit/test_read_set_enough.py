@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.answers.evidence.read_set import ReadSet
 from hearth.answers.evidence.sources import receipt
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
@@ -21,17 +22,26 @@ KEEP_TWO = EvidenceSparesSettings(after_s=0, pending_after_s=0, keep_first=2)
 
 
 def call(
-    engine: Engine, names: list[str], enough: int | None, wait_s: float = 2.0, later_s: float = 0
+    engine: Engine,
+    names: list[str],
+    enough: int | None,
+    wait_s: float = 2.0,
+    later_s: float = 0,
+    first_s: float = 0,
+    pages: int = 5,
+    spares: EvidenceSparesSettings = KEEP_TWO,
 ) -> ReadSet:
     now = asyncio.get_running_loop().time()
     return ReadSet(
         engine,
         names,
-        pages=5,
+        pages=pages,
         deadline=now + wait_s,
         prefer_until=now + 0.01,
-        spares=KEEP_TWO,
-        enough=EvidenceEnoughSettings(readings=enough, later_kept_s=later_s) if enough else None,
+        spares=spares,
+        enough=EvidenceEnoughSettings(readings=enough, later_kept_s=later_s, first_kept_s=first_s)
+        if enough
+        else None,
     )
 
 
@@ -127,6 +137,74 @@ async def test_a_later_kept_result_is_not_given_up_without_enough_readings() -> 
     pages = await call(engine, names, enough=3, later_s=0.1).read()
     # Two readings only: the slow second result is waited for past later_kept_s.
     assert words(pages)[:2] == ["Rendered", "Rendered"]
+
+
+async def test_the_first_result_is_waited_for_only_first_kept_s_once_enough_are_read() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05) for name in names[1:]}
+    engine = Engine({names[0]: Script(render_s=None), **scripts})
+    began = clock()
+    pages = await call(engine, names, enough=3, first_s=0.3).read()
+    took = elapsed(began)
+    assert 0.3 <= took < 0.6, took
+    assert words(pages) == ["enough_sources", "Rendered", "Rendered", "Rendered", "Rendered"]
+
+
+async def test_the_first_result_is_not_given_up_while_the_third_is_still_coming() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05) for name in names}
+    engine = Engine({**scripts, names[0]: Script(render_s=None), names[2]: Script(render_s=0.5)})
+    began = clock()
+    pages = await call(engine, names, enough=3, first_s=0.3).read()
+    took = elapsed(began)
+    assert 0.5 <= took < 0.8, took
+    assert words(pages) == ["enough_sources", "Rendered", "Rendered", "Rendered", "Rendered"]
+
+
+async def test_a_second_result_past_later_kept_s_does_not_hold_the_first() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05) for name in names[2:]}
+    hung = dict.fromkeys(names[:2], Script(render_s=None))
+    engine = Engine({**scripts, **hung})
+    began = clock()
+    pages = await call(engine, names, enough=3, first_s=0.3, later_s=0.2).read()
+    took = elapsed(began)
+    assert 0.3 <= took < 0.6, took
+    assert words(pages)[:3] == ["enough_sources", "enough_sources", "Rendered"]
+
+
+async def test_a_primary_listing_is_waited_for_only_first_kept_s_once_enough_are_read() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05) for name in names}
+    engine = Engine({**scripts, names[3]: Script(render_s=None)})
+    now = asyncio.get_running_loop().time()
+    reads = EarlyReadSet(
+        engine,
+        pages=5,
+        until=now + 2,
+        prefer_s=0.01,
+        most=5,
+        spares=KEEP_TWO,
+        enough=EvidenceEnoughSettings(first_kept_s=0.3),
+    )
+    reads.order(names, deadline=now + 2, preferred=frozenset({names[3]}))
+    pages = await reads.read()
+    took = elapsed(now)
+    assert 0.3 <= took < 0.6, took
+    assert words(pages) == ["Rendered", "Rendered", "Rendered", "enough_sources", "Rendered"]
+
+
+async def test_a_first_result_past_first_kept_s_gets_a_spare_while_the_call_is_short() -> None:
+    names = urls(3)
+    scripts = {name: Script(render_s=0.05) for name in names[1:]}
+    engine = Engine({names[0]: Script(render_s=None), **scripts})
+    spares = EvidenceSparesSettings(after_s=0.1, keep_first=2)
+    began = clock()
+    pages = await call(engine, names, enough=3, first_s=0.3, pages=2, spares=spares).read()
+    took = elapsed(began)
+    # One reading of two until the first result's time is over; then the third result is read.
+    assert 0.3 <= took < 0.6, took
+    assert words(pages) == ["enough_sources", "Rendered", "Rendered"]
 
 
 class _Request:

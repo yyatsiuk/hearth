@@ -14,7 +14,8 @@ reading nor a passing plain reading `after_s` after its read began gets the next
 beside it, once its plain request has ended without one or when it is not asked over plain
 HTTP; a page whose plain request is still on its way gets one at `pending_after_s`. The
 call returns once it holds `pages` readings (`[evidence_enough] readings` for a client that
-asks for an earlier reply) and its first results have ended, or when nothing is left
+asks for an earlier reply) and its first results have ended or had their time (`first_kept_s`,
+`later_kept_s`; the first also waits for the second and third), or when nothing is left
 running; a page still being read then is given up and reads as not read in time. It never
 waits past its deadline, counted on the wall clock from when the call began, queue time
 included. Then, or when the caller goes away, every read still running is cancelled.
@@ -227,8 +228,10 @@ class ReadSet:
         self._slots = pages
         self.clock = asyncio.get_running_loop().time
         self._started = self.clock()
-        # Kept results after the first are waited for this long into their read once the
-        # call holds enough readings; to the deadline by default.
+        # How long into its read a kept result is waited for once the call holds enough
+        # readings: the first result and primary listings, then the others; to the deadline
+        # by default.
+        self._first_s = enough.first_kept_s if enough and enough.first_kept_s else math.inf
         self._later_s = enough.later_kept_s if enough and enough.later_kept_s else math.inf
         self.changed, self.needed = asyncio.Event(), asyncio.Event()
         self._unwinding: set[asyncio.Future[Any]] = set()
@@ -312,9 +315,13 @@ class ReadSet:
                 self.needed.set()
             if expired:
                 return "timeout"
-            if not any(page.priority and page.running for page in self._pages) and self._enough(
-                now
-            ):
+            # A primary listing is also waited for while its render may still replace a
+            # plain reading in hand.
+            primary = any(
+                page.priority and page.running and now < self._keep_until(page)
+                for page in self._pages
+            )
+            if not primary and self._enough(now):
                 # The plain readings in hand stand in rather than being given up with the rest.
                 self.needed.set()
                 if not any(page.running and page.offered for page in self._pages):
@@ -402,25 +409,40 @@ class ReadSet:
         return self._top_wait and any(page.running for page in self._pages)
 
     def _kept(self) -> set[int]:
-        """The first results, not given up while their read runs and given no spare.
+        """The first results and primary listings, waited for and given no spare until
+        `_keep_until`.
 
         With `later_kept_s` set, a kept result after the first is kept that long into its
         read: replayed on stored readings, it took the 90th percentile of 100 calls from 4.8
         and 5.6 s to 2.6 and 2.7 s with as many answers and first results read
         (docs/DESIGN.md section 10, Enough readings).
         """
-        own = self._read_order()
         now = self.clock()
-        timed = {
+        return {
             page.index
-            for place, page in enumerate(own[: self._spares.keep_first])
-            if place == 0 or now < self._keep_until(page)
+            for place, page in enumerate(self._read_order())
+            if (place < self._spares.keep_first or page.priority) and now < self._keep_until(page)
         }
-        return timed | {page.index for page in own if page.priority}
 
     def _keep_until(self, page: _Page) -> float:
-        started = page.started_at
-        return math.inf if started is None else started + self._later_s
+        if page.started_at is None:
+            return math.inf
+        if page.priority:
+            return page.started_at + self._first_s
+        if page is not self._read_order()[0]:
+            return page.started_at + self._later_s
+        return math.inf if self._next_coming() else page.started_at + self._first_s
+
+    def _next_coming(self) -> bool:
+        """Whether the second or third result may still bring a reading; the first result is
+        not given up before that (2026-11-19: the third held the only answer)."""
+        now = self.clock()
+        return any(
+            page.running
+            and page.offered is None
+            and not (place < self._spares.keep_first and now >= self._keep_until(page))
+            for place, page in enumerate(self._read_order()[1:3], 1)
+        )
 
     def _enough(self, now: float) -> bool:
         """Whether the call holds enough readings and may give up the reads still running."""

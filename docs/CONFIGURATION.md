@@ -107,11 +107,12 @@ after_s = 1.5                # 0 to 30; a page with no plain reading to come get
 pending_after_s = 3          # 0 to 30; the same for a page whose plain request is still on its way (0 = never)
 running = 2                  # 0 to 5; reads beyond `pages` running at once in one call
 extra = 3                    # 0 to 9; results started beyond `pages` in one call (0 = only the first pages)
-keep_first = 2               # 0 to 5; the first results that are never given up while their read runs
+keep_first = 2               # 0 to 5; the first results that get no spare and are waited for (limits: [evidence_enough])
 
 [evidence_enough]
 readings = 3                 # 1 to 5; an evidence call answers once it holds this many readings (and its first results ended)
 later_kept_s = 2.5           # 0 to 30; with that many in hand, wait this long for kept results after the first (0 = to the deadline)
+first_kept_s = 3.5           # 0 to 30; the same for the first result and primary listings (0, or a set wait_s: to the deadline)
 
 [evidence_reply]
 after_s = 0.6                # 0 to 30; grace after a general search for enough of the requested pages, including the first (0 disables)
@@ -492,8 +493,9 @@ one call (copies of a result do not count), and nothing is started with less tha
 left. The call returns as soon as it holds `pages` readings: before the preference window,
 renders and readings made without a render; after it, plain stand-ins too. A page still being
 read then is stopped and reads as not read in time, with the suggestion to read it on its
-own. The first `keep_first` results are never given up that way and get no spare: the call
-waits for them until their read ends or the deadline comes. Spares are admitted, paced and
+own. The first `keep_first` results and primary listings are not given up that way and get no
+spare: the call waits for them until their read ends or the deadline comes, or until their
+limit under `[evidence_enough]` below. Spares are admitted, paced and
 limited to two at a time per host like every other read. `extra = 0` reads only the first
 `pages`. With `after_s = 0` and `pending_after_s = 0`, failed pages are replaced and slow
 reads continue without a spare.
@@ -501,9 +503,12 @@ reads continue without a spare.
 An `evidence` call that searches the whole web answers once it holds `[evidence_enough]
 readings` readings (3) and its first `keep_first` results have ended (read, or failed),
 rather than waiting for `pages`: the results not read by then are shown with their search
-snippets and listed as not read in time. With that many in hand, a kept result after the
-first is waited for at most `later_kept_s` (2.5 s; 0 waits to the deadline) into its read; the
-first result is always waited for until the deadline. A search restricted to one site
+snippets and listed as not read in time. With that many in hand, the first result and primary
+listings are waited for at most `first_kept_s` (3.5 s) into their read, and another kept
+result at most `later_kept_s` (2.5 s); 0 waits to the deadline, and so does a `wait_s` the
+caller sets for the first result and primary listings. A first result that is no primary
+listing also waits for the second and third to end, or for the second to use up its
+`later_kept_s`. A search restricted to one site
 (`site`), whose pages come two at a time from one host, and pages named with `urls` wait for
 `pages` readings. Early replies require the client header `X-Hearth-Evidence-Enough: 1`.
 
@@ -525,7 +530,10 @@ once three readings were available, cost one answer at both reply sizes on the
 result supplied the answer at 5.493 seconds. Requiring usable readings from both the
 second and third results preserved the answer. That 2.5 s cap fired once in 60 live
 calls. Whole-call p90 was 4.914 s with the cap and 3.944 s with the existing settings.
-The design is in section 10 of [DESIGN.md](DESIGN.md#evidence-for-a-question).
+The design is in section 10 of [DESIGN.md](DESIGN.md#evidence-for-a-question). The default
+`first_kept_s` (2026-12-21) does not repeat that cap, because it waits for the second and
+third results. On 56 recorded calls it took the 90th percentile of the time to the end of the
+reads from 5.9 to 4.6 s and lost no page that held an answer.
 
 The client requests the search and the reads together at `/v1/evidence`. While the
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
