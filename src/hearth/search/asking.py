@@ -62,6 +62,38 @@ class Asking:
             site=self.site,
         )
 
+    async def both(
+        self,
+        sent: str,
+        other: str,
+        engines: tuple[str, ...],
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None,
+    ) -> tuple[tuple[EngineOutcome, ...], tuple[EngineOutcome, ...]]:
+        """The first form, and the second form of the engines that may be asked again.
+
+        Where the backend allows it the two go side by side: in turn, a `site` search waited for
+        two rounds (2.58 s, the first done at 1.45 s, 2026-12-21). What an engine says to the
+        second is dropped when its first answer forbids asking again, as if it was not asked.
+        """
+        if not self._backend.takes_both(engines):
+            outcomes = await self.first(sent, engines, on_answer)
+            again = tuple(o.engine for o in outcomes if o.may_ask_again)
+            return outcomes, await self.further(other, again) if again else ()
+        tasks = (
+            asyncio.create_task(self.first(sent, engines, on_answer)),
+            asyncio.create_task(self.further(other, engines)),
+        )
+        try:
+            outcomes, second = await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        # The second form can end after the first failed; the failure is what is remembered.
+        self._backend.heard(tuple(o for o in outcomes if o.error))
+        allowed = {o.engine for o in outcomes if o.may_ask_again}
+        return outcomes, tuple(o for o in second if o.engine in allowed)
+
     async def further(
         self, query: str, engines: tuple[str, ...], *, host_word: bool = False
     ) -> tuple[EngineOutcome, ...]:

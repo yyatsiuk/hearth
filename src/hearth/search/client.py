@@ -260,14 +260,13 @@ class SearxngClient:
             deadline=asyncio.get_running_loop().time() + FORMS_LIMIT_S,
         )
         sent = engine_query(query, options)
-        outcomes = await forms.first(sent, requested, on_answer)
         additional: tuple[EngineOutcome, ...] = ()
         if options.site:
             # A site operator can change page-one recall in either direction (R02/R03).
             # Run the other form directly, preserving the original page if time runs out.
-            engines = tuple(o.engine for o in outcomes if o.may_ask_again)
-            if engines:
-                additional = await forms.further(query, engines)
+            outcomes, additional = await forms.both(sent, query, requested, on_answer)
+        else:
+            outcomes = await forms.first(sent, requested, on_answer)
         if all(o.payload is None for o in (*outcomes, *additional)):
             return failed_search(query, requested, outcomes)
 

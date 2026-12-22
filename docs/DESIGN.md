@@ -1557,8 +1557,15 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   (`src/hearth/setup/data/searxng/settings.yml`, whose comments hold the measurement behind
   each engine). A query with CJK characters goes to `search.cjk_engines` when that is set.
 - Hearth asks each engine for its list separately and resolves `categories` locally. With `--site`
-  it combines the operator query with the original query filtered to the site. CLI JSON includes
-  each engine's best rank per page. When both forms return on-site listings, their best positions enter the fusion formula.
+  it combines the operator query with the original query filtered to the site. The two are asked
+  together when the last answer of every engine asked was normal and no other query is running or
+  queued (`asking.Asking.both`, `backend.SearxngBackend.takes_both`); otherwise the second follows
+  the first and goes only to engines that did not refuse it. Asked together, what an engine answers
+  to the second is dropped when its first answer was a refusal, so the listing is the one asking in
+  turn would give. Why: in turn, a `site` search waited for two rounds (2026-12-21, one recorded
+  call: 2.58 s, the first round done at 1.45 s). The cost: an engine's first refusal is met by two
+  requests instead of one, and a search that arrives just after finds both starts used.
+  CLI JSON includes each engine's best rank per page. When both forms return on-site listings, their best positions enter the fusion formula.
   With `--site` or an unquoted inline `site:` restriction, the content filter uses the
   excerpt covering the most distinct query words. An inline quoted search retains its
   original title and excerpt for phrase matching.
@@ -1606,7 +1613,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   has a slot and its start, never from the call's arrival: a query that waited behind the other
   nine of a batch still has all of it when it begins. A second form (the other `--site` form, the
   host retry) runs in the time the earlier forms left, and ends when it is used up; the engines
-  that have not answered are reported as stopped waiting. Every form after the first also stops at
+  that have not answered are reported as stopped waiting. Two `--site` forms asked together each
+  have the whole of it, and both are charged. Every form after the first also stops at
   the call's own limit (`FORMS_LIMIT_S`, 100 s, inside the batch's 110 s). A form still queued at
   either limit never ran: its engines are reported as not started in the health line
   ("one search form incomplete: not started: ...") and, for the host retry, in a warning. It is

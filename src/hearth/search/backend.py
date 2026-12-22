@@ -102,6 +102,10 @@ class SearxngBackend:
         self._query_lock = asyncio.Lock()
         self._query_slots = asyncio.Semaphore(2)
         self._next_start: float | None = None
+        # Queries running or waiting for their turn, and the engines whose last answer was a
+        # normal one: what `takes_both` goes by.
+        self._asking = 0
+        self._willing: frozenset[str] = frozenset()
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -156,6 +160,14 @@ class SearxngBackend:
         unable = {e.name for e in config.engines if not e.time_range_support}
         return tuple(e for e in engines if e in unable)
 
+    def takes_both(self, engines: tuple[str, ...]) -> bool:
+        """May two forms of one search go to these engines at once?
+
+        Not while another query is running or waiting, so a second form takes no turn from it;
+        and not if one of them last failed, so a refusal is heard before it is asked again.
+        """
+        return not self._asking and self._willing.issuperset(engines)
+
     async def ask(  # noqa: PLR0913 - the forms of one search share its slots and pacing
         self,
         query: str,
@@ -191,6 +203,7 @@ class SearxngBackend:
         tasks: list[asyncio.Task[EngineOutcome]] = []
         loop = asyncio.get_running_loop()
         admitted: float | None = None
+        self._asking += 1
         try:
             async with asyncio.timeout_at(deadline) as limit, self._query_slots:
                 await self._pace()
@@ -238,12 +251,20 @@ class SearxngBackend:
                 return not_started(engines, QUEUE_LIMIT)
             wait_s = loop.time() - admitted
         finally:
+            self._asking -= 1
             if engine_time is not None and admitted is not None:
                 engine_time.used_s += loop.time() - admitted
-        return tuple(
+        outcomes = tuple(
             late_outcome(engine, wait_s) if task.cancelled() else task.result()
             for engine, task in zip(engines, tasks, strict=True)
         )
+        self.heard(outcomes)
+        return outcomes
+
+    def heard(self, outcomes: tuple[EngineOutcome, ...]) -> None:
+        """Note who `takes_both` may ask: an answer adds an engine and a failure removes it."""
+        failed = {o.engine for o in outcomes if o.error}
+        self._willing = (self._willing - failed) | {o.engine for o in outcomes if o.answered}
 
     async def _pace(self) -> None:
         """A full bucket holds two starts and earns one per interval."""
