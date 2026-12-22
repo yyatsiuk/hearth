@@ -26,7 +26,9 @@ def shown_chars(node: Node, *, boxed: bool = False) -> int:
 
     With `boxed`, only text that has a layout box: the page as it was drawn.
     """
-    return sum(len(n.text.strip()) for n in walk(node) if n.rect is not None or not boxed)
+    return sum(
+        len(n.text.strip()) for n in walk(node) if n.text and (n.rect is not None or not boxed)
+    )
 
 
 def link_chars(node: Node) -> int:

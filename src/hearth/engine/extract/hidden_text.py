@@ -25,7 +25,7 @@ from dataclasses import dataclass, replace
 from hearth.engine.content import HIDDEN_STYLE, Block, ContentNode, content_units, plain
 from hearth.engine.html import html_fragment
 from hearth.engine.snapshot.dom import with_children
-from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, walk
 
 WARNING = "hidden_text"
 SOURCE_META = "hidden_text_source"
@@ -129,13 +129,15 @@ def _units(node: Node) -> int:
 
 
 def _with_noscript(snapshot: PageSnapshot) -> tuple[PageSnapshot, int] | None:
+    if all(node.tag != "noscript" for node in walk(snapshot.root)):
+        return None
     root, words = _unwrap(snapshot.root, rendered=True)
     return (replace(snapshot, root=root), words) if words else None
 
 
 def _unwrap(node: Node, *, rendered: bool) -> tuple[Node, int]:
     """The tree with each substantial noscript block shown as a div, and the words shown."""
-    if node.tag in _INERT:
+    if node.tag in _INERT or (not node.children and node.tag != "noscript"):
         return node, 0
     if node.tag == "noscript":
         shown = _shown(node) if rendered else None
@@ -209,7 +211,11 @@ class _Stream:
 
 
 def _with_revealed(snapshot: PageSnapshot) -> tuple[PageSnapshot, int] | None:
-    root, words = _revealed(snapshot.root, _stream(snapshot.root))
+    stream = _stream(snapshot.root)
+    # Words come only from a streamed holder or a node a script hid; most pages have neither.
+    if not stream.holders and not any(map(_script_hidden, walk(snapshot.root))):
+        return None
+    root, words = _revealed(snapshot.root, stream)
     return (replace(snapshot, root=root), words) if words else None
 
 
@@ -234,7 +240,10 @@ def _stream(root: Node) -> _Stream:
 
 def _revealed(node: Node, stream: _Stream) -> tuple[Node, int]:
     """The tree with script-hidden text shown, and the words that were hidden."""
-    if node.tag in {"script", "style", "head"}:
+    # A leaf with no attribute is no streamed segment: only a script could have hidden it.
+    if node.tag in {"script", "style", "head"} or not (
+        node.children or node.attrs or _script_hidden(node)
+    ):
         return node, 0
     if segment := _segment(node, stream):
         return segment

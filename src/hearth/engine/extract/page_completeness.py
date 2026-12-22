@@ -75,22 +75,29 @@ def visible(root: Node) -> Iterator[Node]:
     pending = [root]
     while pending:
         node = pending.pop()
+        attrs, styles = node.attrs, node.styles
         if (
             node.tag in _SCOPE
-            or node.attrs.get("role") in _CHROME
-            or "hidden" in node.attrs
-            or node.styles.get("visibility") in {"hidden", "collapse"}
-            or node.styles.get("display") == "none"
-            or node.styles.get("opacity") == "0"
+            or (attrs and (attrs.get("role") in _CHROME or "hidden" in attrs))
+            or (
+                styles
+                and (
+                    styles.get("visibility") in {"hidden", "collapse"}
+                    or styles.get("display") == "none"
+                    or styles.get("opacity") == "0"
+                )
+            )
         ):
             continue
         if node.rect is not None:
             yield node
-        pending.extend(reversed(node.children))
+        if node.children:
+            pending.extend(node.children[::-1])
 
 
 def _slot(node: Node) -> str | None:
-    attrs = node.attrs
+    if not (attrs := node.attrs):  # only the tag can then name a slot
+        return "times absent" if node.tag == "time" else None
     item = attrs.get("itemprop", "").lower().split()
     marker = " ".join(attrs.get(key, "") for key in _SLOT_ATTRS)
     if "price" in item or re.search(_PRICE, marker, re.I):
@@ -132,9 +139,13 @@ def missing_content(root: Node, reading: str) -> str | None:
         "times absent": re.search(_TIME_TEXT, text, re.I) is not None,
     }
     for node in nodes:
-        if short and (
-            re.search(_SKELETON, node.attrs.get("class", ""), re.I)
-            or (node is main and node.attrs.get("aria-busy") == "true")
+        if (
+            short
+            and node.attrs
+            and (
+                re.search(_SKELETON, node.attrs.get("class", ""), re.I)
+                or (node is main and node.attrs.get("aria-busy") == "true")
+            )
         ):
             return "main content is still loading"
         reason = _slot(node)

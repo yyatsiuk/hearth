@@ -15,7 +15,7 @@ from hearth.engine.extract.drawn_tables import (
 )
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.snapshot.dom import text_content
-from hearth.engine.snapshot.page import Node
+from hearth.engine.snapshot.page import Node, subtree_stats
 from hearth.text.links import clean_url
 
 _NUMBER = r"[0-9][0-9,]{0,10}"
@@ -44,10 +44,11 @@ class _Coverage:
 
 
 def _drawn(element: Node) -> bool:
-    return (
-        element.rect is not None
-        and element.styles.get("visibility") not in {"hidden", "collapse"}
-        and element.styles.get("opacity") != "0"
+    if element.rect is None:
+        return False
+    styles = element.styles
+    return not styles or (
+        styles.get("visibility") not in {"hidden", "collapse"} and styles.get("opacity") != "0"
     )
 
 
@@ -55,12 +56,19 @@ def _walk(root: Node) -> Iterator[tuple[Node, tuple[Node, ...]]]:
     pending: list[tuple[Node, tuple[Node, ...]]] = [(root, ())]
     while pending:
         node, parents = pending.pop()
-        if node.tag in _SKIP or node.attrs.get("role") in _SKIP_ROLES or own_hidden(node):
+        if (
+            node.tag in _SKIP
+            or (node.attrs and node.attrs.get("role") in _SKIP_ROLES)
+            or own_hidden(node)
+        ):
             continue
-        if node.styles.get("display") == "none" or node.styles.get("opacity") == "0":
+        styles = node.styles
+        if styles and (styles.get("display") == "none" or styles.get("opacity") == "0"):
             continue
         yield node, parents
-        pending.extend((child, (*parents[-5:], node)) for child in reversed(node.children))
+        if node.children:
+            below = (*parents[-5:], node)  # one tuple for all the children
+            pending.extend((child, below) for child in node.children[::-1])
 
 
 def _number(value: str) -> int | None:
@@ -75,7 +83,7 @@ def _table_count(node: Node) -> _Coverage:
     rows = tuple(row for row in table_rows(node) if _drawn(row))
     headers = sum(header_row(row) for row in rows)
     total = _number(node.attrs.get("aria-rowcount", ""))
-    count = sum(not header_row(row) and bool(text_content(row).strip()) for row in rows)
+    count = sum(not header_row(row) and subtree_stats(row).stripped > 0 for row in rows)
     windowed = node.tag == "table" and sum(indexed_window_row(row) for row in rows) >= 2
     return _Coverage(count, "rows", max(0, total - headers) if total else None, windowed)
 
@@ -86,7 +94,7 @@ def _list_count(node: Node) -> _Coverage:
         for child in node.children
         if (child.tag == "li" or child.attrs.get("role") == "listitem")
         and _drawn(child)
-        and text_content(child).strip()
+        and subtree_stats(child).stripped > 0
     )
     totals = {_number(child.attrs.get("aria-setsize", "")) for child in items}
     return _Coverage(len(items), "items", totals.pop() if len(totals) == 1 else None)

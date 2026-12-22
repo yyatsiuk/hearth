@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left, bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -76,22 +77,23 @@ class _Link:
 @dataclass
 class _Reading:
     base: str
+    clean: Callable[[str, str], str | None]
+    page: str  # `base` without its fragment
     words: int = 0
     links: list[_Link] = field(default_factory=list)
 
 
-def _address(href: str, base: str) -> str | None:
+def _address(href: str, reading: _Reading) -> str | None:
     """The page a link goes to, without tracking parameters and fragment; None for no page."""
-    url = clean_url(href, base)
+    url = reading.clean(href, reading.base)
     if url is None:
         return None
     parts = urlsplit(url)
     # The site's home and the page itself are navigation, not an item's page.
     if parts.scheme == "mailto" or (parts.path in {"", "/"} and not parts.query):
         return None
-    page = urlsplit(base)._replace(fragment="").geturl()
     address = parts._replace(fragment="").geturl()
-    return None if address == page else address
+    return None if address == reading.page else address
 
 
 def _inside(
@@ -107,7 +109,7 @@ def _inside(
 
 
 def _walk(node: ContentNode, in_figure: bool, reading: _Reading) -> None:
-    address = _address(node.attrs.get("href", ""), reading.base) if node.tag == "a" else None
+    address = _address(node.attrs.get("href", ""), reading) if node.tag == "a" else None
     if address is None:
         reading.words += len(_WORD.findall(node.text))
         for child in node.children:
@@ -134,9 +136,11 @@ def _near_twins(
     return [other for other in names[low:high] if other is not owner]
 
 
-def twin_links(root: ContentNode, base: str) -> frozenset[int]:
+def twin_links(
+    root: ContentNode, base: str, clean: Callable[[str, str], str | None] = clean_url
+) -> frozenset[int]:
     """Pictures in a link whose address a text link nearby, with words of its own, shares."""
-    reading = _Reading(base)
+    reading = _Reading(base, clean, urlsplit(base)._replace(fragment="").geturl())
     _walk(root, False, reading)
     by_address: dict[str, list[_Link]] = {}
     for link in reading.links:

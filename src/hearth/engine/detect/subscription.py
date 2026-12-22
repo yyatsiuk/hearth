@@ -141,17 +141,20 @@ def _declares_paid(snapshot: PageSnapshot, clipped: Node | None) -> bool:
 
 def skipped(node: Node, skip: Collection[str] = SKIP_TAGS) -> bool:
     """Not the article's own visible text: furniture, hidden nodes, comments, embedded pages."""
-    return bool(
-        node.tag in skip
-        or node.frame_url
-        or node.tag == "iframe"
-        or node.attrs.get("id", "").lower() == "comments"
-        or node.attrs.get("role") == "comment"
-        or node.attrs.get("aria-hidden", "").lower() == "true"
-        or "hidden" in node.attrs
-        or node.styles.get("display") == "none"
-        or node.styles.get("visibility") in {"hidden", "collapse"}
-        or node.styles.get("opacity") == "0"
+    if node.tag in skip or node.frame_url or node.tag == "iframe":
+        return True
+    attrs, styles = node.attrs, node.styles
+    if attrs and (
+        attrs.get("id", "").lower() == "comments"
+        or attrs.get("role") == "comment"
+        or attrs.get("aria-hidden", "").lower() == "true"
+        or "hidden" in attrs
+    ):
+        return True
+    return bool(styles) and (
+        styles.get("display") == "none"
+        or styles.get("visibility") in {"hidden", "collapse"}
+        or styles.get("opacity") == "0"
     )
 
 
@@ -164,7 +167,8 @@ def surface(root: Node) -> Iterator[tuple[Node, bool]]:
             continue
         article = article or node.tag == "article" or is_article_body(node)
         yield node, article
-        pending.extend((child, article) for child in reversed(node.children))
+        if node.children:
+            pending.extend((child, article) for child in node.children[::-1])
 
 
 def _visible_text(node: Node) -> str:

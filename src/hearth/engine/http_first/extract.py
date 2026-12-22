@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import codecs
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
@@ -77,19 +77,22 @@ def _text(raw: RawResource, body: bytes | None = None) -> str:
     return _XML_DECLARATION.sub("", text, count=1).replace("\x00", "�")
 
 
-def _styles(element: lxml.html.HtmlElement) -> dict[str, str]:
-    styles = {
-        name.lower(): value.strip().lower().removesuffix("!important").strip()
-        for name, value in _STYLE.findall(element.get("style", ""))
-        if name.lower() in {"display", "visibility", "opacity", "position", "content-visibility"}
-    }
-    hidden = element.get("hidden")
+def _styles(tag: object, attrs: Mapping[str, str]) -> dict[str, str]:
+    styles: dict[str, str] = {}
+    if inline := attrs.get("style"):
+        styles = {
+            name.lower(): value.strip().lower().removesuffix("!important").strip()
+            for name, value in _STYLE.findall(inline)
+            if name.lower()
+            in {"display", "visibility", "opacity", "position", "content-visibility"}
+        }
+    hidden = attrs.get("hidden")
     # `hidden="until-found"` stays findable in the page, like a closed <details>.
     if hidden is not None and hidden.lower() != "until-found":
         styles["display"] = "none"
-    if element.tag == "dialog" and element.get("open") is None:
+    if tag == "dialog" and "open" not in attrs:
         styles["display"] = "none"
-    if element.tag == "input" and element.get("type", "").lower() == "hidden":
+    if tag == "input" and attrs.get("type", "").lower() == "hidden":
         styles["display"] = "none"
     return styles
 
@@ -131,6 +134,7 @@ class _Open:
 
     element: lxml.html.HtmlElement
     tag: str
+    attrs: dict[str, str]
     styles: dict[str, str]
     shown: bool
     children: list[Node]
@@ -140,7 +144,7 @@ class _Open:
     def node(self) -> Node:
         return Node(
             self.tag,
-            {str(k): str(v) for k, v in self.element.attrib.items()},
+            self.attrs,
             rect=_box(self.element) if self.shown else None,
             styles=self.styles,
             children=tuple(self.children),
@@ -154,16 +158,18 @@ def _open(
     sheet: CellStyles,
     in_cell: bool = False,
 ) -> _Open:
-    styles = _styles(element)
+    attrs = dict(element.items())  # read once: each lookup on the element is a call into lxml
+    styles = _styles(element.tag, attrs)
     # What the page's own style sheets hide is not shown: a cell's screen-size variants
     # (bundesliga.com team names) and, page-wide, blocks such as a wiki's hidden categories
     # and "retrieved from" footer (cell_variants.py).
-    if "display" not in styles and sheet.hidden(element.get("class", "")):
+    if "display" not in styles and (names := attrs.get("class")) and sheet.hidden(names):
         styles["display"] = "none"
     shown = rendered and tag not in _NOT_RENDERED and styles.get("display") != "none"
     return _Open(
         element,
         tag,
+        attrs,
         styles,
         shown,
         list(_text_node(element.text, shown)),

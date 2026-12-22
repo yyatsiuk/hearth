@@ -1,5 +1,7 @@
 """Small, shared URL rules for links and the fetch boundary."""
 
+from collections.abc import Callable
+from functools import cache
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from hearth.text.urls import without_tracking
@@ -28,6 +30,15 @@ def clean_url(value: str, base: str = "") -> str | None:
         )
     except ValueError:
         return None
+
+
+def link_cleaner() -> Callable[[str, str], str | None]:
+    """`clean_url` that remembers its answers for as long as the caller keeps it.
+
+    For one reading of one page, which cleans the same links several times over. The answer
+    depends only on the two strings, and each caller owns its memory: it goes with the caller.
+    """
+    return cache(clean_url)
 
 
 _HOME_PATHS = {"", "/", "/home", "/index", "/index.html", "/index.htm", "/index.php", "/home.html"}

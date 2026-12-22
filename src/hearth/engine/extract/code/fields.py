@@ -143,6 +143,8 @@ def language_from_attrs(attrs: object) -> str:
 
 
 def is_editor_ancestor(node: Node) -> bool:
+    if "class" not in node.attrs:  # asked of every element: most have no class
+        return False
     tokens = {t.lower() for t in node.attrs.get("class", "").split() if t}
     return bool(tokens & _EDITOR_ANCESTOR_CLASSES)
 

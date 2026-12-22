@@ -286,7 +286,7 @@ def _runs(root: Node, cards: dict[int, _Card], base: str, images: bool) -> Node:
 
 
 def bind_result_cards(root: Node, base: str, images: bool = False) -> Node:
-    if root.tag in _SCOPE or root.frame_url:
+    if root.tag in _SCOPE or root.frame_url or not root.children:
         return root
     root = with_children(
         root, tuple(bind_result_cards(child, base, images) for child in root.children)
@@ -294,6 +294,8 @@ def bind_result_cards(root: Node, base: str, images: bool = False) -> Node:
     # Same-shaped adjacent records are the comparison unit. Each needs its own link and
     # visible facts. Two named list items suffice; loose divs need a repeated shape.
     shaped = [(child, _shape(child)) for child in root.children if child.tag in _RECORDS]
+    if not shaped:
+        return root
     repeats = Counter(shape for _, shapes in shaped for shape in shapes)
     threshold = 2 if root.tag in _LISTS or root.attrs.get("role") in {"list", "grid"} else 3
     cards = [

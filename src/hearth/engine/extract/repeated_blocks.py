@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 
 from hearth.engine.content import content_units
 from hearth.engine.extract.story_lists import _is_inline
+from hearth.engine.extract.text_leaf import bare_text
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, subtree_stats, walk
 
@@ -104,7 +105,9 @@ def _text(node: Node) -> str | None:
     if len(text.split()) < MIN_WORDS:
         return None
     # Another destination or picture is another content, whatever the words say.
-    targets = (item.attrs.get("href") or item.attrs.get("src") or "" for item in walk(node))
+    targets = (
+        item.attrs.get("href") or item.attrs.get("src") or "" for item in walk(node) if item.attrs
+    )
     return "\0".join((text, *(t for t in targets if t)))
 
 
@@ -190,6 +193,10 @@ def _read(
     if key is not None and not place.series and _is_copy(node, key, seen, where):
         seen.dropped_words += content_units(text_content(node))
         return None, 1
+    if not node.children:  # a leaf holds no copies: it is only remembered
+        if key is not None:
+            seen.first.setdefault(key, _First(where.record, place.alone, seen.section))
+        return node, 0
     inner = _Where(
         node if place.grouped else where.record,
         where.quote or node.tag == "blockquote" or bool(_QUOTE.search(node.attrs.get("class", ""))),
@@ -199,8 +206,11 @@ def _read(
     removed = 0
     texts = [subtree_stats(child).stripped > 0 for child in node.children]
     keys = [_key(child) for child in node.children]
-    times = Counter(keys)
+    times = Counter(own for own in keys if own is not None)
     for index, child in enumerate(node.children):
+        if bare_text(child):  # never a block, so never a copy and never remembered
+            children.append(child)
+            continue
         own = keys[index]
         there = _Place(
             grouped=id(child) in grouped,

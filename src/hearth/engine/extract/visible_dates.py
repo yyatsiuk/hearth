@@ -41,15 +41,20 @@ def _names(node: Node) -> str:
 
 
 def _skip(node: Node) -> bool:
+    if node.frame_url or node.tag in _SKIP:
+        return True
+    if (styles := node.styles) and (
+        styles.get("display") == "none"
+        or styles.get("opacity") == "0"
+        or styles.get("visibility") in {"hidden", "collapse"}
+    ):
+        return True
+    if not (attrs := node.attrs):
+        return False
     return bool(
-        node.frame_url
-        or node.tag in _SKIP
-        or "hidden" in node.attrs
-        or node.attrs.get("aria-hidden") == "true"
-        or node.styles.get("display") == "none"
-        or node.styles.get("opacity") == "0"
-        or node.styles.get("visibility") in {"hidden", "collapse"}
-        or node.attrs.get("role") in {"navigation", "complementary", "comment"}
+        "hidden" in attrs
+        or attrs.get("aria-hidden") == "true"
+        or attrs.get("role") in {"navigation", "complementary", "comment"}
         or _FOREIGN.search(_names(node))
     )
 

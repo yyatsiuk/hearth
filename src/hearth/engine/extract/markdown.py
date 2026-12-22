@@ -35,7 +35,7 @@ from hearth.engine.extract.markdown_tex import mark_tex
 from hearth.engine.extract.twin_links import twin_links
 from hearth.engine.extract.value_slots import unfilled_value
 from hearth.models import ScrapeOptions
-from hearth.text.links import clean_url
+from hearth.text.links import link_cleaner
 
 _CONTAINERS = {
     "p",
@@ -77,10 +77,24 @@ _FORMATTED = _CONTAINERS | {
 }
 
 
+_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+
+
 def _walk(node: ContentNode) -> Iterator[ContentNode]:
     yield node
     for child in node.children:
         yield from _walk(child)
+
+
+def _tags(root: ContentNode) -> set[str]:
+    """Every tag in the tree, so that a pass over something the page lacks can be left out."""
+    found: set[str] = set()
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        found.add(node.tag)
+        pending.extend(node.children)
+    return found
 
 
 def _inline_code_span(value: str) -> str:
@@ -111,18 +125,31 @@ def fence(text: str, language: str = "") -> str:
     return f"{ticks}{language}\n{text}" + ("" if text.endswith("\n") else "\n") + ticks
 
 
+# What can open a block at the start of a line, beside a number.
+_BLOCK_OPENERS = frozenset("#>-+~=")
+_BLOCK_START = re.compile(r"^([ \t]*)(#{1,6}(?=\s|$)|>|[-+](?=\s|$)|~{3,}|-{3,}|={3,})", re.M)
+_NUMBER_START = re.compile(r"^([ \t]*\d{1,9})([.)])(?=\s|$)", re.M)
+# A heading is no list item, so only "1)" needs the escape there.
+_HEADING_NUMBER_START = re.compile(r"^([ \t]*\d{1,9})(\))(?=\s|$)", re.M)
+_SPACES = re.compile(r"\s+")
+_SPECIAL = re.compile(r"([\\*`_\[\]|<>&])")
+
+
 def _escape_block_starts(text: str, *, heading: bool = False) -> str:
+    # Most text is one line that begins with a letter, where neither pattern can match.
+    if "\n" not in text:
+        first = text.lstrip(" \t")[:1]
+        if first not in _BLOCK_OPENERS and not first.isdigit():
+            return text
     # Recheck after joining transparent inline nodes: "1" + ". " is one list opener.
-    text = re.sub(
-        r"^([ \t]*)(#{1,6}(?=\s|$)|>|[-+](?=\s|$)|~{3,}|-{3,}|={3,})", r"\1\\\2", text, flags=re.M
-    )
-    punctuation = r"(\))" if heading else r"([.)])"
-    return re.sub(r"^([ \t]*\d{1,9})" + punctuation + r"(?=\s|$)", r"\1\\\2", text, flags=re.M)
+    text = _BLOCK_START.sub(r"\1\\\2", text)
+    numbered = _HEADING_NUMBER_START if heading else _NUMBER_START
+    return numbered.sub(r"\1\\\2", text)
 
 
 def _escape(text: str, *, heading: bool = False) -> str:
-    text = re.sub(r"\s+", " ", text)
-    return _escape_block_starts(re.sub(r"([\\*`_\[\]|<>&])", r"\\\1", text), heading=heading)
+    text = _SPECIAL.sub(r"\\\1", _SPACES.sub(" ", text))
+    return _escape_block_starts(text, heading=heading)
 
 
 def _markers(node: ContentNode, items: list[ContentNode]) -> list[tuple[str, int]]:
@@ -161,18 +188,23 @@ class _Emitter:
         self.base = tree.base_url
         self.options = options
         self.diagrams = tree.diagrams
-        self.definitions = definition_headings(tree.root)
-        self.linked, self.linked_figures = image_links(tree.root)
+        # The same hrefs are asked about when a link is read through and when it is written.
+        self.clean = link_cleaner()
+        tags = _tags(tree.root)
+        self.definitions = definition_headings(tree.root) if "dl" in tags else {}
+        # The sets below name pictures: without one, each is empty.
+        pictures = tree.root if "img" in tags else Block("body")
+        self.linked, self.linked_figures = image_links(pictures)
         # Image lines whose words the text already holds (image_alts.py). A linked image
         # keeps its line: the link is the way to the picture (math-wiki-fourier's File:
         # pages, long-wiki-ww2's flag links).
-        self.repeated = repeated_descriptions(tree.root) - self.linked
+        self.repeated = repeated_descriptions(pictures) - self.linked
         self.named = (
-            named_pictures(tree.root)
-            | numbered_photos(tree.root)
-            | twin_links(tree.root, self.base)
+            named_pictures(pictures)
+            | numbered_photos(pictures)
+            | twin_links(pictures, self.base, self.clean)
         )
-        self.long = long_descriptions(tree.root)
+        self.long = long_descriptions(pictures)
 
     def children(self, node: ContentNode, *, heading: bool = False) -> str:
         parts: list[str] = []
@@ -202,10 +234,10 @@ class _Emitter:
         return "".join((*parts, _escape_block_starts("".join(literal), heading=heading)))
 
     def _transparent(self, node: ContentNode) -> bool:
-        if node.tag in {"#text", "br"} or re.fullmatch(r"h[1-6]", node.tag):
+        if node.tag in {"#text", "br"} or node.tag in _HEADING_TAGS:
             return False
         if node.tag == "a":
-            return not self.options.include_links or not clean_url(
+            return not self.options.include_links or not self.clean(
                 node.attrs.get("href", ""), self.base
             )
         if is_math_node(node) and tex(node) is not None:
@@ -213,7 +245,7 @@ class _Emitter:
         return node.tag not in _FORMATTED
 
     def _link(self, node: ContentNode, text: str, *, heading: bool) -> str:
-        url = clean_url(node.attrs.get("href", ""), self.base)
+        url = self.clean(node.attrs.get("href", ""), self.base)
         if not self.options.include_links or not url or not text.strip():
             return text
         link = f"[{text.strip()}]({url.replace('(', '%28').replace(')', '%29')})"
@@ -244,7 +276,7 @@ class _Emitter:
         return fence(text, language)
 
     def _image(self, node: ContentNode) -> str:
-        url = clean_url(node.attrs.get("src", ""), self.base)
+        url = self.clean(node.attrs.get("src", ""), self.base)
         labels = self.diagrams.get(url, "") if url else ""
         image = self._picture(node, url)
         if not labels:
@@ -300,7 +332,7 @@ class _Emitter:
             caption = next((c for c in node.children if c.tag == "caption"), None)
             if caption and (title := self.render(caption).strip()):
                 # Keep a caption's section heading (CDC). Mark plain captions for row queries.
-                if not any(re.fullmatch(r"h[1-6]", child.tag) for child in _walk(caption)):
+                if not any(child.tag in _HEADING_TAGS for child in _walk(caption)):
                     title = "Table: " + " ".join(title.split())
                 body = f"{title}\n\n{body}"
             return "\n\n" + body + "\n\n"
@@ -345,7 +377,7 @@ class _Emitter:
             level, terms = definition
             text = " · ".join(self._heading_text(term, definition=True) for term in terms)
             return ("\n\n" + "#" * level + " " + text + "\n\n") if text else ""
-        if re.fullmatch(r"h[1-6]", tag):
+        if tag in _HEADING_TAGS:
             text = self._heading_text(node)
             return ("\n\n" + "#" * int(tag[1]) + " " + text + "\n\n") if text else ""
         text = self.children(node, heading=heading)
@@ -369,7 +401,7 @@ class _Emitter:
         if tag == "blockquote":
             return "\n\n" + "\n".join("> " + line for line in _tidy(text).splitlines()) + "\n\n"
         if tag == "summary":
-            if any(re.fullmatch(r"h[1-6]", c.tag) for c in _walk(node)):
+            if any(c.tag in _HEADING_TAGS for c in _walk(node)):
                 return "<summary>\n\n" + text.strip() + "\n\n</summary>\n\n"
             return "<summary>" + text.strip() + "</summary>\n\n"
         if tag == "details":

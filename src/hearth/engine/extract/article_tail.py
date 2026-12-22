@@ -80,17 +80,24 @@ def _bodies(node: Node, found: list[tuple[Node, ...]], path: tuple[Node, ...] = 
         _bodies(child, found, (*path, node))
 
 
-def _replies(node: Node) -> frozenset[int]:
-    if _may_contain_replies(node):
-        return frozenset({id(node)})
-    return frozenset(i for child in node.children for i in _replies(child))
+def _replies(root: Node) -> frozenset[int]:
+    """The outermost elements that may hold readers' replies."""
+    found: list[int] = []
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if _may_contain_replies(node):
+            found.append(id(node))
+        else:
+            pending.extend(node.children)
+    return frozenset(found)
 
 
 def _holds_story(root: Node, paths: list[tuple[Node, ...]]) -> bool:
     """Whether these containers hold most of the page's running text, and enough of it."""
     held = sum(_prose(path[-1]) for path in paths)
-    total = _prose(root, _replies(root))
-    return held >= _BODY_MIN and held >= total * _BODY_SHARE
+    # The whole page's prose is read only for containers that hold a story's worth.
+    return held >= _BODY_MIN and held >= _prose(root, _replies(root)) * _BODY_SHARE
 
 
 def _named_end(root: Node) -> tuple[Node, ...]:

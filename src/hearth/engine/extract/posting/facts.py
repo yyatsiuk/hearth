@@ -158,6 +158,10 @@ def _text_posting(url: str, status: str) -> bool:
 
 def posting_reading(snapshot: PageSnapshot) -> PostingReading | None:
     data = posting_data(snapshot)
+    # Without posting data only an address that some status would let pass can be a posting;
+    # this spares reading every other page line by line.
+    if data is None and not _text_posting(snapshot.final_url, status="any"):
+        return None
     lines = page_lines(snapshot)
     text = page_text(lines, data.title if data else "")
     if text is None:

@@ -16,7 +16,12 @@ _LOADING = re.compile(LOADING_TEXT, re.I)
 
 
 def _consent(node: Node) -> bool:
-    if node.rect is None or node.styles.get("visibility") in {"hidden", "collapse"}:
+    # Without attributes there is no dialog role either, so only the tag can make one.
+    if (
+        (node.tag != "dialog" and not node.attrs)
+        or node.rect is None
+        or node.styles.get("visibility") in {"hidden", "collapse"}
+    ):
         return False
     # aria-hidden only affects assistive technology. A banner can still be painted
     # with a readable choice (Allbirds); a zero-area hidden template is not a wall.

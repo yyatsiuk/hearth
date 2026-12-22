@@ -11,6 +11,7 @@ from hearth.engine.extract.product.disclosures import collapsed_product_table, v
 from hearth.engine.extract.product.options import explicit_option_group
 from hearth.engine.extract.selection.controls import visible
 from hearth.engine.extract.served_tabs import served_tabs
+from hearth.engine.extract.text_leaf import bare_text
 from hearth.engine.extract.unread_tabs import tab_promises_text, tab_warnings
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, walk
@@ -517,6 +518,8 @@ def reading_panels(
     while pending:
         node, heading, parent_shown = pending.pop()
         order += 1
+        if bare_text(node):  # no control, panel or target; it still takes its place in order
+            continue
         if _chrome(node) or node.frame_url:
             if node.tag == "head":
                 scripts.update(

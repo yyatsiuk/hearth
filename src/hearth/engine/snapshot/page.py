@@ -88,7 +88,8 @@ def walk(node: Node) -> Iterator[Node]:
     while stack:
         item = stack.pop()
         yield item
-        stack.extend(reversed(item.children))
+        if item.children:  # most nodes are leaves
+            stack.extend(item.children[::-1])
 
 
 def subtree_stats(node: Node) -> SubtreeStats:

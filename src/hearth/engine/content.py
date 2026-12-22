@@ -16,6 +16,9 @@ CJK_RANGES = (
     "\U00020000-\U0002fa1f\U00030000-\U000323af"
 )
 _CJK = re.compile(f"[{CJK_RANGES}]")
+# One match for each whitespace-separated token that holds a letter or a digit: `[^\W_]` is
+# what `str.isalnum` accepts, and the rest of the token goes with its first such character.
+_WORD_TOKEN = re.compile(r"[^\W_]\S*")
 
 
 HIDDEN_STYLE = re.compile(
@@ -27,7 +30,7 @@ HIDDEN_STYLE = re.compile(
 def content_units(text: str) -> int:
     """Count CJK characters individually, plus ordinary whitespace-separated words."""
     remainder, characters = _CJK.subn(" ", text)
-    return characters + sum(any(char.isalnum() for char in word) for word in remainder.split())
+    return characters + len(_WORD_TOKEN.findall(remainder))
 
 
 # The PDF reader marks each page, and each table row it moved to the page before, in a comment.

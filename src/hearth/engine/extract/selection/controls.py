@@ -103,14 +103,18 @@ def _account_form(node: Node) -> bool:
 
 
 def chrome(node: Node) -> bool:
-    a = node.attrs
-    return (
+    if (
         node.frame_url is not None
         or node.tag in _CHROME_TAGS
-        or role(node) in _CHROME_ROLES
-        or node.styles.get("position") == "fixed"
-        or a.get("contenteditable", "false").lower() in {"", "true", "plaintext-only"}
+        or (node.styles and node.styles.get("position") == "fixed")
         or _account_form(node)
+    ):
+        return True
+    if not (a := node.attrs):  # the rest reads attributes
+        return False
+    return (
+        role(node) in _CHROME_ROLES
+        or a.get("contenteditable", "false").lower() in {"", "true", "plaintext-only"}
         or bool(_CHROME_NAME.search(f"{a.get('id', '')} {a.get('class', '')}"))
     )
 
@@ -124,7 +128,9 @@ def positions(root: Node) -> Iterator[Position]:
             continue
         yield Position(node, parents, order)
         order += 1
-        pending.extend((child, (*parents, node)) for child in reversed(node.children))
+        if node.children:
+            below = (*parents, node)  # one tuple for all the children
+            pending.extend((child, below) for child in node.children[::-1])
 
 
 def control(node: Node) -> bool:

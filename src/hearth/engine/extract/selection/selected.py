@@ -265,7 +265,20 @@ def _annotate(root: Node, choices: dict[tuple[int, str], Choice | None]) -> Node
     return _apply(container, before, omit)
 
 
+def _has_control(root: Node) -> bool:
+    """Whether any element could name a choice.
+
+    Every candidate below is one of these, and without candidates nothing is added to the
+    text, so most pages are spared the walk that records each node's ancestors.
+    """
+    return any(
+        control(node) or disclosure_button(node) for node in walk(root) if node.tag != "#text"
+    )
+
+
 def with_selected_state(snapshot: PageSnapshot, retained: Node) -> Node:
+    if not _has_control(snapshot.root):
+        return retained
     destinations = {anchor.source: anchor for anchor in _anchors(retained)}
     if not destinations:
         return retained

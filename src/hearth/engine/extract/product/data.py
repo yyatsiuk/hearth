@@ -38,7 +38,8 @@ def elements(root: Node) -> Iterator[Node]:
         if node.frame_url or node.tag in {"iframe", "template", "noscript"}:
             continue
         yield node
-        stack.extend(reversed(node.children))
+        if node.children:
+            stack.extend(node.children[::-1])
 
 
 def _property(node: Node) -> str:

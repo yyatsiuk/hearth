@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from operator import is_
 from typing import TYPE_CHECKING
 
 from hearth.engine.snapshot.collapsed_tables import collapsed_table
@@ -26,9 +27,11 @@ def text_content(node: Node) -> str:
 
 
 def with_children(node: Node, children: tuple[Node, ...]) -> Node:
-    if len(children) == len(node.children) and all(
-        child is original for child, original in zip(children, node.children, strict=True)
-    ):
+    """`node` itself when `children` are the very same nodes, else a copy that holds them."""
+    # Every rewriting pass asks this of every node and almost always gets `node` back, so the
+    # comparison runs without a Python frame per child.
+    current = node.children
+    if children is current or (len(children) == len(current) and all(map(is_, children, current))):
         return node
     return replace(node, children=children)
 
@@ -55,13 +58,29 @@ def _flat_text(root: Node) -> tuple[Node, ...]:
     return tuple(result)
 
 
+# A node this deep keeps its text but not its structure.
+_MAX_DEPTH = 127
+
+
+def _too_deep(root: Node) -> bool:
+    """Whether any node at the depth limit still has children, read one level at a time."""
+    level: list[Node] = [root]
+    for _ in range(_MAX_DEPTH):
+        level = [child for node in level for child in node.children]
+        if not level:
+            return False
+    return any(node.children for node in level)
+
+
 def flatten_dom(root: Node) -> Node:
     """Bound recursive consumers while keeping text beyond the supported DOM depth."""
+    if not _too_deep(root):
+        return root  # nothing to flatten: the walk below would return this same node
     built: dict[int, Node] = {}
     pending = [(root, 0, False)]
     while pending:
         node, depth, visited = pending.pop()
-        if depth >= 127 and node.children:
+        if depth >= _MAX_DEPTH and node.children:
             built[id(node)] = replace(
                 node, children=tuple(text for child in node.children for text in _flat_text(child))
             )

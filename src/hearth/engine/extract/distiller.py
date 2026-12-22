@@ -1,8 +1,9 @@
 """Recall-first extraction using semantics, visibility, layout and link density."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
@@ -63,13 +64,20 @@ from hearth.engine.extract.selection.selected import with_selected_state
 from hearth.engine.extract.side_lists import prune_side_lists
 from hearth.engine.extract.statute_headings import as_heading, with_adjacent_heading
 from hearth.engine.extract.story_lists import prune_story_lists
+from hearth.engine.extract.text_leaf import (
+    bare_text,
+    hidden_by_style,
+    only_text,
+    shown_texts,
+    text_shows,
+)
 from hearth.engine.extract.time_dates import with_stated_days
 from hearth.engine.extract.widget_chrome import orphan_control_label
 from hearth.engine.snapshot.collapsed_tables import collapsed_table, opened_table
 from hearth.engine.snapshot.dom import revealable, text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, subtree_stats, walk
 from hearth.models import Mode
-from hearth.text.links import clean_url
+from hearth.text.links import clean_url, link_cleaner
 
 _DROP = {
     "script",
@@ -345,7 +353,7 @@ def _diagram(node: Node) -> Node | None:
     return replace(node, tag="p", attrs={}, children=(text,))
 
 
-_HEADING_TAG = re.compile(r"h[1-6]")
+_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 
 
 def _disclosure(node: Node, heading: bool) -> bool:
@@ -362,13 +370,12 @@ def _disclosure(node: Node, heading: bool) -> bool:
     # "Museum Hours" and "Store Hours" were dropped, and the two "| Day | Hours |" tables
     # below them read as one place's hours (2026-11-26).
     return heading or any(
-        (child.tag == "a" and child.attrs.get("href")) or _HEADING_TAG.fullmatch(child.tag)
+        (child.tag == "a" and child.attrs.get("href")) or child.tag in _HEADING_TAGS
         for child in walk(node)
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _VisibleContext:
+class _VisibleContext(NamedTuple):  # built once per element: tuple construction is cheap
     panels: Panels | None = None
     reveal: bool = False
     # Inside navigation, a menu, a dialog or a consent panel: its closed tables stay closed.
@@ -400,8 +407,40 @@ def _opening(node: Node, ctx: _VisibleContext, panel: bool, furniture: bool) -> 
     return node, revealable(node)
 
 
-def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
-    node: Node, ctx: _VisibleContext = _VisibleContext()
+_ROOT_CONTEXT = _VisibleContext()
+
+
+def _child_context(  # noqa: PLR0913 - what one node hands down to its children
+    node: Node,
+    ctx: _VisibleContext,
+    *,
+    reveal: bool,
+    furniture: bool,
+    deferred_layout: bool,
+    heading: bool,
+    code: bool,
+    feedback_form: bool,
+) -> _VisibleContext:
+    return _VisibleContext(
+        panels=ctx.panels,
+        reveal=reveal,
+        furniture=furniture,
+        deferred_layout=deferred_layout,
+        heading=heading,
+        in_link=ctx.in_link or node.tag == "a",
+        in_cell=ctx.in_cell or is_cell(node),
+        in_code=ctx.in_code or node.tag == "pre" or code or is_editor_ancestor(node),
+        in_picker=ctx.in_picker or is_picker(node),
+        in_form=ctx.in_form or is_ordinary_form(node),
+        in_feedback_form=feedback_form,
+        product=ctx.product,
+        include_images=ctx.include_images,
+        trim_labels=ctx.trim_labels,
+    )
+
+
+def _visible_tree(  # noqa: PLR0911, PLR0912 - ordered visibility and inherited context
+    node: Node, ctx: _VisibleContext = _ROOT_CONTEXT
 ) -> tuple[Node | None, int]:
     panel = ctx.panels is not None and id(node) in ctx.panels.bodies
     if ctx.panels is not None and panel:
@@ -409,6 +448,9 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         if body is None:
             return None, 1
         node = body
+    if bare_text(node):
+        kept = text_shows(node, reveal=ctx.reveal or panel, deferred_layout=ctx.deferred_layout)
+        return (node, 0) if kept else (None, 1)
     furniture = ctx.furniture or is_furniture(node)
     node, reveal = _opening(node, ctx, panel, furniture)
     if (opened := weekday_rows(node)) is not None:
@@ -416,7 +458,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
         node, reveal = opened, True
     # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
     deferred_layout = ctx.deferred_layout or node.styles.get("content-visibility") == "auto"
-    heading = ctx.heading or re.fullmatch(r"h[1-6]", node.tag) is not None
+    heading = ctx.heading or node.tag in _HEADING_TAGS
     if node.tag == "svg":
         return _diagram(node), 1
     # Data cells can put their value inside a button that also opens a definition.
@@ -426,11 +468,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     schedule = schedule_label(node, ctx.in_link)
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}
-    hidden = (
-        node.styles.get("visibility") in {"hidden", "collapse"}
-        or node.styles.get("display") == "none"
-        or (node.styles.get("opacity") == "0" and not node.was_visible)
-    )
+    hidden = hidden_by_style(node)
     if node.tag == "textarea":
         laid_out = node.rect is not None or reveal or deferred_layout
         if (
@@ -463,28 +501,27 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     feedback_form = ctx.in_feedback_form or (
         node.tag == "form" and any(c.tag == "textarea" for c in walk(node))
     )
-    children, removed = _visible_children(
+    subject = (
         with_option_groups(node, include_images=ctx.include_images)
         if ctx.product and not (skip_options or feedback_form or hidden)
-        else node,
-        _VisibleContext(
-            panels=ctx.panels,
+        else node
+    )
+    if only_text(subject, ctx.panels.bodies if ctx.panels else {}):
+        # Half of all elements: nothing to inherit, group or label (text_leaf.py).
+        children = shown_texts(subject, reveal=reveal or semantic, deferred_layout=deferred_layout)
+        removed = len(subject.children) - len(children)
+    else:
+        inner = _child_context(
+            node,
+            ctx,
             reveal=reveal or semantic,
             furniture=furniture,
             deferred_layout=deferred_layout,
             heading=heading,
-            in_link=ctx.in_link or node.tag == "a",
-            in_cell=ctx.in_cell or is_cell(node),
-            in_code=ctx.in_code or node.tag == "pre" or code_editable or is_editor_ancestor(node),
-            in_picker=ctx.in_picker or is_picker(node),
-            in_form=ctx.in_form or is_ordinary_form(node),
-            in_feedback_form=feedback_form,
-            product=ctx.product,
-            include_images=ctx.include_images,
-            trim_labels=ctx.trim_labels,
-        ),
-        in_link=ctx.in_link,
-    )
+            code=code_editable,
+            feedback_form=feedback_form,
+        )
+        children, removed = _visible_children(subject, inner, in_link=ctx.in_link)
     if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
         return None, removed + 1
     result = with_children(node, children)
@@ -541,7 +578,7 @@ def _reading_flow(node: Node, snapshot: PageSnapshot, flow: _Flow) -> tuple[_Flo
 def _prune_chrome(
     node: Node, snapshot: PageSnapshot, table_aside: Node | None, flow: _Flow = _Flow()
 ) -> tuple[Node | None, int]:
-    if node.attrs.get(CARD_LIST) == "true":
+    if bare_text(node) or node.attrs.get(CARD_LIST) == "true":
         return node, 0
     if node is not table_aside and _boilerplate(
         node, snapshot, flow.state == "anchored", flow.rect
@@ -604,6 +641,8 @@ def _non_heading_text(node: Node) -> str:
 def _deduplicate_details(
     node: Node, base: str, seen: frozenset[tuple[str, str, tuple[str, ...]]] = frozenset()
 ) -> tuple[Node | None, int, frozenset[tuple[str, str, tuple[str, ...]]]]:
+    if bare_text(node):
+        return node, 0, seen
     base = node.frame_url or base
     if node.tag == "details":
         text = text_content(node)
@@ -631,7 +670,19 @@ def _deduplicate_details(
     return result, removed, seen
 
 
-def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
+def _text_content(node: Node) -> Inline:
+    """`_content` for a bare text node: only its box is carried over."""
+    if (rect := node.rect) is None:
+        return Inline("#text", node.text)
+    size = {"rendered-width": str(rect.width), "rendered-height": str(rect.height)}
+    return Inline("#text", node.text, (), size)
+
+
+def _content(
+    node: Node, base_url: str, page_url: str, clean: Callable[[str, str], str | None]
+) -> ContentNode:
+    if bare_text(node) and not node.frame_url:
+        return _text_content(node)
     # CSDN's keyword widget adds indentation around the original word; never trust a replacement.
     word = node.attrs.get("data-tit", "")
     if (
@@ -650,7 +701,7 @@ def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
     for key in ("href", "src"):
         if key in attrs:
             raw = attrs[key]
-            cleaned = clean_url(raw, base_url) or ""
+            cleaned = clean(raw, base_url) or ""
             # Keep an authored empty fragment distinct from a link to the whole page.
             if key == "href" and cleaned and raw.rstrip().endswith("#") and "#" not in cleaned:
                 cleaned += "#"
@@ -659,9 +710,8 @@ def _content(node: Node, base_url: str, page_url: str) -> ContentNode:
     cls = Block if node.tag in _BLOCKS else Inline
     # A code block can show its line breaks through layout alone (pydantic.dev docs).
     children = code_lines(node).children if node.tag == "pre" else node.children
-    content = cls(
-        node.tag, node.text, tuple(_content(c, base_url, page_url) for c in children), attrs
-    )
+    inner = tuple(_content(c, base_url, page_url, clean) for c in children)
+    content = cls(node.tag, node.text, inner, attrs)
     return clean_block_controls(content, base_url, page_url)
 
 
@@ -677,17 +727,22 @@ def _base(root: Node, url: str) -> str:
     return url
 
 
-def _links(root: Node, base: str) -> tuple[str, ...]:
+def _links(root: Node, base: str, clean: Callable[[str, str], str | None]) -> tuple[str, ...]:
     result: dict[str, None] = {}
     pending = [(root, base)]
     while pending:
         node, inherited = pending.pop()
         resolved_base = _base(node, node.frame_url) if node.frame_url else inherited
         if node.tag == "a":
-            url = clean_url(node.attrs.get("href", ""), resolved_base)
+            url = clean(node.attrs.get("href", ""), resolved_base)
             if url and url.startswith(("http://", "https://")):
                 result[url] = None
-        pending.extend((child, resolved_base) for child in reversed(node.children))
+        # A leaf that is no link has nothing to add.
+        pending.extend(
+            (child, resolved_base)
+            for child in node.children[::-1]
+            if child.children or child.tag == "a"
+        )
     return tuple(result)
 
 
@@ -717,7 +772,8 @@ def distill(
     include_selections: bool = True,
 ) -> DistillResult:
     base = _base(snapshot.root, snapshot.final_url)
-    links = _links(snapshot.root, base)
+    # The same links are resolved again below, in the text that is kept.
+    links = _links(snapshot.root, base, clean := link_cleaner())
     # Choose content only after hidden and noncontent subtrees have been removed.
     product = product_identity(snapshot)
     panels = reading_panels(
@@ -788,7 +844,9 @@ def distill(
     page = document_page(snapshot.final_url)
     return DistillResult(
         ContentTree(
-            _content(with_stated_days(spaced(repeats.root)), base, page), base, snapshot.diagrams
+            _content(with_stated_days(spaced(repeats.root)), base, page, clean),
+            base,
+            snapshot.diagrams,
         ),
         confidence,
         removed + repeats.blocks,

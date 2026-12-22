@@ -145,7 +145,10 @@ def _node_text(node: Node | ContentNode) -> str:
 
 def is_code_chrome(node: Node | ContentNode) -> bool:
     """Interface controls, toggles, overlays and gutters sitting inside a code block."""
-    if node.tag == "#text":
+    # Without attributes only a control's tag, or a list that numbers lines, can make chrome.
+    if node.tag == "#text" or (
+        not node.attrs and node.tag not in {"button", "summary", "textarea", "ul", "ol"}
+    ):
         return False
     if (
         node.tag in {"button", "summary", "textarea"}
@@ -218,6 +221,8 @@ def _is_code_line_element(node: Node, *, highlighter_context: bool) -> bool:
 
 
 def _is_highlighter_container(node: Node) -> bool:
+    if not node.attrs:  # named by a class or a language attribute
+        return False
     tokens = _class_tokens(node)
     return bool(
         tokens
@@ -379,10 +384,18 @@ def _is_block_code_element(node: Node, *, in_inline_parent: bool) -> bool:
 
 def _is_code_line_container(node: Node, *, highlighter_context: bool) -> bool:
     """A non-<pre> container whose children are syntax-highlighted code lines or token runs."""
-    if node.tag not in {"div", "section", "figure", "ol", "ul"}:
-        return False
-    if any(c.tag in {"pre", "h1", "h2", "h3", "h4", "h5", "h6", "table"} for c in walk(node)):
-        return False
+    # The search for headings and tables reads the whole subtree, so it comes last: the
+    # direct children already rule out almost every container.
+    return (
+        node.tag in {"div", "section", "figure", "ol", "ul"}
+        and _holds_code_lines(node, highlighter_context=highlighter_context)
+        and not any(
+            c.tag in {"pre", "h1", "h2", "h3", "h4", "h5", "h6", "table"} for c in walk(node)
+        )
+    )
+
+
+def _holds_code_lines(node: Node, *, highlighter_context: bool) -> bool:
     elems = _non_empty_elements(node.children)
     if not elems:
         return False

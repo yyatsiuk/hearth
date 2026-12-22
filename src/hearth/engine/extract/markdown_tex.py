@@ -238,8 +238,25 @@ def _rewrite_run(run: list[_Segment]) -> list[ContentNode] | None:
     return out
 
 
-def _mark(node: ContentNode) -> ContentNode:
-    if node.tag in _SKIP or is_math_node(node) or not node.children:
+def _holders(root: ContentNode) -> set[int]:
+    """The ids of the nodes with "$" or a backslash in their own text or below it.
+
+    Every opening delimiter (`_OPEN`) has one of the two, so no other node can hold a formula.
+    The ids stay valid while `root` is alive, which is as long as `_mark` asks about them.
+    """
+    order = [root]
+    for node in order:  # grows while it is read: level by level
+        order.extend(node.children)
+    found: set[int] = set()
+    for node in reversed(order):
+        text = node.text
+        if "$" in text or "\\" in text or not found.isdisjoint(map(id, node.children)):
+            found.add(id(node))
+    return found
+
+
+def _mark(node: ContentNode, holders: set[int]) -> ContentNode:
+    if not node.children or id(node) not in holders or node.tag in _SKIP or is_math_node(node):
         return node
     rebuilt: list[ContentNode] = []
     changed = False
@@ -250,7 +267,7 @@ def _mark(node: ContentNode) -> ContentNode:
         rewritten = _rewrite_run(part)
         changed = changed or rewritten is not None
         rebuilt.extend(rewritten if rewritten is not None else (s.child for s in part))
-    children = tuple(_mark(child) for child in rebuilt)
+    children = tuple(_mark(child, holders) for child in rebuilt)
     if not changed and all(new is old for new, old in zip(children, node.children, strict=True)):
         return node
     return replace(node, children=children)
@@ -258,4 +275,4 @@ def _mark(node: ContentNode) -> ContentNode:
 
 def mark_tex(root: ContentNode) -> ContentNode:
     """`root` with each formula written in page text as a math node; code is untouched."""
-    return _mark(root)
+    return _mark(root, _holders(root))

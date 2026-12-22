@@ -317,6 +317,8 @@ def _menu(node: Node, page: _Page) -> bool:
 
 
 def _may_contain_replies(node: Node) -> bool:
+    if not node.attrs:  # every sign of replies is an attribute
+        return False
     return bool(_COMMENTS.search(element_names(node))) or (
         node.attrs.get("role", "").strip().lower() in {"feed", "comment"}
         or "comment" in node.attrs.get("itemprop", "").lower().split()

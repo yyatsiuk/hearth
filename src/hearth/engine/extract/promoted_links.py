@@ -95,11 +95,22 @@ def _prune(
     return with_children(node, tuple(children)), removed, passed
 
 
+def _enough_paid(root: Node, page: str, host: str) -> bool:
+    """Whether the page has as many paid links as a block needs before one can be dropped."""
+    found = 0
+    for node in walk(root):
+        if node.tag == "a" and node.attrs.get("href") and _paid(node, page, host):
+            found += 1
+            if found >= _MIN_LINKS:
+                return True
+    return False
+
+
 def prune_promoted_links(root: Node, page_url: str) -> tuple[Node, int]:
     """Drop blocks of paid links that follow the story's text; return the new tree and a count."""
     page = page_url.split("#", 1)[0].lower()
     host = urlsplit(page_url).hostname or ""
-    if not page or not host or not any(n.tag == "a" for n in walk(root)):
+    if not page or not host or not _enough_paid(root, page, host):
         return root, 0
     memo: dict[int, _Tally] = {}
     _tally(root, page, host, memo)

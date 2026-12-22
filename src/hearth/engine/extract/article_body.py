@@ -18,6 +18,8 @@ def element_names(node: Node) -> str:
 
 def is_article_body(node: Node) -> bool:
     """Whether the publisher marks the container as the story text."""
+    if not node.attrs:
+        return False
     return node.attrs.get("itemprop", "").lower() == "articlebody" or bool(
         _BODY_NAME.search(element_names(node))
     )
@@ -26,6 +28,8 @@ def is_article_body(node: Node) -> bool:
 def declares_article(root: Node) -> bool:
     """Whether the page's own metadata calls it an article (Open Graph, schema.org)."""
     for node in walk(root):
+        if not node.attrs:  # every marker is an attribute
+            continue
         if node.tag == "meta":
             key = (node.attrs.get("property") or node.attrs.get("name") or "").strip().lower()
             if key == "og:type" and node.attrs.get("content", "").strip().lower() == "article":
