@@ -1,7 +1,7 @@
 """A browser read that runs out of time, answered with the page's plain HTTP reading.
 
-When Chrome has not finished an eligible page `[http_rescue] after_s` after the read began,
-the page is asked once over plain HTTP beside it (docs/DESIGN.md 5, HTTP first, Rescue). The
+When Chrome has not finished an eligible page `[http_rescue] after_s` into its read, the
+page is asked once over plain HTTP beside it (docs/DESIGN.md 5, HTTP first, Rescue). The
 browser keeps all its time; only a plain reading that passed the checks lets it be given up,
 shortly before the request's deadline, so that the reply still arrives in time.
 """
@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import network_kind
 from hearth.models import Document
+from hearth.reading.request_budget import current_budget
 
 log = logging.getLogger(__name__)
 # Kept back from the request's deadline when a browser read is given up, and the latest a
@@ -25,6 +26,8 @@ MARGIN_S = 0.5
 # A read with a short limit of its own asks sooner, at this share of its time: host pacing
 # alone can take 1.5 s, and the plain answer must be in hand before the browser is given up.
 EARLY_SHARE = 0.4
+# How soon a batch page that was waiting in line is looked at again.
+_QUEUE_CHECK_S = 0.25
 SOURCE = "http_rescue"
 WARNING = "browser_timeout"
 
@@ -43,6 +46,24 @@ def start_after(after_s: float, time_left: float) -> float:
     reads of an `evidence` call have, so that a short limit still ends with a page.
     """
     return min(after_s, max(0.0, time_left) * EARLY_SHARE)
+
+
+async def read_for(reading: asyncio.Future[Any], seconds: float) -> None:
+    """Wait until the browser read is done or has used `seconds` of its own time.
+
+    A batch page's time stops while it waits for its host or a tab (RequestBudget), so it
+    cannot run out there and needs no rescue. Counted from the batch's start, every page still
+    in line asked over plain HTTP at the eighth second, in the same line: 9 requests beside
+    a 13-page batch, which held the site's places and were cut off as they were sent
+    (2026-12-22).
+    """
+    budget = current_budget.get()
+    if budget is None or not budget.exclude_queue or budget.wall_deadline is not None:
+        await asyncio.wait({reading}, timeout=seconds)  # waiting in line costs this read time
+        return
+    began = budget.active_s
+    while not reading.done() and (left := seconds - (budget.active_s - began)) > 0:
+        await asyncio.wait({reading}, timeout=max(left, _QUEUE_CHECK_S))
 
 
 def timed_out(exc: BaseException) -> bool:

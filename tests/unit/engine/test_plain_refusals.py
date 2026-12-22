@@ -23,7 +23,9 @@ HOST = "example-forum.com"
         # A rate limit counts on any attempt.
         ("blocked", 429, True, "blocked"),
         ("ok", 503, True, "ok"),
-        ("timeout", None, True, "timeout"),
+        ("timeout", None, True, "unanswered_plain"),  # a site that ignores such a client
+        ("timeout", 429, True, "timeout"),
+        ("timeout", None, False, "timeout"),
         # The render's refusals, walls and blocks count as before.
         ("blocked", 403, False, "blocked"),
         ("blocked", 200, False, "blocked"),
@@ -42,11 +44,14 @@ def test_a_plain_refusal_leaves_the_hosts_pacing_alone_and_a_render_refusal_does
     with request_scope("batch"):
         start = gate._throttle.limits(HOST)
         RequestFeedback(gate, url, plain=True).record("blocked", 403)
+        RequestFeedback(gate, url, plain=True).failure(TimeoutError())
         assert gate._throttle.limits(HOST) == start
         RequestFeedback(gate, url, plain=True).record("blocked", 429)
         assert gate._throttle.limits(HOST) == (1, 1.0)
         RequestFeedback(gate, url).record("blocked", 403)
         assert gate._throttle.limits(HOST) == (1, 2.0)
+        RequestFeedback(gate, url).failure(TimeoutError())
+        assert gate._throttle.limits(HOST) == (1, 4.0)
 
 
 @pytest.mark.parametrize(

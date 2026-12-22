@@ -24,11 +24,13 @@ def pacing_status(status: str, http_status: int | None, *, plain: bool) -> str:
     challenge) says the site wants a browser, which hearth then renders; it is not a rate
     signal. Counted as one, it took a host to one request every few seconds and cut off the
     first result in 8 of 16 evidence calls (docs/DESIGN.md section 10, Rank order at a
-    host). A rate status, a timeout, and anything the render meets still count.
+    host). Nor is silence: some sites never answer a client that is no browser, while Chrome
+    reads them in a second or two, and one such request took a batch to one page at a time
+    (2026-12-22). A rate status, and anything the render meets, a timeout too, still count.
     """
-    if plain and status == "blocked" and http_status not in RATE_STATUSES:
-        return "refused_plain"
-    return status
+    if not plain or http_status in RATE_STATUSES:
+        return status
+    return {"blocked": "refused_plain", "timeout": "unanswered_plain"}.get(status, status)
 
 
 @dataclass(frozen=True)

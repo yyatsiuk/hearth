@@ -13,12 +13,15 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 from hearth.cache.store import SQLiteCache, reader_hashed
 from hearth.config import Settings
 from hearth.engine import Engine
+from hearth.engine.browser.reader import BrowserReader
 from hearth.engine.http_first.rescue import MARGIN_S, start_after
 from hearth.engine.ladder.still_loading import WARNING as STILL_LOADING
+from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.output.document import render_header
+from hearth.reading.request_budget import current_budget
 from hearth.reading.steps import decoded
-from hearth.request_context import glance, request_scope
+from hearth.request_context import Job, glance, request_scope
 from tests.support.engine_defaults import SchemeGate
 from tests.support.platform import SLOW_MACHINE
 from tests.unit.engine.test_http_first_router import (
@@ -427,6 +430,35 @@ async def test_other_browser_failures_stand_even_with_a_passing_plain_reading(
     assert not document.ok and document.meta.get("html_source") != "http_rescue"
     assert site.requests == [HOST + "/a"]  # the rescue was asked, and not used
     assert record.streak == 0
+
+
+@pytest.mark.parametrize(("job", "asked_in_line"), [("batch", False), ("scrape", True)])
+async def test_a_batch_page_waiting_in_line_is_not_asked_over_plain_http(
+    monkeypatch: pytest.MonkeyPatch, job: Job, asked_in_line: bool
+) -> None:
+    # A batch page's time stops in the line for its host, so it cannot run out there; a single
+    # read's does not. Once the page is being read, both ask.
+    site = Site(monkeypatch)
+    site.delay = BROWSER_S
+    browser = BrowserReader.read
+    in_line: list[str] = []
+
+    async def queued(*args: Any, **kwargs: Any) -> ScrapeResult:
+        budget = current_budget.get()
+        assert budget is not None
+        with budget.reader_queue():
+            await asyncio.sleep(4 * RESCUE.http_rescue.after_s)
+        in_line.extend(site.requests)
+        return await browser(*args, **kwargs)
+
+    monkeypatch.setattr(BrowserReader, "read", queued)
+    async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
+        with request_scope(job):
+            document, _ = await timed(engine, "/queued", ScrapeOptions(fresh=True))
+        await engine.http_first.drain()
+    assert document.tier == "browser"
+    assert bool(in_line) is asked_in_line
+    assert site.requests == [HOST + "/queued"]
 
 
 def test_a_short_limit_starts_the_plain_request_sooner() -> None:

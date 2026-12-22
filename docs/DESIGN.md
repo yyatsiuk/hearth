@@ -156,8 +156,9 @@ is four doublings from the start, so a ten-page batch on a slowed host still sta
 page inside the 120-second batch deadline; longer waits are a pause's job. Without the
 ceiling and the reset, one slow afternoon left a data service minutes apart for the daemon's
 life. Not failures: a refusal of HTTP first's own plain request (the site wants a browser;
-section 10, Rank order at a host) and an API probe reaching its own short limit. Robots
-`Crawl-delay` is a floor for bulk work only. The next start is timed from the network
+section 10, Rank order at a host), no answer to it (some sites ignore a client that is no
+browser; the render tells how the host is doing) and an API probe reaching its own short
+limit. Robots `Crawl-delay` is a floor for bulk work only. The next start is timed from the network
 handoff, so browser dispatch delays cannot compress the spacing. A request with no reply is
 not waited for (section 7).
 
@@ -575,7 +576,8 @@ comparisons by a daemon on 24 pages scored 0.968 or more.
 `[http_rescue] after_s` (8; 0 off) answers a page Chrome cannot finish in time with its plain
 reading (`http_first/rescue.py`). Timed-out pages often pass the plain checks, blocked pages
 rarely, so only timeouts are rescued. When the browser read on an untrusted host has run
-`after_s` (or 40% of its time), the page is also asked over plain HTTP; if Chrome then times
+`after_s` (or 40% of its time), the page is also asked over plain HTTP. A batch page's
+time stops while it waits for its host or a tab, so a page still in line is not asked. If Chrome then times
 out, a passing plain reading is the reply (`http_rescue`, warning `browser_timeout`). At the read deadline, pending browser cleanup can finish after the reply; at the cleanup limit it is joined. A finished reading is the reply even when the deadline interrupts what follows it, such as a slow cache write.
 
 ### Browser recovery

@@ -58,6 +58,7 @@ from hearth.engine.http_first.rescue import (
     SOURCE,
     abandoned,
     cancel_and_join,
+    read_for,
     rescued,
     start_after,
     timed_out,
@@ -348,7 +349,7 @@ class HTTPFirst:
         rescue: asyncio.Task[PlainRead] | None = None
         try:
             left = request_deadline(deadline) - time.monotonic()
-            await asyncio.wait({reading}, timeout=start_after(self.rescue_after_s, left))
+            await read_for(reading, start_after(self.rescue_after_s, left))
             if not reading.done():
                 rescue = asyncio.create_task(self._rescue(url, options, deadline))
                 await wait_for_browser(reading, rescue, lambda: request_deadline(deadline))
