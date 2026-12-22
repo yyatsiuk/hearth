@@ -28,12 +28,20 @@ class Admission(Frozen):
     egress: RouteName = "direct"
 
 
+def _not_timed() -> None:
+    """A lease nothing times keeps its place until it ends."""
+
+
 @dataclass(frozen=True)
 class DispatchLease:
     """A normal capacity lease plus acknowledgment of network handoff."""
 
     admission: Admission
     acknowledge: Callable[[], Coroutine[None, None, None]]
+    # A caller that sees response headers calls expect_reply before sending and answered
+    # when they arrive; silence in between stops holding the host (policy/gate.py).
+    expect_reply: Callable[[], None] = _not_timed
+    answered: Callable[[], None] = _not_timed
 
 
 class Gatekeeper(Protocol):

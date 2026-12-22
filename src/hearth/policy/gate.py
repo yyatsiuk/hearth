@@ -9,6 +9,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import partial
 from urllib.parse import urlsplit
 
@@ -29,7 +30,6 @@ from hearth.text.urls import normalize_url
 
 logger = logging.getLogger(__name__)
 _random = random_module.SystemRandom().random
-_dispatch_token: ContextVar[object | None] = ContextVar("hearth_dispatch", default=None)
 type _Answer = tuple[float | None, asyncio.Future[tuple[str, ...]]]
 type Resolver = Callable[[str], Awaitable[tuple[str, ...]]]
 PRIVATE_ADDRESS_GUIDANCE = (
@@ -66,6 +66,19 @@ def _fallback_verdict(admission: Admission) -> Admission:
     return admission
 
 
+@dataclass(eq=False, slots=True)
+class _Dispatch:
+    """One network request's hold on its host, from admission to release."""
+
+    clock: asyncio.TimerHandle | None = None
+    sent: bool = False
+    silent: bool = False  # No reply within silent_after_s.
+    lent: bool = False  # Its place is free for another request.
+
+
+_dispatch_token: ContextVar[_Dispatch | None] = ContextVar("hearth_dispatch", default=None)
+
+
 class PolicyGate:
     """Mutable scheduling resources are private; admissions and settings are values."""
 
@@ -83,8 +96,10 @@ class PolicyGate:
         self._answers: dict[str, _Answer] = {}
         self._conditions: dict[str, asyncio.Condition] = {}
         self._waiting: dict[str, set[asyncio.Timeout]] = {}
+        # Requests holding a place, and silent ones whose place is lent out, by host.
         self._active: dict[str, int] = {}
-        self._pending_dispatch: dict[str, object] = {}
+        self._lent: dict[str, int] = {}
+        self._pending_dispatch: dict[str, _Dispatch] = {}
         # Requests waiting to start, by host: who goes first (host_order.py).
         self._queued: dict[str, list[Waiter]] = {}
         self.policy_error: str | None = None
@@ -575,7 +590,7 @@ class PolicyGate:
                 await self._release_slot(host, dispatch, condition)
 
     async def _release_slot(
-        self, host: str, dispatch: object | None, condition: asyncio.Condition
+        self, host: str, dispatch: _Dispatch | None, condition: asyncio.Condition
     ) -> None:
         # Cancellation can arrive while acquiring the lock, even during a prior cancellation.
         # Return the reservation before letting the last cancellation propagate.
@@ -583,10 +598,17 @@ class PolicyGate:
         while True:
             try:
                 async with condition:
-                    if dispatch is not None and self._pending_dispatch.get(host) is dispatch:
-                        del self._pending_dispatch[host]
-                        self._last_start[host] = self._clock()
-                    self._active[host] -= 1
+                    if dispatch is not None:
+                        if dispatch.clock is not None:
+                            dispatch.clock.cancel()
+                        if self._pending_dispatch.get(host) is dispatch:
+                            del self._pending_dispatch[host]
+                            self._last_start[host] = self._clock()
+                    if dispatch is not None and dispatch.lent:
+                        dispatch.lent = False
+                        self._lent[host] -= 1
+                    else:
+                        self._active[host] -= 1
                     condition.notify_all()
                 break
             except asyncio.CancelledError as exc:
@@ -594,17 +616,65 @@ class PolicyGate:
         if cancellation is not None:
             raise cancellation
 
-    async def _acknowledge(self, host: str, dispatch: object) -> None:
+    async def _acknowledge(self, host: str, dispatch: _Dispatch) -> None:
         async with self._conditions[host]:
+            if dispatch.sent:
+                return
+            dispatch.sent = True
             if self._pending_dispatch.get(host) is dispatch:
                 self._last_start[host] = self._clock()
                 del self._pending_dispatch[host]
                 self._conditions[host].notify_all()
+            elif dispatch.silent:
+                # Handed over after the host stopped waiting: space the next start from here.
+                self._last_start[host] = self._clock()
+
+    def _expect_reply(self, host: str, dispatch: _Dispatch) -> None:
+        wait = self.settings.policy_defaults.silent_after_s
+        if wait and dispatch.clock is None:  # A second call would lend two places.
+            loop = asyncio.get_running_loop()
+            # The timer keeps this request's context, so _limits sees its job.
+            dispatch.clock = loop.call_later(wait, self._no_reply, host, dispatch)
+
+    def _no_reply(self, host: str, dispatch: _Dispatch) -> None:
+        """A silent request stops holding the host's other starts (docs/DESIGN.md section 7).
+
+        Its handoff is no longer waited for, and its place is lent out: at most as many
+        places as the host allows at once, and none where a configured cap covers the host.
+        """
+        dispatch.silent = True
+        if self._pending_dispatch.get(host) is dispatch:
+            del self._pending_dispatch[host]
+        limit, _ = self._limits(host)
+        if not self._capped(host) and self._lent.get(host, 0) < limit:
+            dispatch.lent = True
+            self._active[host] -= 1
+            self._lent[host] = self._lent.get(host, 0) + 1
+        self._wake_waiters(host)
+
+    def _capped(self, host: str) -> bool:
+        """A configured cap counts every open request, answered or not."""
+        if "default_max_concurrency" in self.settings.policy_defaults.model_fields_set:
+            return True
+        rules = (*self.settings.policy, *self.settings.machine_policy.rules)
+        return any(
+            rule.max_concurrency is not None and _matches(host, rule.host.lower().rstrip("."))
+            for rule in rules
+        )
+
+    def _reply_arrived(self, host: str, dispatch: _Dispatch) -> None:
+        """Headers arrived: the request holds a place again, even above the limit."""
+        if dispatch.clock is not None:
+            dispatch.clock.cancel()
+        if dispatch.lent:
+            dispatch.lent = False
+            self._lent[host] -= 1
+            self._active[host] += 1
 
     @asynccontextmanager
     async def network_slot(self, url: str) -> AsyncIterator[DispatchLease]:
         """Reserve one start until the transport confirms handoff; share normal capacity."""
-        dispatch = object()
+        dispatch = _Dispatch()
         async with AsyncExitStack() as stack:
             token = _dispatch_token.set(dispatch)
             try:
@@ -612,10 +682,21 @@ class PolicyGate:
             finally:
                 _dispatch_token.reset(token)
 
+            def host() -> str:
+                name = urlsplit(normalize_url(url)).hostname
+                assert name is not None
+                return name
+
             async def acknowledge() -> None:
                 if admission.allowed:
-                    host = urlsplit(normalize_url(url)).hostname
-                    assert host is not None
-                    await self._acknowledge(host, dispatch)
+                    await self._acknowledge(host(), dispatch)
 
-            yield DispatchLease(admission, acknowledge)
+            def expect_reply() -> None:
+                if admission.allowed:
+                    self._expect_reply(host(), dispatch)
+
+            def answered() -> None:
+                if admission.allowed:
+                    self._reply_arrived(host(), dispatch)
+
+            yield DispatchLease(admission, acknowledge, expect_reply, answered)

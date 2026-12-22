@@ -158,7 +158,8 @@ ceiling and the reset, one slow afternoon left a data service minutes apart for 
 life. Not failures: a refusal of HTTP first's own plain request (the site wants a browser;
 section 10, Rank order at a host) and an API probe reaching its own short limit. Robots
 `Crawl-delay` is a floor for bulk work only. The next start is timed from the network
-handoff, so browser dispatch delays cannot compress the spacing.
+handoff, so browser dispatch delays cannot compress the spacing. A request with no reply is
+not waited for (section 7).
 
 ### Crawl scope
 
@@ -938,6 +939,18 @@ the daemon, so it holds across sessions. Single reads wait inside the page deadl
 `evidence` inside the call's wall time, batch pages until the batch deadline or a confirmed block’s page limit, crawl pages in
 their own budget. A request marked urgent (an `evidence` call's plain request beside a
 render) goes first in its host's queue; concurrency and spacing still apply.
+
+**A request with no reply.** Until a request is handed to the network, no other starts at
+its host; until it ends, it holds one of the host's places. After `silent_after_s`
+(`[policy_defaults]`, 1 s; 0 turns this off) without response headers, it stops holding
+other starts and its place is lent to the next request. At most as many places are lent as
+the host allows at once, so a host that never answers has at most twice that many requests
+open. Late headers take the place back: the host is then above its limit until a request
+ends. A host capped by configuration (`max_concurrency` in a rule, or an explicit
+`default_max_concurrency`) lends no places; only the wait for the handoff ends. Spacing
+between starts and every pause stay. In 270 recorded plain requests (2026-12-21) headers
+took 0.17 s at the median and 1.06 s at p95; one stalled request had held a host for its
+whole 5 s while four other pages were cancelled unread.
 
 **Rate limits.** One rule, `policy/throttle.asks_to_wait`, says whether a response asks the client
 to wait: a 429; an error status with `Retry-After`; a 403 or 503 whose quota headers

@@ -263,6 +263,7 @@ class DirectClient:
         lease: DispatchLease,
         feedback: RequestFeedback,
     ) -> RawResource:
+        lease.expect_reply()
         async with self.client.stream(
             "GET",
             url,
@@ -270,6 +271,7 @@ class DirectClient:
             headers=headers,
             extensions={"trace": dispatch_trace(lease)},
         ) as response:
+            lease.answered()
             # Custom transports may omit trace events; a response also proves dispatch.
             await lease.acknowledge()
             self.check_peer(response)

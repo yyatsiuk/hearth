@@ -123,6 +123,7 @@ class NetworkGuard:
                 self.lease = AsyncExitStack()
                 self.dispatch = await self.lease.enter_async_context(network_slot(self.gate, url))
                 admission = self.dispatch.admission
+                self.dispatch.expect_reply()
         else:
             admission = await self.gate.allows(url)
         if admission.allowed and (not main or admission.retry_on_block):
@@ -146,6 +147,7 @@ class NetworkGuard:
             retry = values.get("retry-after")
             self.retry_after = (retry or "") if asks_to_wait(status, retry, values) else ""
             if self.dispatch is not None:
+                self.dispatch.answered()
                 await self.dispatch.acknowledge()
             self.response = status, values
             self.response_url = event["request"]["url"]

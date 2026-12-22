@@ -143,6 +143,7 @@ class BrowserFetch:
         self._lease: AbstractAsyncContextManager[DispatchLease] | None = None
         self._main_admission = asyncio.Lock()
         self._dispatch: DispatchLease | None = None
+        self._unanswered: DispatchLease | None = None  # Until the response headers arrive.
         self._dispatch_network_id: str | None = None
         self._pending_hints: _ClientHints | None = None
         self._main_request_id: str | None = None
@@ -383,6 +384,9 @@ class BrowserFetch:
                 responding_url=url,
             )
         if self._is_main_response(paused):
+            if self._unanswered is not None:
+                self._unanswered.answered()
+                self._unanswered = None
             await self._acknowledge_dispatch()
 
     async def _check_download_peer(self, identifier: str | None, url: str) -> None:
@@ -470,7 +474,7 @@ class BrowserFetch:
     async def _release_main(self) -> None:
         self._pending_hints = None
         self._site_done()
-        self._dispatch = None
+        self._dispatch = self._unanswered = None
         self._main_request_id = None
         lease, self._lease = self._lease, None
         if lease is not None:
@@ -534,7 +538,8 @@ class BrowserFetch:
                 self._main_request_id = paused.requestId
                 self._pending_hints = hints
                 self.response = None
-                self._dispatch = dispatch
+                self._dispatch = self._unanswered = dispatch
+                dispatch.expect_reply()
                 # Redirects reuse Network IDs and timing; response-stage acknowledgment is
                 # unambiguous.
                 self._dispatch_network_id = (

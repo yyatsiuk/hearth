@@ -451,6 +451,7 @@ class RecoverySettings(_Section):
 # clients with different field sets recognize the same daemon.
 _LATER_FIELDS: dict[str, frozenset[str]] = {
     "browser_http": frozenset({"public_html"}),
+    "policy_defaults": frozenset({"silent_after_s"}),
     "search": frozenset({"disabled_engines"}),
 }
 
@@ -602,7 +603,7 @@ class Settings(BaseSettings):
         inputs: dict[str, Any] = {
             "machine": [rule.model_dump(mode="json") for rule in self._machine.rules],
             "policy": [rule.model_dump(mode="json") for rule in self.policy],
-            "defaults": self.policy_defaults.model_dump(mode="json"),
+            "defaults": _fingerprinted("policy_defaults", self.policy_defaults),
             "explicit_bulk_defaults": sorted(
                 self.policy_defaults.model_fields_set
                 & {"default_min_interval_s", "default_max_concurrency"}

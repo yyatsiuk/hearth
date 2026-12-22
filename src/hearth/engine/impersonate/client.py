@@ -41,6 +41,7 @@ class BrowserHTTPClient(DirectClient):
             feedback = RequestFeedback(self.gate, url, current_budget.get())
 
             def headers_seen(status: int, seen: dict[str, str]) -> None:
+                lease.answered()
                 feedback.headers(status, seen, responding_url=redirect_target(url, status, seen))
 
             body = HeaderBody(max_bytes, headers_seen)
@@ -64,6 +65,7 @@ class BrowserHTTPClient(DirectClient):
                     if parsed.scheme == "https"
                     else url
                 )
+                lease.expect_reply()
                 with bridge.dispatch(proxy_url, once) as (token, hook):
                     async with (
                         AsyncSession(

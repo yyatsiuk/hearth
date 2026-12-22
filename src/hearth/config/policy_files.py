@@ -78,6 +78,8 @@ class PolicySettings(_Frozen):
     default_jitter_s: float = Field(default=0.5, ge=0, allow_inf_nan=False)
     default_max_concurrency: int = Field(default=2, ge=1)
     allow_private_hosts: bool = False
+    # A request with no response headers after this long stops holding its host; 0 never.
+    silent_after_s: float = Field(default=1.0, ge=0, allow_inf_nan=False)
 
 
 class _HomePolicyFile(_PolicyFile):

@@ -234,11 +234,14 @@ default_limit = 200
 default_depth = 3
 
 [policy_defaults]
-# Uncomment to make these values hard caps for bulk jobs too.
+# Uncomment to make these values hard caps for bulk jobs too; the concurrency cap also stops
+# silent requests lending places. silent_after_s: no reply for this long stops holding the
+# host (0: never).
 # default_min_interval_s = 1.0   # 0 or more
 default_jitter_s = 0.5           # 0 or more
 # default_max_concurrency = 2    # 1 or more
 allow_private_hosts = false
+silent_after_s = 1.0             # 0 or more
 
 [daemon]
 idle_exit_s = 1800

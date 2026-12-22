@@ -64,6 +64,7 @@ async def _request(ctx: FetchContext) -> _Token:
         admission = await ctx.gate.allows(endpoint)
         if not admission.allowed:
             raise PermissionError(admission.reason or "Reddit token endpoint denied")
+        lease.expect_reply()
         async with ctx.direct.client.stream(
             "POST",
             endpoint,
@@ -72,6 +73,7 @@ async def _request(ctx: FetchContext) -> _Token:
             timeout=max(0.01, min(10, ctx.deadline - time.monotonic())),
             extensions={"trace": dispatch_trace(lease)},
         ) as response:
+            lease.answered()
             await lease.acknowledge()
             ctx.direct.check_peer(response)
             response.raise_for_status()

@@ -234,7 +234,9 @@ class SiteReader:
         self, url: str, lease: DispatchLease, consume: Consume, rules: BodyRules
     ) -> Fetch:
         extensions = {"trace": dispatch_trace(lease), BODY_RULES: rules}
+        lease.expect_reply()
         async with self._http.stream("GET", url, extensions=extensions) as response:
+            lease.answered()
             await lease.acknowledge()
             check_response_peer(self.gate, response)
             if isinstance(self.gate, PolicyGate):
