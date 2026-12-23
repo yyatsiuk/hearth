@@ -24,6 +24,10 @@ def _quotes(snippet: str) -> tuple[str, ...]:
     return tuple(words for s in re.split(r"…|\.{3,}", snippet) if (words := _quote_text(s)).strip())
 
 
+# Opens the page's own line shown for a value of its search excerpt (excerpt_values.py).
+KEPT_LABEL = "Also on this page: "
+
+
 @dataclass(frozen=True)
 class View:
     pieces: tuple[Block, ...] = ()
@@ -33,6 +37,7 @@ class View:
     answer: bool = False
     primary: bool = False
     list_end: int = 0
+    kept: str = ""
 
     @cached_property
     def page(self) -> tuple[str, int]:
@@ -95,6 +100,8 @@ def _sections(
         fields = [items[i].shown(view.page[0])] if view.pieces else []
         if fields and render_rows and items[i].lookup:
             fields[0] = row_hints(fields[0])
+        if view.kept:
+            fields.append(KEPT_LABEL + view.kept)
         notes = []
         if view.snippet:
             owner = owners[i]

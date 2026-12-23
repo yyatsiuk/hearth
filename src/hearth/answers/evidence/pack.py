@@ -103,6 +103,10 @@ class _Pack:
         self.best = max(v.score for v in proposal.values())
         return True
 
+    def keep_line(self, i: int, line: str) -> bool:
+        """Show the page's own line with a source's passages, when it fits (excerpt_values.py)."""
+        return self._put(i, replace(self.views[i], kept=line))
+
     def tables(self, *, fair_share: bool) -> None:
         if not self.lookups:
             return

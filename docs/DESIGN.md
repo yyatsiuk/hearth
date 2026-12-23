@@ -1959,6 +1959,14 @@ spends one character limit across all sources, the receipt included:
   only for the same subject and release. A shared DOI, linked edition or identical reading counts as one work.
 - A version question is about one package: a lookalike PyPI or npm name (`stable_pydantic`
   for pydantic) weighs a tenth (`answers/evidence/names.py`).
+- A result's search excerpt is printed while its page has no passage of its own. When the
+  passages of a read page leave out a name or number from an excerpt sentence about the question
+  (two of its words), the page's own sentence holding it follows them as `Also on this page:`
+  (`answers/evidence/excerpt_values.py`; two sources at most, 200 characters each). It uses only
+  room the passages left, so it takes none from them, and in a full reply the value stays out.
+  A value the page does not hold is never shown, since the excerpt may be older than the page.
+  On 559 recorded rounds it raised the rounds showing the key fact from 260 to 263, lost none,
+  and added 0.2% to the characters (2026-12-22).
 - Pages the caller names that fit the reply together are shown whole (`answers.evidence.compose._whole`). A
   reply with no successful reads opens with `Search snippets only`. The receipt names every
   unread page with its reason: not asked while waiting for the host or a reader (with the

@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- An `evidence` reply keeps a name or number that a page's search excerpt held and its chosen passages left out:
+  the page's own sentence follows them as `Also on this page:`, in spare room only.
 - A page or README with some twenty-five quotes inside each other, as a long mail thread has, no longer holds up
   the daemon: the time a line took doubled with every quote.
 - A page whose place data gives the place itself as its address (an `@id` that refers back) is read; the read failed with an error before.

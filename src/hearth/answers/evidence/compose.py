@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from hearth.answers.evidence.checks import drop_unmatched
+from hearth.answers.evidence.excerpt_values import keep_excerpt_values
 from hearth.answers.evidence.pack import _Pack
 from hearth.answers.evidence.pack_views import View, _sections
 from hearth.answers.evidence.query import follow_up
@@ -360,7 +361,7 @@ def select_passages(
     pack.tables(fair_share=False)
     for offer in sections:
         pack.take(offer)
-    return pack
+    return keep_excerpt_values(pack)
 
 
 def _attribute_note(facts: _Readings, parts: _Reserved, pack: _Pack) -> tuple[_Pack, str]:
