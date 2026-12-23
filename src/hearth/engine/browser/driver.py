@@ -10,7 +10,6 @@ import os
 import re
 import sys
 import tempfile
-import time
 from collections.abc import AsyncIterator, Collection, Coroutine
 from contextlib import AsyncExitStack, asynccontextmanager, nullcontext, suppress
 from pathlib import Path
@@ -383,6 +382,28 @@ class ChromeManager:
             except BaseException:
                 await finish_cleanup(self._stop_playwright())
                 raise
+        # Cancelling open(1) cannot withdraw a launch already sent to LaunchServices.
+        # Keep the profile until cleanup can see the browser, even on a read timeout.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 15
+        await finish_cleanup(self._open_mac_app(app, args, deadline))
+        while loop.time() < deadline:
+            if endpoint := devtools_socket_url(self._profile):
+                return await self._playwright.chromium.connect_over_cdp(endpoint, timeout=15000)
+            await asyncio.sleep(0.02)
+        raise TimeoutError("Chrome did not publish DevToolsActivePort within 15 seconds")
+
+    async def _open_mac_app(self, app: Path, args: list[str], deadline: float) -> None:
+        async with asyncio.timeout_at(deadline):
+            await self._launch_app_bundle(app, args)
+            while True:
+                if process := await self._profile_process():
+                    self._process = process
+                    return
+                await asyncio.sleep(0.05)
+
+    @staticmethod
+    async def _launch_app_bundle(app: Path, args: list[str]) -> None:
         # LaunchServices keeps the app hidden from its first window. open(1) only
         # forwards standard streams, not Chrome's DevTools pipe descriptors 3 and 4.
         proc = await asyncio.create_subprocess_exec(
@@ -400,13 +421,6 @@ class ChromeManager:
         _, error = await proc.communicate()
         if proc.returncode:
             raise RuntimeError(f"Chrome launch failed: {error.decode().strip()}")
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            if endpoint := devtools_socket_url(self._profile):
-                await self._record_profile_process()
-                return await self._playwright.chromium.connect_over_cdp(endpoint, timeout=15000)
-            await asyncio.sleep(0.02)
-        raise TimeoutError("Chrome did not publish DevToolsActivePort within 15 seconds")
 
     async def _profile_process(self) -> psutil.Process | None:
         if self._profile is None:

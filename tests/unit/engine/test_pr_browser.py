@@ -289,3 +289,61 @@ async def test_attach_failure_terminates_launched_chrome(
             if proc.returncode is None:
                 proc.terminate()
             await proc.wait()
+
+
+@hidden_window
+async def test_cancel_during_mac_launch_stops_late_browser(tmp_path, monkeypatch) -> None:
+    """LaunchServices can start Chrome after the request awaiting open has timed out."""
+    manager = ChromeManager(BrowserSettings(mode="hidden"))
+    chromium = SimpleNamespace(executable_path="/bundled/chromium", connect_over_cdp=AsyncMock())
+    manager._playwright = SimpleNamespace(chromium=chromium, stop=AsyncMock())
+    monkeypatch.setattr(manager, "_has_screen", AsyncMock(return_value=True))
+    monkeypatch.setattr(browser, "discover_chrome", lambda *_: tmp_path / "Chrome.app")
+    monkeypatch.setattr(browser, "paths", lambda: SimpleNamespace(chrome_profiles=tmp_path))
+    original_spawn = asyncio.create_subprocess_exec
+    opening, release = asyncio.Event(), asyncio.Event()
+
+    async def late_browser(profile: Path) -> asyncio.subprocess.Process:
+        await release.wait()
+        proc = await original_spawn(
+            sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
+        )
+        if await asyncio.to_thread(profile.exists):
+            (profile / "DevToolsActivePort").write_text(
+                "12345\n/devtools/browser/fixture\n", encoding="utf-8"
+            )
+        return proc
+
+    async def spawn(*args, **kwargs):
+        assert args[0] == "/usr/bin/open"
+        profile = Path(next(a.split("=", 1)[1] for a in args if a.startswith("--user-data-dir=")))
+        nonlocal started
+        started = asyncio.create_task(late_browser(profile))
+
+        async def communicate():
+            opening.set()
+            await asyncio.shield(started)
+            return b"", b""
+
+        return SimpleNamespace(returncode=0, communicate=communicate)
+
+    started: asyncio.Task[asyncio.subprocess.Process]
+    monkeypatch.setattr(browser.asyncio, "create_subprocess_exec", spawn)
+    launch = asyncio.create_task(manager._launch())
+    await asyncio.wait_for(opening.wait(), timeout=5)
+    launch.cancel()
+    # Give premature cleanup the opportunity to discard the profile before Chrome appears.
+    await asyncio.wait({launch}, timeout=0.2)
+    release.set()
+    proc = await started
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await launch
+        assert proc.returncode is not None
+        assert not list(tmp_path.glob("hearth-*"))
+        chromium.connect_over_cdp.assert_not_awaited()
+    finally:
+        if proc.returncode is None:
+            proc.terminate()
+        await proc.wait()
+        await manager.close()
