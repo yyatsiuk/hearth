@@ -1,5 +1,8 @@
 import asyncio
+import gc
 import itertools
+import weakref
+from contextvars import ContextVar
 
 import pytest
 
@@ -76,6 +79,27 @@ async def test_dns_answers_all_checked_and_longest_rule() -> None:
     admission = await gate.allows("https://x.docs.example.com")
     assert admission.allowed and not admission.retry_on_block
     assert (await gate.allows("https://notexample.com")).allowed
+
+
+async def test_a_kept_address_holds_nothing_of_the_call_that_asked_first() -> None:
+    # A daemon keeps the last answers of 512 hosts; each once kept its first caller's whole
+    # `evidence` call in memory with it.
+    class Remembered:
+        pass
+
+    held: ContextVar[Remembered | None] = ContextVar("held", default=None)
+    gate = PolicyGate(Settings(), resolver=public_dns)
+
+    async def call() -> weakref.ref[Remembered]:
+        remembered = Remembered()
+        held.set(remembered)
+        assert (await gate.allows("https://example.com")).allowed
+        return weakref.ref(remembered)
+
+    remembered = await asyncio.create_task(call())
+    await asyncio.sleep(0)  # the loop lets the finished call go on its next turn
+    gc.collect()
+    assert remembered() is None
 
 
 async def test_concurrent_pacing_and_denied_never_sleeps() -> None:

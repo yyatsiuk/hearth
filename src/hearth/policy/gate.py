@@ -8,7 +8,7 @@ import socket
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from dataclasses import dataclass
 from functools import partial
 from urllib.parse import urlsplit
@@ -320,7 +320,9 @@ class PolicyGate:
                     for name, kept in self._answers.items()
                     if kept[0] is None or now - kept[0] < _ANSWER_REUSE_S
                 }
-            entry = (None, asyncio.ensure_future(self._resolver(host)))
+            # In a context of its own: the kept answer would otherwise keep the first asker's,
+            # and with it all that call remembered (6 to 10 MB a call, 2026-12-22).
+            entry = (None, Context().run(asyncio.ensure_future, self._resolver(host)))
             self._answers[host] = entry
             entry[1].add_done_callback(lambda lookup: self._answered(host, lookup))
         # Shielded: one cancelled caller must not cancel the lookup other checks are sharing.
