@@ -41,14 +41,20 @@ def test_exact_path_preserves_hyphenated_keys_and_record_boundaries() -> None:
 @pytest.mark.parametrize(
     ("query", "shown"),
     [
-        ("$.harbour['Boats at anchor']", '$.harbour["Boats at anchor"] 27'),
-        ("$['harbour'].quay", "$.harbour.quay 8"),
-        (r"$.harbour['Pilot\'s log']", '$.harbour["Pilot\'s log"] 31'),
-        ("$.harbour['The \"Tern\"']", r'$.harbour["The \"Tern\""] 45'),
+        ("$.harbour['Boats at anchor']", '$.harbour["Boats at anchor"] 27001'),
+        ("$['harbour'].quay", "$.harbour.quay 80002"),
+        (r"$.harbour['Pilot\'s log']", '$.harbour["Pilot\'s log"] 31003'),
+        ("$.harbour['The \"Tern\"']", r'$.harbour["The \"Tern\""] 45004'),
     ],
 )
 def test_a_path_may_quote_its_keys_with_single_quotes(query: str, shown: str) -> None:
-    harbour = {"Boats at anchor": 27, "quay": 8, "Pilot's log": 31, 'The "Tern"': 45}
+    # Five digits: a shorter number can also be the minute in the time the reply shows.
+    harbour = {
+        "Boats at anchor": 27001,
+        "quay": 80002,
+        "Pilot's log": 31003,
+        'The "Tern"': 45004,
+    }
     doc = page("https://example.com/data.json", text=json.dumps({"harbour": harbour})).model_copy(
         update={"content_type": "json"}
     )
