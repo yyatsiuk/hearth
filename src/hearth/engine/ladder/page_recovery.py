@@ -138,7 +138,8 @@ class PageRecovery:
             return checked
         copied = await timed("copy", self.copies.read(url, options, deadline, failed))
         # Only a copy answers here; anything else leaves the remembered result as it was.
-        return replace(copied, note=checked.note) if copied.document.ok else checked
+        answer = copied if copied.document.ok else checked
+        return replace(answer, note=checked.note or copied.note)
 
     async def recent(
         self,
@@ -180,7 +181,7 @@ class PageRecovery:
             if result.stop_recovery or result.document.ok:
                 return result
         copied = await timed("copy", self.copies.read(url, options, deadline, result))
-        return result if copied is result else replace(copied, note=result.note)
+        return replace(copied, note=result.note or copied.note)
 
     async def _signed_in(
         self,

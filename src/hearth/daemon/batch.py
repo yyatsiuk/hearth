@@ -2,8 +2,8 @@
 
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator
-from contextlib import nullcontext
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -34,7 +34,7 @@ from hearth.reading.journal import page_read
 from hearth.reading.pages import failed_document, save_page, scrape_page
 from hearth.reading.request_budget import current_budget
 from hearth.reading.timing import ReadTiming, timeout_step, timing_scope
-from hearth.request_context import request_scope
+from hearth.request_context import copy_wait, request_scope
 from hearth.text.links import clean_url
 from hearth.tools.requests import BatchRequest, BatchRowRequest
 
@@ -47,6 +47,40 @@ _REPLY_S = 0.5
 _MIN_READ_S = 3.0
 _DEADLINE = "the batch deadline"
 _SAME_HOST = "the same host refusing another address of this batch a moment ago"
+
+
+class _CopySearches:
+    """How long a batch waits for archived copies of pages their own sites say are gone.
+
+    A copy is looked for while another page is still being read. Once only such searches are
+    left and a live page was read, the batch replies. In 630 recorded batches 17 of 241 missing
+    pages came back as a copy, 8 to 35 s into the call; no answer rested on one of the copies
+    this gives up (2026-12-23). With no live page read, the copies are the reply: all are awaited.
+    """
+
+    def __init__(self, pages: int) -> None:
+        self._reading, self._searching, self._live = pages, 0, False
+        self._unwanted = asyncio.Event()
+
+    @contextmanager
+    def searching(self) -> Iterator[asyncio.Event]:
+        self._searching += 1
+        self._look()
+        try:
+            yield self._unwanted
+        finally:
+            self._searching -= 1
+
+    def ended(self, task: asyncio.Task[Document]) -> None:
+        self._reading -= 1
+        if not task.cancelled() and task.exception() is None:
+            page = task.result()
+            self._live |= page.ok and not page.meta.get("read_instead")
+        self._look()
+
+    def _look(self) -> None:
+        if self._live and self._reading == self._searching:
+            self._unwanted.set()
 
 
 @dataclass(frozen=True)
@@ -152,13 +186,19 @@ def _start(
     tasks: dict[asyncio.Task[Document], int] = {}
     # One host's certain refusal answers its other addresses in this batch.
     refusals = host_refusals.set(HostRefusals())
+    # Pages written to files are kept, so a copy is worth its wait there.
+    copies = None if request.out_dir else _CopySearches(len(request.urls))
+    waiting = copy_wait.set(copies)
     with request_scope("batch"):
         for i, timing in enumerate(timings):
             task = asyncio.create_task(_read(engine, request, i, timing, connected))
             tasks[task] = i
+            if copies is not None:
+                task.add_done_callback(copies.ended)
             if running is not None:
                 running.add(task)
                 task.add_done_callback(running.discard)
+    copy_wait.reset(waiting)
     host_refusals.reset(refusals)
     return tasks
 

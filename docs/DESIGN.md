@@ -628,6 +628,15 @@ On by default; never in crawls, evals or glances, and not for rate limits, login
 walls. A URL goes to OpenAlex or the archive only under the paid fallback's disclosure rule.
 Common Crawl was evaluated and not built: its index failed or missed on every case tried.
 
+A page its own site answers with 404 or 410 does not hold up the pages read beside it. An
+`evidence` call looks for no copy of it: of 89 such pages none came back as one, and each held its
+call 6 s at the median. A batch looks for one while another of its pages is still being read; when
+only such searches are left and a live page was read, it replies (`daemon/batch.py`,
+`_CopySearches`). In 630 recorded batches 17 of 241 missing pages came back as a copy, 8 to 35 s
+into the call, and no answer rested on one this rule gives up (2026-12-23). The reply says that
+`scrape` of the address looks for a copy (`copy_not_awaited`); that note is not cached. A batch
+with no live page, one written to files, a page read alone and a blocked page wait as before.
+
 ### Video tier
 
 One admitted request per video; yt-dlp reads metadata and one caption track, never media,

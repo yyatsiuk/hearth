@@ -2,7 +2,7 @@
 
 from asyncio import Event, Future
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal, Protocol
 
@@ -61,6 +61,17 @@ def live_only() -> Iterator[None]:
         yield
     finally:
         copies_allowed.reset(token)
+
+
+class CopyWait(Protocol):
+    """A multi-page read that may stop waiting for the archived copy of a missing page."""
+
+    def searching(self) -> AbstractContextManager[Event]:
+        """Around one page's search; the event is set once only such searches are left."""
+        ...
+
+
+copy_wait: ContextVar[CopyWait | None] = ContextVar("hearth_copy_wait", default=None)
 
 
 # A car read gets one original, anonymous attempt. Only genuine HTTP redirects to

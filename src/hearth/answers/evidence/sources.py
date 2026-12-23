@@ -631,6 +631,8 @@ def _reason(doc: Document) -> str:
         timing = _short(doc.meta.get("timeout_timing", ""), 96)
         return f"timeout ({timing})" if timing else "timeout"
     detail = kind or (f"HTTP {doc.http_status}" if doc.http_status else "")
+    if "copy_not_awaited" in doc.diagnostics.warnings:
+        detail += "; `scrape` tries the archive"
     return f"{doc.status} ({detail})" if detail and detail != doc.status else doc.status
 
 

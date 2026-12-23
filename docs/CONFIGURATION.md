@@ -788,6 +788,9 @@ query parameter that may hold a credential, and never for a host whose policy ha
 `archive = false` to send nothing. Crawls, evals and the pages a deep search
 reads to order its results never take a copy. A copy is read inside the request's own
 deadline; with less than `min_time_s` of it left, none is looked for and the reply says so.
+A page that answers 404 or 410 does not hold up a reply about several pages: `evidence` looks
+for no copy of it, and `batch_scrape` stops looking once its other pages are done and one of
+them was read. The reply names `scrape` for that address, which looks for the copy.
 
 ## Firecrawl recovery (optional)
 

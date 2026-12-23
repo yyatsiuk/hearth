@@ -42,6 +42,7 @@ _NOTES = {
     "browser_recovery": "The recovery browser supplied this response.",
     "browser_recovery_failed": "The recovery browser could not read the page.",
     "browser_recovery_skipped_deadline": "Too little time remained for a second browser read.",
+    "copy_not_awaited": "The other pages did not wait for an archived copy of this one.",
     "copy_skipped_deadline": "Too little time remained to look for a copy.",
     "fallback_policy": "Site policy withheld the paid fallback.",
     "fallback_skipped_deadline": "Too little time remained to use the paid fallback.",

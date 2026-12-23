@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Coroutine
 from dataclasses import replace
+from typing import Any
 from urllib.parse import urlsplit
 
+from hearth.cache.recovery import site_says_gone
 from hearth.config import Settings
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import FetchContext, no_browser
@@ -15,15 +18,28 @@ from hearth.engine.archive import routes
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.direct.public_html_http import refused_public_http
 from hearth.engine.ladder.public import PublicLadder
+from hearth.engine.ladder.signed_in import SignedIn
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission, Gatekeeper
 from hearth.reading.request_budget import request_deadline
-from hearth.request_context import copies_allowed, copy_host_scope, current_job
+from hearth.request_context import (
+    CopyWait,
+    copies_allowed,
+    copy_host_scope,
+    copy_wait,
+    current_job,
+    standing_in,
+)
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
 RECOVERY_MARGIN_S = 0.5
+# On a missing page whose copy its call did not wait for; for that reply only, never cached.
+NOT_AWAITED = SignedIn(
+    warning="copy_not_awaited",
+    step="`scrape` of this address alone looks for an archived copy.",
+)
 
 
 class CopyReader:
@@ -41,6 +57,8 @@ class CopyReader:
         self.direct = direct
         self.endpoints = endpoints
         self.public = public
+        # Searches given up and still closing their connection or tab.
+        self._ending: set[asyncio.Task[ScrapeResult]] = set()
 
     def reserve_for(self, failed: Document) -> float:
         """The time a copy route needs after the recovery browser, when one can follow.
@@ -77,6 +95,39 @@ class CopyReader:
             return failed
         if not await self._may_disclose(url, failed.document):
             return failed
+        if site_says_gone(failed.document):
+            # The site has answered, so the other pages of the call do not wait for a copy. In
+            # `evidence` none of 89 missing pages came back as one, and each held its call
+            # 6 s at the median (2026-12-23).
+            if standing_in.get() is not None:
+                return replace(failed, note=NOT_AWAITED)
+            if (wait := copy_wait.get()) is not None:
+                return await self._while_wanted(
+                    wait, self._search(url, options, deadline, failed), failed
+                )
+        return await self._search(url, options, deadline, failed)
+
+    async def _while_wanted(
+        self, wait: CopyWait, search: Coroutine[Any, Any, ScrapeResult], failed: ScrapeResult
+    ) -> ScrapeResult:
+        """The search's result, or `failed` once its call waits for nothing but such searches."""
+        task = asyncio.create_task(search)
+        with wait.searching() as unwanted:
+            leave = asyncio.create_task(unwanted.wait())
+            try:
+                await asyncio.wait({task, leave}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                leave.cancel()
+                if not task.done():
+                    task.cancel()
+                    self._ending.add(task)
+                    task.add_done_callback(self._ending.discard)
+        return task.result() if task.done() else replace(failed, note=NOT_AWAITED)
+
+    async def _search(
+        self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult
+    ) -> ScrapeResult:
+        settings = self.settings.recovery
         # One budget: a copy is read inside the read's own deadline, and not started when
         # too little of it is left (docs/DESIGN.md section 5, One budget).
         ends = request_deadline(deadline) - RECOVERY_MARGIN_S
