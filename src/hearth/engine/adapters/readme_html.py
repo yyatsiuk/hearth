@@ -49,7 +49,7 @@ _ATTRIBUTE = r"""\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*")
 _TAG_LINE = re.compile(
     rf"^ {{0,3}}(?:<[A-Za-z][A-Za-z0-9-]*(?:{_ATTRIBUTE})*\s*/?>|</[A-Za-z][A-Za-z0-9-]*\s*>)\s*$"
 )
-_FENCE = re.compile(r"^(?:[ \t]*> ?)*[ \t]*(`{3,}|~{3,})(.*)$")
+_FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})(.*)$")
 _INDENTED = re.compile(r"^(?: {4}|\t)")
 _TAG = re.compile(
     rf"<!--.*?-->|<(/?)([A-Za-z][A-Za-z0-9-]*)((?:{_ATTRIBUTE})*)\s*(/?)>",

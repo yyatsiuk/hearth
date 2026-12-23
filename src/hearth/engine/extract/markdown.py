@@ -171,11 +171,15 @@ def _markers(node: ContentNode, items: list[ContentNode]) -> list[tuple[str, int
     return [(f"- {label(number, kind)}\\. ", 2) for number in numbers]
 
 
+# One run of blanks and marks: a repeat inside a repeat would double the work with every quote.
+_FENCE = re.compile(r"^[\s>]*(`{3,}|~{3,})")
+
+
 def _tidy(text: str) -> str:
     result: list[str] = []
     in_fence = ""
     for line in text.strip("\n").splitlines():
-        match = re.match(r"^(?:\s*> ?)*\s*(`{3,}|~{3,})", line)
+        match = _FENCE.match(line)
         if match:
             if not in_fence:
                 in_fence = match[1]
@@ -435,7 +439,7 @@ def _without_templates(text: str) -> str:
     kept: list[str] = []
     in_fence = ""
     for line in text.split("\n"):
-        match = re.match(r"^(?:\s*> ?)*\s*(`{3,}|~{3,})", line)
+        match = _FENCE.match(line)
         if match:
             if not in_fence:
                 in_fence = match[1]

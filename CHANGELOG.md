@@ -12,6 +12,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A page or README with some twenty-five quotes inside each other, as a long mail thread has, no longer holds up
+  the daemon: the time a line took doubled with every quote.
+- A page whose place data gives the place itself as its address (an `@id` that refers back) is read; the read failed with an error before.
 - MCP tools say whether they only read, so an agent runs the reads of one message side by side instead of one after another. `scrape` and `batch_scrape` no longer take `save_to` or `out_dir` over MCP: the new `save` tool writes files, and an old call is refused with the `save(...)` call to make. The command line is unchanged.
 - A connected read follows a page's automatic GET form, as Reddit's visitor check uses, instead
   of returning the empty check page. A POST form is still never sent.

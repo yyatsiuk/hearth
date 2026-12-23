@@ -150,7 +150,7 @@ def _definitions(markdown: str) -> tuple[list[tuple[str, bool]], dict[str, str]]
     references: dict[str, str] = {}
     fence = ""
     for line in markdown.splitlines(keepends=True):
-        ticks = re.match(r"^(?:[ \t]*> ?)*[ \t]*(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
+        ticks = re.match(r"^[ \t>]*(`{3,}|~{3,})(.*)$", line.rstrip("\r\n"))
         if ticks:
             if not fence and not (ticks[1][0] == "`" and "`" in ticks[2]):
                 fence = ticks[1]
@@ -209,7 +209,7 @@ def close_fences(markdown: str) -> str:
     fence = ""
     prefix = ""
     for line in markdown.splitlines():
-        match = re.match(r"^((?:[ \t]*> ?)*[ \t]*)(`{3,}|~{3,})(.*)$", line)
+        match = re.match(r"^([ \t>]*)(`{3,}|~{3,})(.*)$", line)
         if not match:
             continue
         run, tail = match[2], match[3]

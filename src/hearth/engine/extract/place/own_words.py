@@ -211,8 +211,8 @@ def widget_places(text: str) -> tuple[Span, ...]:
         run = _run(text[:end], start + skip)
         if run is None or run.start != start + skip or not _named(run, postal=False):
             continue
-        rest = text[run.end : end].strip(_EDGES + " ")
-        if not rest or rest.split()[0].strip(_EDGES).lower() in _STOP:
+        rest = text[run.end : end].strip(_EDGES + " ").split()
+        if not rest or rest[0].strip(_EDGES).lower() in _STOP:
             found.append(Span(run.start, run.end, Kind.PLACE if run.coded else Kind.STORE))
     return _apart(found)
 

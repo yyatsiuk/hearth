@@ -17,6 +17,9 @@ _REVIEW_SITES = re.compile(
     re.I,
 )
 _MAX_SOURCES = 6
+# A location can be a Place whose address is a reference: enough steps for that, and an end
+# for places that name each other.
+_MAX_HOPS = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +53,7 @@ def kind(item: Item) -> str:
     return (specific or kinds or ["LocalBusiness"])[0]
 
 
-def _postal(value: object, data: Data) -> str:
+def _postal(value: object, data: Data, hops: int = _MAX_HOPS) -> str:
     if isinstance(value, list):
         value = next(iter(objects(value)), value[0] if value else "")
     if isinstance(value, str) and value not in data.graph:
@@ -58,7 +61,8 @@ def _postal(value: object, data: Data) -> str:
         return ", ".join(line for line in lines if line) if "://" not in value else ""
     address = data.resolve(value)
     if "streetAddress" not in address and isinstance(address.get("address"), (dict, str)):
-        return _postal(address["address"], data)  # a Place given as the location
+        # A Place given as the location; one that refers back to itself states no address.
+        return _postal(address["address"], data, hops - 1) if hops else ""
     country = address.get("addressCountry")
     region = " ".join(
         filter(None, (scalar(address.get("addressRegion")), scalar(address.get("postalCode"))))
