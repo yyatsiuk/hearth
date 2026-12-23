@@ -288,7 +288,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
     fallback: Fallback = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Search the web and quote the first pages, then list the other results (--json: list only)."""
+    """Search the web, mark matched primary records, and report engine health."""
     _reply(
         "search",
         {

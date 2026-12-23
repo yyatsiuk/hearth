@@ -13,9 +13,6 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 ### Fixed
 
 - The daemon no longer keeps what each `evidence` call worked out after the call has ended.
-- `search` answers with matching passages of up to five of the pages it found, then every
-  other result, on MCP and on the command line. A passage or snippet that repeats what the reply
-  already shows is left out. `scrape_top`, `deep`, `--json` and `batch_search` keep their listing.
 - An `evidence` call reads its pages before its slowest search engine has answered: likely pages are asked for early,
   and three engines' answers settle the first ones. `[evidence_early] ahead = 0` and `settled = 0` turn it off.
 - An `evidence` reply keeps a name or number that a page's search excerpt held and its chosen passages left out:

@@ -123,7 +123,7 @@
     },
     {
       "name": "batch_scrape",
-      "description": "Read several public URLs in one call; use it whenever you want more than one page. A blocked page may get one read in the user's Chrome. Pass query for matching passages or CSV/XLSX rows within max_chars_each per page; the reply holds at most 60,000 characters.",
+      "description": "Read public URLs; a blocked page may get one read in the user's Chrome. Pass query for matching passages or CSV/XLSX rows within max_chars_each per page; the reply holds at most 60,000 characters.",
       "inputSchema": {
         "properties": {
           "urls": {
@@ -164,7 +164,7 @@
     },
     {
       "name": "search",
-      "description": "Search the web and read the top pages. Returns the passages of those pages that match the query, then the other results with snippets. The passages are often enough to answer or to choose the next step; open a page for what they leave out. When a question has several parts, candidates or possible wordings, send one call for each together. Instead of that reply, deep=true lists results ordered by what their pages say, and scrape_top lists results with more of each top page or its matching CSV/XLSX rows (max_chars_each per page).",
+      "description": "Find public URLs and snippets. Use evidence for a question. deep=true reads top pages for ranking, dates and short passages. scrape_top adds passages or matching CSV/XLSX rows (max_chars_each per page).",
       "inputSchema": {
         "properties": {
           "query": {
@@ -225,7 +225,7 @@
     },
     {
       "name": "evidence",
-      "description": "The same search and passages as search, with more control: max_chars, pages, wait_s, or urls to compare known sources without searching. Keep in question the named publisher, date and field, and for CSV/XLSX the row values and exact column name. Snippets can differ from pages; check dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite pacing; set, it is a hard limit.",
+      "description": "Find citable passages for a question: searches, then reads the top pages. Pass urls to compare known sources without searching. Keep in question the named publisher, date and field, and for CSV/XLSX the row values and exact column name. Snippets can differ from pages; check dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite pacing; set, it is a hard limit.",
       "inputSchema": {
         "properties": {
           "question": {
@@ -287,7 +287,7 @@
     },
     {
       "name": "batch_search",
-      "description": "List public URLs and snippets for several searches at once, without reading pages; deep, scrape_top and fallback work as in search, for each query.",
+      "description": "Run several searches concurrently; deep, scrape_top and fallback work as in search, for each query.",
       "inputSchema": {
         "properties": {
           "queries": {
@@ -861,5 +861,5 @@
   },
   "granted_scrape": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE). Use section for a heading, offset for paging or more rows (with query, from the text after it). fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces HTML rendering. browser='connected' explicitly uses the granted signed-in browser session. This experimental HTML read is uncached. Default auto mode tries the public reader first. A login page at a configured login_fallback_origins site, or a visitor check at a connected_check_fallback site with a limits entry, can trigger one signed-in read. Use browser='public' for public-only reads. Inputs, editable drafts and frames are omitted; files and screenshots are unsupported. Page scripts run normally. Each offset re-reads the live page; save(url, path, browser='connected') keeps one copy.",
   "any_site_scrape": "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, CSV/XLSX, code, and videos as timestamped transcripts. query selects passages (initially up to 4,600 chars), JSON/XML fields or a path ($.results[0]). For CSV/XLSX, pass row values and the exact column name (RTE 101 binds 101 to RTE). Use section for a heading, offset for paging or more rows (with query, from the text after it). fresh=true bypasses cache. mode='full' includes surrounding page content. images=true lists links. fallback=false disables paid Firecrawl. browser_http=false forces HTML rendering. browser='connected' reads an unprotected HTML page in the owner's Chrome. Auto may use it for sign-in, previews and checks, or first where it recently resolved a check. Use browser='public' for public only.",
-  "any_site_evidence": "The same search and passages as search, with more control: max_chars, pages, wait_s, or urls to compare known sources without searching. Keep in question the named publisher, date and field, and for CSV/XLSX the row values and exact column name. Snippets can differ from pages; check dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite pacing; set, it is a hard limit. Named pages can use the owner's browser when any-site mode is enabled."
+  "any_site_evidence": "Find citable passages for a question: searches, then reads the top pages. Pass urls to compare known sources without searching. Keep in question the named publisher, date and field, and for CSV/XLSX the row values and exact column name. Snippets can differ from pages; check dates. wait_s (default 6) runs after the search (with urls: after the request arrives). Unset, the reply may wait up to 6 s more for a top-three result still being read, and every named url is asked despite pacing; set, it is a hard limit. Named pages can use the owner's browser when any-site mode is enabled."
 }

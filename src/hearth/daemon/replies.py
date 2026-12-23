@@ -118,8 +118,8 @@ def register(app: FastAPI, reads: Reads) -> None:
     registry.loaded()
 
     def _picking(name: str) -> AbstractContextManager[None]:
-        # Pages of these calls are picked from as they arrive (evidence_answer.py).
-        return one_reply() if name in {"evidence", "search"} else nullcontext()
+        # Pages of an `evidence` call are picked from as they arrive (evidence_answer.py).
+        return one_reply() if name == "evidence" else nullcontext()
 
     @app.get("/v1/reply/catalog/{tool_set}")
     async def tool_catalog(tool_set: ToolSet) -> ToolCatalog:

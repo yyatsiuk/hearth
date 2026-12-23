@@ -1119,8 +1119,8 @@ left alone, because it is a file name and a registrable domain at once.
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows, from the text after `offset` when one is given; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Passages of the first five pages less what repeats, then every other result with the new part of its snippet, each under the number the receipt uses (section 10, Passages in a search reply). `scrape_top` and `deep` return the numbered listing with each page's own part under its result |
-| `batch_search` | `queries` (1–10), shared search options | One listing per query without page reads (section 10, Passages in a search reply), bounded to 60,000 characters. Both search tools return an error when the backend answered no request for any query (unreachable, or every response failed). |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
+| `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters. Both search tools return an error when the backend answered no request for any query (unreachable, or every response failed). |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `fresh` | One outcome per URL, bounded to 60,000 characters |
 | `save` | `path`, `url` or `urls`; with `url`: `query`, `section`, `mode`, `browser`, `browser_http`, `timeout_s`, `first_page`; `fresh`, `fallback` | Writes one new file (rows as CSV with `query` and a `.csv` path), or for `urls` a folder of whole pages and an index (Read-only marks) |
 | `outline` | `url`, `mode`, `fresh`, `section`, `first_page`, `timeout_s` (up to 120 s) | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
@@ -1988,49 +1988,6 @@ spends one character limit across all sources, the receipt included:
   unread page with its reason: not asked while waiting for the host or a reader (with the
   suggestion `scrape(url, query)`), `timeout` with phase timings, `not waited for`, or a host
   pause with its UTC reset.
-
-#### Passages in a search reply
-
-`search` runs the search and reads of `evidence` with its default wait. It chooses passages as an
-`evidence` reply of 10,000 characters would, then leaves out what repeats and does not refill the
-room (`answers/evidence/brief.py`). A block, or in long prose the run of sentences from the first
-that counts to the last, stays when it is about the question and adds something: a name or number
-the reply does not show yet, or, with two asked words, mostly new words. Its headings and the line
-above a list count as its context. A word of the page's own title does not make a part relevant
-when the question has other words. When no part counts, the chosen passages stay.
-
-Every other result follows with at most 200 characters of its snippet, less what the reply already
-says (`answers/evidence/listed.py`). All results share one list, and a result is left out by its
-place in it, never by looking for its address in the text: an address is often the beginning of a
-longer one. So the receipt's `[n]` is always a result the reader can see. A gap in a page is marked
-`[…]`; the receipt counts the words of all gaps. An explicit comparison is still searched item by
-item. A search that no engine answered is an error, and one that found nothing says `Zero
-results.`, both without a page read.
-
-Measured offline on 385 recorded evidence queries (637 rounds of calls, 79 questions; 2026-12-22):
-
-| Reply | Rounds showing the key fact | Mean characters | Three other searches |
-|---|---:|---:|---|
-| 10,000 of passages, whole snippets | 339 | 7,346 | 10,612 / 10,850 / 11,445 |
-| the same choice in 8,000 | 327 | 6,943 | 8,736 / 8,993 / 9,622 |
-| the same choice in 6,000 | 320 | 6,340 | 6,845 / 7,461 / 7,779 |
-| **10,000 less what repeats** | 339 | 5,361 | 5,775 / 6,241 / 6,532 |
-
-The cost is in explanations: 2.3% of the names and numbers and 10.5% of the ordinary words of the
-recorded answers are no longer shown, against 2.9% of ordinary words at 8,000. Snippets of 160
-characters lost two rounds, of 120 about ten. Only two of the 339 facts hold no capital or digit,
-so the first column says little about "how" and "why" questions.
-
-- **Paid fallback.** The pages are read as `evidence` reads them, always with the paid fallback
-  refused, whatever `fallback` says. It applies to the pages of `scrape_top` alone, as before.
-- **`categories`, `site`, `lang`, `time_range`** choose what is searched and change nothing else.
-- **`scrape_top` and `deep`** keep the listing. `scrape_top` gives each page its own room of
-  `max_chars_each` (up to 30,000), table rows and the caller's `fallback`; `deep` is asked for its
-  order, and shows a passage under each result it read. Without `scrape_top`, a `max_chars_each`
-  other than the default is answered with a line saying that it was not used.
-- **`batch_search`** lists addresses and reads nothing: ten queries would read fifty pages at once
-  for a reply that holds 6,000 characters a query. It is also the way to ask for addresses only.
-- **The command line** gives the same reply; `--json` keeps the results alone and reads no page.
 
 #### Reading the pages
 

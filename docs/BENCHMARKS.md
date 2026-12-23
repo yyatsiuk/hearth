@@ -466,9 +466,7 @@ turn's result event. The same turn with no server cost 590 tokens.
 The table uses the same 590-token baseline for every tool list. For `core` and `research`,
 the total is the list's measured share plus that baseline. The lists were measured before
 `unlock` joined `core`, `research` and `all` on 2026-12-10; its definition adds 516
-characters of JSON to each. Measured again on 2026-12-22 (Claude Code 2.1.318, one turn each, 884
-tokens with no server), the lists' own shares are 3,080 for `core` with seven tools, 2,662 for
-`small` with five, 3,431 for `research` with eight and 6,215 for `all` with seventeen.
+characters of JSON to each and has not been measured in tokens.
 
 **Repeat.** The first command recounts the recorded measurements offline. The second
 uses an authenticated Claude Code CLI, the selected hearth executable and one model turn

@@ -680,7 +680,7 @@ def receipt(
     return text + (_left_out(response, left_out) if left_out else "")
 
 
-def health(response: SearchResponse, warning_chars: int = 240) -> str:
+def health(response: SearchResponse) -> str:
     issues = coverage_issues(response)
     noteworthy = [
         e
@@ -694,7 +694,7 @@ def health(response: SearchResponse, warning_chars: int = 240) -> str:
     engines = ", ".join(_short(_line(e.name) + _health(e), 90) for e in details[:4])
     if len(details) > 4:
         engines += f", +{len(details) - 4} more"
-    warnings = _short(" · ".join(format_warning(w) for w in response.warnings), warning_chars)
+    warnings = _short(" · ".join(format_warning(w) for w in response.warnings), 240)
     label = (
         "Search degraded: " + "; ".join(issues)
         if issues
