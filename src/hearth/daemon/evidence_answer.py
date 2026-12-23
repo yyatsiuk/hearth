@@ -12,11 +12,16 @@ answered. A caller that goes away ends the search and the reads at once.
 """
 
 import asyncio
+import contextvars
+import logging
+from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from fastapi import FastAPI, Request
 
 from hearth.answers.evidence.bodies import government_page, government_question, read_priority
+from hearth.answers.evidence.compose import begin_picking
 from hearth.answers.evidence.early_reads import EarlyReadSet
 from hearth.answers.evidence.official import with_primary
 from hearth.answers.evidence.read_set import PageRead
@@ -24,8 +29,9 @@ from hearth.answers.evidence.site_order import prefer_detail
 from hearth.answers.evidence.wording import wording
 from hearth.answers.records.publisher_records import Record, records
 from hearth.answers.records.runtime import asked
+from hearth.cache.kept import KeptConnection
 from hearth.changes.runtime_reading import runtime_key
-from hearth.config import Settings
+from hearth.config import EvidenceEarlySettings, Settings
 from hearth.daemon.evidence import (
     CHECK_AFTER_S,
     REPLY_S,
@@ -38,12 +44,15 @@ from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy.gate import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import table_url
+from hearth.reply_memo import one_reply, remembering
 from hearth.search.agreement import agreed
+from hearth.search.backend import pages_in_hand
 from hearth.search.client import SearxngClient
 from hearth.search.comparison import comparison_queries
 from hearth.search.fusion import EngineList
 from hearth.search.health import status as search_status
-from hearth.search.parsing import site_content_words, site_filter, site_word_match
+from hearth.search.order_so_far import OrderSoFar
+from hearth.search.parsing import SiteFilter, site_content_words, site_filter, site_word_match
 from hearth.search.result_copies import collapse
 from hearth.search.topic import off_topic_engines
 from hearth.tools.requests import EvidenceAnswer, EvidenceRequest
@@ -55,6 +64,9 @@ SITE_QUEUE_ALLOWANCE_S = 6.0
 # How long after the search a record's own reading may take to name a second record (the
 # works citing a paper need its id). OpenAlex answered in about a second (2026-11-26).
 FOLLOW_S = 3.0
+# The default size of an `evidence` reply; what early picking reuses does not depend on it.
+PICK_CHARS = 4_000
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -64,13 +76,31 @@ class _Answer:
     pages: tuple[PageRead, ...]
 
 
-def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate, search: SearxngClient) -> None:
+def register(
+    app: FastAPI,
+    engine: ScrapeEngine,
+    gate: PolicyGate,
+    search: SearxngClient,
+    kept: KeptConnection,
+) -> None:
     @app.post("/v1/evidence")
     async def evidence(body: EvidenceRequest, request: Request) -> EvidenceAnswer:
-        return await run(engine, gate, body, request, search)
+        return await run(engine, gate, body, request, search, kept)
 
 
 async def run(
+    engine: ScrapeEngine,
+    gate: PolicyGate,
+    body: EvidenceRequest,
+    request: Request,
+    search: SearxngClient,
+    kept: KeptConnection | None = None,
+) -> EvidenceAnswer:
+    with kept.during() if kept is not None else nullcontext():
+        return await _run(engine, gate, body, request, search)
+
+
+async def _run(
     engine: ScrapeEngine,
     gate: PolicyGate,
     body: EvidenceRequest,
@@ -138,6 +168,44 @@ async def run(
     )
 
 
+def _early_steps(
+    reads: EarlyReadSet,
+    body: EvidenceRequest,
+    query: str,
+    scoped: SiteFilter,
+    named: tuple[Record, ...],
+    early: EvidenceEarlySettings,
+) -> tuple[Callable[[tuple[EngineList, ...]], None], Callable[[OrderSoFar], None]]:
+    """What the call does each time an engine answers, while the search still runs.
+
+    `named` are the records the question names: they come first and count toward `pages`, and
+    so does the one a record's own reading may name, which is not known yet (`_followed`).
+    """
+    own = tuple(record.url for record in named)
+    room = max(0, body.pages - sum(record.follow is not None for record in named))
+
+    def agree(lists: tuple[EngineList, ...]) -> None:
+        # Do not begin speculative reads on pages agreed only by off-topic engines.
+        off_topic = off_topic_engines(query, lists)
+        topical = tuple(item for item in lists if item.engine not in off_topic)
+        for url in agreed(topical, top=early.top, engines=early.engines, site=scoped):
+            # A scan needs the final read deadline to return its partial count in time.
+            if not table_url(url):
+                reads.begin(url)
+
+    def likely(order: OrderSoFar) -> None:
+        # The pages the call would read if the search ended now: read them once enough
+        # engines gave this order, before that send their plain requests only.
+        pages = [*own, *(url for url in order.urls if url not in own and not table_url(url))]
+        if early.settled and order.engines >= early.settled:
+            reads.expect(pages[:room], ask_most=early.ahead)
+        elif early.ahead:
+            top = min(early.ahead_top, room)
+            reads.ask_ahead(pages, order.likely(pages[:top]), top=top, most=early.ahead)
+
+    return agree, likely
+
+
 async def _answer(
     search: SearxngClient, reads: EarlyReadSet, body: EvidenceRequest, settings: Settings
 ) -> _Answer:
@@ -146,17 +214,16 @@ async def _answer(
 
     scoped = site_filter(body.query, body.options.site)
 
-    def agree(lists: tuple[EngineList, ...]) -> None:
-        # Do not begin speculative reads on pages agreed only by off-topic engines.
-        off_topic = off_topic_engines(request.query, lists)
-        topical = tuple(item for item in lists if item.engine not in off_topic)
-        for url in agreed(topical, top=early.top, engines=early.engines, site=scoped):
-            # A scan needs the final read deadline to return its partial count in time.
-            if not table_url(url):
-                reads.begin(url)
-
-    loop = asyncio.get_running_loop()
     named = _records(body, request.query)
+    agree, likely = _early_steps(reads, body, request.query, scoped, named, early)
+    # `site:` in the question restricts a search as the option does; its pages share a host.
+    ordering = early.enabled and not scoped.active and bool(early.ahead or early.settled)
+    loop = asyncio.get_running_loop()
+    if early.pick and remembering():  # only this process's own reply finds the work again
+        reads.on_read = lambda document: _pick(document, body.query)
+    in_hand = asyncio.Event()
+    pages_in_hand.set(in_hand if early.enabled and early.settled else None)
+    watching = asyncio.create_task(reads.in_hand(in_hand, settings.evidence_reply.after_s))
     for record in named if early.enabled else ():
         # Named by the question itself, they need no search: read while it runs.
         reads.begin(record.url)
@@ -169,12 +236,14 @@ async def _answer(
         )
         if extended_list:
             options = options.model_copy(update={"max_results": 50})
-        response = await search.search(
-            request.query,
-            options,
-            on_answer=agree if early.enabled else None,
-            single_form=bool(comparison_queries(request.query)),
-        )
+        with one_reply():  # each order so far reuses what the one before worked out
+            response = await search.search(
+                request.query,
+                options,
+                on_answer=agree if early.enabled else None,
+                on_order=likely if ordering else None,
+                single_form=bool(comparison_queries(request.query)),
+            )
         preferred = frozenset(
             r.url for r in response.results if request.preference and request.prefers(r)
         )
@@ -211,9 +280,28 @@ async def _answer(
         )
         pages = await reads.read() if urls else ()
     finally:
+        watching.cancel()
         # A failed or abandoned search leaves no read begun early running.
         reads.abandon()
+        reads.drop_asked()
     return _Answer(response, searched, pages)
+
+
+def _pick(document: Document, question: str) -> None:
+    """Pick from a page in a thread while the call waits for its other pages."""
+    if not document.ok or not document.markdown or table_url(document.url):
+        return
+    context = contextvars.copy_context()
+    asyncio.get_running_loop().run_in_executor(
+        None, context.run, _picked, document, question, PICK_CHARS
+    )
+
+
+def _picked(document: Document, question: str, max_chars: int) -> None:
+    try:
+        begin_picking(document, question, max_chars)
+    except Exception as exc:  # The reply picks from every page itself.
+        log.warning("Early picking failed (%s)", type(exc).__name__)
 
 
 def _official_listings(response: SearchResponse, limit: int) -> SearchResponse:

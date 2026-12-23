@@ -126,6 +126,10 @@ enabled = true               # begin reading pages the first engines agree on wh
 top = 3                      # 1 to 10; a page within the first `top` results...
 engines = 2                  # 1 to 5; ...of this many engines that have answered
 most = 5                     # 1 to 5; pages begun early in one call
+ahead = 5                    # 0 to 12; plain requests sent before the order is settled, in one call (0 sends none)
+ahead_top = 3                # 1 to 10; ...only for pages among this many first ones of the order so far
+settled = 3                  # 0 to 5; engines whose answers settle the order: its first pages are read at once (0 waits for the final order)
+pick = false                 # true: pick passages from each page as it arrives, not from all of them at the end (more work, a shorter end)
 
 [ad_blocking]
 enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
@@ -547,8 +551,14 @@ The client requests the search and the reads together at `/v1/evidence`. While t
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
 engines that have answered begins to be read at once, at most `most` such pages a call. When
 the search ends, its final order decides: a page begun early that is among the first `pages`
-distinct results keeps its read in that place; any other is stopped at once. The preference
-window opens when the first read begins.
+distinct results keeps its read in that place, one further down stays as a spare unless it
+needs Chrome, and any other is stopped at once. The preference window opens when the first
+read begins.
+
+Before `settled` engines have answered, hearth sends only the plain requests of likely pages
+(`ahead`, `ahead_top`) and keeps what comes back without reading it. Once they have, it reads the
+first three pages of the order they give, and the search ends as soon as those are read and
+`[evidence_reply] after_s` is over. See [Asked ahead](DESIGN.md#asked-ahead).
 `enabled = false` starts reads after the search finishes, still in one request.
 
 ## Ad and tracker hosts

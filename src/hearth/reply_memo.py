@@ -47,6 +47,11 @@ def one_reply() -> Iterator[None]:
         _memo.reset(token)
 
 
+def remembering() -> bool:
+    """Whether this code runs inside `one_reply`."""
+    return _memo.get() is not None
+
+
 def _recalled[R](memo: _Memo, key: object, args: tuple[object, ...], compute: Callable[[], R]) -> R:
     if (held := memo.found.get(key)) is not None:
         return cast(R, held[1])

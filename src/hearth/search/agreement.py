@@ -8,7 +8,7 @@ final order, which counts engines that list a page (fusion.py, ranker.py).
 
 from collections.abc import Sequence
 
-from hearth.search.fusion import EngineList, fuse
+from hearth.search.fusion import EngineList, ranked_urls
 from hearth.search.parsing import SiteFilter
 
 
@@ -24,7 +24,7 @@ def agreed(
     The URLs are fusion's canonical ones, as the final results carry them.
     """
     return tuple(
-        fused.result.url
-        for fused in fuse(lists, None, site)
-        if sum(rank <= top for _, rank in fused.ranks) >= engines
+        url
+        for url, ranks in ranked_urls(lists, site)
+        if sum(rank <= top for rank in ranks) >= engines
     )

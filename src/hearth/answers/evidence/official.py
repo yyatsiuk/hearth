@@ -74,6 +74,8 @@ def domain_named(host: str, domain: str, question: str) -> bool:
     return any(
         re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", question, re.I)
         for name in (host, domain)
+        # Most questions write out no address, and this is asked of every result.
+        if "." in question or "." not in name
     )
 
 

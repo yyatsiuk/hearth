@@ -49,7 +49,12 @@ class ToolCall:
 
         service = self.reads.service
         return await evidence_answer.run(
-            service.engine, service.gate, body, self.request, service.search
+            service.engine,
+            service.gate,
+            body,
+            self.request,
+            service.search,
+            service.cache.kept,
         )
 
     async def evidence_read(

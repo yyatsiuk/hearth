@@ -25,8 +25,10 @@ from hearth.search.health import degraded, note_unfiltered
 from hearth.search.health import status as search_status
 from hearth.search.listing import Listing
 from hearth.search.listing_filters import final_filter_notes
+from hearth.search.order_so_far import OrderSoFar, order_so_far
 from hearth.search.parsing import (
     EngineChoiceMismatch,
+    SearchPayload,
     engine_query,
     host_form,
     phrase_warning,
@@ -35,6 +37,7 @@ from hearth.search.parsing import (
     site_filter,
 )
 from hearth.search.ranker import packaged_model
+from hearth.search.result_copies import collapse
 from hearth.search.topic import listing_word_warning
 from hearth.search.trees import TreeModel
 
@@ -94,8 +97,10 @@ class SearxngClient:
         fresh: bool = False,
         single_form: bool = False,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
+        on_order: Callable[[OrderSoFar], None] | None = None,
     ) -> SearchResponse:
-        """`on_answer` sees the engines' lists so far each time one answers (agreement.py)."""
+        """`on_answer` sees the engines' lists so far each time one answers (agreement.py);
+        `on_order` the order the search would return if it ended then."""
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
         try:
             disabled = await self._backend.current_disabled()
@@ -105,6 +110,7 @@ class SearxngClient:
                 disabled=disabled,
                 fresh=fresh,
                 on_answer=on_answer,
+                on_order=on_order,
                 single_form=single_form,
             )
             response = (
@@ -130,7 +136,7 @@ class SearxngClient:
             response = response.model_copy(update={"warnings": (*response.warnings, warning)})
         return await self._listing.attach(response, options, query)
 
-    async def _search(
+    async def _search(  # noqa: PLR0913 - one search's options and its two listeners
         self,
         query: str,
         options: SearchOptions,
@@ -138,6 +144,7 @@ class SearxngClient:
         fresh: bool,
         disabled: tuple[str, ...],
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
+        on_order: Callable[[OrderSoFar], None] | None = None,
         comparison_candidates: bool = False,
         single_form: bool = False,
     ) -> SearchResponse:
@@ -187,7 +194,7 @@ class SearxngClient:
                 return response
             # All row searches were empty; the original wording still gets a chance.
         response = await self._engine_search(
-            query, options, disabled, on_answer, comparison_candidates
+            query, options, disabled, on_answer, comparison_candidates, on_order
         )
         if self._cache and cacheable:
             await self._cache.put_search(
@@ -209,6 +216,7 @@ class SearxngClient:
         disabled: tuple[str, ...],
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
         comparison_candidates: bool,
+        on_order: Callable[[OrderSoFar], None] | None = None,
     ) -> SearchResponse:
         try:
             requested = await self._backend.requested(options, disabled)
@@ -230,15 +238,57 @@ class SearxngClient:
             return SearchResponse(
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
-        response = await self._ask_and_fuse(
-            query, options, requested, disabled, on_answer, comparison_candidates, unfiltered
-        )
+        ordering: set[asyncio.Task[None]] = set()
+        answered = on_answer
+        ordered: tuple[str, ...] = ()
+        if on_order is not None and not (options.site or options.time_range or options.deep):
+
+            def answered(lists: tuple[EngineList, ...]) -> None:
+                nonlocal ordered
+                if on_answer is not None:
+                    on_answer(lists)
+                known, ordered = ordered, tuple(item.engine for item in lists)
+                # An engine that failed adds nothing to the order, and once every engine has
+                # listed something the search itself orders these same lists next.
+                if ordered == known or len(ordered) >= len(requested):
+                    return
+                task = asyncio.create_task(
+                    self._order_so_far(query, options, requested, disabled, lists, on_order)
+                )
+                ordering.add(task)
+                task.add_done_callback(ordering.discard)
+
+        try:
+            response = await self._ask_and_fuse(
+                query, options, requested, disabled, answered, comparison_candidates, unfiltered
+            )
+        finally:
+            for task in ordering:
+                task.cancel()
         if not unfiltered:
             return response
         # Say so in the engine health line, where an engine asked differently belongs.
         return response.model_copy(
             update={"engines": note_unfiltered(response.engines, unfiltered)}
         )
+
+    async def _order_so_far(
+        self,
+        query: str,
+        options: SearchOptions,
+        requested: tuple[str, ...],
+        disabled: tuple[str, ...],
+        lists: tuple[EngineList, ...],
+        on_order: Callable[[OrderSoFar], None],
+    ) -> None:
+        """The order these answers alone give, by the ranker the whole search is ordered by."""
+        have = {item.engine: SearchPayload(results=item.results) for item in lists}
+        outcomes = tuple(EngineOutcome(engine, have.get(engine)) for engine in requested)
+        sent = engine_query(query, options)
+        response = await self._listing.fuse(
+            query, sent, options, requested, outcomes, disabled=disabled
+        )
+        on_order(order_so_far(query, collapse(response.results), lists))
 
     async def _ask_and_fuse(
         self,

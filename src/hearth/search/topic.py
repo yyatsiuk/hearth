@@ -29,9 +29,11 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
+from functools import cached_property
 from urllib.parse import unquote, urlsplit
 
 from hearth.models import SearchResult
+from hearth.reply_memo import per_reply, per_reply_by_identity
 from hearth.search.fusion import EngineList, FusedResult
 from hearth.search.parsing import RawResult, missing_phrase, site_content_words, site_word_match
 from hearth.search.same_page import merge_same_pages
@@ -70,12 +72,14 @@ def _letters(word: str) -> int:
     return sum(unicodedata.category(c)[0] != "M" for c in unicodedata.normalize("NFD", word))
 
 
+@per_reply
 def content_terms(query: str) -> tuple[str, ...]:
     """The query's words that can name what it is about."""
     words = tokens(_OPERATOR.sub(" ", query))
     return tuple(dict.fromkeys(w for w in words if _letters(w) >= 4 or unspaced(w)))
 
 
+@per_reply
 def skeleton(word: str) -> str:
     """A word's consonants in Latin letters, the same across romanizations."""
     latin = "".join(_CONSONANTS.get(c, c) for c in fold(word))
@@ -97,9 +101,12 @@ class _Words:
     """One result's words: its title, snippet and address."""
 
     def __init__(self, title: str, snippet: str, url: str) -> None:
-        address = _address_words(url)
-        self.words = frozenset(tokens(f"{title} {snippet}")) | frozenset(address)
-        self.skeletons = frozenset(s for s in map(skeleton, address) if len(s) >= 3)
+        self._address = _address_words(url)
+        self.words = frozenset(tokens(f"{title} {snippet}")).union(self._address)
+
+    @cached_property
+    def skeletons(self) -> frozenset[str]:
+        return frozenset(s for s in map(skeleton, self._address) if len(s) >= 3)
 
     def share(self, term: str) -> bool:
         if unspaced(term):
@@ -121,13 +128,31 @@ def on_topic(terms: Sequence[str], raw: RawResult) -> bool:
 
 
 def matches_topic(terms: Sequence[str], title: str, snippet: str, url: str) -> bool:
-    words = _Words(title, snippet, url)
+    words = _words(title, snippet, url)
     return any(words.share(term) for term in terms)
+
+
+# The rows of one engine's answer are read again each time another engine answers.
+_words = per_reply(_Words)
+
+
+@per_reply
+def topic_share(terms: tuple[str, ...], title: str, snippet: str, url: str) -> float:
+    """How much of the query's topic words one listing holds; 1.0 when the query has none."""
+    if not terms:
+        return 1.0
+    words = _words(title, snippet, url)
+    return sum(words.share(term) for term in terms) / len(terms)
 
 
 def _own(item: EngineList) -> Iterable[RawResult]:
     # SearXNG answers an engine name it does not know with its default engines (fusion.py).
     return (raw for raw in item.results if not raw.engines or item.engine in raw.engines)
+
+
+@per_reply_by_identity
+def _any_on_topic(terms: tuple[str, ...], results: tuple[RawResult, ...]) -> bool:
+    return any(on_topic(terms, raw) for raw in results)
 
 
 def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]:
@@ -136,7 +161,7 @@ def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]
     if not terms:
         return frozenset()
     topical = {
-        item.engine: any(on_topic(terms, raw) for raw in results)
+        item.engine: _any_on_topic(terms, results)
         for item in lists
         if (results := tuple(_own(item)))
     }

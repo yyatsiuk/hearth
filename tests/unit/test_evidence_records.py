@@ -116,3 +116,12 @@ async def test_the_works_citing_a_paper_follow_its_own_record_as_a_second_page()
     assert "cites%3AW1%7CW2" in citing.url and "works citing it" in citing.title
     # Both are read and count toward `pages`: one search result fills the last place.
     assert read(reply) == [paper.url, citing.url, site("a")]
+
+
+async def test_no_page_is_asked_for_in_a_place_that_a_record_takes() -> None:
+    engine = OpenAlexEngine()
+    question = "Which papers cite 'Attention Is All You Need' the most?"
+    await ask(question, pages=4, engine=engine)
+    # `e` is the search's third result. The paper's record and the one its reading names take
+    # two of the four places, so `a` and `c` have the others.
+    assert {site("a"), site("c")} <= engine.started.keys() and site("e") not in engine.started

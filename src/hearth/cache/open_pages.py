@@ -73,7 +73,7 @@ class OpenPages(SQLiteCache):
         """One for each address of each client."""
         return len({entry.page for entry in self._held.values()})
 
-    def _connect(self) -> NoReturn:
+    def _connect(self, *, shared: bool = False) -> NoReturn:
         raise RuntimeError("An open page is held in memory only")
 
     def _holding(self) -> bool:

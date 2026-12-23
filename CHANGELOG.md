@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- An `evidence` call reads its pages before its slowest search engine has answered: likely pages are asked for early,
+  and three engines' answers settle the first ones. `[evidence_early] ahead = 0` and `settled = 0` turn it off.
 - An `evidence` reply keeps a name or number that a page's search excerpt held and its chosen passages left out:
   the page's own sentence follows them as `Also on this page:`, in spare room only.
 - A page or README with some twenty-five quotes inside each other, as a long mail thread has, no longer holds up

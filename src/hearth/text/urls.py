@@ -91,8 +91,9 @@ def normalize_url(url: str, *, keep_query: bool = False, keep_route: bool = Fals
         raise ValueError("URLs with credentials are not allowed")
     host = parsed.hostname.rstrip(".").encode("idna").decode("ascii").lower()
     # DNS names retain their IDNA form; IP rules use canonical literals.
-    with suppress(ValueError):
-        host = str(ipaddress.ip_address(host))
+    if ":" in host or host[-1:].isdigit():  # no other host can be one
+        with suppress(ValueError):
+            host = str(ipaddress.ip_address(host))
     if "%" in host or _SPACE.search(host):
         raise ValueError("Invalid host")
     authority = f"[{host}]" if ":" in host else host

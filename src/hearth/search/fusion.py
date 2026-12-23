@@ -10,8 +10,10 @@ import re
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache
 
 from hearth.models import SearchResult
+from hearth.reply_memo import per_reply
 from hearth.search.parsing import RawResult, SiteFilter, missing_phrase, on_site
 from hearth.search.snippet_parts import DATES, PASSAGE, UNDATED, WINDOW, source_text
 from hearth.temporal import without_index_dateline
@@ -44,21 +46,26 @@ class FusedResult:
 
     def listing(self) -> SearchResult:
         """Engine dates are ranking features, never verified publication dates."""
-        snippet = without_index_dateline(self.result.snippet)
-        # Only Hearth may introduce these annotated lines after reading the page.
-        markers = (DATES, PASSAGE, WINDOW + UNDATED)
-        for marker in markers:
-            snippet = snippet.replace("\n" + marker, " " + marker)
-        if snippet.startswith(markers):
-            snippet = "Engine snippet: " + snippet
-        if self.snippet_engine == "yandex":
-            # F14 and the stored Serbian snippet both end in a separated ellipsis + control.
-            for marker in (" … ещё.", " … још."):
-                snippet = snippet.removesuffix(marker)
-        snippet = source_text(snippet)
+        snippet = _shown_snippet(self.result.snippet, self.snippet_engine)
         return self.result.model_copy(
             update={"snippet": snippet, "published": None, "engine_ranks": dict(self.ranks)}
         )
+
+
+@per_reply
+def _shown_snippet(snippet: str, engine: str) -> str:
+    snippet = without_index_dateline(snippet)
+    # Only Hearth may introduce these annotated lines after reading the page.
+    markers = (DATES, PASSAGE, WINDOW + UNDATED)
+    for marker in markers:
+        snippet = snippet.replace("\n" + marker, " " + marker)
+    if snippet.startswith(markers):
+        snippet = "Engine snippet: " + snippet
+    if engine == "yandex":
+        # F14 and the stored Serbian snippet both end in a separated ellipsis + control.
+        for marker in (" … ещё.", " … још."):
+            snippet = snippet.removesuffix(marker)
+    return source_text(snippet)
 
 
 def best_ranks(
@@ -98,6 +105,25 @@ def fuse(
     `phrases` are the query's quoted phrases (`parsing.phrase_patterns`): of two listings of
     one page, the one that holds more of them is kept before the longer or better covering.
     """
+    ranked = _ranked(lists, site, additional=additional, terms=terms, phrases=phrases)
+    return tuple(_merge(url, listings, terms, phrases) for url, listings in ranked[:limit])
+
+
+def ranked_urls(
+    lists: Sequence[EngineList], site: str | SiteFilter | None = None
+) -> tuple[tuple[str, tuple[int, ...]], ...]:
+    """The addresses `fuse` returns, in its order, each with its place in every engine's list."""
+    return tuple((url, tuple(x.rank for x in listings)) for url, listings in _ranked(lists, site))
+
+
+def _ranked(
+    lists: Sequence[EngineList],
+    site: str | SiteFilter | None = None,
+    *,
+    additional: Sequence[EngineList] = (),
+    terms: frozenset[str] = frozenset(),
+    phrases: Sequence[re.Pattern[str]] = (),
+) -> list[tuple[str, tuple[_Listing, ...]]]:
     order = dict.fromkeys(item.engine for item in (*lists, *additional))
     engine_order = {name: index for index, name in enumerate(order)}
     pages: dict[str, dict[str, _Listing]] = {}
@@ -110,8 +136,7 @@ def fuse(
                 best = _Listing(item.engine, min(rank, old.rank), excerpt)
             engines[item.engine] = best
     kept = [(url, tuple(ls.values())) for url, ls in pages.items() if _site_allows(url, site)]
-    ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], engine_order))
-    return tuple(_merge(url, listings, terms, phrases) for url, listings in ranked[:limit])
+    return sorted(kept, key=lambda page: _sort_key(page[0], page[1], engine_order))
 
 
 def _excerpt_key(
@@ -135,6 +160,16 @@ def _quoted(title: str, snippet: str, phrases: Sequence[re.Pattern[str]]) -> int
     return sum(not missing_phrase((phrase,), title, snippet, "") for phrase in phrases)
 
 
+@per_reply
+def _page_url(url: str) -> str:
+    """The canonical address, or nothing for one hearth cannot read."""
+    try:
+        return normalize_url(url, keep_route=True)
+    except (ValueError, UnicodeError):
+        logger.warning({"operation": "diagnostic", "event": "search_invalid_url"})
+        return ""
+
+
 def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
     """Canonical URLs in the engine's own order, each once, at its first place.
 
@@ -154,27 +189,24 @@ def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
         # SearXNG answers an engine name it does not know with its default engines.
         if raw.engines and item.engine not in raw.engines:
             continue
-        try:
-            url = normalize_url(raw.url, keep_route=True)
-        except (ValueError, UnicodeError):
-            logger.warning({"operation": "diagnostic", "event": "search_invalid_url"})
-            continue
-        if url not in seen:
+        url = _page_url(raw.url)
+        if url and url not in seen:
             seen.add(url)
             yield url, raw
 
 
-def _score(listings: Sequence[_Listing]) -> Fraction:
+@lru_cache(maxsize=4096)
+def _score(ranks: tuple[int, ...]) -> Fraction:
     # Exact arithmetic so equal scores tie exactly and the tie-breaks decide.
-    return len(listings) * sum((Fraction(1, x.rank) for x in listings), Fraction(0))
+    return len(ranks) * sum((Fraction(1, rank) for rank in ranks), Fraction(0))
 
 
 def _sort_key(
     url: str, listings: Sequence[_Listing], order: dict[str, int]
 ) -> tuple[Fraction, int, int, str]:
-    best_rank = min(x.rank for x in listings)
+    ranks = tuple(x.rank for x in listings)
     first_engine = min(order[x.engine] for x in listings)
-    return (-_score(listings), best_rank, first_engine, url)
+    return (-_score(ranks), min(ranks), first_engine, url)
 
 
 def _merge(
@@ -198,7 +230,7 @@ def _merge(
         snippet=snippet,
         published=next((x.raw.publishedDate for x in listings if x.raw.publishedDate), None),
         engines=tuple(sorted({x.engine for x in listings})),
-        score=float(_score(listings)),
+        score=float(_score(tuple(x.rank for x in listings))),
     )
     return FusedResult(
         result=result,

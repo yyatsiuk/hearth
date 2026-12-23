@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qsl, unquote_plus, urlsplit
 
 from hearth.models import SearchResult
+from hearth.reply_memo import per_reply
 from hearth.text.urls import normalize_url, route_fragment
 
 # Analytics campaign tags (utm_*) and click identifiers of ad, mail and social platforms:
@@ -126,6 +127,7 @@ def copy_key(url: str) -> tuple[str, str, str, tuple[object, ...]]:
     return (*page_key(url), (_ordered_values(parts.query), _file_beside_its_markdown(parts.path)))
 
 
+@per_reply
 def request_key(url: str) -> str:
     """The request an address makes; equal keys ask a server for the same thing.
 

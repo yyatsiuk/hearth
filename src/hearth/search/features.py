@@ -15,11 +15,12 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
+from hearth.reply_memo import per_reply
 from hearth.text.words import ascii_tokens, ascii_words, tokens
 
 if TYPE_CHECKING:
@@ -80,6 +81,7 @@ class PageText:
 type Tokenizer = Callable[[str], list[str]]
 
 
+@per_reply
 def tokenizer(query: str) -> Tokenizer:
     """How this query, and the titles, snippets and pages it is matched with, are read.
 
@@ -90,6 +92,7 @@ def tokenizer(query: str) -> Tokenizer:
     return ascii_tokens if ascii_words(query) else tokens
 
 
+@per_reply
 def query_terms(query: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(tokenizer(query)(query)))
 
@@ -109,12 +112,11 @@ def _covered(terms: Sequence[str], found: set[str]) -> float:
     return len(found.intersection(terms)) / max(len(terms), 1)
 
 
-def _bm25(terms: Sequence[str], counts: Counter[str], length: int, stats: _Corpus) -> float:
+def _bm25(terms: Sequence[str], counts: Mapping[str, int], length: int, stats: _Corpus) -> float:
     # Okapi BM25 with k1 = 1.2 and b = 0.75, over the results of this one search.
     total = 0.0
     for term in terms:
-        tf = counts[term]
-        if tf:
+        if tf := counts.get(term):
             df = stats.df[term]
             idf = math.log(1 + (stats.size - df + 0.5) / (df + 0.5))
             total += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length / stats.mean_length))
@@ -128,16 +130,51 @@ class _Corpus:
     mean_length: float
 
 
-def _corpus(documents: Sequence[Sequence[str]]) -> _Corpus:
-    df: Counter[str] = Counter()
-    for document in documents:
-        df.update(set(document))
-    mean = sum(len(d) for d in documents) / len(documents) if documents else 0.0
-    return _Corpus(df, len(documents), mean or 1.0)
+@dataclass(frozen=True)
+class _Listed:
+    """What one listing says about the query, whatever the search's other results are."""
+
+    # How often each query word stands in the title, address and snippet, and their words.
+    counts: dict[str, int]
+    length: int
+    host: str
+    row: dict[str, float]
 
 
-def _listing_documents(fused: Sequence[FusedResult], read: Tokenizer) -> list[list[str]]:
-    return [read(f"{f.result.title} {url_words(f.result.url)} {f.result.snippet}") for f in fused]
+def _corpus(listed: Sequence[_Listed]) -> _Corpus:
+    df = Counter(term for item in listed for term in item.counts)
+    mean = sum(item.length for item in listed) / len(listed) if listed else 0.0
+    return _Corpus(df, len(listed), mean or 1.0)
+
+
+def _listings(query: str, fused: Sequence[FusedResult]) -> list[_Listed]:
+    return [_listed(query, f.result.title, f.result.snippet, f.result.url) for f in fused]
+
+
+@per_reply
+def _listed(query: str, title: str, snippet: str, url: str) -> _Listed:
+    """An `evidence` call orders its results after each engine's answer: this part of a
+    result's row is the same every time."""
+    read, terms, phrases = tokenizer(query), query_terms(query), quoted_phrases(query)
+    address = url_words(url)
+    in_title, in_address, in_snippet = read(title), read(address), read(snippet)
+    found = Counter((*in_title, *in_address, *in_snippet))
+    blob = f"{title} {snippet} {unquote(url)}".lower()
+    return _Listed(
+        counts={term: found[term] for term in terms if term in found},
+        length=found.total(),
+        host=(urlsplit(url).hostname or "").removeprefix("www."),
+        row=_site_features(url, terms)
+        | {
+            "lex:title": _covered(terms, set(in_title)),
+            "lex:snippet": _covered(terms, set(in_snippet)),
+            "lex:url": _covered(terms, set(in_address)),
+            "lex:cover": _covered(terms, set(found)),
+            "lex:phrase": sum(p in blob for p in phrases) / len(phrases) if phrases else 0.0,
+            "lex:has_phrase": float(bool(phrases)),
+            "snip:len": min(len(snippet), 400) / 400,
+        },
+    )
 
 
 def _query_features(query: str, terms: Sequence[str], pool: int, alive: int) -> dict[str, float]:
@@ -179,7 +216,7 @@ def host_kind(host: str, kind: str) -> bool:
     return any(host == m or host.endswith("." + m) for m in _SITE_KINDS[kind])
 
 
-def _site_features(url: str, terms: Sequence[str], siblings: int) -> dict[str, float]:
+def _site_features(url: str, terms: Sequence[str]) -> dict[str, float]:
     parts = urlsplit(url)
     host = (parts.hostname or "").removeprefix("www.")
     labels = host.split(".")
@@ -193,7 +230,6 @@ def _site_features(url: str, terms: Sequence[str], siblings: int) -> dict[str, f
         "host:pdf": float(path.lower().endswith(".pdf")),
         "host:depth": float(min(len([s for s in path.split("/") if s]), 6)),
         "host:root": float(not path.strip("/")),
-        "host:siblings": float(siblings),
         "host:labels": float(min(len(labels), 5)),
         "host:public": float(host.endswith((".org", ".edu", ".gov"))),
         "url:len": min(len(url), 200) / 200,
@@ -211,39 +247,23 @@ def listing_features(
 
     `engines` are the engines the model knows; `failed` those that did not answer.
     """
-    read = tokenizer(query)
     terms = query_terms(query)
-    phrases = quoted_phrases(query)
-    documents = _listing_documents(fused, read)
-    stats = _corpus(documents)
-    hosts = Counter((urlsplit(f.result.url).hostname or "").removeprefix("www.") for f in fused)
+    listed = _listings(query, fused)
+    stats = _corpus(listed)
+    hosts = Counter(item.host for item in listed)
     alive = sum(1 for e in engines if e not in failed)
     shared = _query_features(query, terms, len(fused), alive)
-    rows = []
-    for place, (item, document) in enumerate(zip(fused, documents, strict=True), start=1):
-        result = item.result
-        title, snippet = set(read(result.title)), set(read(result.snippet))
-        address = set(read(url_words(result.url)))
-        blob = f"{result.title} {result.snippet} {unquote(result.url)}".lower()
-        host = (urlsplit(result.url).hostname or "").removeprefix("www.")
-        row = _engine_features(dict(item.ranks), place, engines, failed)
-        row.update(_site_features(result.url, terms, hosts[host]))
-        row.update(shared)
-        row.update(
-            {
-                "lex:title": _covered(terms, title),
-                "lex:snippet": _covered(terms, snippet),
-                "lex:url": _covered(terms, address),
-                "lex:cover": _covered(terms, title | snippet | address),
-                "lex:bm25": _bm25(terms, Counter(document), len(document), stats),
-                "lex:phrase": sum(p in blob for p in phrases) / len(phrases) if phrases else 0.0,
-                "lex:has_phrase": float(bool(phrases)),
-                "snip:len": min(len(result.snippet), 400) / 400,
-                "snip:dated": float(result.published is not None),
-            }
-        )
-        rows.append(row)
-    return tuple(rows)
+    return tuple(
+        _engine_features(dict(result.ranks), place, engines, failed)
+        | item.row
+        | shared
+        | {
+            "host:siblings": float(hosts[item.host]),
+            "lex:bm25": _bm25(terms, item.counts, item.length, stats),
+            "snip:dated": float(result.result.published is not None),
+        }
+        for place, (result, item) in enumerate(zip(fused, listed, strict=True), start=1)
+    )
 
 
 def page_features(
@@ -255,10 +275,12 @@ def page_features(
     depends on the query, the page and the listings only, never on the other pages read:
     how rare a query word is comes from the titles and snippets of this search.
     """
+    if all(page is None for page in pages):  # most searches read no page before they rank
+        return tuple(dict.fromkeys(PAGE_FEATURES, MISSING) for _ in pages)
     read = tokenizer(query)
     terms = query_terms(query)
     phrases = quoted_phrases(query)
-    stats = replace(_corpus(_listing_documents(fused, read)), mean_length=_PAGE_TOKENS)
+    stats = replace(_corpus(_listings(query, fused)), mean_length=_PAGE_TOKENS)
     return tuple(
         dict.fromkeys(PAGE_FEATURES, MISSING)
         if page is None

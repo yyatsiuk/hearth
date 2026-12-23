@@ -4,6 +4,8 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
+from typing import Any
 
 import httpx
 from pydantic import ValidationError
@@ -66,6 +68,12 @@ _LOG_ENGINES = frozenset(
         "semantic scholar",
     }
 )
+
+
+# Set for an `evidence` call's search (daemon/evidence_answer.py): the pages its order so far
+# names first have been read. With three usable answers in, the search then waits for no other
+# engine: the pages the reply is made of are known and in hand.
+pages_in_hand: ContextVar[asyncio.Event | None] = ContextVar("hearth_pages_in_hand", default=None)
 
 
 def _log_engine(engine: str) -> str | None:
@@ -298,6 +306,23 @@ class SearxngBackend:
         if patient:
             await asyncio.wait(tasks)
             return loop.time() - began
+        reading = pages_in_hand.get() if prioritize else None
+        in_hand = asyncio.ensure_future(reading.wait()) if reading is not None else None
+        try:
+            return await self._enough_or_read(tasks, prioritize, counts, began, in_hand)
+        finally:
+            if in_hand is not None:
+                in_hand.cancel()
+
+    async def _enough_or_read(
+        self,
+        tasks: list[asyncio.Task[EngineOutcome]],
+        prioritize: bool,
+        counts: Callable[[asyncio.Task[EngineOutcome]], bool],
+        began: float,
+        in_hand: asyncio.Future[Any] | None,
+    ) -> float:
+        loop = asyncio.get_running_loop()
         ordinary = began + self.settings.straggler_wait_s
         most = len(tasks) // 2 + 1
         cutoff = ordinary
@@ -307,14 +332,20 @@ class SearxngBackend:
             now = loop.time()
             if prioritize and now < cutoff:
                 cutoff = self._early_cutoff(done, counts, began, now, cutoff)
-            if now >= cutoff and sum(map(counts, done)) >= most:
+            read = in_hand is not None and in_hand.done() and sum(map(counts, done)) >= 3
+            if (now >= cutoff or read) and sum(map(counts, done)) >= most:
                 return now - began
-            answered, pending = await asyncio.wait(
-                pending,
+            waiting: set[asyncio.Future[Any]] = {*pending}
+            if in_hand is not None and not in_hand.done():
+                waiting.add(in_hand)
+            answered, _ = await asyncio.wait(
+                waiting,
                 timeout=(cutoff - now) if now < cutoff else None,
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            done |= answered
+            finished = {task for task in pending if task in answered}
+            pending -= finished
+            done |= finished
         return self.settings.straggler_wait_s
 
     @staticmethod

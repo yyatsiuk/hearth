@@ -40,7 +40,7 @@ from hearth.answers.passages.budget import opening
 from hearth.answers.passages.ranking import choose
 from hearth.answers.passages.select import focus_or_rank
 from hearth.engine.content import word_count
-from hearth.models import Document, SearchResponse
+from hearth.models import Document, SearchResponse, SearchResult
 from hearth.output.reply_text import _line
 from hearth.output.table_hints import row_hints
 from hearth.reply_memo import one_reply
@@ -429,6 +429,19 @@ def _render(
             len(facts.unrequested - views.keys()),
         ),
     )
+
+
+def begin_picking(document: Document, question: str, max_chars: int) -> None:
+    """Take one page apart before the others are in: inside `one_reply`, `render` finds what
+    depends on this page and the question alone already done.
+
+    Only the step the reply reuses: over 36 questions of four stored pages it moved 62 of the
+    reply's 134 ms out of the wait for 29 ms more work; a whole reply from each page moved 87
+    for 102 (2026-12-22).
+    """
+    result = SearchResult(title=document.title or document.url, url=document.url)
+    response = SearchResponse(query=question, results=(result,))
+    _readings(response, (document,), question, max_chars, 1, False, ())
 
 
 @one_reply()

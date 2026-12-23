@@ -20,6 +20,7 @@ from hearth.reading.journal import page_read
 from hearth.tools.sets import listed
 
 if TYPE_CHECKING:
+    from hearth.engine.http_first.ahead import Ahead
     from hearth.engine.result import ScrapeResult
 
 from hearth.reading.pages import _route_failure, failed_document, scrape_page
@@ -63,6 +64,11 @@ class AdmittedEngine:
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         with page_read(url) as page:
             return page.returned(await self._scrape(url, options))
+
+    def ask_ahead(self, url: str, options: ScrapeOptions) -> "Ahead | None":
+        """A page's plain request before its read is decided; the engine applies the policy."""
+        ask = getattr(self._engine, "ask_ahead", None)
+        return cast("Ahead | None", ask(url, options)) if ask is not None else None
 
     async def _scrape(self, url: str, options: ScrapeOptions | None) -> Document:
         admission = await self._gate.allows(url)

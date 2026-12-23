@@ -6,12 +6,12 @@ import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from itertools import groupby
 from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hearth.models import SearchOptions, SearchResult
+from hearth.reply_memo import per_reply
 from hearth.search.snippet_parts import topic_snippet
 from hearth.text.words import STOP, WORD_OR_MARK, ascii_words, fold, script_words, unspaced
 
@@ -368,14 +368,15 @@ def _separator(char: str) -> bool:
 
 def _fold_phrase(text: str) -> str:
     text = fold(text)
-    parts = []
-    end = 0
-    for separator, chars in groupby(text, _separator):
-        part = "".join(chars)
-        start, end = end, end + len(part)
-        # Punctuation between quoted words folds to a space, so "new york" matches "New. York".
-        parts.append(" " if separator and start and end < len(text) else part)
-    return " ".join("".join(parts).split())
+    separators = "".join(filter(_separator, set(text)))
+    # Punctuation between quoted words folds to a space, so "new york" matches "New. York".
+    # What the text begins and ends with stays.
+    core = text.strip(separators)
+    if not core:
+        return " ".join(text.split())
+    before, _, after = text.partition(core)
+    inner = core.translate(dict.fromkeys(map(ord, separators), " "))
+    return " ".join(f"{before}{inner}{after}".split())
 
 
 def _phrases(query: str) -> Iterator[tuple[str, re.Pattern[str]]]:
@@ -392,14 +393,22 @@ def _phrases(query: str) -> Iterator[tuple[str, re.Pattern[str]]]:
         yield text, re.compile(left + re.escape(phrase) + right)
 
 
+@per_reply
 def phrase_patterns(query: str) -> tuple[re.Pattern[str], ...]:
     return tuple(pattern for _, pattern in _phrases(query))
 
 
-def missing_phrase(phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str) -> bool:
+@per_reply
+def _phrase_fields(title: str, snippet: str, url: str) -> tuple[str, ...]:
     fields = (title, snippet, unquote(url))
     # Keep literal field matches too, e.g. a query ending in "#" inside a longer title.
-    folded = tuple(_fold_phrase(field) for field in fields) + tuple(fold(field) for field in fields)
+    return tuple(_fold_phrase(field) for field in fields) + tuple(fold(field) for field in fields)
+
+
+def missing_phrase(phrases: Sequence[re.Pattern[str]], title: str, snippet: str, url: str) -> bool:
+    if not phrases:
+        return False
+    folded = _phrase_fields(title, snippet, url)
     return any(not any(p.search(field) for field in folded) for p in phrases)
 
 

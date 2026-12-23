@@ -235,6 +235,18 @@ class EvidenceEarlySettings(TuningSection):
     top: int = Field(default=3, ge=1, le=10)
     engines: int = Field(default=2, ge=1, le=5)
     most: int = Field(default=5, ge=1, le=5)
+    # Asked ahead (engine/http_first/ahead.py): as each engine answers, the plain requests of
+    # the first `ahead_top` pages of the order so far are sent, one a host and at most `ahead`
+    # a call; none is parsed or rendered before the order is settled. 0 sends none.
+    ahead: int = Field(default=5, ge=0, le=12)
+    ahead_top: int = Field(default=3, ge=1, le=10)
+    # The order that this many engines' answers give is read as if it were final: its first
+    # `pages` begin to be read in full, and once its first three are read the search waits for
+    # no other engine. 0 waits for the final order.
+    settled: int = Field(default=3, ge=0, le=5)
+    # Pick passages from each page as it arrives (compose.begin_picking), not from all at the end.
+    # Off: it adds about 4% to a call's work (0.16 of 3.7 G instructions, 79 calls, 2026-12-22).
+    pick: bool = False
 
 
 class AdBlockingSettings(_Section):

@@ -1832,7 +1832,8 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 
 A small learned model (`search/ranker.py`, weights in `search/ranker.json`) reorders the fused
 results, and `max_results` cuts after it: 200 gradient-boosted trees of at most 23 leaves,
-evaluated in pure Python (`search/trees.py`), so hearth carries no numerical dependency. Per
+evaluated in pure Python (`search/trees.py`: all trees at once, as bits of one number, with the
+sums a walk down each tree gives), so hearth carries no numerical dependency. Per
 result it reads (`search/features.py`) each engine's reciprocal rank and whether it answered,
 how many engines listed the page, the formula's score and place, how the query's words are
 covered by title, snippet and URL (and BM25 over this search's results), the kind of site,
@@ -2059,6 +2060,50 @@ supply three; a question for a measurement, a release date or a named subdivisio
 two independent works from different publishers. A contrary value vetoes it. A cached search, or one whose engines
 never agree, begins nothing early. A client meeting a daemon without `/v1/evidence` falls back
 to `/v1/evidence-read` (`answers.evidence.client.search_and_read`).
+
+#### Asked ahead
+
+The order a search would return if it ended now is fused after an engine's answer
+(`search/order_so_far.py`), by the ranker that orders the whole search; not after the last one,
+since the search then orders the same lists itself. Over 50 recorded searches
+the third answer (0.79 s) already had the final first page among its first three in every one,
+and the search itself ended at 1.02 s (2026-12-22). So a general search is read before it ends:
+
+- Before `settled` (3) engines have answered on the question's topic, only the plain request of a
+  likely page is sent and its bytes kept (`http_first/ahead.py`): nothing is parsed and no Chrome
+  page opens. At most `ahead` (5) a call, from the first `ahead_top` (3) pages, and only a page
+  that is its host's only one in the order so far, one a host: the next request to a host waits a
+  second or more, so a wrong guess there would hold up the right page. Its listing must hold a
+  third of the question's topic words, because an engine alone can answer a question with pages
+  about its first word.
+- Once `settled` engines have answered, the first three pages of that order are read in full and
+  the plain requests of the fourth and fifth are sent, each only when no other of the first
+  pages is on its host. The search
+  stops waiting for further engines when its first three pages are in hand
+  (`search.backend.pages_in_hand`), and `[evidence_reply] after_s` counts from the moment the
+  final first pages were first known, not from the end of the search.
+- The final order still decides what is quoted. A request nobody took is dropped. A page begun
+  early that ranks below the first pages keeps its read as a spare unless it needs Chrome; the
+  reply gets it only in place of a first page without a reading, never beyond `pages`, and the
+  call does not end early on its account while the first pages are still being read.
+
+The records a question names itself (`answers/records/publisher_records.py`) stand first in the
+order so far and take their places in `pages`, as they do in the final order. A place is kept free
+for the record that another one's reading may name.
+
+Site-restricted, dated and deep searches are not read ahead. `ahead = 0` and `settled = 0` in
+`[evidence_early]` turn the two steps off.
+
+Ordering again after each answer repeats little work. What depends on one listing and the question
+alone (its words, address, dates, quoted phrases, the ranker's features for it) is worked out once
+a call (`reply_memo.py`); its neighbours and its ranks are counted anew. On 79 recorded searches
+the orders before the last engine cost 0.09 G processor instructions a search instead of 0.31 G,
+the final one 0.02 instead of 0.11, with the same results in the same order (2026-12-22). A call's
+cache lookups share one SQLite connection until the call ends (`cache/kept.py`).
+
+With `[evidence_early] pick` (off by default) a page that arrives while others are still awaited is
+taken apart for the reply at once (`compose.begin_picking`); the reply reuses what depends on that
+page and the question alone. It shortens the end of a call and adds about 4% to its work.
 
 #### Rank order at a host
 

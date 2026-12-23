@@ -1,6 +1,7 @@
 """The stored tree model: evaluation, validation, and the export it is written by."""
 
 import math
+import random
 from typing import Any
 
 import pytest
@@ -118,3 +119,59 @@ def test_export_refuses_a_split_hearth_cannot_evaluate() -> None:
     for structure in (categorical, zero_as_missing):
         with pytest.raises(ValueError, match="unsupported split"):
             export_tree(structure)
+
+
+def grown(chance: random.Random, leaves: int) -> dict[str, Any]:
+    """A made-up tree: each split takes a leaf of the ones before it."""
+    tree: dict[str, Any] = {"feature": [], "threshold": [], "left": [], "right": [],
+                            "missing_left": [], "leaf": [chance.uniform(-1, 1)]}  # fmt: skip
+    open_ends: list[tuple[str, int]] = []
+    while len(tree["leaf"]) < leaves:
+        node = len(tree["feature"])
+        if node:
+            side, parent = open_ends.pop(chance.randrange(len(open_ends)))
+            kept, tree[side][parent] = tree[side][parent], node
+        else:
+            kept = -1
+        tree["leaf"].append(chance.uniform(-1, 1))
+        tree["feature"].append(chance.randrange(3))
+        tree["threshold"].append(chance.choice([0.0, 0.25, 0.5, 1.0]))
+        tree["left"].append(kept)
+        tree["right"].append(-len(tree["leaf"]))
+        tree["missing_left"].append(chance.random() < 0.5)
+        open_ends += [("left", node), ("right", node)]
+    return tree
+
+
+def walked(trees: list[dict[str, Any]], row: dict[str, float]) -> float:
+    """Each tree followed from its root, one node after another."""
+    total = 0.0
+    for tree in trees:
+        node = 0 if tree["feature"] else -1
+        while node >= 0:
+            value = row.get("abc"[tree["feature"][node]], math.nan)
+            below = value <= tree["threshold"][node]
+            left = tree["missing_left"][node] if math.isnan(value) else below
+            node = tree["left" if left else "right"][node]
+        total += tree["leaf"][-node - 1]
+    return total
+
+
+@pytest.mark.parametrize("most", [12, 40, 64])
+def test_all_trees_at_once_give_what_walking_each_gives(most: int) -> None:
+    chance = random.Random(most)
+    trees = [grown(chance, chance.randint(1, most)) for _ in range(30)] + [grown(chance, most)]
+    values = [math.nan, -math.inf, math.inf, 0.0, 0.1, 0.25, 0.3, 0.5, 0.7, 1.0, 2.0]
+    rows = [
+        {name: chance.choice(values) for name in "abc" if chance.random() < 0.9} for _ in range(200)
+    ]
+    scorer = model(*trees, features=("a", "b", "c"))
+    # Bit for bit: a rounding of its own could turn a tie into an order.
+    assert scorer.score(rows) == tuple(walked(trees, row) for row in rows)
+    assert scorer.score(rows[:1]) == (walked(trees, rows[0]),)
+    assert scorer.score([]) == ()
+
+
+def test_a_tree_with_more_leaves_than_can_be_scored_is_refused() -> None:
+    with pytest.raises(ValidationError, match="too many leaves"):
+        model(grown(random.Random(1), 65), features=("a", "b", "c"))

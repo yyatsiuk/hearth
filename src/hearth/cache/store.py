@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 from hearth.cache import inputs as cache_inputs
 from hearth.cache import maintenance as cache_maintenance
 from hearth.cache.freshness import RECORD_TTL, STOCK_TTL_S, stock_bearing
+from hearth.cache.kept import KeptConnection
 from hearth.cache.reader_inputs import OPTIONAL_READER_INPUTS as _OPTIONAL_READER_INPUTS
 from hearth.cache.reader_inputs import READER_FILES as _READER_FILES
 from hearth.cache.recovery import supersedes_other_setting
@@ -223,14 +224,15 @@ class SQLiteCache:
         self.settings = settings or CacheSettings()
         self._clock = clock
         self._lock = threading.Lock()
+        self.kept = KeptConnection(functools.partial(self._connect, shared=True), self._lock)
         self._warned = False
         self._timer: asyncio.TimerHandle | None = None
         self._maintenance: asyncio.Task[None] | None = None
         self._closed = False
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, *, shared: bool = False) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.path, timeout=10)
+        conn = sqlite3.connect(self.path, timeout=10, check_same_thread=not shared)
         conn.execute("PRAGMA journal_mode=WAL")
         for table in ("documents", "searches"):
             conn.execute(
@@ -246,7 +248,7 @@ class SQLiteCache:
         self, table: Table, key: str, model: type[T], max_age: int | None, alternate: str | None
     ) -> T | None:
         now = self._clock()
-        with self._lock, closing(self._connect()) as conn:
+        with self._lock, self.kept.lookup() as conn:
             rows = conn.execute(
                 {
                     "documents": "SELECT key, payload, created, expires FROM documents "
@@ -254,7 +256,7 @@ class SQLiteCache:
                     "searches": "SELECT key, payload, created, expires FROM searches WHERE key=?",
                 }[table],
                 (key, alternate, key) if table == "documents" else (key,),
-            )
+            ).fetchall()
             for stored_key, payload, created, expires in rows:
                 if now >= expires or (max_age is not None and now - created >= max_age):
                     continue
@@ -369,6 +371,7 @@ class SQLiteCache:
             self._timer = None
         if self._maintenance is not None:
             await self._maintenance
+        await asyncio.to_thread(self.kept.close)
 
     def _prune(self, conn: sqlite3.Connection) -> bool:
         conn.execute("PRAGMA busy_timeout=0")

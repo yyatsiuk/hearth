@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from hearth.models import SearchResult
 from hearth.search.result_copies import content_fields
 
 _NUMBERS = re.compile(r"\d+")
@@ -48,7 +47,7 @@ class Alias:
     snippet: str
 
     @classmethod
-    def of(cls, parts: UrlParts, result: SearchResult) -> Alias:
+    def of(cls, parts: UrlParts, title: str, snippet: str) -> Alias:
         host, port, path, query, route = parts
         return cls(
             bare_host(host),
@@ -56,8 +55,8 @@ class Alias:
             path,
             query,
             route,
-            " ".join(result.title.casefold().split()),
-            " ".join(result.snippet.split()),
+            " ".join(title.casefold().split()),
+            " ".join(snippet.split()),
         )
 
     def same_page(self, other: Alias) -> bool:

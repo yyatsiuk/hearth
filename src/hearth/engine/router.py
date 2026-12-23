@@ -34,6 +34,7 @@ from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import native_view
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import FetchContext, no_browser
+from hearth.engine.adapters.fetch import handles as adapter_handles
 from hearth.engine.adapters.official_register import stale_cached_read
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.archive.reader import CopyReader
@@ -49,8 +50,9 @@ from hearth.engine.changes.read import ChangesReader
 from hearth.engine.detect.checks import archived_check, passable
 from hearth.engine.detect.verdict import stale_page_verdict
 from hearth.engine.direct import api_data
-from hearth.engine.direct.client import DirectClient
+from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
+from hearth.engine.http_first.ahead import NOT_ASKED, Ahead
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.impersonate.controller import BrowserHTTP
@@ -73,11 +75,12 @@ from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.reading.focus import current_focus, table_export
-from hearth.reading.request_budget import RequestBudget
+from hearth.reading.request_budget import RequestBudget, current_budget
 from hearth.reading.steps import finish_read, note_pacing, read_steps, timed
 from hearth.reading.timing import ReadTiming
 from hearth.registry import before_snapshot, observe_session
 from hearth.request_context import (
+    current_job,
     glancing,
     original_redirect,
 )
@@ -216,6 +219,41 @@ class Engine:
 
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         return (await self.scrape_with_artifact(url, options)).document
+
+    def ask_ahead(self, url: str, options: ScrapeOptions) -> Ahead | None:
+        """Send a page's plain request before its read is decided (http_first/ahead.py).
+
+        None: this address is not first asked for over plain HTTP, so there is nothing to gain.
+        """
+        normalized = clean_url(url)
+        if (
+            not normalized
+            or not normalized.startswith(("http://", "https://"))
+            or adapter_handles(normalized)
+        ):
+            return None
+        ahead = Ahead(normalized)
+        ahead.task = asyncio.create_task(self._ask_ahead(ahead, options))
+        return ahead
+
+    async def _ask_ahead(self, ahead: Ahead, options: ScrapeOptions) -> RawResource | str:
+        # This task's own context. The page's read is bulk work (read_set.py), so its request sent
+        # ahead keeps the host's learned pace and crawl delay too, and teaches them.
+        current_budget.set(None)
+        current_job.set("batch")
+        try:
+            admission = await self.gate.allows(ahead.url)
+            route = await selected_route_name(self.gate, ahead.url)
+            if not admission.allowed or not admission.retry_on_block or route != "direct":
+                return NOT_ASKED
+            with route_scope(route, route_partition(self.gate)):
+                _, cached, _ = await self._lookup_cached(ahead.url, options)
+                if cached is not None:
+                    return NOT_ASKED
+                return await self.http_first.ask_ahead(ahead, options)
+        except Exception as exc:
+            log.info("Asked ahead: not sent (%s)", type(exc).__name__)
+            return NOT_ASKED
 
     async def changes(self, target: Target, since: date, changelogs: bool = True) -> ChangesReport:
         """Releases since a date from the registry and GitHub, with the adapters' cool-down."""

@@ -51,6 +51,7 @@ from hearth.reading.journal import ReadJournal, record_search
 from hearth.search.client import SearxngClient as SearchClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import status as search_status
+from hearth.search.order_so_far import OrderSoFar
 from hearth.search.parsing import EngineChoiceMismatch
 from hearth.tools.registration import cli_manager, tool_manager
 from hearth.tools.requests import (
@@ -106,10 +107,16 @@ class SearxngClient(SearchClient):
         fresh: bool = False,
         single_form: bool = False,
         on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
+        on_order: Callable[[OrderSoFar], None] | None = None,
     ) -> SearchResponse:
         return await record_search(
             super().search(
-                query, options, fresh=fresh, on_answer=on_answer, single_form=single_form
+                query,
+                options,
+                fresh=fresh,
+                on_answer=on_answer,
+                on_order=on_order,
+                single_form=single_form,
             ),
             search_status,
         )
@@ -323,7 +330,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     reads = Reads(service, logger)
     register_browser(app, service.connected)
     register_evidence(app, service.engine, service.gate)
-    register_evidence_answer(app, service.engine, service.gate, service.search)
+    register_evidence_answer(app, service.engine, service.gate, service.search, service.cache.kept)
     notices = LegacyNotices()
 
     @app.post("/v1/scrape")

@@ -34,6 +34,7 @@ from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource,
 from hearth.engine.direct.public_html_http import render_required
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.http_first.agreement import Agreement, agreement
+from hearth.engine.http_first.ahead import NOT_ASKED, Ahead, asked_ahead
 from hearth.engine.http_first.checks import (
     EMPTY_SHELL,
     MIN_WORDS,
@@ -120,6 +121,12 @@ class PlainRead:
     raw: RawResource | None
     document: Document | None
     reason: str  # why the read goes to the browser; empty when it may be served
+
+
+async def _pass_on(sent: asyncio.Event, waiting: asyncio.Event | None) -> None:
+    await sent.wait()
+    if waiting is not None:
+        waiting.set()
 
 
 def _declined() -> None:
@@ -425,7 +432,9 @@ class HTTPFirst:
         plain = asyncio.create_task(self._rescue(url, options, deadline, sent))
         try:
             if reading is None:
-                if (early := await held_back(plain, sent, after_s)) is not None:
+                if (
+                    early := await held_back(plain, sent, self._still_held(url, after_s))
+                ) is not None:
                     assert early.document is not None
                     slot.offer(early.document.final_url)
                     return served(stood_in(early.document), early.raw)
@@ -451,6 +460,15 @@ class HTTPFirst:
             raise
         await cancel_and_join((plain,))
         return result
+
+    @staticmethod
+    def _still_held(url: str, after_s: float) -> float:
+        """What is left of the wait before Chrome when the plain request left earlier."""
+        call = asked_ahead.get()
+        ahead = call.waiting(url) if call is not None else None
+        if ahead is None or ahead.sent.at is None or (ahead.task and ahead.task.done()):
+            return after_s  # with the answer here only reading it is left: Chrome waits for that
+        return max(0.0, after_s - (asyncio.get_running_loop().time() - ahead.sent.at))
 
     def _passing[R](
         self,
@@ -726,6 +744,33 @@ class HTTPFirst:
         seconds = min(self.config.timeout_s, left * share)
         if seconds < 1:
             return "no_time"
+        if (call := asked_ahead.get()) is not None and (ahead := call.take(url)) is not None:
+            answer = await self._answered_ahead(ahead, seconds)
+            if answer != NOT_ASKED:
+                return answer
+        return await self._ask(url, seconds)
+
+    async def _answered_ahead(self, ahead: Ahead, seconds: float) -> RawResource | str:
+        """The answer to a request sent before this read began (ahead.py)."""
+        assert ahead.task is not None
+        leaving = asyncio.create_task(_pass_on(ahead.sent, plain_sent.get()))
+        try:
+            async with asyncio.timeout(seconds):
+                return await ahead.task
+        except TimeoutError as exc:
+            return f"{NO_RESPONSE}{type(exc).__name__}"
+        finally:
+            leaving.cancel()
+
+    async def ask_ahead(self, ahead: Ahead, options: ScrapeOptions) -> RawResource | str:
+        """One plain request for a page a call may read, under the page's own rules."""
+        if self.refusals.recent(ahead.url) or not await self.eligible(ahead.url, options):
+            return NOT_ASKED
+        plain_sent.set(ahead.sent)  # this task's own context
+        urgent.set(True)
+        return await self._ask(ahead.url, self.config.timeout_s)
+
+    async def _ask(self, url: str, seconds: float) -> RawResource | str:
         if self._client is None:
             self._client = plain_client(self.gate)
         budget = current_budget.get()

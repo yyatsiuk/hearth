@@ -43,6 +43,7 @@ from typing import Any, Literal
 
 from hearth.answers.evidence.bodies import ReadPriority
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
+from hearth.engine.http_first.ahead import AskedAhead, asked_ahead
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.engine.ladder.sibling_refusals import HostRefusals, host_refusals
 from hearth.models import BlockInfo, Document, ScrapeOptions
@@ -60,6 +61,8 @@ NEED_MARGIN_S = 0.3
 # A read is started in place of another (a copy, a failed page) or beside one (a spare) only
 # while one plain request still fits (HTTP first asks only with a second or more left).
 REPLACE_MIN_S = 1.5
+# A reading that ends the call is picked from by the reply itself, a moment later.
+PICK_AFTER_S = 0.01
 
 type _End = Literal["enough_sources", "timeout"]
 
@@ -233,7 +236,8 @@ class ReadSet:
         self._pages: list[_Page] = []
         self._set_order(urls)
         self._slots = pages
-        self.clock = asyncio.get_running_loop().time
+        self.clock_loop = asyncio.get_running_loop()
+        self.clock = self.clock_loop.time
         self._started = self.clock()
         # How long into its read a kept result is waited for once the call holds enough
         # readings: the first result and primary listings, then the others; to the deadline
@@ -243,6 +247,11 @@ class ReadSet:
         self.changed, self.needed = asyncio.Event(), asyncio.Event()
         self._unwinding: set[asyncio.Future[Any]] = set()
         self._refusals = HostRefusals()
+        # Told of each reading while other pages are still awaited (compose.begin_picking).
+        self.on_read: Callable[[Document], None] | None = None
+        self.ended = False
+        # Plain requests sent before the order was known (early_reads.py).
+        self.asked: AskedAhead | None = None
 
     def _set_order(self, urls: Sequence[str]) -> None:
         self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
@@ -292,6 +301,7 @@ class ReadSet:
         try:
             unfinished = await self._run()
         finally:
+            self.ended = True
             # Enough readings, the deadline, or the caller went away: nothing of this call
             # goes on reading.
             for page in self._pages:
@@ -461,15 +471,20 @@ class ReadSet:
         if self._holding():
             return False
         windowed = now >= self._prefer_until
-        held = sum(page.read and (windowed or not page.stand_in) for page in self._pages)
+        counted = self._counted()
+        held = sum(page.read and (windowed or not page.stand_in) for page in counted)
         if windowed:
-            held += sum(page.running and page.offered is not None for page in self._pages)
+            held += sum(page.running and page.offered is not None for page in counted)
         if held < self._need:
             return False
         kept = self._kept()
         return not any(
             page.running and page.offered is None for page in self._pages if page.index in kept
         )
+
+    def _counted(self) -> list[_Page]:
+        """The pages whose readings can be enough to end the call."""
+        return self._pages
 
     def _refill(self, now: float) -> None:
         """Start the next results in place of reads that ended unread, and beside slow ones."""
@@ -548,6 +563,7 @@ class ReadSet:
         context.run(standing_in.set, page)
         context.run(host_place.set, page)
         context.run(timing_scope.set, page.timing)
+        context.run(asked_ahead.set, self.asked)
         # One host's certain refusal answers its other pages in this call (sibling_refusals.py).
         context.run(host_refusals.set, self._refusals)
         if self._table_query and table_url(page.url):
@@ -574,6 +590,12 @@ class ReadSet:
             return await self._after_public(url, options, public, self.deadline)
         finally:
             page.done_at = self.clock()
+            if self.on_read is not None and page.copy_of is None and page.expired is None:
+                self.clock_loop.call_later(PICK_AFTER_S, self._picked_up, page)
+
+    def _picked_up(self, page: _Page) -> None:
+        if not self.ended and page.read and page.task is not None and self.on_read is not None:
+            self.on_read(page.task.result())
 
     def _find_copies(self) -> None:
         """A read that landed on another result's page makes the later-ranked one a copy."""

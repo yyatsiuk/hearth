@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from contextlib import AbstractContextManager, nullcontext
 
 from fastapi import FastAPI, HTTPException, Request
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
@@ -19,6 +20,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.output.document import render_header, render_outline_document
 from hearth.output.lean_tables import lean_tables
 from hearth.output.paths import OutputPathError
+from hearth.reply_memo import one_reply
 from hearth.tools.caller import replying
 from hearth.tools.errors import could_not_complete, output_refusal
 from hearth.tools.registration import ToolResult
@@ -115,6 +117,10 @@ def register(app: FastAPI, reads: Reads) -> None:
     tool_registry.load_tools()
     registry.loaded()
 
+    def _picking(name: str) -> AbstractContextManager[None]:
+        # Pages of an `evidence` call are picked from as they arrive (evidence_answer.py).
+        return one_reply() if name == "evidence" else nullcontext()
+
     @app.get("/v1/reply/catalog/{tool_set}")
     async def tool_catalog(tool_set: ToolSet) -> ToolCatalog:
         return tool_registry.catalog(tool_set)
@@ -125,7 +131,7 @@ def register(app: FastAPI, reads: Reads) -> None:
         # A save of several pages is a batch read; of one page, a single read.
         several = name == "save" and body.arguments.get("urls") is not None
         try:
-            with replying(body.source, name, body.tool_set):
+            with replying(body.source, name, body.tool_set), _picking(name):
                 reply = await (
                     _while_connected(name, body, request)
                     if several

@@ -431,6 +431,21 @@ async def _registry(ctx: FetchContext, registry: tuple[str, str], options: Scrap
     return name
 
 
+def handles(url: str) -> bool:
+    """Whether an adapter may answer this address from its site's own endpoint."""
+    return bool(
+        hackernews.endpoint(url)
+        or reddit.endpoint(url)
+        or stackexchange.question(url)
+        or github.target(url)
+        or arxiv.paper(url)
+        or rxiv.record(url)
+        or huggingface.target(url)
+        or registries.target(url)
+        or official_urls.target(url)
+    )
+
+
 async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | None:
     name: str
     if endpoint := hackernews.endpoint(ctx.url):
