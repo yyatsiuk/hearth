@@ -96,7 +96,6 @@ in seconds.
 
 | Feature | Reason |
 |---|---|
-| CAPTCHA solving, clicking or typing into a page's check, proxy rotation | Not built. The browser-recovery tier retries a detected check once with Chrome's automation markers off; it does not click, type or solve. |
 | Automatic login or unrestricted use of a personal session | The user connects an existing profile and grants origins. A single read may retry a login wall or a visitor check only for origins configured for that fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these with its own tools. |
 | A Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; another product's schema would tie it down. |
@@ -646,8 +645,7 @@ timestamp, with a `[mm:ss]` at least every 10 s. No captions is `ok` with `no_tr
 
 ### Browser tier
 
-Chrome is launched hidden (`open -g -j`) with a throwaway profile, `--enable-automation` (a
-unit test asserts it and the absence of any flag that hides automation) and its balanced
+Chrome is launched hidden (`open -g -j`) with a throwaway profile, `--enable-automation` and its balanced
 HTTPS-first mode off, which otherwise blocked http addresses after upgrading them itself.
 Pages are opened as background targets so Chrome never takes focus. Frames keep the screen's rate:
 with `--disable-frame-rate-limit`, a page with one small animation drew about 18,000 a second and
@@ -1104,11 +1102,10 @@ What hearth does past an ordinary read, its default, and what supports it:
 | Stop after a rate limit | On | HTTP 429, `Retry-After` (including 0) on an error status, or an empty quota on a 403 or 503, ends escalation; native HTTP and connected redirects also stop at response headers when `Retry-After` names a positive wait. A 2xx with `Retry-After` is read (`policy/throttle.asks_to_wait`). |
 | Browser recovery after a detected check | On for single reads | A held-out comparison credited gains on one kind of check; see [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md). Interactive checks stay blocked. |
 | Kept recovery cookies (`profile = "persistent"`) | Off | Local tests prove reuse; a live clearance gain is unmeasured. |
-| A different automation driver or a delayed inspection | Not adopted | A driver comparison found no repeatable gain; stock Playwright stays. |
 | Public HTML over identified HTTP | Off | Works through CLI and MCP; no verified new recovery of a blocked page ([study](evals/public-html-http.md)). |
 | Browser-like HTTP/TLS (`browser-http` extra) | Off | Functional tests pass; a small public pilot found no gain ([pilot](evals/browser-http-2026-11-17.md)). |
 | Signed-in browser reads and login fallback | Off; MCP needs `allow_mcp` | Verified on local fixtures and a stock Django login; external account and subscription coverage is untested. |
-| `unlock` and `hearth unlock` passes | Per use | A person passes the check; hearth never clicks or solves. An agent's call opens the window and notifies the person. |
+| `unlock` and `hearth unlock` passes | Per use | A person passes the check. An agent's call opens the window and notifies the person. |
 | Open and archived copies | On | Always labelled and dated; the open-copy route has not yet answered a live paper. |
 | Paid Firecrawl recovery | Off | Monthly credit cap; stats and doctor show credits per recovered read. A real-world cost per recovery on blocked pages needs paired reads with recorded charges. |
 

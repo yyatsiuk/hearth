@@ -39,7 +39,7 @@ uv tool install --compile-bytecode --python 3.13 --force 'hearth-reader[browser-
 In a checkout, run `uv sync --extra browser-http`.
 The file tier runs only after a typed URL's ordinary HTTP request encounters a detected bot
 challenge. It reuses the existing PDF, Office and text readers and the normal CLI/MCP
-daemon. It does not parse HTML, use a personal account, retain cookies, solve a CAPTCHA,
+daemon. It does not parse HTML, use a personal account, retain cookies
 or retry a plain 403. Missing dependencies and unsuccessful optional reads preserve the
 original wall and let the remaining eligible tiers continue. A rate limit stops retries.
 An unavailable required proxy route remains an error rather than falling back to direct

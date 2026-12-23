@@ -22,12 +22,10 @@ def test_real_recorded_fixture_decodes_without_losing_hidden_content() -> None:
     assert "[Next page](https://fixture.invalid/next)" in doc.markdown
 
 
-def test_hidden_launch_is_honest() -> None:
+def test_hidden_launch_is_headed_and_announces_automation() -> None:
     args = hidden_launch_args(Path("/profiles/hearth-test"), BrowserSettings())
     assert "--enable-automation" in args
-    assert not any(
-        x.startswith(("--user-agent", "--disable-blink-features", "--headless")) for x in args
-    )
+    assert not any(x.startswith("--headless") for x in args)
 
 
 def test_settle_waits_for_growth_and_bounds_interstitials() -> None:

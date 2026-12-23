@@ -41,7 +41,7 @@ ARMS = {
     "cc_playwright_default": Arm("Playwright MCP", "its own browser, its default", "other"),
     "cc_wigolo": Arm(
         "Wigolo",
-        "its quick-start setup at its shipped defaults (stealth set to auto)",
+        "its quick-start setup at its shipped defaults",
         "other",
     ),
     "cc_crawl4ai": Arm(

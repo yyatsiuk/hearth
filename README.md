@@ -135,7 +135,7 @@ Releases since 2026-10-01: 57 · with GitHub release notes: 57 · notes shown he
   <img src="assets/architecture.svg" width="880" alt="How hearth answers an agent. A question is searched on four engines merged into one ranking; a link and a query go straight in. 1, site rules, the cache and one pace per site. 2, the reader that fits: site API, file reader, video captions, plain HTTP or hidden Chrome. 3, a check that the page was really read, with other ways to read it if not, and the reason and next step if it stays unread. 4, build Markdown. 5, fit the reply to the query. In the example the agent gets about 129 of 14,507 words.">
 </picture></p>
 
-Every agent and the command line share one local process, so they also share its cache and its pace on each site. A login wall, bot check or rate limit comes back as a status line, not as an empty page. hearth never clicks, types, solves a CAPTCHA, logs in on its own or rotates IP addresses.
+Every agent and the command line share one local process, so they also share its cache and its pace on each site. A login wall, bot check or rate limit comes back as a status line, not as an empty page.
 
 [Design](docs/DESIGN.md) · [Security](SECURITY.md) · [For site operators](docs/SITE_OPERATORS.md)
 

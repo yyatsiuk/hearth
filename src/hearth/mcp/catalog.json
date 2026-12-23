@@ -566,7 +566,7 @@
     },
     {
       "name": "unlock",
-      "description": "For a page whose blocked reply names this tool: opens it in an ordinary Chrome window and alerts the user to pass the check; hearth never clicks or solves it. Returns the page once passed; while it waits, call again with the same url.",
+      "description": "For a page whose blocked reply names this tool: opens it in an ordinary Chrome window and alerts the user to pass the check. Returns the page once passed; while it waits, call again with the same url.",
       "inputSchema": {
         "properties": {
           "url": {

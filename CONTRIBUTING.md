@@ -8,9 +8,7 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before changing behaviour: it says what is
 what is out, and the evidence for each choice. [AGENTS.md](AGENTS.md) holds the rules every
 change follows, whether a person or a coding agent writes it. The most important ones:
 
-- Bot protection (AGENTS.md rule 1): hearth reads pages behind bot protection the way
-  other open-source readers do. A blocked page is classified and reported, never returned
-  as content.
+- A blocked page is classified and reported, never returned as content (AGENTS.md rule 1).
 - Tests and evals never fetch a page that needs a login, and never send more than two
   concurrent requests to one host. hearth's own signed-in features (`hearth unlock`, the
   connected browser) are tested against local fixtures.

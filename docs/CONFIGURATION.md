@@ -703,8 +703,7 @@ which returned the site's front page in place of the page's own link for almost 
 results.
 
 Google is off. Its results pages have required JavaScript since January 2025; SearXNG's
-workaround fetches an old feature-phone layout with a spoofed browser identity, and Google
-refuses it with HTTP 403 from many home connections. Google's Custom Search JSON API is
+workaround fetches an old feature-phone layout, and Google refuses it with HTTP 403 from many home connections. Google's Custom Search JSON API is
 closed to new customers and ends on 1 January 2027, and the SERP APIs that sell Google
 results scrape them. Startpage, which shows Google results, now answers automated requests
 with a proof-of-work challenge.

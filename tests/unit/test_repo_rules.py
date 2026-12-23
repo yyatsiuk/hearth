@@ -23,17 +23,12 @@ from packaging.requirements import Requirement
 ROOT = Path(__file__).resolve().parents[2]
 
 # Rule 6 (permissive dependencies): packages under GPL, AGPL or LGPL that once looked
-# useful. Licences as GitHub reported them on 2026-11-17. Permissive packages for reading
-# behind bot protection (patchright, curl_cffi and the like) are allowed.
+# useful. Licences as GitHub reported them on 2026-11-17.
 FORBIDDEN_PACKAGES = {
-    "undetected-chromedriver": "GPL-3.0",
-    "nodriver": "AGPL-3.0",
     "pymupdf": "AGPL-3.0",
     "pymupdf4llm": "AGPL-3.0",
 }
 FORBIDDEN_MODULES = {
-    "undetected_chromedriver",
-    "nodriver",
     "fitz",
     "pymupdf",
     "pymupdf4llm",

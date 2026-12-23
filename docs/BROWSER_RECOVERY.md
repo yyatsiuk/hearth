@@ -36,8 +36,7 @@ it was not tried. Queue time is excluded only for bulk scheduling.
 By default the new browser has a fresh disposable profile. It removes Chrome's automation flag
 and uses `AutomationControlled` disabling; the ordinary reader still announces
 automation. Initial navigation uses a small raw CDP guard, then stock Playwright reads
-the rendered page. There are no page clicks, CAPTCHA-solving service, personal cookies,
-profile copying or proxy rotation. A challenge that requires interaction remains blocked.
+the rendered page. A challenge that requires interaction remains blocked.
 
 Host admission, `retry_on_block`, pacing, private-address checks and selected egress
 routes apply to both attempts. Rate limits and retained `Retry-After` stop all further
@@ -128,8 +127,3 @@ Captchas, iframe-based challenges, login walls and incomplete JavaScript applica
 can remain unreadable. Persistence and browser-like HTTP were not mixed into that
 comparison; their local mechanism tests do not establish additional live recovery.
 
-The separate [driver comparison](evals/recovery-drivers-2026-11-17.md) found no observed
-Patchright gain on two hosts with complete comparisons. Delaying stock inspection
-recovered one page once, on that host's first call; this has not been replicated.
-A third host was stopped after a login wall. Both drivers passed the same local guard
-tests. Hearth retained stock Playwright and its immediate inspection start.

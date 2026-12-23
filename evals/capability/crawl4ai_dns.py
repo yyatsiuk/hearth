@@ -3,8 +3,7 @@
 The image's pinning proxy resolves the target name and only then CONNECTs to
 HTTP_PROXY. The shell network has no outside resolver, so that lookup fails
 before the proxy is used. Replacing the pin with the original hostname makes
-the harness proxy resolve and pin the public address. Same exit IP. This is
-not a stealth, fingerprint, or captcha option.
+the harness proxy resolve and pin the public address. Same exit IP.
 
 NO_PROXY lists the sidecar's own names so its MCP bridge reaches its REST API
 directly. A crawl target on that list would skip the harness proxy too, so it is

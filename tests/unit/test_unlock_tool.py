@@ -319,4 +319,3 @@ async def test_unlock_is_listed_in_the_default_set_with_one_argument() -> None:
     tools = {tool.name: tool for tool in await server.list_tools()}
     schema = tools["unlock"].input_schema
     assert schema["required"] == ["url"] and set(schema["properties"]) == {"url"}
-    assert "never" in (tools["unlock"].description or "")

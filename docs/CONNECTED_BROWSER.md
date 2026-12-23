@@ -10,7 +10,7 @@ The default setup requires an explicit read request. The user connects the profi
 and chooses each exact site origin. Two
 opt-in lists, empty by default, let an ordinary scrape use the profile on its own: after
 a login wall and after a visitor check. A site may still present a login or
-human-verification challenge. Hearth does not click it.
+human-verification challenge.
 
 ## Complete a Cloudflare check in your Chrome
 
@@ -60,7 +60,7 @@ your own Chrome, which carries the site's cookies, is often shown the page inste
 read may settle on another address of the same origin and never on another origin. If
 your Chrome is shown a recognized check too, Hearth lets the same inactive tab wait
 for a page-initiated navigation or reload within the existing read deadline. If the
-check persists, the public result stands and says so. Hearth presses and solves nothing.
+check persists, the public result stands and says so.
 
 Two other results can trigger a connected read. In measurements on 2026-11-23, a shop
 closed the public reader's HTTP/2 stream (`net::ERR_HTTP2_PROTOCOL_ERROR`) on every

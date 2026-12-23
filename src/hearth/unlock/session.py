@@ -1,8 +1,8 @@
 """`hearth unlock <url>`: a person passes a site's check once; hearth keeps what the site set.
 
-hearth never clicks, types or solves anything here, and it does not drive the window: the
-person passes the check in an ordinary Chrome, closes it, and hearth then stores the cookies
-the site set there as a pass. Whether the check was passed shows in the read that follows.
+hearth does not drive the window: the person passes the check in an ordinary Chrome, closes
+it, and hearth then stores the cookies the site set there as a pass. Whether the check was
+passed shows in the read that follows.
 """
 
 from __future__ import annotations

@@ -162,9 +162,8 @@ Production modules may import their own layer and lower layers.
 The repository rules in `tests/unit/test_repo_rules.py` check runtime dependency licences,
 prohibited packages and imports, and personal paths in tracked files.
 
-1. **Bot protection.** Every host restriction in machine policy applies to the reader.
-   Report a detected bot check, login wall or empty search as such. Detection is heuristic.
-   The [recovery evaluation](docs/evals/browser-recovery-2026-11-20.md) records a missed case.
+1. **Blocked pages.** Report a detected check, login wall or empty search as such, never as
+   content. Detection is heuristic. Every host restriction in machine policy applies to the reader.
 2. **Video transcripts.** Platforms withhold captions from automated browsers (YouTube
    returns empty caption bodies to DevTools-controlled Chrome, even with the player's own
    token), and a video page is useless to an agent without its transcript. The video tier

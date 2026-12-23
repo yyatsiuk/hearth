@@ -1,8 +1,7 @@
 """The `unlock` tool: an agent hands a site's check to the person and gets the page back.
 
-hearth never clicks, types or solves anything: the window is the ordinary Chrome of
-`hearth unlock`, the person passes the check there, and the pass it leaves is checked by the
-ordinary reader (docs/DESIGN.md section 5, Unlock and passes).
+The window is the ordinary Chrome of `hearth unlock`: the person passes the check there, and
+the ordinary reader checks the pass it leaves (docs/DESIGN.md section 5, Unlock and passes).
 """
 
 import asyncio
@@ -37,7 +36,7 @@ _OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, bro
 @tool(
     description=(
         "For a page whose blocked reply names this tool: opens it in an ordinary Chrome window "
-        "and alerts the user to pass the check; hearth never clicks or solves it. Returns "
+        "and alerts the user to pass the check. Returns "
         "the page once passed; while it waits, call again with the same url."
     ),
 )

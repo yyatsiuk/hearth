@@ -98,7 +98,7 @@ The same Claude Code with its built-in web tools and shell off, and one reader a
 | hearth only | hearth with its default settings (Chrome off) | 293 | 77% to 85% | 13 / 17 (p = 0.58) | $0.017 / $0.017, 16 s / 13 s, 15k / 15k |
 | hearth only, Chrome on | hearth, which may also read pages through Chrome | 297 | 78% to 86% | — | — |
 | Playwright MCP | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | 303 | 80% to 88% | 30 / 24 (p = 0.5) | $0.032 / $0.017, 16 s / 14 s, 49k / 15k |
-| Wigolo | its quick-start setup at its shipped defaults (stealth set to auto) | 187 | 47% to 57% | 7 / 117 (p < 0.001) | $0.119 / $0.016, 34 s / 12 s, 138k / 15k |
+| Wigolo | its quick-start setup at its shipped defaults | 187 | 47% to 57% | 7 / 117 (p < 0.001) | $0.119 / $0.016, 34 s / 12 s, 138k / 15k |
 | Crawl4AI | its self-hosted server image with its shipped config | 186 | 47% to 57% | 17 / 128 (p < 0.001) | $0.076 / $0.016, 13 s / 13 s, 47k / 15k |
 | Tavily | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | 252 | 65% to 75% | 26 / 71 (p < 0.001) | $0.025 / $0.017, 12 s / 13 s, 22k / 15k |
 | PageSift | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | 189 | 47% to 58% | 9 / 117 (p < 0.001) | $0.039 / $0.016, 9 s / 13 s, 78k / 14k |
@@ -126,7 +126,7 @@ Grok and Codex: not yet run on all 360 questions; results to come.
 | hearth only | hearth with its default settings (Chrome off) | 360 | 293 | 20 | 47 | 77.0% to 85.1% |
 | hearth only, Chrome on | hearth, which may also read pages through Chrome | 360 | 297 | 18 | 45 | 78.2% to 86.1% |
 | Playwright MCP | its own browser on file and page questions; the same signed-out Chrome profile on shop, refusing and unreadable pages | 360 | 303 | 21 | 36 | 80.0% to 87.6% |
-| Wigolo | its quick-start setup at its shipped defaults (stealth set to auto) | 360 | 187 | 32 | 141 | 46.8% to 57.1% |
+| Wigolo | its quick-start setup at its shipped defaults | 360 | 187 | 32 | 141 | 46.8% to 57.1% |
 | Crawl4AI | its self-hosted server image with its shipped config | 360 | 186 | 28 | 146 | 46.5% to 56.8% |
 | Tavily | its official MCP server (search and extract), free plan; Tavily's own servers fetch the pages | 360 | 252 | 32 | 76 | 65.1% to 74.5% |
 | PageSift | its CLI quick start: reads over HTTP only (no browser installed), honours robots.txt | 360 | 189 | 24 | 147 | 47.3% to 57.6% |
@@ -292,10 +292,9 @@ with a fixed setup. Firecrawl is not measured: its free credits (559) do not cov
    room; the owner then set every setup on all 360 questions as the definition of done, after
    the first-pass results were seen. The same amendment adds "Claude Code + hearth, as
    installed": built-in tools kept, hearth added with default settings. A second post-results
-   amendment of the same day, "Rivals at their shipped defaults", runs Wigolo with its stealth
-   set to auto (`WIGOLO_STEALTH=auto`, its default) and Crawl4AI with its shipped config (`simulate_user` on); their
-   earlier runs are quarantined and re-run on all 360 questions. hearth keeps its own default
-   retry of a detected check in a second Chrome that does not announce automation. A third,
+   amendment of the same day, "Rivals at their shipped defaults", runs Wigolo and Crawl4AI with
+   their shipped configs; their earlier runs are quarantined and re-run on all 360 questions.
+   hearth keeps its own default retry of a detected check in a second Chrome that does not announce automation. A third,
    "Tavily and PageSift reader arms", adds Tavily's official MCP server (search and extract,
    free plan; Tavily's own servers fetch the pages) and PageSift's CLI quick start (HTTP only,
    no browser, robots.txt honoured). The setups these amendments add or extend are named

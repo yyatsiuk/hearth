@@ -15,7 +15,7 @@ Start with the [README](../README.md): what hearth does, the [quick start](../RE
 | [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) | Reading granted sites through your own signed-in Chrome profile. |
 | [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) | The tier, on by default, that retries a detected bot check in a separate browser. |
 | [BROWSER_HTTP.md](BROWSER_HTTP.md) | HTTP reading for public HTML and the optional browser-like transport for typed files. |
-| [SITE_OPERATORS.md](SITE_OPERATORS.md) | What hearth does and never does when it reads a site, and every access behaviour with its default and switch. |
+| [SITE_OPERATORS.md](SITE_OPERATORS.md) | What hearth does when it reads a site, and every access behaviour with its default and switch. |
 
 ## How it is built
 
@@ -41,7 +41,6 @@ pages below are the dated measurements behind them.
 | [evals/builtin-2026-12-02.md](evals/builtin-2026-12-02.md) | hearth against Claude Code's built-in web tools on two research panels. |
 | [evals/browser-recovery-2026-11-17.md](evals/browser-recovery-2026-11-17.md) | Browser recovery on 48 hosts. |
 | [evals/browser-recovery-2026-11-20.md](evals/browser-recovery-2026-11-20.md) | Browser recovery on 290 public pages, the comparison behind the default. |
-| [evals/recovery-drivers-2026-11-17.md](evals/recovery-drivers-2026-11-17.md) | Recovery browser drivers and delayed inspection. |
 | [evals/browser-http-2026-11-17.md](evals/browser-http-2026-11-17.md) | The browser-like HTTP pilot on public PDFs. |
 | [evals/public-html-http.md](evals/public-html-http.md) | Identified HTTP for public HTML. |
 | [evals/http-refusal-public-copies-2026-11-18.md](evals/http-refusal-public-copies-2026-11-18.md) | Public copies after an HTTP refusal. |
