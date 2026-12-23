@@ -93,6 +93,12 @@ def is_tags(value: Any) -> bool:
     )
 
 
+def mask(bits: int) -> str:
+    """64 bits as grouped hexadecimal digits: a long plain number can pass for a car's VIN."""
+    digits = f"{bits:016x}"
+    return "0x" + "_".join(digits[at : at + 4] for at in range(0, 16, 4))
+
+
 def constant(name: str, value: Any) -> str:
     if is_tags(value):
         bits = [0] * 4
@@ -102,7 +108,7 @@ def constant(name: str, value: Any) -> str:
         names = sorted(value) if isinstance(value, set | frozenset) else value
         return (
             f"pub static {name}: Tags = Tags {{ names: &[{', '.join(map(text, names))}], bits: "
-            f"{bits} }};"
+            f"[{', '.join(map(mask, bits))}] }};"
         )
     kind, literal = typed(value)
     if kind in {"&str", "i64", "f64", "bool"}:

@@ -65,7 +65,7 @@ pub mod detect_login_teaser {
     pub const LABEL_CHARS: i64 = 160;
     pub const LABEL_NODES: i64 = 40;
     pub static ASIDE_ROLES: &[&str] = &["banner", "complementary", "contentinfo", "navigation"];
-    pub static ASIDE_TAGS: Tags = Tags { names: &["aside", "blockquote", "code", "footer", "header", "nav", "noscript", "pre", "q", "script", "style", "template"], bits: [36046389213413504, 582091901105078272, 32832, 0] };
+    pub static ASIDE_TAGS: Tags = Tags { names: &["aside", "blockquote", "code", "footer", "header", "nav", "noscript", "pre", "q", "script", "style", "template"], bits: [0x0080_1000_0080_4080, 0x0814_0180_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.detect.region_restricted
 pub mod detect_region_restricted {
@@ -79,7 +79,7 @@ pub mod detect_script_required {
 /// hearth.engine.detect.subscription
 pub mod detect_subscription {
     use super::Tags;
-    pub static SKIP_TAGS: Tags = Tags { names: &["blockquote", "code", "footer", "header", "nav", "noscript", "pre", "q", "script", "style", "template"], bits: [36046389213413376, 582091901105078272, 32832, 0] };
+    pub static SKIP_TAGS: Tags = Tags { names: &["blockquote", "code", "footer", "header", "nav", "noscript", "pre", "q", "script", "style", "template"], bits: [0x0080_1000_0080_4000, 0x0814_0180_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
     pub static TIER: &[&str] = &["article:content_tier", "article_content_tier", "og:article:content_tier"];
 }
 /// hearth.engine.detect.unauthorized
@@ -114,7 +114,7 @@ pub mod document_empty_app {
 /// hearth.engine.document.empty_article
 pub mod document_empty_article {
     use super::Tags;
-    pub static FURNITURE: Tags = Tags { names: &["article", "aside", "button", "footer", "form", "h1", "header", "nav", "time"], bits: [36363048553939136, 549755813888, 2097152, 0] };
+    pub static FURNITURE: Tags = Tags { names: &["article", "aside", "button", "footer", "form", "h1", "header", "nav", "time"], bits: [0x0081_3000_0002_00c0, 0x0000_0080_0000_0000, 0x0000_0000_0020_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.appended_pages
 pub mod appended_pages {
@@ -124,22 +124,22 @@ pub mod appended_pages {
 pub mod article_chrome {
     use super::Tags;
     pub static ARCHIVE_KEYS: &[&str] = &["cat", "category", "month", "tag", "y", "year"];
-    pub static CONTAINERS: Tags = Tags { names: &["aside", "div", "form", "header", "li", "ol", "section", "ul"], bits: [36064015750791296, 2305847407260205072, 268435456, 0] };
+    pub static CONTAINERS: Tags = Tags { names: &["aside", "div", "form", "header", "li", "ol", "section", "ul"], bits: [0x0080_2008_0000_0080, 0x2000_0400_0000_0010, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
     pub static KEEP: &[&str] = &["bibliography", "comment-list", "comments", "comments-area", "discussion", "endnotes", "footnotes", "references"];
 }
 /// hearth.engine.extract.article_tail
 pub mod article_tail {
     use super::Tags;
     pub const BODY_SHARE: f64 = 0.6666666666666666;
-    pub static BODY_TAGS: Tags = Tags { names: &["article", "div", "main", "section"], bits: [34359738432, 2305843009213694080, 0, 0] };
+    pub static BODY_TAGS: Tags = Tags { names: &["article", "div", "main", "section"], bits: [0x0000_0008_0000_0040, 0x2000_0000_0000_0080, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static NOTES: &[&str] = &["bibliography", "citations", "comments", "endnotes", "footnotes", "paywall", "references"];
     pub static NOTE_ROLES: &[&str] = &["comment", "doc-bibliography", "doc-endnote", "doc-endnotes", "doc-footnote", "feed"];
-    pub static TECHNICAL: Tags = Tags { names: &["code", "math", "pre"], bits: [8388608, 1125899906843648, 0, 0] };
+    pub static TECHNICAL: Tags = Tags { names: &["code", "math", "pre"], bits: [0x0000_0000_0080_0000, 0x0004_0000_0000_0400, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.article_time
 pub mod article_time {
     use super::Tags;
-    pub static INLINE_LABEL_TAGS: Tags = Tags { names: &["#text", "a", "b", "em", "i", "label", "small", "span", "strong"], bits: [576461027181330947, 4, 42, 0] };
+    pub static INLINE_LABEL_TAGS: Tags = Tags { names: &["#text", "a", "b", "em", "i", "label", "small", "span", "strong"], bits: [0x0800_0040_0000_0203, 0x0000_0000_0000_0004, 0x0000_0000_0000_002a, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.button_dates
 pub mod button_dates {
@@ -154,7 +154,7 @@ pub mod code_blocks {
     pub static CODE_LINE_CLASSES: &[&str] = &["blob-code", "cm-line", "code-line", "codemirror-line", "ec-line", "hljs-ln-code", "line", "view-line"];
     pub static EDITOR_MEASURES: &[&str] = &["cm-cursorlayer", "codemirror-cursor", "codemirror-cursors", "codemirror-measure"];
     pub static GUTTER_CLASSES: &[&str] = &["ace_gutter", "blob-num", "cm-foldgutter", "cm-gutter", "cm-gutters", "cm-linenumbers", "codemirror-gutter", "codemirror-gutters", "codemirror-linenumber", "diff-line-num", "gutter", "gutters", "hljs-ln-numbers", "line-number", "line-numbers", "line-numbers-rows", "lineno", "linenos", "margin-view-overlays", "rouge-gutter"];
-    pub static INLINE_PARENTS: Tags = Tags { names: &["a", "h1", "h2", "h3", "h4", "h5", "h6", "p", "td", "th"], bits: [17732923532771330, 70368744177664, 540672, 0] };
+    pub static INLINE_PARENTS: Tags = Tags { names: &["a", "h1", "h2", "h3", "h4", "h5", "h6", "p", "td", "th"], bits: [0x003f_0000_0000_0002, 0x0000_4000_0000_0000, 0x0000_0000_0008_4000, 0x0000_0000_0000_0000] };
     pub static LANG_BADGE_CLASSES: &[&str] = &["code-lang", "code-language", "lang", "language-label"];
     pub static SH_TOKENS: &[&str] = &["bold", "color1", "color2", "color3", "comment", "comments", "constants", "functions", "keyword", "plain", "preprocessor", "script", "spaces", "string", "value", "variable"];
 }
@@ -174,7 +174,7 @@ pub mod code_fields {
     pub static CODE_FIELD_WORDS: &[&str] = &["code", "editor", "example", "playground", "program", "sandbox", "script", "snippet", "source"];
     pub static EDITOR_ANCESTOR_CLASSES: &[&str] = &["ace_editor", "cm-editor", "codemirror", "monaco-editor", "prism-editor"];
     pub static FORM_WORDS: &[&str] = &["address", "bio", "captcha", "chat", "comment", "comments", "contact", "description", "email", "feedback", "login", "message", "newsletter", "note", "notes", "password", "post", "prompt", "query", "reason", "reply", "report", "review", "search", "searchbox", "secret", "signin", "signup", "subject", "subscribe", "support", "survey", "ticket", "token"];
-    pub static RICH_TEXT_TAGS: Tags = Tags { names: &["blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "ol", "table", "ul"], bits: [17732923532787712, 4398046511104, 268439552, 0] };
+    pub static RICH_TEXT_TAGS: Tags = Tags { names: &["blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "ol", "table", "ul"], bits: [0x003f_0000_0000_4000, 0x0000_0400_0000_0000, 0x0000_0000_1000_1000, 0x0000_0000_0000_0000] };
     pub static SH_OPTIONS: &[&str] = &["auto-links", "collapse", "collapsed", "gutter", "html-script", "light", "nogutter", "printable", "printing", "showcolumns", "smart-tabs", "source", "syntaxhighlighter", "toolbar"];
     pub static STUB_TEXTS: &[&str] = &["loading", "loading...", "loading\u{2026}"];
 }
@@ -183,16 +183,16 @@ pub mod code_lines {
     use super::Tags;
     pub const BREAK: &str = "data-code-break";
     pub static LINE_DISPLAYS: &[&str] = &["block", "flex", "flow-root", "grid", "list-item", "table", "table-row"];
-    pub static PLAIN_LINE_TAGS: Tags = Tags { names: &["div", "p", "pre", "tr"], bits: [34359738368, 1196268651020288, 8388608, 0] };
+    pub static PLAIN_LINE_TAGS: Tags = Tags { names: &["div", "p", "pre", "tr"], bits: [0x0000_0008_0000_0000, 0x0004_4000_0000_0000, 0x0000_0000_0080_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.collapsed_panels
 pub mod collapsed_panels {
     use super::Tags;
-    pub static CHROME: Tags = Tags { names: &["#comment", "aside", "dialog", "footer", "form", "head", "header", "menu", "nav", "noscript", "script", "style", "svg", "template"], bits: [54095989266448512, 576462401570869248, 8589968448, 0] };
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
-    pub static MEDIA: Tags = Tags { names: &["audio", "canvas", "form", "iframe", "img", "input", "picture", "select", "video"], bits: [14988014744261361920, 4612248968380809216, 2147483648, 0] };
+    pub static CHROME: Tags = Tags { names: &["#comment", "aside", "dialog", "footer", "form", "head", "header", "menu", "nav", "noscript", "script", "style", "svg", "template"], bits: [0x00c0_3004_0000_0080, 0x0800_0180_0000_1000, 0x0000_0002_0000_8440, 0x0000_0000_0000_0000] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static MEDIA: Tags = Tags { names: &["audio", "canvas", "form", "iframe", "img", "input", "picture", "select", "video"], bits: [0xd000_2000_0004_0100, 0x4002_0000_0000_0000, 0x0000_0000_8000_0000, 0x0000_0000_0000_0000] };
     pub static ROLES: &[&str] = &["alertdialog", "banner", "complementary", "contentinfo", "dialog", "listbox", "menu", "menubar", "navigation", "search", "toolbar"];
-    pub static SKIPPED: Tags = Tags { names: &["button", "input", "option", "select", "textarea"], bits: [9223372036854906880, 4611703610613432320, 65536, 0] };
+    pub static SKIPPED: Tags = Tags { names: &["button", "input", "option", "select", "textarea"], bits: [0x8000_0000_0002_0000, 0x4000_1000_0000_0000, 0x0000_0000_0001_0000, 0x0000_0000_0000_0000] };
     pub static SR_ONLY: &[&str] = &["screen-reader-only", "screen-reader-text", "sr-only", "visually-hidden"];
 }
 /// hearth.engine.extract.content_images
@@ -208,18 +208,18 @@ pub mod data_dumps {
     pub const MIN_CHARS: i64 = 2000;
     pub const MIN_KEYS: i64 = 20;
     pub const MIN_TAGS: i64 = 20;
-    pub static KEPT: Tags = Tags { names: &["code", "pre", "script", "style", "textarea"], bits: [8388608, 577586652210266112, 65600, 0] };
+    pub static KEPT: Tags = Tags { names: &["code", "pre", "script", "style", "textarea"], bits: [0x0000_0000_0080_0000, 0x0804_0000_0000_0000, 0x0000_0000_0001_0040, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.distiller
 pub mod distiller {
     use super::Tags;
     pub const DIAGRAM_LABELS: i64 = 3;
-    pub static BLOCKS: Tags = Tags { names: &["article", "aside", "blockquote", "body", "dd", "details", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main", "ol", "p", "pre", "section", "summary", "table", "td", "th", "tr", "ul"], bits: [161848356690247872, 2307043675911225488, 277369088, 0] };
+    pub static BLOCKS: Tags = Tags { names: &["article", "aside", "blockquote", "body", "dd", "details", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main", "ol", "p", "pre", "section", "summary", "table", "td", "th", "tr", "ul"], bits: [0x023f_0039_1000_c0c0, 0x2004_4400_0000_0090, 0x0000_0000_1088_5100, 0x0000_0000_0000_0000] };
     pub static DIAGRAM_MIN: &[f64] = &[200.0, 100.0];
-    pub static DROP: Tags = Tags { names: &["button", "canvas", "embed", "head", "noscript", "object", "script", "select", "style", "svg", "template", "textarea"], bits: [18014948265689088, 5188150069265694720, 99392, 0] };
-    pub static HEADING_TAGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
+    pub static DROP: Tags = Tags { names: &["button", "canvas", "embed", "head", "noscript", "object", "script", "select", "style", "svg", "template", "textarea"], bits: [0x0040_0080_0006_0000, 0x4800_0300_0000_0000, 0x0000_0000_0001_8440, 0x0000_0000_0000_0000] };
+    pub static HEADING_TAGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static LANDMARKS: &[&str] = &["banner", "complementary", "contentinfo", "dialog", "menu", "navigation"];
-    pub static SVG_NON_RENDERING: Tags = Tags { names: &["#comment", "#text", "defs", "desc", "metadata", "script", "style", "symbol", "title"], bits: [2684354561, 576460752303439872, 8594131008, 0] };
+    pub static SVG_NON_RENDERING: Tags = Tags { names: &["#comment", "#text", "defs", "desc", "metadata", "script", "style", "symbol", "title"], bits: [0x0000_0000_a000_0001, 0x0800_0000_0000_4000, 0x0000_0002_0040_0840, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.document_link
 pub mod document_link {
@@ -229,23 +229,23 @@ pub mod document_link {
 /// hearth.engine.extract.drawn_tables
 pub mod drawn_tables {
     use super::Tags;
-    pub static CELL_BLOCK: Tags = Tags { names: &["dd", "div", "dt", "li", "p", "section", "span", "td", "th"], bits: [172067127296, 2305913377957871632, 540680, 0] };
+    pub static CELL_BLOCK: Tags = Tags { names: &["dd", "div", "dt", "li", "p", "section", "span", "td", "th"], bits: [0x0000_0028_1000_0000, 0x2000_4000_0000_0010, 0x0000_0000_0008_4008, 0x0000_0000_0000_0000] };
     pub static CELL_ROLES: &[(&str, &str)] = &[("columnheader", "th"), ("rowheader", "th"), ("gridcell", "td"), ("cell", "td")];
-    pub static DIV_TABLE_COMPLEX: Tags = Tags { names: &["blockquote", "code", "dl", "h1", "h2", "h3", "h4", "h5", "h6", "img", "ol", "pre", "table", "ul"], bits: [4629419010688040960, 1130297953353728, 268439552, 0] };
+    pub static DIV_TABLE_COMPLEX: Tags = Tags { names: &["blockquote", "code", "dl", "h1", "h2", "h3", "h4", "h5", "h6", "img", "ol", "pre", "table", "ul"], bits: [0x403f_0010_0080_4000, 0x0004_0400_0000_0000, 0x0000_0000_1000_1000, 0x0000_0000_0000_0000] };
     pub static GRID: &[&str] = &["grid", "table", "treegrid"];
 }
 /// hearth.engine.extract.duplicate_blocks
 pub mod duplicate_blocks {
     use super::Tags;
     pub const MIN_CHARS: i64 = 32;
-    pub static BLOCKS: Tags = Tags { names: &["aside", "div", "section"], bits: [34359738496, 2305843009213693952, 0, 0] };
-    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [17451448556060672, 0, 0, 0] };
-    pub static SKIP: Tags = Tags { names: &["article", "blockquote", "code", "form", "li", "ol", "pre", "table", "ul"], bits: [35184380493888, 1130297953353744, 268439552, 0] };
+    pub static BLOCKS: Tags = Tags { names: &["aside", "div", "section"], bits: [0x0000_0008_0000_0080, 0x2000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [0x003e_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SKIP: Tags = Tags { names: &["article", "blockquote", "code", "form", "li", "ol", "pre", "table", "ul"], bits: [0x0000_2000_0080_4040, 0x0004_0400_0000_0010, 0x0000_0000_1000_1000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.gallery_captions
 pub mod gallery_captions {
     use super::Tags;
-    pub static INLINE: Tags = Tags { names: &["#text", "a", "b", "br", "em", "i", "small", "span", "strong"], bits: [576461027181396483, 0, 42, 0] };
+    pub static INLINE: Tags = Tags { names: &["#text", "a", "b", "br", "em", "i", "small", "span", "strong"], bits: [0x0800_0040_0001_0203, 0x0000_0000_0000_0000, 0x0000_0000_0000_002a, 0x0000_0000_0000_0000] };
     pub static VARIANTS: &[&str] = &["caption-full", "caption-truncated", "credit"];
 }
 /// hearth.engine.extract.hidden_text
@@ -263,7 +263,7 @@ pub mod hidden_text {
     pub const SOME_GROWTH: i64 = 8;
     pub const SOURCE_META: &str = "hidden_text_source";
     pub const WARNING: &str = "hidden_text";
-    pub static INERT: Tags = Tags { names: &["head", "script", "style", "template"], bits: [18014398509481984, 576460752303423488, 32832, 0] };
+    pub static INERT: Tags = Tags { names: &["head", "script", "style", "template"], bits: [0x0040_0000_0000_0000, 0x0800_0000_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.image_alts
 pub mod image_alts {
@@ -277,7 +277,7 @@ pub mod image_alts {
     pub const SERIES_GAP: i64 = 40;
     pub const SERIES_MIN: i64 = 3;
     pub static FIGURE_MIN: &[f64] = &[200.0, 100.0];
-    pub static ITEM_TAGS: Tags = Tags { names: &["article", "li"], bits: [64, 16, 0, 0] };
+    pub static ITEM_TAGS: Tags = Tags { names: &["article", "li"], bits: [0x0000_0000_0000_0040, 0x0000_0000_0000_0010, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.inline_text
 pub mod inline_text {
@@ -291,24 +291,24 @@ pub mod inline_text {
     pub const ONE_LINE: f64 = 1.9;
     pub const SPACED_SCRIPT_END: i64 = 11904;
     pub static BLOCKY: &[&str] = &["block", "flow-root", "list-item"];
-    pub static BLOCK_TAGS: Tags = Tags { names: &["article", "aside", "blockquote", "body", "dd", "details", "div", "dl", "dt", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "tbody", "td", "th", "thead", "tr", "ul"], bits: [197936527337111744, 2307044225667039376, 278425856, 0] };
-    pub static CODE: Tags = Tags { names: &["code", "pre"], bits: [8388608, 1125899906842624, 0, 0] };
+    pub static BLOCK_TAGS: Tags = Tags { names: &["article", "aside", "blockquote", "body", "dd", "details", "div", "dl", "dt", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "tbody", "td", "th", "thead", "tr", "ul"], bits: [0x02bf_3639_1000_c0c0, 0x2004_4480_0000_0090, 0x0000_0000_1098_7100, 0x0000_0000_0000_0000] };
+    pub static CODE: Tags = Tags { names: &["code", "pre"], bits: [0x0000_0000_0080_0000, 0x0004_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static FLEX: &[&str] = &["flex", "grid", "inline-flex", "inline-grid"];
-    pub static MARKS: Tags = Tags { names: &["sub", "sup"], bits: [0, 0, 640, 0] };
+    pub static MARKS: Tags = Tags { names: &["sub", "sup"], bits: [0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0280, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.key_value_rows
 pub mod key_value_rows {
     use super::Tags;
-    pub static CELLS: Tags = Tags { names: &["dd", "div", "dt", "span"], bits: [172067127296, 0, 8, 0] };
-    pub static INLINE: Tags = Tags { names: &["#text", "a", "b", "del", "em", "i", "s", "small", "span", "strong", "sub", "sup"], bits: [576461028255072771, 144115188075855872, 682, 0] };
-    pub static SKIP: Tags = Tags { names: &["a", "blockquote", "code", "form", "nav", "pre", "table"], bits: [35184380493826, 1126449662656512, 4096, 0] };
+    pub static CELLS: Tags = Tags { names: &["dd", "div", "dt", "span"], bits: [0x0000_0028_1000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0008, 0x0000_0000_0000_0000] };
+    pub static INLINE: Tags = Tags { names: &["#text", "a", "b", "del", "em", "i", "s", "small", "span", "strong", "sub", "sup"], bits: [0x0800_0040_4000_0203, 0x0200_0000_0000_0000, 0x0000_0000_0000_02aa, 0x0000_0000_0000_0000] };
+    pub static SKIP: Tags = Tags { names: &["a", "blockquote", "code", "form", "nav", "pre", "table"], bits: [0x0000_2000_0080_4002, 0x0004_0080_0000_0000, 0x0000_0000_0000_1000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.list_entries
 pub mod list_entries {
     use super::Tags;
     pub static ITEM: &[&str] = &["li"];
-    pub static LINKED: Tags = Tags { names: &["li", "td", "th"], bits: [0, 16, 540672, 0] };
-    pub static LISTS: Tags = Tags { names: &["ol", "ul"], bits: [0, 4398046511104, 268435456, 0] };
+    pub static LINKED: Tags = Tags { names: &["li", "td", "th"], bits: [0x0000_0000_0000_0000, 0x0000_0000_0000_0010, 0x0000_0000_0008_4000, 0x0000_0000_0000_0000] };
+    pub static LISTS: Tags = Tags { names: &["ol", "ul"], bits: [0x0000_0000_0000_0000, 0x0000_0400_0000_0000, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.list_numbers
 pub mod list_numbers {
@@ -320,19 +320,19 @@ pub mod list_numbers {
 pub mod markdown {
     use super::Tags;
     pub static BLOCK_OPENERS: &[&str] = &["#", "+", "-", "=", ">", "~"];
-    pub static CONTAINERS: Tags = Tags { names: &["article", "aside", "body", "dd", "div", "dl", "dt", "figcaption", "figure", "footer", "header", "main", "p", "section", "tr"], bits: [36053227061412032, 2305913377957871744, 8388608, 0] };
-    pub static FORMATTED: Tags = Tags { names: &["a", "article", "aside", "b", "blockquote", "body", "button", "code", "dd", "del", "details", "div", "dl", "dt", "em", "figcaption", "figure", "footer", "header", "hr", "i", "img", "input", "main", "ol", "p", "pre", "s", "section", "strong", "summary", "table", "tr", "ul"], bits: [14591687502978007746, 2451158863987081344, 276828448, 0] };
-    pub static HEADING_TAGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
+    pub static CONTAINERS: Tags = Tags { names: &["article", "aside", "body", "dd", "div", "dl", "dt", "figcaption", "figure", "footer", "header", "main", "p", "section", "tr"], bits: [0x0080_1638_1000_80c0, 0x2000_4000_0000_0080, 0x0000_0000_0080_0000, 0x0000_0000_0000_0000] };
+    pub static FORMATTED: Tags = Tags { names: &["a", "article", "aside", "b", "blockquote", "body", "button", "code", "dd", "del", "details", "div", "dl", "dt", "em", "figcaption", "figure", "footer", "header", "hr", "i", "img", "input", "main", "ol", "p", "pre", "s", "section", "strong", "summary", "table", "tr", "ul"], bits: [0xca80_1679_5082_c2c2, 0x2204_4400_0000_0080, 0x0000_0000_1080_1120, 0x0000_0000_0000_0000] };
+    pub static HEADING_TAGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.markdown_headings
 pub mod markdown_headings {
     use super::Tags;
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
-    pub static INLINE_WRAPPERS: Tags = Tags { names: &["abbr", "b", "bdi", "bdo", "del", "em", "font", "i", "ins", "mark", "s", "small", "span", "strong", "u"], bits: [576469824348101124, 144115188075856385, 134217770, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static INLINE_WRAPPERS: Tags = Tags { names: &["abbr", "b", "bdi", "bdo", "del", "em", "font", "i", "ins", "mark", "s", "small", "span", "strong", "u"], bits: [0x0800_0840_4000_1a04, 0x0200_0000_0000_0201, 0x0000_0000_0800_002a, 0x0000_0000_0000_0000] };
     pub static MARKS: &[&str] = &["#", "\u{a7}", "\u{b6}", "\u{1f517}", "\u{1f517}\u{fe0e}", "\u{1f517}\u{fe0f}"];
     pub static NOTE_ROLES: &[&str] = &["doc-backlink", "doc-biblioref", "doc-noteref"];
     pub static PERMALINK_CLASSES: &[&str] = &["hash-link", "headerlink", "permalink"];
-    pub static PROSE_BLOCKS: Tags = Tags { names: &["dd", "dt", "li", "p", "td", "th"], bits: [137707388928, 70368744177680, 540672, 0] };
+    pub static PROSE_BLOCKS: Tags = Tags { names: &["dd", "dt", "li", "p", "td", "th"], bits: [0x0000_0020_1000_0000, 0x0000_4000_0000_0010, 0x0000_0000_0008_4000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.markdown_math
 pub mod markdown_math {
@@ -345,8 +345,8 @@ pub mod markdown_scripts {
     pub const DIGITS: &str = "0123456789+-\u{2212}";
     pub static DIGIT_FORMS: &[(&str, &[(i64, i64)])] = &[("sup", &[(48, 8304), (49, 185), (50, 178), (51, 179), (52, 8308), (53, 8309), (54, 8310), (55, 8311), (56, 8312), (57, 8313), (43, 8314), (45, 8315), (8722, 8315)]), ("sub", &[(48, 8320), (49, 8321), (50, 8322), (51, 8323), (52, 8324), (53, 8325), (54, 8326), (55, 8327), (56, 8328), (57, 8329), (43, 8330), (45, 8331), (8722, 8331)])];
     pub static NOTE_CLASSES: &[&str] = &["ameta", "footnote-ref", "footnote-reference", "ltx_note_mark", "reference"];
-    pub static SCRIPT_TAGS: Tags = Tags { names: &["msub", "msubsup", "msup", "sub", "sup"], bits: [0, 7516192768, 640, 0] };
-    pub static TOKEN_TAGS: Tags = Tags { names: &["#text", "mi", "mn", "mo", "mrow", "mstyle", "mtext", "span"], bits: [1, 34931998720, 8, 0] };
+    pub static SCRIPT_TAGS: Tags = Tags { names: &["msub", "msubsup", "msup", "sub", "sup"], bits: [0x0000_0000_0000_0000, 0x0000_0001_c000_0000, 0x0000_0000_0000_0280, 0x0000_0000_0000_0000] };
+    pub static TOKEN_TAGS: Tags = Tags { names: &["#text", "mi", "mn", "mo", "mrow", "mstyle", "mtext", "span"], bits: [0x0000_0000_0000_0001, 0x0000_0008_221c_0000, 0x0000_0000_0000_0008, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.markdown_tables
 pub mod markdown_tables {
@@ -360,8 +360,8 @@ pub mod markdown_tex {
     use super::Tags;
     pub const MAX_FORMULA: i64 = 6000;
     pub const MAX_INLINE_DOLLARS: i64 = 400;
-    pub static JOIN: Tags = Tags { names: &["b", "em", "font", "i", "mark", "small", "span", "strong", "u"], bits: [576469823274353152, 512, 134217770, 0] };
-    pub static SKIP: Tags = Tags { names: &["code", "kbd", "math", "pre", "samp", "script", "style", "svg", "textarea", "tt"], bits: [8388608, 865817028361978882, 67175488, 0] };
+    pub static JOIN: Tags = Tags { names: &["b", "em", "font", "i", "mark", "small", "span", "strong", "u"], bits: [0x0800_0840_0000_0200, 0x0000_0000_0000_0200, 0x0000_0000_0800_002a, 0x0000_0000_0000_0000] };
+    pub static SKIP: Tags = Tags { names: &["code", "kbd", "math", "pre", "samp", "script", "style", "svg", "textarea", "tt"], bits: [0x0000_0000_0080_0000, 0x0c04_0000_0000_0402, 0x0000_0000_0401_0440, 0x0000_0000_0000_0000] };
     pub static WRAPPERS: &[&str] = &["displaymath", "equation", "equation*", "math"];
 }
 /// hearth.engine.extract.markdown_typography
@@ -381,9 +381,9 @@ pub mod mathml_tex {
     pub static LARGE: &[&str] = &["Pr", "arccos", "arcsin", "arctan", "arg", "cos", "cosh", "cot", "csc", "deg", "det", "dim", "exp", "gcd", "inf", "ker", "lg", "lim", "liminf", "limsup", "ln", "log", "max", "min", "sec", "sin", "sinh", "sup", "tan", "tanh", "\u{220f}", "\u{2211}", "\u{222b}", "\u{222e}", "\u{22c2}", "\u{22c3}"];
     pub static LOWER_NAMES: &[&str] = &["alpha", "beta", "gamma", "delta", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon", "chi", "psi", "omega"];
     pub static OPERATORS: &[(&str, &str)] = &[("\u{d7}", "\u{5c}times"), ("\u{b7}", "\u{5c}cdot"), ("\u{22c5}", "\u{5c}cdot"), ("\u{2212}", "-"), ("\u{b1}", "\u{5c}pm"), ("\u{2213}", "\u{5c}mp"), ("\u{f7}", "\u{5c}div"), ("\u{2264}", "\u{5c}leq"), ("\u{2265}", "\u{5c}geq"), ("\u{2260}", "\u{5c}neq"), ("\u{2248}", "\u{5c}approx"), ("\u{2261}", "\u{5c}equiv"), ("\u{223c}", "\u{5c}sim"), ("\u{221d}", "\u{5c}propto"), ("\u{2192}", "\u{5c}to"), ("\u{2190}", "\u{5c}leftarrow"), ("\u{21d2}", "\u{5c}Rightarrow"), ("\u{21d0}", "\u{5c}Leftarrow"), ("\u{21d4}", "\u{5c}Leftrightarrow"), ("\u{2194}", "\u{5c}leftrightarrow"), ("\u{221e}", "\u{5c}infty"), ("\u{2202}", "\u{5c}partial"), ("\u{2207}", "\u{5c}nabla"), ("\u{2211}", "\u{5c}sum"), ("\u{220f}", "\u{5c}prod"), ("\u{222b}", "\u{5c}int"), ("\u{222e}", "\u{5c}oint"), ("\u{2208}", "\u{5c}in"), ("\u{2209}", "\u{5c}notin"), ("\u{2282}", "\u{5c}subset"), ("\u{2286}", "\u{5c}subseteq"), ("\u{222a}", "\u{5c}cup"), ("\u{2229}", "\u{5c}cap"), ("\u{22c3}", "\u{5c}bigcup"), ("\u{22c2}", "\u{5c}bigcap"), ("\u{2200}", "\u{5c}forall"), ("\u{2203}", "\u{5c}exists"), ("\u{2227}", "\u{5c}wedge"), ("\u{2228}", "\u{5c}vee"), ("\u{ac}", "\u{5c}neg"), ("\u{2205}", "\u{5c}emptyset"), ("\u{2026}", "\u{5c}ldots"), ("\u{22ef}", "\u{5c}cdots"), ("\u{2032}", "'"), ("\u{27e8}", "\u{5c}langle"), ("\u{27e9}", "\u{5c}rangle"), ("\u{2223}", "|"), ("\u{2016}", "\u{5c}|"), ("\u{2225}", "\u{5c}parallel"), ("\u{226a}", "\u{5c}ll"), ("\u{226b}", "\u{5c}gg"), ("\u{2218}", "\u{5c}circ"), ("\u{2297}", "\u{5c}otimes"), ("\u{2295}", "\u{5c}oplus"), ("\u{22a5}", "\u{5c}perp"), ("\u{2220}", "\u{5c}angle"), ("\u{b0}", "^\u{5c}circ"), ("\u{2217}", "*"), ("\u{2061}", ""), ("\u{2062}", ""), ("\u{2063}", ""), ("\u{2064}", ""), ("{", "\u{5c}{"), ("}", "\u{5c}}"), ("%", "\u{5c}%"), ("&", "\u{5c}&"), ("#", "\u{5c}#"), ("$", "\u{5c}$"), ("_", "\u{5c}_")];
-    pub static ROWS: Tags = Tags { names: &["math", "mpadded", "mrow", "mstyle"], bits: [0, 574620672, 0, 0] };
+    pub static ROWS: Tags = Tags { names: &["math", "mpadded", "mrow", "mstyle"], bits: [0x0000_0000_0000_0000, 0x0000_0000_2240_0400, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static TEXT_SPECIALS: &[(i64, &str)] = &[(92, "\u{5c}textbackslash{}"), (123, "\u{5c}{"), (125, "\u{5c}}"), (35, "\u{5c}#"), (37, "\u{5c}%"), (38, "\u{5c}&"), (95, "\u{5c}_"), (36, "\u{5c}$"), (94, "\u{5c}^{}"), (126, "\u{5c}~{}")];
-    pub static TOKENS: Tags = Tags { names: &["mi", "mn", "mo", "mtext"], bits: [0, 34361573376, 0, 0] };
+    pub static TOKENS: Tags = Tags { names: &["mi", "mn", "mo", "mtext"], bits: [0x0000_0000_0000_0000, 0x0000_0008_001c_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static UPPER_NAMES: &[&str] = &["Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega"];
 }
 /// hearth.engine.extract.outside_main
@@ -391,15 +391,15 @@ pub mod outside_main {
     use super::Tags;
     pub const GRID_SHARE: f64 = 0.3;
     pub const PROSE_MIN: i64 = 400;
-    pub static CONTROLS: Tags = Tags { names: &["form", "input", "select", "textarea"], bits: [9223407221226864640, 4611686018427387904, 65536, 0] };
-    pub static FURNITURE: Tags = Tags { names: &["aside", "footer", "header", "nav"], bits: [36046389205008512, 549755813888, 0, 0] };
-    pub static INERT: Tags = Tags { names: &["#text", "script", "style"], bits: [1, 576460752303423488, 64, 0] };
+    pub static CONTROLS: Tags = Tags { names: &["form", "input", "select", "textarea"], bits: [0x8000_2000_0000_0000, 0x4000_0000_0000_0000, 0x0000_0000_0001_0000, 0x0000_0000_0000_0000] };
+    pub static FURNITURE: Tags = Tags { names: &["aside", "footer", "header", "nav"], bits: [0x0080_1000_0000_0080, 0x0000_0080_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static INERT: Tags = Tags { names: &["#text", "script", "style"], bits: [0x0000_0000_0000_0001, 0x0800_0000_0000_0000, 0x0000_0000_0000_0040, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.page_chrome
 pub mod page_chrome {
     use super::Tags;
-    pub static GROUP: Tags = Tags { names: &["div", "header", "ol", "section", "ul"], bits: [36028831378702336, 2305847407260205056, 268435456, 0] };
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
+    pub static GROUP: Tags = Tags { names: &["div", "header", "ol", "section", "ul"], bits: [0x0080_0008_0000_0000, 0x2000_0400_0000_0000, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static PHRASES: &[&str] = &["# Label groups: footer heading | subscription/social wording (one phrase per field).", "# The French headings \u{22}Pied de page de la rubrique DGCCRF\u{22} and \u{22}Suivez-nous sur", "# les r\u{e9}seaux sociaux et Abonnez-vous \u{e0} notre lettre d\u{2019}information\u{22} were observed", "# on 2026-12-01 at", "# https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/delais-de-prescription", "# Other entries are authored equivalents. Languages follow verification_phrases.txt.", "footer.en|page footer|site footer|footer", "footer.es|pie de p\u{e1}gina", "footer.de|fu\u{df}zeile|seitenfu\u{df}", "footer.ja|\u{30d5}\u{30c3}\u{30bf}\u{30fc}", "footer.fr|pied de page|bas de page", "footer.pt|rodap\u{e9}", "footer.ru|\u{43f}\u{43e}\u{434}\u{432}\u{430}\u{43b} \u{441}\u{430}\u{439}\u{442}\u{430}|\u{43d}\u{438}\u{436}\u{43d}\u{438}\u{439} \u{43a}\u{43e}\u{43b}\u{43e}\u{43d}\u{442}\u{438}\u{442}\u{443}\u{43b}", "footer.it|pi\u{e8} di pagina", "footer.nl|voettekst", "footer.pl|stopka strony|stopka", "footer.zh|\u{9875}\u{811a}|\u{9801}\u{5c3e}", "social.en|follow us|social media|social networks|subscribe to our newsletter|newsletter|rss feed", "social.es|s\u{ed}guenos|redes sociales|bolet\u{ed}n", "social.de|folgen sie uns|soziale medien|newsletter", "social.ja|\u{30d5}\u{30a9}\u{30ed}\u{30fc}|\u{30bd}\u{30fc}\u{30b7}\u{30e3}\u{30eb}\u{30e1}\u{30c7}\u{30a3}\u{30a2}|\u{30e1}\u{30fc}\u{30eb}\u{30de}\u{30ac}\u{30b8}\u{30f3}", "social.fr|suivez-nous|r\u{e9}seaux sociaux|lettre d'information|lettres d'information|flux rss", "social.pt|siga-nos|redes sociais|boletim informativo", "social.ru|\u{43f}\u{43e}\u{434}\u{43f}\u{438}\u{448}\u{438}\u{442}\u{435}\u{441}\u{44c} \u{43d}\u{430} \u{43d}\u{430}\u{441}|\u{441}\u{43e}\u{446}\u{438}\u{430}\u{43b}\u{44c}\u{43d}\u{44b}\u{435} \u{441}\u{435}\u{442}\u{438}|\u{440}\u{430}\u{441}\u{441}\u{44b}\u{43b}\u{43a}\u{430}", "social.it|seguici|social network|newsletter", "social.nl|volg ons|sociale media|nieuwsbrief", "social.pl|obserwuj nas|media spo\u{142}eczno\u{15b}ciowe|newsletter", "social.zh|\u{5173}\u{6ce8}\u{6211}\u{4eec}|\u{95dc}\u{6ce8}\u{6211}\u{5011}|\u{793e}\u{4ea4}\u{5a92}\u{4f53}|\u{793e}\u{7fa4}\u{5a92}\u{9ad4}|\u{7535}\u{5b50}\u{62a5}|\u{96fb}\u{5b50}\u{5831}", "# A qualified footer name or an invitation can include the publisher's name.", "# These are prefixes, unlike the complete generic heading \u{22}social media\u{22}.", "prefix.en|follow us on|subscribe to our", "prefix.es|s\u{ed}guenos en", "prefix.de|folgen sie uns auf", "prefix.ja|\u{30d5}\u{30a9}\u{30ed}\u{30fc}\u{3057}\u{3066}\u{304f}\u{3060}\u{3055}\u{3044}", "qualified.fr|pied de page de", "prefix.fr|suivez-nous sur|abonnez-vous \u{e0}", "prefix.pt|siga-nos nas", "prefix.ru|\u{43f}\u{43e}\u{434}\u{43f}\u{438}\u{448}\u{438}\u{442}\u{435}\u{441}\u{44c} \u{43d}\u{430} \u{43d}\u{430}\u{441} \u{432}", "prefix.it|seguici su", "prefix.nl|volg ons op", "prefix.pl|obserwuj nas na", "prefix.zh|\u{5173}\u{6ce8}\u{6211}\u{4eec}|\u{95dc}\u{6ce8}\u{6211}\u{5011}"];
 }
 /// hearth.engine.extract.page_completeness
@@ -407,8 +407,8 @@ pub mod page_completeness {
     use super::Tags;
     pub static CHROME: &[&str] = &["alertdialog", "banner", "complementary", "contentinfo", "dialog", "navigation"];
     pub static MARGIN_ROLES: &[&str] = &["banner", "complementary", "contentinfo", "navigation"];
-    pub static MARGIN_TAGS: Tags = Tags { names: &["aside", "footer", "header", "nav"], bits: [36046389205008512, 549755813888, 0, 0] };
-    pub static SCOPE: Tags = Tags { names: &["aside", "footer", "head", "header", "nav", "noscript", "script", "style", "svg", "template"], bits: [54060787714490496, 576462401570865152, 33856, 0] };
+    pub static MARGIN_TAGS: Tags = Tags { names: &["aside", "footer", "header", "nav"], bits: [0x0080_1000_0000_0080, 0x0000_0080_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SCOPE: Tags = Tags { names: &["aside", "footer", "head", "header", "nav", "noscript", "script", "style", "svg", "template"], bits: [0x00c0_1000_0000_0080, 0x0800_0180_0000_0000, 0x0000_0000_0000_8440, 0x0000_0000_0000_0000] };
     pub static SLOT_ATTRS: &[&str] = &["id", "class", "data-test", "data-testid", "data-module-type"];
 }
 /// hearth.engine.extract.page_controls
@@ -418,11 +418,11 @@ pub mod page_controls {
     pub const MENU_LINK_SHARE: f64 = 0.5;
     pub const MENU_SHARE: f64 = 0.5;
     pub const MIN_MENU_LINKS: i64 = 2;
-    pub static BOX_TAGS: Tags = Tags { names: &["aside", "div", "header", "li", "ol", "p", "section", "span", "ul"], bits: [36028831378702464, 2305917776004382736, 268435464, 0] };
+    pub static BOX_TAGS: Tags = Tags { names: &["aside", "div", "header", "li", "ol", "p", "section", "span", "ul"], bits: [0x0080_0008_0000_0080, 0x2000_4400_0000_0010, 0x0000_0000_1000_0008, 0x0000_0000_0000_0000] };
     pub static FOOTERS: &[&str] = &["colophon", "copyright", "footer"];
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static MENU_NAMES: &[&str] = &["dropdown", "mainnav", "megamenu", "menu", "nav", "navbar", "navigation", "subnav", "topnav"];
-    pub static MENU_TAGS: Tags = Tags { names: &["aside", "div", "header", "ol", "section", "span", "ul"], bits: [36028831378702464, 2305847407260205056, 268435464, 0] };
+    pub static MENU_TAGS: Tags = Tags { names: &["aside", "div", "header", "ol", "section", "span", "ul"], bits: [0x0080_0008_0000_0080, 0x2000_0400_0000_0000, 0x0000_0000_1000_0008, 0x0000_0000_0000_0000] };
     pub static NOT_MENU: &[&str] = &["breadcrumb", "breadcrumbs", "pagination", "tab", "tablist", "tabs", "toc"];
     pub static PART_NAMES: &[&str] = &["article", "card", "comment", "entry", "modal", "post", "review", "story"];
 }
@@ -480,15 +480,15 @@ pub mod place_open_times {
     pub const OPEN_TIME: &str = "data-hearth-open-time";
     pub const REST_CHARS: i64 = 40;
     pub const REST_WORDS: i64 = 4;
-    pub static OPAQUE: Tags = Tags { names: &["a", "audio", "iframe", "img", "input", "select", "table", "textarea", "video"], bits: [14987979559889010946, 4611686018427387904, 2147553280, 0] };
-    pub static TABLE_PARTS: Tags = Tags { names: &["table", "tbody", "tfoot", "thead", "tr"], bits: [0, 0, 9711616, 0] };
+    pub static OPAQUE: Tags = Tags { names: &["a", "audio", "iframe", "img", "input", "select", "table", "textarea", "video"], bits: [0xd000_0000_0000_0102, 0x4000_0000_0000_0000, 0x0000_0000_8001_1000, 0x0000_0000_0000_0000] };
+    pub static TABLE_PARTS: Tags = Tags { names: &["table", "tbody", "tfoot", "thead", "tr"], bits: [0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0094_3000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.place.own
 pub mod place_own {
     use super::Tags;
     pub const WARNING: &str = "own_place_withheld";
-    pub static NEVER: Tags = Tags { names: &["body", "html", "main"], bits: [288230376151744512, 128, 0, 0] };
-    pub static SKIPPED: Tags = Tags { names: &["head", "noscript", "script", "style", "template"], bits: [18014398509481984, 576461851815051264, 32832, 0] };
+    pub static NEVER: Tags = Tags { names: &["body", "html", "main"], bits: [0x0400_0000_0000_8000, 0x0000_0000_0000_0080, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SKIPPED: Tags = Tags { names: &["head", "noscript", "script", "style", "template"], bits: [0x0040_0000_0000_0000, 0x0800_0100_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.place.own_words
 pub mod place_own_words {
@@ -516,9 +516,9 @@ pub mod place_text {
     use super::Tags;
     pub const LINE_CHARS: i64 = 160;
     pub const SITES: &str = "yelp|google|angi|angie'?s list|facebook|tripadvisor|bbb|homeadvisor|birdeye|trustpilot|houzz|thumbtack|nextdoor|opentable|zocdoc|healthgrades|foursquare";
-    pub static BREAKS: Tags = Tags { names: &["address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "li", "main", "nav", "ol", "p", "section", "table", "td", "th", "tr", "ul"], bits: [53821334966321352, 2305918325760196752, 277368832, 0] };
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
-    pub static SKIP: Tags = Tags { names: &["button", "head", "noscript", "option", "script", "select", "style", "svg", "template"], bits: [18014398509613056, 5188165462428483584, 33856, 0] };
+    pub static BREAKS: Tags = Tags { names: &["address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "li", "main", "nav", "ol", "p", "section", "table", "td", "th", "tr", "ul"], bits: [0x00bf_3638_1001_40c8, 0x2000_4480_0000_0090, 0x0000_0000_1088_5000, 0x0000_0000_0000_0000] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SKIP: Tags = Tags { names: &["button", "head", "noscript", "option", "script", "select", "style", "svg", "template"], bits: [0x0040_0000_0002_0000, 0x4800_1100_0000_0000, 0x0000_0000_0000_8440, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.place.types
 pub mod place_types {
@@ -547,7 +547,7 @@ pub mod posting_facts {
 pub mod posting_panel {
     use super::Tags;
     pub const MIN_FIELDS: i64 = 2;
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.posting.text
 pub mod posting_text {
@@ -564,7 +564,7 @@ pub mod product_data {
 /// hearth.engine.extract.product.disclosures
 pub mod product_disclosures {
     use super::Tags;
-    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [17451448556060672, 0, 0, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [0x003e_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.product.fulfillment
 pub mod product_fulfillment {
@@ -574,10 +574,10 @@ pub mod product_fulfillment {
 pub mod product_grids {
     use super::Tags;
     pub const MAX_CARDS_SHOWN: i64 = 3;
-    pub static CARDS: Tags = Tags { names: &["a", "article", "div", "li", "section"], bits: [34359738434, 2305843009213693968, 0, 0] };
-    pub static CONTAINERS: Tags = Tags { names: &["article", "aside", "div", "main", "ol", "section", "ul"], bits: [34359738560, 2305847407260205184, 268435456, 0] };
-    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [17451448556060672, 0, 0, 0] };
-    pub static SKIP: Tags = Tags { names: &["code", "footer", "form", "header", "nav", "pre", "table"], bits: [36081573585485824, 1126449662656512, 4096, 0] };
+    pub static CARDS: Tags = Tags { names: &["a", "article", "div", "li", "section"], bits: [0x0000_0008_0000_0042, 0x2000_0000_0000_0010, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static CONTAINERS: Tags = Tags { names: &["article", "aside", "div", "main", "ol", "section", "ul"], bits: [0x0000_0008_0000_00c0, 0x2000_0400_0000_0080, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
+    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [0x003e_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SKIP: Tags = Tags { names: &["code", "footer", "form", "header", "nav", "pre", "table"], bits: [0x0080_3000_0080_0000, 0x0004_0080_0000_0000, 0x0000_0000_0000_1000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.product.options
 pub mod product_options {
@@ -588,19 +588,19 @@ pub mod product_options {
     pub const MAX_OPTION_CHARS: i64 = 60;
     pub const MAX_OPTION_WORDS: i64 = 8;
     pub const SWATCH_MAX_PX: f64 = 200.0;
-    pub static COMPLEX: Tags = Tags { names: &["blockquote", "code", "details", "dl", "form", "h1", "iframe", "ol", "pre", "table", "ul"], bits: [1153238236978495488, 1130297953353728, 268439552, 0] };
+    pub static COMPLEX: Tags = Tags { names: &["blockquote", "code", "details", "dl", "form", "h1", "iframe", "ol", "pre", "table", "ul"], bits: [0x1001_2011_0080_4000, 0x0004_0400_0000_0000, 0x0000_0000_1000_1000, 0x0000_0000_0000_0000] };
     pub static GROUP_ROLES: &[&str] = &["radiogroup"];
-    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [17451448556060672, 0, 0, 0] };
-    pub static IGNORED_SIBLINGS: Tags = Tags { names: &["#comment", "link", "meta", "noscript", "script", "style", "template"], bits: [0, 576461851815059520, 8589967424, 0] };
-    pub static LABEL_TAGS: Tags = Tags { names: &["b", "div", "dt", "h2", "h3", "h4", "h5", "h6", "label", "legend", "p", "span", "strong"], bits: [17451620354753024, 70368744177676, 40, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [0x003e_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static IGNORED_SIBLINGS: Tags = Tags { names: &["#comment", "link", "meta", "noscript", "script", "style", "template"], bits: [0x0000_0000_0000_0000, 0x0800_0100_0000_2040, 0x0000_0002_0000_8040, 0x0000_0000_0000_0000] };
+    pub static LABEL_TAGS: Tags = Tags { names: &["b", "div", "dt", "h2", "h3", "h4", "h5", "h6", "label", "legend", "p", "span", "strong"], bits: [0x003e_0028_0000_0200, 0x0000_4000_0000_000c, 0x0000_0000_0000_0028, 0x0000_0000_0000_0000] };
     pub static OPTION_ROLES: &[&str] = &["option", "radio"];
-    pub static SKIP_CONTAINERS: Tags = Tags { names: &["a", "aside", "button", "code", "footer", "header", "nav", "pre", "select", "table", "tbody", "tfoot", "thead", "tr"], bits: [36046389213528194, 4612812468090044416, 9711616, 0] };
+    pub static SKIP_CONTAINERS: Tags = Tags { names: &["a", "aside", "button", "code", "footer", "header", "nav", "pre", "select", "table", "tbody", "tfoot", "thead", "tr"], bits: [0x0080_1000_0082_0082, 0x4004_0080_0000_0000, 0x0000_0000_0094_3000, 0x0000_0000_0000_0000] };
     pub static SKIP_ROLES: &[&str] = &["banner", "complementary", "contentinfo", "menu", "menubar", "navigation", "tablist", "toolbar"];
 }
 /// hearth.engine.extract.product.price
 pub mod product_price {
     use super::Tags;
-    pub static SKIP: Tags = Tags { names: &["a", "aside", "del", "footer", "header", "iframe", "nav", "s", "script", "style", "template"], bits: [1188967894885597314, 720576490135093248, 32832, 0] };
+    pub static SKIP: Tags = Tags { names: &["a", "aside", "del", "footer", "header", "iframe", "nav", "s", "script", "style", "template"], bits: [0x1080_1000_4000_0082, 0x0a00_0080_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.product.reading
 pub mod product_reading {
@@ -610,8 +610,8 @@ pub mod product_reading {
 /// hearth.engine.extract.product.sections
 pub mod product_sections {
     use super::Tags;
-    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [17451448556060672, 0, 0, 0] };
-    pub static SLOTS: Tags = Tags { names: &["dd", "div", "output", "p", "section", "span"], bits: [34628173824, 2305948562329960448, 8, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [0x003e_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SLOTS: Tags = Tags { names: &["dd", "div", "output", "p", "section", "span"], bits: [0x0000_0008_1000_0000, 0x2000_6000_0000_0000, 0x0000_0000_0000_0008, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.product.shop_item
 pub mod product_shop_item {
@@ -620,7 +620,7 @@ pub mod product_shop_item {
 /// hearth.engine.extract.product.summaries
 pub mod product_summaries {
     use super::Tags;
-    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [17451448556060672, 0, 0, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [0x003e_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.product.text_price
 pub mod product_text_price {
@@ -628,47 +628,47 @@ pub mod product_text_price {
     pub const BLOCK_CHARS: i64 = 600;
     pub const ISO: &str = "EUR|USD|GBP|PLN|UAH|JPY|CHF|CZK|SEK|NOK|DKK|HUF|RON|BGN|BRL|CAD|AUD|NZD|CNY|HKD|SGD|INR|KRW|TRY|MXN|ZAR|ILS|RUB";
     pub const OWN_TEXT: i64 = 40;
-    pub static INLINE: Tags = Tags { names: &["#text", "b", "bdi", "em", "font", "i", "mark", "small", "span", "strong", "sub", "sup"], bits: [576469823274355201, 512, 682, 0] };
-    pub static SKIP: Tags = Tags { names: &["a", "aside", "button", "del", "footer", "header", "iframe", "nav", "noscript", "option", "s", "script", "select", "strike", "style", "template"], bits: [1188967894885728386, 5332281200260153344, 32848, 0] };
-    pub static STOP: Tags = Tags { names: &["h1", "h2"], bits: [844424930131968, 0, 0, 0] };
+    pub static INLINE: Tags = Tags { names: &["#text", "b", "bdi", "em", "font", "i", "mark", "small", "span", "strong", "sub", "sup"], bits: [0x0800_0840_0000_0a01, 0x0000_0000_0000_0200, 0x0000_0000_0000_02aa, 0x0000_0000_0000_0000] };
+    pub static SKIP: Tags = Tags { names: &["a", "aside", "button", "del", "footer", "header", "iframe", "nav", "noscript", "option", "s", "script", "select", "strike", "style", "template"], bits: [0x1080_1000_4002_0082, 0x4a00_1180_0000_0000, 0x0000_0000_0000_8050, 0x0000_0000_0000_0000] };
+    pub static STOP: Tags = Tags { names: &["h1", "h2"], bits: [0x0003_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.promoted_links
 pub mod promoted_links {
     use super::Tags;
     pub const HEADING_WORDS: i64 = 8;
     pub const MIN_LINKS: i64 = 2;
-    pub static CONTENT: Tags = Tags { names: &["article", "details", "figure", "form", "iframe", "pre", "table"], bits: [1152961091320414272, 1125899906842624, 4096, 0] };
+    pub static CONTENT: Tags = Tags { names: &["article", "details", "figure", "form", "iframe", "pre", "table"], bits: [0x1000_2401_0000_0040, 0x0004_0000_0000_0000, 0x0000_0000_0000_1000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.repeated_blocks
 pub mod repeated_blocks {
     use super::Tags;
     pub const MIN_WORDS: i64 = 8;
     pub const SERIES: i64 = 3;
-    pub static BLOCKS: Tags = Tags { names: &["article", "aside", "blockquote", "div", "figcaption", "li", "ol", "p", "section", "ul"], bits: [2233383010496, 2305917776004382736, 268435456, 0] };
-    pub static ITEMS: Tags = Tags { names: &["article", "li"], bits: [64, 16, 0, 0] };
-    pub static KEPT: Tags = Tags { names: &["code", "details", "dl", "form", "kbd", "math", "pre", "samp", "table"], bits: [35257394921472, 289356276058555394, 4096, 0] };
+    pub static BLOCKS: Tags = Tags { names: &["article", "aside", "blockquote", "div", "figcaption", "li", "ol", "p", "section", "ul"], bits: [0x0000_0208_0000_40c0, 0x2000_4400_0000_0010, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
+    pub static ITEMS: Tags = Tags { names: &["article", "li"], bits: [0x0000_0000_0000_0040, 0x0000_0000_0000_0010, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static KEPT: Tags = Tags { names: &["code", "details", "dl", "form", "kbd", "math", "pre", "samp", "table"], bits: [0x0000_2011_0080_0000, 0x0404_0000_0000_0402, 0x0000_0000_0000_1000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.result_cards
 pub mod result_cards {
     use super::Tags;
     pub const CARD_ITEM: &str = "data-hearth-result-item";
     pub const CARD_LIST: &str = "data-hearth-result-list";
-    pub static LISTS: Tags = Tags { names: &["ol", "ul"], bits: [0, 4398046511104, 268435456, 0] };
-    pub static RECORDS: Tags = Tags { names: &["article", "div", "li", "section"], bits: [34359738432, 2305843009213693968, 0, 0] };
-    pub static SCOPE: Tags = Tags { names: &["aside", "code", "figure", "footer", "form", "head", "nav", "pre", "svg", "table"], bits: [18071573122515072, 1126449662656512, 5120, 0] };
+    pub static LISTS: Tags = Tags { names: &["ol", "ul"], bits: [0x0000_0000_0000_0000, 0x0000_0400_0000_0000, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
+    pub static RECORDS: Tags = Tags { names: &["article", "div", "li", "section"], bits: [0x0000_0008_0000_0040, 0x2000_0000_0000_0010, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SCOPE: Tags = Tags { names: &["aside", "code", "figure", "footer", "form", "head", "nav", "pre", "svg", "table"], bits: [0x0040_3400_0080_0080, 0x0004_0080_0000_0000, 0x0000_0000_0000_1400, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.selection.controls
 pub mod selection_controls {
     use super::Tags;
     pub static CHROME_ROLES: &[&str] = &["alertdialog", "banner", "complementary", "contentinfo", "dialog", "menu", "navigation", "search"];
-    pub static CHROME_TAGS: Tags = Tags { names: &["aside", "code", "dialog", "footer", "head", "header", "iframe", "nav", "noscript", "pre", "script", "style", "svg", "template"], bits: [1206982309509595264, 577588301477707776, 33856, 0] };
+    pub static CHROME_TAGS: Tags = Tags { names: &["aside", "code", "dialog", "footer", "head", "header", "iframe", "nav", "noscript", "pre", "script", "style", "svg", "template"], bits: [0x10c0_1004_0080_0080, 0x0804_0180_0000_0000, 0x0000_0000_0000_8440, 0x0000_0000_0000_0000] };
     pub static ROLES: &[&str] = &["combobox", "listbox", "radiogroup", "tablist"];
-    pub static TEXT_SKIP: Tags = Tags { names: &["#comment", "input", "option", "script", "select", "style", "svg", "textarea"], bits: [9223372036854775808, 5188164362916855808, 8590001216, 0] };
+    pub static TEXT_SKIP: Tags = Tags { names: &["#comment", "input", "option", "script", "select", "style", "svg", "textarea"], bits: [0x8000_0000_0000_0000, 0x4800_1000_0000_0000, 0x0000_0002_0001_0440, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.selection.items
 pub mod selection_items {
     use super::Tags;
-    pub static CONTAINERS: Tags = Tags { names: &["article", "div", "section"], bits: [34359738432, 2305843009213693952, 0, 0] };
+    pub static CONTAINERS: Tags = Tags { names: &["article", "div", "section"], bits: [0x0000_0008_0000_0040, 0x2000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static LINKS: &[&str] = &["aria-controls", "aria-owns"];
     pub static REFERENCES: &[&str] = &["aria-controls", "aria-owns", "aria-labelledby", "aria-describedby", "form"];
 }
@@ -680,16 +680,16 @@ pub mod selection_selected {
     pub const MAX_CHOICES: i64 = 5;
     pub const MAX_WORDS: i64 = 32;
     pub const PREFIX: &str = "Current selections: ";
-    pub static CONTAINERS: Tags = Tags { names: &["article", "dd", "div", "li", "main", "p", "section"], bits: [34628173888, 2305913377957871760, 0, 0] };
-    pub static DOCUMENT: Tags = Tags { names: &["#document", "body", "html"], bits: [288230376151744512, 0, 17179869184, 0] };
-    pub static REGIONS: Tags = Tags { names: &["article", "main", "section"], bits: [64, 2305843009213694080, 0, 0] };
+    pub static CONTAINERS: Tags = Tags { names: &["article", "dd", "div", "li", "main", "p", "section"], bits: [0x0000_0008_1000_0040, 0x2000_4000_0000_0090, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static DOCUMENT: Tags = Tags { names: &["#document", "body", "html"], bits: [0x0400_0000_0000_8000, 0x0000_0000_0000_0000, 0x0000_0004_0000_0000, 0x0000_0000_0000_0000] };
+    pub static REGIONS: Tags = Tags { names: &["article", "main", "section"], bits: [0x0000_0000_0000_0040, 0x2000_0000_0000_0080, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static WIDGET_ROLES: &[&str] = &["combobox", "listbox", "option", "radio", "radiogroup", "tab", "tablist"];
-    pub static WIDGET_TAGS: Tags = Tags { names: &["button", "fieldset", "label", "select"], bits: [1099511758848, 4611686018427387908, 0, 0] };
+    pub static WIDGET_TAGS: Tags = Tags { names: &["button", "fieldset", "label", "select"], bits: [0x0000_0100_0002_0000, 0x4000_0000_0000_0004, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.served_tabs
 pub mod served_tabs {
     use super::Tags;
-    pub static PASSIVE: Tags = Tags { names: &["b", "br", "code", "div", "em", "i", "p", "pre", "section", "span", "strong"], bits: [576461061549523456, 2307039277864714240, 40, 0] };
+    pub static PASSIVE: Tags = Tags { names: &["b", "br", "code", "div", "em", "i", "p", "pre", "section", "span", "strong"], bits: [0x0800_0048_0081_0200, 0x2004_4000_0000_0000, 0x0000_0000_0000_0028, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.side_lists
 pub mod side_lists {
@@ -698,7 +698,7 @@ pub mod side_lists {
     pub const DENSITY: f64 = 0.6;
     pub const HEADLINE_WORDS: i64 = 4;
     pub const MIN_LINKS: i64 = 3;
-    pub static CONTAINERS: Tags = Tags { names: &["aside", "div", "nav", "ol", "section", "ul"], bits: [34359738496, 2305847957016018944, 268435456, 0] };
+    pub static CONTAINERS: Tags = Tags { names: &["aside", "div", "nav", "ol", "section", "ul"], bits: [0x0000_0008_0000_0080, 0x2000_0480_0000_0000, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.story_lists
 pub mod story_lists {
@@ -711,11 +711,11 @@ pub mod story_lists {
     pub const MIN_MENU_LINKS: i64 = 8;
     pub const MIN_MENU_WORDS: i64 = 20;
     pub const PROSE_MIN: i64 = 80;
-    pub static CONTAINERS: Tags = Tags { names: &["aside", "div", "dl", "footer", "form", "header", "nav", "ol", "p", "section", "table", "ul"], bits: [36081676656312448, 2305918325760196608, 268439552, 0] };
-    pub static FLOW: Tags = Tags { names: &["dl", "ol", "p", "table", "ul"], bits: [68719476736, 74766790688768, 268439552, 0] };
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
-    pub static INLINE: Tags = Tags { names: &["#text", "a", "abbr", "b", "bdi", "bdo", "big", "br", "cite", "code", "del", "em", "font", "i", "img", "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr"], bits: [5188155842788145671, 436849163854938631, 5572133562, 0] };
-    pub static SUBHEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [17451448556060672, 0, 0, 0] };
+    pub static CONTAINERS: Tags = Tags { names: &["aside", "div", "dl", "footer", "form", "header", "nav", "ol", "p", "section", "table", "ul"], bits: [0x0080_3018_0000_0080, 0x2000_4480_0000_0000, 0x0000_0000_1000_1000, 0x0000_0000_0000_0000] };
+    pub static FLOW: Tags = Tags { names: &["dl", "ol", "p", "table", "ul"], bits: [0x0000_0010_0000_0000, 0x0000_4400_0000_0000, 0x0000_0000_1000_1000, 0x0000_0000_0000_0000] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static INLINE: Tags = Tags { names: &["#text", "a", "abbr", "b", "bdi", "bdo", "big", "br", "cite", "code", "del", "em", "font", "i", "img", "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr"], bits: [0x4800_0840_40c1_3a07, 0x0610_0000_0000_0207, 0x0000_0001_4c20_02ba, 0x0000_0000_0000_0000] };
+    pub static SUBHEADINGS: Tags = Tags { names: &["h2", "h3", "h4", "h5", "h6"], bits: [0x003e_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.structured_data
 pub mod structured_data {
@@ -725,15 +725,15 @@ pub mod structured_data {
 /// hearth.engine.extract.table_entries
 pub mod table_entries {
     use super::Tags;
-    pub static CELLS: Tags = Tags { names: &["td", "th"], bits: [0, 0, 540672, 0] };
-    pub static COLUMNS: Tags = Tags { names: &["caption", "col", "colgroup"], bits: [50855936, 0, 0, 0] };
-    pub static PARTS: Tags = Tags { names: &["caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr"], bits: [50855936, 0, 10248192, 0] };
-    pub static SECTIONS: Tags = Tags { names: &["tbody", "tfoot", "thead"], bits: [0, 0, 1318912, 0] };
+    pub static CELLS: Tags = Tags { names: &["td", "th"], bits: [0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0008_4000, 0x0000_0000_0000_0000] };
+    pub static COLUMNS: Tags = Tags { names: &["caption", "col", "colgroup"], bits: [0x0000_0000_0308_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static PARTS: Tags = Tags { names: &["caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr"], bits: [0x0000_0000_0308_0000, 0x0000_0000_0000_0000, 0x0000_0000_009c_6000, 0x0000_0000_0000_0000] };
+    pub static SECTIONS: Tags = Tags { names: &["tbody", "tfoot", "thead"], bits: [0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0014_2000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.time_dates
 pub mod time_dates {
     use super::Tags;
-    pub static CODE: Tags = Tags { names: &["code", "kbd", "pre", "samp", "textarea"], bits: [8388608, 289356276058554370, 65536, 0] };
+    pub static CODE: Tags = Tags { names: &["code", "kbd", "pre", "samp", "textarea"], bits: [0x0000_0000_0080_0000, 0x0404_0000_0000_0002, 0x0000_0000_0001_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.twin_links
 pub mod twin_links {
@@ -751,8 +751,8 @@ pub mod unread_tabs {
 /// hearth.engine.extract.visible_dates
 pub mod visible_dates {
     use super::Tags;
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3"], bits: [1970324836974592, 0, 0, 0] };
-    pub static SKIP: Tags = Tags { names: &["aside", "blockquote", "code", "head", "nav", "pre", "script", "style", "template"], bits: [18014398517887104, 577587201966080000, 32832, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3"], bits: [0x0007_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SKIP: Tags = Tags { names: &["aside", "blockquote", "code", "head", "nav", "pre", "script", "style", "template"], bits: [0x0040_0000_0080_4080, 0x0804_0080_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.wait_notice
 pub mod wait_notice {
@@ -762,7 +762,7 @@ pub mod wait_notice {
 /// hearth.engine.extract.widget_chrome
 pub mod widget_chrome {
     use super::Tags;
-    pub static FIELDS: Tags = Tags { names: &["input", "select", "textarea"], bits: [9223372036854775808, 4611686018427387904, 65536, 0] };
+    pub static FIELDS: Tags = Tags { names: &["input", "select", "textarea"], bits: [0x8000_0000_0000_0000, 0x4000_0000_0000_0000, 0x0000_0000_0001_0000, 0x0000_0000_0000_0000] };
     pub static TEXT_INPUTS: &[&str] = &["email", "number", "password", "search", "tel", "text", "url"];
 }
 /// hearth.engine.extract.widgets
@@ -770,16 +770,16 @@ pub mod widgets {
     use super::Tags;
     pub const WIDGET_LIMIT: i64 = 200;
     pub static DATA_KEYS: &[&str] = &["data-automation-id", "data-component", "data-cy", "data-dca-ctx", "data-feature-name", "data-module-type", "data-qa", "data-test", "data-test-id", "data-testid"];
-    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [17732923532771328, 0, 0, 0] };
-    pub static INLINE: Tags = Tags { names: &["#text", "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "em", "font", "i", "img", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "svg", "time", "u", "var", "wbr"], bits: [5188155841781438983, 436849163854938630, 5505025706, 0] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static INLINE: Tags = Tags { names: &["#text", "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "em", "font", "i", "img", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "svg", "time", "u", "var", "wbr"], bits: [0x4800_0840_04c0_1a07, 0x0610_0000_0000_0206, 0x0000_0001_4820_06aa, 0x0000_0000_0000_0000] };
     pub static LABELS: &[&str] = &["aria-label", "title", "alt"];
-    pub static REGIONS: Tags = Tags { names: &["article", "form", "h1", "h2", "h3", "h4", "h5", "h6", "section"], bits: [17768107904860224, 2305843009213693952, 0, 0] };
+    pub static REGIONS: Tags = Tags { names: &["article", "form", "h1", "h2", "h3", "h4", "h5", "h6", "section"], bits: [0x003f_2000_0000_0040, 0x2000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.html
 pub mod html {
     use super::Tags;
-    pub static DROP: Tags = Tags { names: &["iframe", "noscript", "object", "script", "style", "template"], bits: [1152921504606846976, 576464050838306816, 32832, 0] };
-    pub static VOID: Tags = Tags { names: &["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"], bits: [13979173793130676256, 8256, 4311744516, 0] };
+    pub static DROP: Tags = Tags { names: &["iframe", "noscript", "object", "script", "style", "template"], bits: [0x1000_0000_0000_0000, 0x0800_0300_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
+    pub static VOID: Tags = Tags { names: &["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"], bits: [0xc200_0080_0101_0020, 0x0000_0000_0000_2040, 0x0000_0001_0100_0004, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.http_first.cell_variants
 pub mod http_first_cell_variants {
@@ -791,15 +791,15 @@ pub mod http_first_cell_variants {
 pub mod http_first_extract {
     use super::Tags;
     pub const MAX_ELEMENTS: i64 = 80000;
-    pub static HEAD_CONTENT: Tags = Tags { names: &["base", "link", "meta", "noscript", "script", "style", "template", "title"], bits: [1024, 576461851815059520, 4227136, 0] };
+    pub static HEAD_CONTENT: Tags = Tags { names: &["base", "link", "meta", "noscript", "script", "style", "template", "title"], bits: [0x0000_0000_0000_0400, 0x0800_0100_0000_2040, 0x0000_0000_0040_8040, 0x0000_0000_0000_0000] };
     pub static IMAGE: &[f64] = &[100.0, 100.0];
-    pub static NOT_RENDERED: Tags = Tags { names: &["base", "head", "link", "meta", "noscript", "script", "style", "template", "title"], bits: [18014398509483008, 576461851815059520, 4227136, 0] };
+    pub static NOT_RENDERED: Tags = Tags { names: &["base", "head", "link", "meta", "noscript", "script", "style", "template", "title"], bits: [0x0040_0000_0000_0400, 0x0800_0100_0000_2040, 0x0000_0000_0040_8040, 0x0000_0000_0000_0000] };
     pub static VIEWPORT: &[i64] = &[1280, 900];
 }
 /// hearth.engine.snapshot.collapsed_tables
 pub mod snapshot_collapsed_tables {
     use super::Tags;
-    pub static CONTROL_TAGS: Tags = Tags { names: &["a", "button"], bits: [131074, 0, 0, 0] };
+    pub static CONTROL_TAGS: Tags = Tags { names: &["a", "button"], bits: [0x0000_0000_0002_0002, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.snapshot.dom
 pub mod snapshot_dom {
@@ -821,7 +821,7 @@ pub mod table_coverage {
     pub const MAX_NOTICES: i64 = 3;
     pub const NUMBER: &str = "[0-9][0-9,]{0,10}";
     pub const PAGER_HINT: &str = "; use the source pager or filter for the rest";
-    pub static SKIP: Tags = Tags { names: &["footer", "head", "noscript", "script", "style", "svg", "template"], bits: [18031990695526400, 576461851815051264, 33856, 0] };
+    pub static SKIP: Tags = Tags { names: &["footer", "head", "noscript", "script", "style", "svg", "template"], bits: [0x0040_1000_0000_0000, 0x0800_0100_0000_0000, 0x0000_0000_0000_8440, 0x0000_0000_0000_0000] };
     pub static SKIP_ROLES: &[&str] = &["alertdialog", "banner", "contentinfo", "dialog"];
 }
 /// hearth.origin

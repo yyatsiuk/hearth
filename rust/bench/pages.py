@@ -29,8 +29,8 @@ from hearth.models import ScrapeOptions
 from hearth.raw_resource import RawResource
 
 HOME = Path(os.environ.get("HEARTH_RUST_BENCH", Path.home() / ".hearth/rust-bench"))
-PROGRAM = Path.home() / ".hearth/research/program-2026-12-21"
-WCXB = Path.home() / ".hearth/research/independent-2026-12-16/downloads/wcxb/dev/html"
+WCXB = HOME / "wcxb"  # html/dev of the public set
+LARGE = HOME / "large"  # snapshots of large pages, pickled
 EVALS = Path.home() / ".hearth/evals"
 READ_AT = datetime.datetime(2026, 12, 21, tzinfo=datetime.UTC)
 SETS = ("stored", "ordinary", "eval", "served", "made-up", "tests")
@@ -106,7 +106,7 @@ def _drawn(snapshot: Any, number: int) -> Callable[[], Any]:
 
 
 def stored() -> Iterator[Page]:
-    for file in sorted((PROGRAM / "perf/raw").glob("*.pkl")):
+    for file in sorted(LARGE.glob("*.pkl")):
         url, final, status, headers, body = pickle.loads(file.read_bytes())  # noqa: S301 - our own file
         yield file.stem, _plain(final or url, body, headers, 0, status)
 
