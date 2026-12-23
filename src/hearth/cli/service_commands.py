@@ -129,10 +129,15 @@ def stats(
     ] = 15,
 ) -> None:
     """Summarise recent requests from the rotated daemon logs."""
-    from hearth.daemon.stats import collect_stats  # noqa: PLC0415
+    from hearth.daemon.running_stats import page_core  # noqa: PLC0415
+    from hearth.daemon.stats import UsageStats, collect_stats  # noqa: PLC0415
     from hearth.daemon.stats_report import render_stats  # noqa: PLC0415
 
-    typer.echo(_guard(lambda: render_stats(asyncio.run(collect_stats(days=days)), hosts=hosts)))
+    async def usage() -> UsageStats:
+        logged = await collect_stats(days=days)
+        return logged.model_copy(update={"page_core": await page_core()})
+
+    typer.echo(_guard(lambda: render_stats(asyncio.run(usage()), hosts=hosts)))
 
 
 @app.command()

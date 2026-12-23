@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from hearth.config.connected_browser.catalog import public_listing, public_shop
+from hearth.engine import core
 from hearth.engine.adapters.github_repo import reading as repository_reading
 from hearth.engine.adapters.github_tree import reading as folder_reading
 from hearth.engine.content import content_units, readable_text
@@ -198,6 +199,77 @@ def _short_page_notes(
 
 
 def from_snapshot(
+    snapshot: PageSnapshot,
+    options: ScrapeOptions,
+    settle_ms: int | None = None,
+    *,
+    product_root: Node | None = None,
+    page_hooks: bool = False,
+    include_selections: bool = True,
+) -> Document:
+    """A captured page's document, from Rust when that read is on and knows the page (core.py)."""
+
+    def in_rust() -> Document | None:
+        if reason := _python_only(snapshot, product_root, page_hooks):
+            core.leave(reason)
+            return None
+        return _in_rust(snapshot, options, settle_ms, include_selections)
+
+    def in_python() -> Document:
+        return read_in_python(
+            snapshot,
+            options,
+            settle_ms,
+            product_root=product_root,
+            page_hooks=page_hooks,
+            include_selections=include_selections,
+        )
+
+    return core.either(in_rust, in_python)
+
+
+def _python_only(snapshot: PageSnapshot, product_root: Node | None, page_hooks: bool) -> str | None:
+    """Why a captured page cannot be handed to Rust: what the call holds beside Chrome's reply."""
+    if snapshot.steps is None:
+        return "a tree without Chrome's reply"
+    if snapshot.steps.root is not snapshot.root:
+        return "a tree changed after its capture"
+    if product_root is not None:
+        return "a product page of the connected browser"
+    if page_hooks:
+        # A hook that owns the page rewrites the document in the middle of the read, from Python's
+        # tree.
+        blank = Document(
+            url=snapshot.url,
+            final_url=snapshot.final_url,
+            status="ok",
+            fetched_at=snapshot.captured_at,
+        )
+        if rewrite(blank, snapshot) is not blank:
+            return "a page with a hook"
+    return None
+
+
+def _in_rust(
+    snapshot: PageSnapshot, options: ScrapeOptions, settle_ms: int | None, include_selections: bool
+) -> Document | None:
+    assert snapshot.steps is not None
+    head = {
+        "url": snapshot.url,
+        "final_url": snapshot.final_url,
+        "status": snapshot.http_status,
+        "headers": dict(snapshot.headers),
+        "title": snapshot.title,
+        "viewport": snapshot.viewport,
+        "diagrams": dict(snapshot.diagrams),
+        "number_warnings": snapshot.number_warnings,
+        **snapshot.steps.head(),
+        **core.asked(options, settle_ms, include_selections=include_selections),
+    }
+    return core.read("read_capture", head, snapshot.steps.parts(), snapshot.captured_at)
+
+
+def read_in_python(
     snapshot: PageSnapshot,
     options: ScrapeOptions,
     settle_ms: int | None = None,

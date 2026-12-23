@@ -103,6 +103,9 @@ class UsageStats(Frozen):
     degraded_searches: int = 0
     evidence_calls: int = 0
     evidence_failed: int = 0
+    # Pages of the Rust read by what became of them since the daemon started (engine/core.py);
+    # empty while Python reads every page.
+    page_core: dict[str, int] = Field(default_factory=dict)
 
 
 def _group(values: list[RequestEvent]) -> GroupStats:

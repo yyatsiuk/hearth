@@ -62,6 +62,7 @@ Production modules may import their own layer and lower layers.
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |
 | `engine/archive/reader.py` | Admits copy lookups and reads an eligible copy within the original deadline |
+| `engine/core.py`, `rust/` | The optional page read in Rust: the switch, the only calls to its library, and its source. A change of the Python read needs the same change there (`rust/README.md`) |
 | `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
 | `engine/snapshot/cdp_reply.py`, `engine/snapshot/numbers.py` | CDP reply transport and numeric node readings shared by capture and settle |
 | `engine/snapshot/dom.py` | Pure operations on snapshot nodes, including text extraction, flattening and revealable content |

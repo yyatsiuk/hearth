@@ -16,6 +16,7 @@ makes that acceptable (docs/DESIGN.md section 5, HTTP first).
 from __future__ import annotations
 
 import codecs
+import copy
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -24,11 +25,12 @@ from urllib.parse import urljoin, urlsplit
 import lxml.etree
 import lxml.html
 
+from hearth.engine import core
 from hearth.engine.direct.client import RawResource
-from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.document.assemble import read_in_python
 from hearth.engine.http_first.cell_variants import MAX_SHEET_CHARS, CellStyles
 from hearth.engine.snapshot.dom import flatten_dom
-from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, served_headers
 from hearth.models import Document, ScrapeOptions
 
 VIEWPORT = (1280, 900)
@@ -245,11 +247,8 @@ def _close_head(document: lxml.html.HtmlElement) -> None:
         body.insert(index, child)
 
 
-def layout_free_snapshot(raw: RawResource, linked: tuple[str, ...] = ()) -> PageSnapshot:
-    """The response as a snapshot the distiller can read; raises ValueError if unparsable.
-
-    `linked` is the text of the page's linked style sheets (sheets.py).
-    """
+def _document(raw: RawResource) -> tuple[lxml.html.HtmlElement, str]:
+    """The parsed page and its title; raises ValueError if unparsable."""
     # libxml2 drops everything below depth 256 by default; Chrome keeps such pages, and
     # the input is already capped (client.HTML_CAP), so the larger limits are bounded.
     parser = lxml.html.HTMLParser(
@@ -270,7 +269,20 @@ def layout_free_snapshot(raw: RawResource, linked: tuple[str, ...] = ()) -> Page
                 ):
                     script.tail = None
                     document.append(script)
-    title = document.findtext(".//title") or ""
+    return document, " ".join((document.findtext(".//title") or "").split())
+
+
+def layout_free_snapshot(raw: RawResource, linked: tuple[str, ...] = ()) -> PageSnapshot:
+    """The response as a snapshot the distiller can read; raises ValueError if unparsable.
+
+    `linked` is the text of the page's linked style sheets (sheets.py).
+    """
+    return _snapshot(raw, *_document(raw), linked)
+
+
+def _snapshot(
+    raw: RawResource, document: lxml.html.HtmlElement, title: str, linked: tuple[str, ...]
+) -> PageSnapshot:
     root = flatten_dom(_build(document, linked))
     return PageSnapshot(
         url=raw.url,
@@ -278,7 +290,7 @@ def layout_free_snapshot(raw: RawResource, linked: tuple[str, ...] = ()) -> Page
         root=root,
         http_status=raw.status,
         headers=raw.headers,
-        title=" ".join(title.split()),
+        title=title,
         viewport=VIEWPORT,
         # Tall enough that no box sits on the page-bottom edge band.
         scroll_size=(VIEWPORT[0], 100_000),
@@ -325,9 +337,44 @@ def stylesheet_links(raw: RawResource, limit: int = MAX_SHEETS) -> tuple[str, ..
 
 def read_plain(raw: RawResource, options: ScrapeOptions, linked: tuple[str, ...] = ()) -> Document:
     """Extract like the browser tier does; the caller decides whether to trust the result."""
-    snapshot = layout_free_snapshot(raw, linked)
-    document = from_snapshot(snapshot, options)
-    return replace_meta(document)
+    document, title = _document(raw)
+    return replace_meta(
+        core.either(
+            lambda: _in_rust(raw, document, title, options, linked),
+            lambda: read_in_python(_snapshot(raw, document, title, linked), options),
+        )
+    )
+
+
+def _in_rust(
+    raw: RawResource,
+    document: lxml.html.HtmlElement,
+    title: str,
+    options: ScrapeOptions,
+    linked: tuple[str, ...],
+) -> Document | None:
+    """The page read by the Rust core from the tree lxml parsed (core.py)."""
+    head = {
+        "url": raw.url,
+        "final_url": raw.final_url,
+        "status": raw.status,
+        "headers": served_headers(raw.headers),
+        "title": title,
+        "linked": linked,
+        **core.asked(options, None, include_selections=True),
+    }
+    tree = lxml.etree.tostring(_without_xhtml_rules(document), encoding="utf-8", with_tail=False)
+    return core.read("read_html", head, (tree,), raw.fetched_at)
+
+
+def _without_xhtml_rules(document: lxml.html.HtmlElement) -> lxml.html.HtmlElement:
+    """With an XHTML doctype lxml's writer adds a meta, ids and a namespace the tree does not hold.
+
+    A copy of the tree has no doctype, so it is written as it was parsed.
+    """
+    info = document.getroottree().docinfo
+    xhtml = "XHTML" in (info.public_id or "") or "xhtml" in (info.system_url or "")
+    return copy.deepcopy(document) if xhtml else document
 
 
 def replace_meta(document: Document) -> Document:

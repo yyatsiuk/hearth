@@ -85,6 +85,9 @@ enabled = true               # separate Chrome retry on a detected bot check; fa
 timeout_s = 40               # 5 to 90; attempt budget, cleanup uses the outer request reserve
 profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 
+[reading]
+core = "python"              # "rust" needs the optional hearth-core package; "compare" reads pages both ways and counts differences
+
 [browser_http]
 enabled = false              # needs the browser-http extra, see BROWSER_HTTP.md
 public_html = false          # read ordinary public HTML over identified HTTP before rendering

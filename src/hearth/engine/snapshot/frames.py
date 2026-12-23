@@ -70,11 +70,13 @@ async def attach_frames(
     session: CDPSession,
     root: Node,
     read: Callable[[CDPSession, Frame], Awaitable[Node]],
+    owners: dict[Frame, tuple[Frame, int]] | None = None,
 ) -> Node:
+    """`owners` receives each attached frame's parent and place in it, parents first (steps.py)."""
     targets: dict[Frame, tuple[CDPSession, Node]] = {page.main_frame: (session, root)}
     eligible = {page.main_frame: await readable_frame_owners(session, root)}
     excluded: set[Frame] = set()
-    owners: dict[Frame, tuple[Frame, int]] = {}
+    owners = {} if owners is None else owners
     opened: list[CDPSession] = []
     capacity = asyncio.Semaphore(2)
 

@@ -106,7 +106,9 @@ async def test_frames_created_after_parent_capture_are_not_snapshotted(
     original = snapshot.attach_frames
     late_reads: list[Frame] = []
 
-    async def observed_attach(page: Page, session: CDPSession, parent: Node, read) -> Node:
+    async def observed_attach(
+        page: Page, session: CDPSession, parent: Node, read, *rest: object
+    ) -> Node:
         release.set()
         await page.wait_for_function("document.body.dataset.lateReady === 'yes'", timeout=5000)
 
@@ -115,7 +117,7 @@ async def test_frames_created_after_parent_capture_are_not_snapshotted(
                 late_reads.append(frame)
             return await read(child_session, frame)
 
-        return await original(page, session, parent, observed_read)
+        return await original(page, session, parent, observed_read, *rest)
 
     monkeypatch.setattr(snapshot, "attach_frames", observed_attach)
     async with Engine() as engine:
@@ -135,13 +137,15 @@ async def test_hidden_frame_branches_are_skipped_but_revealable_panels_survive(
     original = snapshot.attach_frames
     hidden_reads: list[Frame] = []
 
-    async def observed_attach(page: Page, session: CDPSession, parent: Node, read) -> Node:
+    async def observed_attach(
+        page: Page, session: CDPSession, parent: Node, read, *rest: object
+    ) -> Node:
         async def observed_read(child_session: CDPSession, frame: Frame) -> Node:
             if urlsplit(frame.url).path == "/hidden-child":
                 hidden_reads.append(frame)
             return await read(child_session, frame)
 
-        return await original(page, session, parent, observed_read)
+        return await original(page, session, parent, observed_read, *rest)
 
     monkeypatch.setattr(snapshot, "attach_frames", observed_attach)
     async with Engine() as engine:

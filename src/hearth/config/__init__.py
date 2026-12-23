@@ -465,6 +465,14 @@ class AdapterSettings(_Section):
     stackexchange: StackExchangeSettings = StackExchangeSettings()
 
 
+class ReadingSettings(_Section):
+    """Which code turns a page into Markdown and facts (engine/core.py)."""
+
+    # "rust" needs the optional hearth-core package; a page it does not read goes to Python.
+    # "compare" reads every page both ways, answers with Python's and counts what differs.
+    core: Literal["python", "rust", "compare"] = "python"
+
+
 class RecoverySettings(_Section):
     """Routes for a page the ladder could not read (docs/DESIGN.md section 5, Copies)."""
 
@@ -559,6 +567,7 @@ class Settings(BaseSettings):
     unlock: UnlockSettings = UnlockSettings()
     adapters: AdapterSettings = AdapterSettings()
     recovery: RecoverySettings = RecoverySettings()
+    reading: ReadingSettings = ReadingSettings()
 
     @property
     def connected_mcp(self) -> bool:

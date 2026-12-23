@@ -5,10 +5,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import get_args
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
 from hearth.cli import app
+from hearth.daemon import loopback
 from hearth.daemon.stats import STATUS_OUTCOMES, UsageStats, outcome, read_stats
 from hearth.daemon.stats_report import render_stats
 from hearth.models import SearchStatus, Status
@@ -242,3 +244,40 @@ def test_command_rejects_negative_hosts_and_lists_the_option() -> None:
     runner = CliRunner()
     assert runner.invoke(app, ["stats", "--hosts", "-1"]).exit_code != 0
     assert "--hosts" in help_text(app, "stats")
+
+
+def test_the_rust_page_read_is_reported_only_while_it_is_on(tmp_path: Path) -> None:
+    quiet = usage(tmp_path, [])
+    assert "Rust" not in render_stats(quiet)
+
+    busy = quiet.model_copy(update={"page_core": {"read": 1204, "left: a control character": 3}})
+
+    line = "Rust page read since the daemon started: read 1,204, left: a control character 3"
+    assert line in render_stats(busy)
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [
+        (200, True),
+        (500, False),
+        (None, False),
+    ],
+)
+def test_the_command_asks_the_running_daemon_what_rust_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: int | None, shown: bool
+) -> None:
+    known = usage(tmp_path, []).model_copy(update={"page_core": {"read": 7}})
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/stats"
+        if answer is None:
+            raise httpx.ConnectError("no daemon")
+        return httpx.Response(answer, json=known.model_dump(mode="json"))
+
+    monkeypatch.setattr(loopback, "transport", lambda _address: httpx.MockTransport(reply))
+
+    result = CliRunner().invoke(app, ["stats"])
+
+    assert result.exit_code == 0, result.output
+    assert ("Rust page read since the daemon started: read 7" in result.output) is shown

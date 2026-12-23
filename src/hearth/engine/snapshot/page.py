@@ -22,6 +22,7 @@ from hearth.engine.snapshot.dom import flatten_dom, with_children
 from hearth.engine.snapshot.frames import attach_frames
 from hearth.engine.snapshot.numbers import NumberReading
 from hearth.engine.snapshot.selection_values import input_kind, input_value
+from hearth.engine.snapshot.steps import FrameSteps, Steps, kept
 
 STYLES = (
     "display",
@@ -191,6 +192,15 @@ def _node_data(node: Node) -> dict[str, Any]:
     }
 
 
+def served_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    """A response's headers by lower-case name, without the ones that carry a login."""
+    return {
+        name.lower(): value
+        for name, value in headers.items()
+        if name.lower() not in {"set-cookie", "cookie", "authorization"}
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class PageSnapshot:
     url: str
@@ -205,6 +215,8 @@ class PageSnapshot:
     # Text labels of SVG diagrams loaded as images, keyed by absolute image URL.
     diagrams: Mapping[str, str] = field(default_factory=dict)
     number_warnings: tuple[str, ...] = ()
+    # What the tree was made of, while the Rust page read is on (steps.py).
+    steps: Steps | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         pending = [(self.root, 0)]
@@ -217,13 +229,7 @@ class PageSnapshot:
         object.__setattr__(
             self,
             "headers",
-            MappingProxyType(
-                {
-                    k.lower(): v
-                    for k, v in self.headers.items()
-                    if k.lower() not in {"set-cookie", "cookie", "authorization"}
-                }
-            ),
+            MappingProxyType(served_headers(self.headers)),
         )
 
     def to_json(self) -> str:
@@ -531,6 +537,8 @@ async def capture(
     numbers: tuple[NumberReading, ...] = (),
 ) -> PageSnapshot:
     session = await page.context.new_cdp_session(page)
+    replies: dict[Frame, tuple[Mapping[str, Any], dict[int, dict[str, str]]]] = {}
+    owners: dict[Frame, tuple[Frame, int]] = {}
 
     # bounds are always captured; includeDOMRects adds unused offset, client and scroll rects.
     async def read_frame(child_session: CDPSession, frame: Frame) -> Node:
@@ -538,7 +546,10 @@ async def capture(
             child_session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
         )
         root = (await asyncio.to_thread(decode_snapshot, raw, url=frame.url)).root
-        return await restore_hidden_styles(child_session, root)
+        styles: dict[int, dict[str, str]] = {}
+        if kept():
+            replies[frame] = (raw, styles)
+        return await restore_hidden_styles(child_session, root, styles)
 
     try:
         raw = await send_unwrapped(
@@ -557,7 +568,8 @@ async def capture(
             viewport=(int(viewport["clientWidth"]), int(viewport["clientHeight"])),
             read_controls=True,
         )
-        root = await restore_hidden_styles(session, snapshot.root)
+        hidden: dict[int, dict[str, str]] = {}
+        root = await restore_hidden_styles(session, snapshot.root, hidden)
         if observed_articles:
             root = await asyncio.to_thread(restore_articles, root, observed_articles)
         root = await asyncio.to_thread(
@@ -565,7 +577,22 @@ async def capture(
         )
         if observed_articles and observed_articles.articles:
             root = await asyncio.to_thread(flatten_dom, root)
-        attached = await attach_frames(page, session, root, read_frame)
+        attached = await attach_frames(page, session, root, read_frame, owners)
+        steps = None
+        # Articles seen while scrolling are trees of earlier replies: such a page stays with Python.
+        if kept() and not (observed_articles and observed_articles.articles):
+            order = {page.main_frame: 0} | {frame: i for i, frame in enumerate(owners, 1)}
+            steps = Steps(
+                raw,
+                attached,
+                hidden,
+                seen_visible,
+                numbers,
+                tuple(
+                    FrameSteps(replies[frame][0], frame.url, replies[frame][1], order[parent], at)
+                    for frame, (parent, at) in owners.items()
+                ),
+            )
         warnings = tuple(r.warning for r in numbers if r.warning)
         if len(warnings) > 8:
             warnings = (f"{len(warnings)} counters had unconfirmed values.", *warnings[:8])
@@ -575,6 +602,7 @@ async def capture(
             root=attached,
             diagrams=dict(diagrams or {}),
             number_warnings=warnings,
+            steps=steps,
         )
     finally:
         await session.detach()

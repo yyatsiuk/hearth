@@ -62,6 +62,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Added
 
+- An optional page read in Rust, off by default: `[reading] core = "rust"` with the `hearth_core` library installed.
+  `hearth stats` counts the pages it read and those left to Python.
 - A local daemon that owns the browser, the cache and request pacing, behind a CLI and an
   MCP server over stdio. The MCP server lists seven core tools by default; `--tools research`
   and `--tools all` list more.

@@ -25,7 +25,7 @@ from hearth.daemon.batch import BatchTasks, prepare_output
 from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_ROW
 from hearth.daemon.build import build_id
 from hearth.daemon.documents import AdmittedEngine
-from hearth.daemon.engine_factory import create_engine
+from hearth.daemon.engine_factory import create_engine, page_counts
 from hearth.daemon.evidence import register as register_evidence
 from hearth.daemon.evidence_answer import register as register_evidence_answer
 from hearth.daemon.jobs import JobFailed, Jobs
@@ -174,7 +174,8 @@ class Service:
 
     async def usage(self, days: int) -> UsageStats:
         await self.gate.refresh_policy()
-        return await collect_stats(self.gate.settings, days=days)
+        usage = await collect_stats(self.gate.settings, days=days)
+        return usage.model_copy(update={"page_core": page_counts()})
 
     async def health(self, identity: Health) -> Health:
         await self.gate.refresh_policy()

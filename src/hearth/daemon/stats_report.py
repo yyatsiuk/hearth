@@ -51,6 +51,13 @@ def _page_lines(stats: UsageStats) -> list[str]:
     return lines
 
 
+def _core_lines(stats: UsageStats) -> list[str]:
+    """What became of the pages given to the Rust read; nothing while Python reads them all."""
+    if not stats.page_core:
+        return []
+    return [f"Rust page read since the daemon started: {_counts(stats.page_core)}"]
+
+
 def _call_lines(stats: UsageStats) -> list[str]:
     lines: list[str] = []
     if reasons := stats.ended_before_read:
@@ -101,6 +108,7 @@ def render_stats(stats: UsageStats, *, hosts: int = DEFAULT_HOSTS) -> str:
         ]
     else:
         lines = [f"No requests in the last {days}."]
+    lines.extend(_core_lines(stats))
     if stats.invalid_lines:
         lines.append(f"Warnings: {stats.invalid_lines} malformed log lines skipped")
     if stats.firecrawl:

@@ -1,0 +1,34 @@
+[package]
+name = "hearth-core"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "hearth's page read: a parsed page in, Markdown and facts out"
+
+[lib]
+name = "hearth_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+regex = "=1.13.2"
+fancy-regex = "=0.21.0"
+memchr = "=2.8.4"
+
+[features]
+# Lets the bench answer stages that are not ported yet (parcels/join/by_python.rs). Never in a shipped library.
+trial = []
+
+[profile.release]
+opt-level = 3
+codegen-units = 16
+incremental = true
+panic = "unwind"
+# This toolchain has no working rust-objcopy; the shipped file is stripped by the system's `strip -x`.
+strip = "none"
+
+[profile.ship]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+incremental = false

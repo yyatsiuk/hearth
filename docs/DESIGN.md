@@ -759,6 +759,21 @@ A visible `<time>` whose text shows no year ("Nov 9", "3d", "2 hours ago") is fo
 (`engine/extract/time_dates.py`). Not added when the text has its year, is a clock or a day number,
 when `datetime` is a duration, a clock or no day, inside code, or a second time for one element.
 
+### The page read in Rust
+
+`rust/core` is a port of the steps from a parsed page to its `Document`: tree, distill, Markdown, tables, facts,
+products and places. It is off by default. `[reading] core = "rust"` turns it on when the optional `hearth_core`
+library is installed; without it, or when its interface number or Unicode version does not fit, Python reads every page
+and the log says so once. `engine/core.py` is the only module that calls it.
+
+Python stays the reference. Rust answers for a whole page or not at all: a page it does not know (a control character,
+a tree changed after its capture, a product page of the connected browser, a page with a hook) goes to Python from the
+start. A fault, or a reply that is no document, does the same and is logged without text of the page. `hearth stats`
+counts what became of the pages. `"compare"` reads each page both ways, answers with Python's and counts the fields
+that differ; it is for measuring. The call holds no interpreter lock, so other requests go on beside a long page.
+
+A change of the Python read needs the same change in `rust/core`; `rust/README.md` has the rules and the checks.
+
 ### Repository homepages
 
 A GitHub homepage is read from the page's own embedded data (`engine/adapters/github_repo.py`), not

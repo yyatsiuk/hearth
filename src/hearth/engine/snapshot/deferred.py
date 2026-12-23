@@ -59,7 +59,10 @@ async def _send_all(
     return await asyncio.gather(*(send(value) for value in params))
 
 
-async def restore_hidden_styles(session: CDPSession, root: Node) -> Node:
+async def restore_hidden_styles(
+    session: CDPSession, root: Node, found: dict[int, dict[str, str]] | None = None
+) -> Node:
+    """`found` receives the styles by node, for a capture that keeps its steps (steps.py)."""
     roots = await asyncio.to_thread(_roots, root)
     if not roots:
         return root
@@ -73,7 +76,7 @@ async def restore_hidden_styles(session: CDPSession, root: Node) -> Node:
         for property_name, property_value, filters in groups
     ]
     # Stripe has 13 deferred roots and ~120 hidden nodes: sequential calls took ~360 ms.
-    found = await _send_all(
+    answers = await _send_all(
         session,
         "DOM.getNodesForSubtreeByStyle",
         [
@@ -86,7 +89,7 @@ async def restore_hidden_styles(session: CDPSession, root: Node) -> Node:
         ],
     )
     hidden: dict[int, dict[str, str]] = {}
-    for (_, property_name, property_value, _), matches in zip(queries, found, strict=True):
+    for (_, property_name, property_value, _), matches in zip(queries, answers, strict=True):
         for node_id in matches["nodeIds"]:
             hidden.setdefault(node_id, {})[property_name] = property_value
     described = await _send_all(
@@ -96,4 +99,6 @@ async def restore_hidden_styles(session: CDPSession, root: Node) -> Node:
         result["node"]["backendNodeId"]: styles
         for result, styles in zip(described, hidden.values(), strict=True)
     }
+    if found is not None:
+        found.update(backend_values)
     return await asyncio.to_thread(_mark_hidden, root, backend_values)
