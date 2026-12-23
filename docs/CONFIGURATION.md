@@ -350,14 +350,15 @@ no `--tools`, so a registration follows the home's `[mcp] tools`.
 
 | Set | Tools | Input tokens a turn |
 |---|---|---:|
-| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock`, `save` | 2,980 before `unlock` and `save` |
-| `small` | `evidence`, `scrape`, `search`, `changes`, `save` | 2,733 before `save` |
-| `research` | the `core` tools and `batch_search` | 3,319 before `unlock` and `save` |
-| `all` | all seventeen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 6,052 before `unlock` and `save` |
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape`, `unlock`, `save` | 3,964 |
+| `small` | `evidence`, `scrape`, `search`, `changes`, `save` | 3,546 |
+| `research` | the `core` tools and `batch_search` | 4,315 |
+| `all` | all seventeen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 7,099 |
 
 Tokens are what a turn costs with the set loaded and no tool called (Sonnet 5.5 in Claude
-Code's print mode, 2026-11-30; 590 with no server).
-[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) gives the measurement method.
+Code 2.1.318's print mode, 2026-12-22, one turn each; 884 with no server).
+[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) gives the method and the figures of
+2026-11-30, when the same turn with no server cost 590.
 `offers` is listed only in `all`: add
 `--tools all` to a registration's arguments, or set `[mcp] tools = "all"`, to use it over
 MCP. Use `all` for maps, outlines, crawling and the docs library too.

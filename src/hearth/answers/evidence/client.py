@@ -12,6 +12,7 @@ from typing import NamedTuple, Protocol
 from pydantic import ValidationError
 
 from hearth.answers.evidence.compose import render
+from hearth.answers.evidence.listed import render_listed
 from hearth.answers.evidence.named import named_reply
 from hearth.answers.evidence.official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
@@ -76,6 +77,34 @@ async def answer(
         page_limit=len(documents),
         left_out=left_out,
     )
+
+
+async def listed_answer(
+    client: EvidenceReader,
+    request: SearchRequest,
+    *,
+    pages: int,
+    wait_s: float,
+    max_chars: int,
+) -> tuple[SearchResponse, str]:
+    """`answer` for `search`: `max_chars` of passages, then every other result.
+
+    No text without a result: the caller says whether the search failed or found nothing.
+    """
+    shown, documents, left_out = await _search_and_read(
+        client, request, pages=pages, wait_s=wait_s, extend=True
+    )
+    if not shown.results:
+        return shown, ""
+    text = await asyncio.to_thread(
+        render_listed,
+        shown,
+        documents,
+        request.query,
+        max_chars,
+        left_out=left_out,
+    )
+    return shown, text
 
 
 async def search_and_read(

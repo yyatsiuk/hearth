@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from hearth import cli
 from hearth.config import SearchSettings
 from hearth.daemon.tool_registry import catalog
+from hearth.daemon.tool_support import ToolCall
 from hearth.mcp import server as mcp_server
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search.client import SearxngClient
@@ -21,7 +22,7 @@ from hearth.search.output import render_search
 from hearth.search.parsing import engine_language, letter_language
 from hearth.tools.caller import replying
 from hearth.tools.reply import Reply, ReplyCall
-from hearth.tools.requests import SearchRequest
+from hearth.tools.requests import EvidenceAnswer, EvidenceRequest
 from tests.support.reply_service import installed_replies
 
 
@@ -47,11 +48,13 @@ async def test_mcp_search_takes_a_language_code_and_refuses_anything_else(
 ) -> None:
     sent: list[SearchOptions] = []
 
-    async def search(request: SearchRequest) -> SearchResponse:
+    async def evidence(_: ToolCall, request: EvidenceRequest) -> EvidenceAnswer:
         sent.append(request.options)
-        return SearchResponse(query=request.query)
+        empty = SearchResponse(query=request.query)
+        return EvidenceAnswer(search=empty, pages=(), search_ms=0, elapsed_ms=0)
 
-    installed_replies(monkeypatch, search=search)
+    installed_replies(monkeypatch)
+    monkeypatch.setattr(ToolCall, "evidence", evidence)
     monkeypatch.chdir(Path(tempfile.gettempdir()))
     result = await mcp_server.server.call_tool("search", {"query": "q", "lang": "UK"})
     assert isinstance(result, CallToolResult) and not result.is_error

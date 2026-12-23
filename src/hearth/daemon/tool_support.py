@@ -30,6 +30,8 @@ class ToolCall:
     request: Request
     reads: "Reads"
     named_question: str | None = None
+    # `search`: an explicit comparison is searched item by item, as in its plain listing.
+    each_item: bool = False
 
     async def scrape(self, body: ScrapeRequest) -> Document:
         document = await self.reads.scrape(body, self.request)
@@ -55,6 +57,7 @@ class ToolCall:
             self.request,
             service.search,
             service.cache.kept,
+            each_item=self.each_item,
         )
 
     async def evidence_read(

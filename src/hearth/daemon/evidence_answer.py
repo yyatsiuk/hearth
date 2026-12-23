@@ -95,9 +95,12 @@ async def run(
     request: Request,
     search: SearxngClient,
     kept: KeptConnection | None = None,
+    *,
+    each_item: bool = False,
 ) -> EvidenceAnswer:
+    """`each_item`: search each item of an explicit comparison, as a plain search does."""
     with kept.during() if kept is not None else nullcontext():
-        return await _run(engine, gate, body, request, search)
+        return await _run(engine, gate, body, request, search, each_item=each_item)
 
 
 async def _run(
@@ -106,6 +109,8 @@ async def _run(
     body: EvidenceRequest,
     request: Request,
     search: SearxngClient,
+    *,
+    each_item: bool,
 ) -> EvidenceAnswer:
     loop = asyncio.get_running_loop()
     received: float = getattr(request.state, "received", None) or loop.time()
@@ -130,7 +135,7 @@ async def _run(
         # A site restriction has its own allowance for pages queued behind each other.
         extend_s=settings.evidence_extend.extra_s if body.extend and not scoped.active else 0,
     )
-    work = asyncio.ensure_future(_answer(search, reads, body, settings))
+    work = asyncio.ensure_future(_answer(search, reads, body, settings, each_item=each_item))
     gone = asyncio.ensure_future(_disconnected(request))
     try:
         await asyncio.wait({work, gone}, return_when=asyncio.FIRST_COMPLETED)
@@ -207,7 +212,12 @@ def _early_steps(
 
 
 async def _answer(
-    search: SearxngClient, reads: EarlyReadSet, body: EvidenceRequest, settings: Settings
+    search: SearxngClient,
+    reads: EarlyReadSet,
+    body: EvidenceRequest,
+    settings: Settings,
+    *,
+    each_item: bool = False,
 ) -> _Answer:
     early = settings.evidence_early
     request = wording(body.query)
@@ -242,7 +252,7 @@ async def _answer(
                 options,
                 on_answer=agree if early.enabled else None,
                 on_order=likely if ordering else None,
-                single_form=bool(comparison_queries(request.query)),
+                single_form=not each_item and bool(comparison_queries(request.query)),
             )
         preferred = frozenset(
             r.url for r in response.results if request.preference and request.prefers(r)

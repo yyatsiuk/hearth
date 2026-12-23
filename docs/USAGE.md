@@ -107,13 +107,12 @@ workspace) takes the same entry with `"tools": {"scrape": {"eager": true}}` adde
 Antigravity shows its model only the names of hearth's tools.
 
 `hearth mcp` lists the `core` set by default: `evidence`, `scrape`, `search`, `changes`,
-`batch_scrape`, `unlock` and `save`, about 2,980 input tokens a turn before `unlock` and
-`save` joined it. `--tools small` leaves out `batch_scrape` and `unlock` (about 2,730),
-`--tools research` adds `batch_search` (about 3,320), and `--tools all` lists all
-seventeen tools, `offers` included (about 6,050).
-[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) has the measurement, taken
-before `unlock` added 516 characters of definition to each set but `small`, and before
-`save`. `[mcp] tools` in `config.toml` selects a set for every registration without
+`batch_scrape`, `unlock` and `save`, about 3,080 input tokens a turn. `--tools small` leaves
+out `batch_scrape` and `unlock` (about 2,660), `--tools research` adds `batch_search` (about
+3,430), and `--tools all` lists all seventeen tools, `offers` included (about 6,220). These are
+the lists' own shares, measured 2026-12-22 as
+[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) describes.
+`[mcp] tools` in `config.toml` selects a set for every registration without
 `--tools`. Set `[mcp] tools = "all"` for every tool. [MCP tool sets](CONFIGURATION.md#mcp-tool-sets)
 
 ## Compatibility
@@ -172,8 +171,8 @@ it sees. Page content in every result sits between delimiters that mark it as un
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
 | `save` | Writes a read to a new file: a whole page, one section, or a CSV or XLSX file's matching rows. With several URLs it writes a folder of whole pages and an index. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
-| `search` | Searches the web through the local SearXNG and reports engine health. For explicit three-item comparisons it searches each item. `deep` checks readability and shows a matching page passage with its publication date when available. `scrape_top` requests longer passages. |
-| `batch_search` | Runs one to ten searches at once, each with its own engine health. |
+| `search` | Searches the web through the local SearXNG, reads up to five of the first results within a time limit and returns their matching passages without what repeats, then every other result with the new part of its snippet. For explicit three-item comparisons it searches each item. `deep` and `scrape_top` return a listing instead: `deep` orders it by what the pages say and shows a passage of each with its publication date when available, `scrape_top` adds longer passages. |
+| `batch_search` | Lists the results of one to ten searches at once, each with its own engine health, without reading pages. |
 | `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
 | `unlock` | Opens a page whose read met a check a person can pass in an ordinary Chrome window, notifies you, and returns the page once you have passed the check. [Pages behind a check](#pages-behind-a-check) |
 | `map` | Lists URLs from sitemaps and the rendered start page, including links revealed by scrolling. The requested folder comes first. |

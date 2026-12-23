@@ -15,8 +15,10 @@ from hearth.changes.support import with_support_end
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
 from hearth.config import OutputSettings, Settings
+from hearth.daemon import search_reply
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA
 from hearth.daemon.client import _job_path
+from hearth.daemon.search_reply import DEFAULT_PAGE_CHARS
 from hearth.daemon.tool_support import current
 from hearth.models import (
     BrowserChoice,
@@ -26,7 +28,6 @@ from hearth.models import (
     Mode,
     ScrapeOptions,
     SearchOptions,
-    SearchResponse,
     TimeRange,
 )
 from hearth.output.batch import MAX_CHARS_EACH
@@ -36,17 +37,14 @@ from hearth.output.render import (
     CRAWL_INLINE,
     MAP_INLINE,
     render_batch,
-    render_batch_search,
     render_crawl_report,
     render_document,
     render_map,
     render_outline_document,
-    render_search,
     save_map,
 )
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing, showing
-from hearth.search.output import render_search_json
 from hearth.tools import tool
 from hearth.tools.registration import ADDS, READS
 from hearth.tools.reply import Reply
@@ -253,7 +251,8 @@ async def outline(
 
 @tool(
     description=(
-        "Read public URLs; a blocked page may get one read in the user's Chrome. "
+        "Read several public URLs in one call; use it whenever you want more than one page. "
+        "A blocked page may get one read in the user's Chrome. "
         "Pass query for matching passages or CSV/XLSX rows within "
         "max_chars_each per page; the reply holds at most 60,000 characters."
     ),
@@ -293,9 +292,13 @@ async def batch_scrape(
 
 @tool(
     description=(
-        "Find public URLs and snippets. Use evidence for a question. deep=true reads top "
-        "pages for ranking, dates and short passages. scrape_top adds passages or matching "
-        "CSV/XLSX rows (max_chars_each per page)."
+        "Search the web and read the top pages. Returns the passages of those pages that match "
+        "the query, then the other results with snippets. The passages are often enough to "
+        "answer or to choose the next step; open a page for what they leave out. When a "
+        "question has several parts, candidates or possible wordings, send one call for each "
+        "together. Instead of that reply, deep=true lists results ordered by what their pages "
+        "say, and scrape_top lists results with more of each top page or its matching CSV/XLSX "
+        "rows (max_chars_each per page)."
     ),
     annotations=READS,
     long_reply=True,
@@ -308,13 +311,14 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     lang: Language = None,
     categories: str | None = None,
     scrape_top: Annotated[int, Field(ge=0, le=5)] = 0,
-    max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = 6000,
+    max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = DEFAULT_PAGE_CHARS,
     deep: bool = False,
     fallback: bool | None = None,
 ) -> Reply:
     call = current.get()
     request = SearchRequest(
         cwd=call.body.cwd,
+        source=call.body.source,
         query=query,
         options=SearchOptions(
             max_results=max_results,
@@ -327,30 +331,15 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             fallback=fallback,
         ),
     )
-    response = await call.search(request)
-    return await _search_reply(response, max_chars_each)
-
-
-async def _search_reply(
-    response: SearchResponse | tuple[SearchResponse, ...], max_chars_each: int
-) -> Reply:
-    body = current.get().body
-    if body.json_output:
-        text = await asyncio.to_thread(render_search_json, response)
-    elif isinstance(response, SearchResponse):
-        text = await asyncio.to_thread(render_search, response, max_chars_each)
-    else:
-        text = await asyncio.to_thread(render_batch_search, response, max_chars_each)
-    failed = (
-        response.failed if isinstance(response, SearchResponse) else all(r.failed for r in response)
+    return await search_reply.answer(
+        call, request, wait_s=DEFAULT_EVIDENCE_WAIT_S, max_chars_each=max_chars_each
     )
-    return Reply(text=text, failed=failed, tool_error=failed and body.source == "mcp")
 
 
 @tool(
     description=(
-        "Find citable passages for a question: searches, then reads the top pages. Pass "
-        "urls to compare known sources without searching. Keep in question the named "
+        "The same search and passages as search, with more control: max_chars, pages, wait_s, "
+        "or urls to compare known sources without searching. Keep in question the named "
         "publisher, date and field, and for CSV/XLSX the row values and exact column name. "
         "Snippets can differ from pages; check dates. wait_s (default 6) runs after the "
         "search (with urls: after the request arrives). Unset, the reply may wait up to 6 s "
@@ -404,8 +393,8 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
 
 @tool(
     description=(
-        "Run several searches concurrently; deep, scrape_top and fallback work as in "
-        "search, for each query."
+        "List public URLs and snippets for several searches at once, without reading pages; "
+        "deep, scrape_top and fallback work as in search, for each query."
     ),
     annotations=READS,
     long_reply=True,
@@ -418,7 +407,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     lang: Language = None,
     categories: str | None = None,
     scrape_top: Annotated[int, Field(ge=0, le=5)] = 0,
-    max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = 6000,
+    max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = DEFAULT_PAGE_CHARS,
     deep: bool = False,
     fallback: bool | None = None,
 ) -> Reply:
@@ -441,7 +430,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     responses = await call.reads.batch_search(
         request, call.request, engine_ranks=call.body.json_output
     )
-    return await _search_reply(responses, max_chars_each)
+    return await search_reply.listing(call, responses, max_chars_each)
 
 
 @tool(
