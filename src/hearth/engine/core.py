@@ -1,4 +1,4 @@
-"""The page read in Rust, behind a switch that is off by default (`[reading] core`).
+"""The page read in Rust, behind a switch that is on by default (`[reading] core`).
 
 `either` runs the Rust read or today's Python one. Rust answers for a whole page or not at all: a
 page it does not read (None) goes to Python from the start, and the reason is counted. A missing or
@@ -30,8 +30,11 @@ log = logging.getLogger(__name__)
 Mode = Literal["python", "rust", "compare"]
 MODES: tuple[str, ...] = get_args(Mode)
 PACKAGE = "hearth_core"
-# What this module and the library must agree on: the two commands, their first line and their
-# reply.
+# What this module and the library must agree on: the two commands, their first line, their reply,
+# and how a page reads. Raise it with every change of the Python page read that can change a page
+# (tests/unit/engine/test_core_in_step.py tells): a library made before the change is then refused,
+# and Python reads until one with this number is installed. It is the first number of the
+# hearth-core version.
 INTERFACE = 1
 FAULT = "fault"
 _LEFT, _FAULT = 1, 2

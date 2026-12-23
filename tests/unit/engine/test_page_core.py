@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import runpy
 import sys
 import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import lxml.etree
@@ -25,6 +27,7 @@ from hearth.engine.snapshot.steps import FrameSteps, Steps
 from hearth.models import Document, ScrapeOptions
 from hearth.raw_resource import RawResource
 
+RUST = Path(__file__).resolve().parents[3] / "rust"
 URL = "https://site.example/story"
 READ_AT = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
 TEXT = "The harbour bridge opened to walkers again after a winter of repairs. " * 12
@@ -126,8 +129,8 @@ def capture(**changes: object) -> PageSnapshot:
     return replace(snapshot, **changes)  # type: ignore[arg-type]
 
 
-def test_python_reads_every_page_until_the_setting_says_otherwise() -> None:
-    assert Settings().reading == ReadingSettings(core="python")
+def test_rust_is_the_default_and_python_reads_until_a_daemon_switches() -> None:
+    assert Settings().reading == ReadingSettings(core="rust")
     assert not core.active()
     assert not steps.kept()
 
@@ -138,14 +141,70 @@ def test_python_reads_every_page_until_the_setting_says_otherwise() -> None:
     assert core.counts() == {}
 
 
-def test_a_missing_package_leaves_python_on_and_says_why() -> None:
-    assert core.PACKAGE not in sys.modules
-    reason = core.use("rust")
+def _no_package(monkeypatch: pytest.MonkeyPatch, _folder: Path) -> None:
+    monkeypatch.setitem(sys.modules, core.PACKAGE, None)
 
-    assert reason is not None
-    assert "hearth_core" in reason
+
+def _empty_package(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """The wheel for a system without a library, with the module wheel.py packs into it."""
+    (folder / core.PACKAGE).mkdir()
+    made = runpy.run_path(str(RUST / "wheel.py"))["WITHOUT"]
+    (folder / core.PACKAGE / "__init__.py").write_text(made, encoding="utf-8")
+    monkeypatch.delitem(sys.modules, core.PACKAGE, raising=False)
+    monkeypatch.syspath_prepend(str(folder))
+
+
+def _a_library_that_does_not_load(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    held = SimpleNamespace(LIBRARY=str(folder / "libhearth_core.dylib"))
+    monkeypatch.setitem(sys.modules, core.PACKAGE, held)
+
+
+def _another_python(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """A Python with other letter tables than the library, as 3.12 and 3.14 have."""
+    _a_library_that_does_not_load(monkeypatch, folder)
+    made = json.dumps({"interface": core.INTERFACE, "unicode": "3.0.0"}).encode()
+    monkeypatch.setattr(core, "Library", lambda _path: Library(lambda _command, _data: made))
+
+
+@pytest.mark.parametrize(
+    "without", [_no_package, _empty_package, _a_library_that_does_not_load, _another_python]
+)
+def test_the_default_without_a_usable_library_reads_as_python_does_and_logs_one_line(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    without: Callable[[pytest.MonkeyPatch, Path], None],
+) -> None:
+    expected = read_plain(raw(), ScrapeOptions())
+    without(monkeypatch, tmp_path)
+
+    assert core.use(Settings().reading.core) is not None
+    documents = [read_plain(raw(), ScrapeOptions()) for _ in range(2)]
+
+    assert documents == [expected, expected]
+    assert from_snapshot(capture(), ScrapeOptions()).title == "Harbour bridge"
     assert not core.active()
-    assert read_plain(raw(), ScrapeOptions()).title == "Harbour bridge"
+    assert not steps.kept()
+    assert core.counts() == {}  # so `hearth stats` has no line about Rust
+    [record] = caplog.records
+    assert record.getMessage().startswith("The Rust page read is off, Python reads every page")
+    assert "\n" not in record.getMessage()
+    assert record.exc_info is None
+    assert capsys.readouterr().out == ""
+
+
+def test_an_installation_that_says_python_keeps_python(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "config.toml").write_text('[reading]\ncore = "python"\n', encoding="utf-8")
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    monkeypatch.setattr(core, "_open", lambda _path: pytest.fail("the library was opened"))
+
+    assert Settings().reading.core == "python"
+    assert core.use(Settings().reading.core) is None
+    assert not core.active()
+    assert caplog.records == []
 
 
 @pytest.mark.parametrize(

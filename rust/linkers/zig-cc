@@ -1,0 +1,22 @@
+#!/bin/sh
+# The linker for a library that is built on another system: zig carries the C libraries of Linux and Windows.
+# ZIG_TARGET names the system and, for Linux, the oldest glibc the library must run on. What rustc says in a way zig
+# does not know is left out or said differently:
+#   the target          zig spells it in its own way
+#   --fix-cortex-a53    a way around a rare fault of one old ARM processor (Raspberry Pi 3); zig has no such step
+#   -lsynchronization   zig has the same functions under the name of the system file they are in
+#   --unwindlib         the part that lets a fault be caught
+#   -lmsvcrt            zig brings the C library itself
+#   -Wl,FILE.def        the exported names of a Windows library; zig takes the file as it is
+for part do
+  shift
+  case $part in
+    --target=* | -Wl,--target=* | -Wl,--fix-cortex-a53-843419) ;;
+    --unwindlib=libunwind) set -- "$@" -lunwind ;;
+    -lmsvcrt) ;;
+    -lsynchronization) set -- "$@" -lapi-ms-win-core-synch-l1-2-0 ;;
+    -Wl,*.def) set -- "$@" "${part#-Wl,}" ;;
+    *) set -- "$@" "$part" ;;
+  esac
+done
+exec "${ZIG:-zig}" cc -target "$ZIG_TARGET" "$@"

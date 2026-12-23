@@ -771,9 +771,11 @@ when `datetime` is a duration, a clock or no day, inside code, or a second time 
 ### The page read in Rust
 
 `rust/core` is a port of the steps from a parsed page to its `Document`: tree, distill, Markdown, tables, facts,
-products and places. It is off by default. `[reading] core = "rust"` turns it on when the optional `hearth_core`
-library is installed; without it, or when its interface number or Unicode version does not fit, Python reads every page
-and the log says so once. `engine/core.py` is the only module that calls it.
+products and places. It is on by default (`[reading] core = "rust"`); `core = "python"` keeps Python. The daemon
+uses it when the `hearth_core` library is installed. hearth does not depend on that package yet, because none is published
+(`rust/README.md`, "Releasing the library"). Without the package, with its wheel that holds no library, or when the
+library does not load or its interface number or Unicode version does not fit, Python reads every page and the daemon
+log says so once. `engine/core.py` is the only module that calls it.
 
 Python stays the reference. Rust answers for a whole page or not at all: a page it does not know (a control character,
 a tree changed after its capture, a product page of the connected browser, a page with a hook) goes to Python from the
