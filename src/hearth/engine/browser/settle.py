@@ -14,6 +14,7 @@ from hearth.engine.browser.numeric_settle import WATCH_NUMBERS, finish_numbers
 from hearth.engine.browser.reader_world import ReaderWorld, reader_world
 from hearth.engine.browser.scroll_activity import ScrollActivity
 from hearth.engine.browser.scroll_items import OBSERVE_ITEMS, ScrollGrowth, finish_scroll_count
+from hearth.engine.browser.unrevealed import reveal_rest
 from hearth.engine.browser.visibility import RevealTracker
 from hearth.engine.detect.check_page import CHECK_SELECTOR
 from hearth.engine.detect.facts import SECURITY_TITLE
@@ -509,6 +510,8 @@ async def _scroll(
         origin=origin,
     )
     await tracker.observe(deadline)
+    if tracker.observing:
+        await reveal_rest(world, mode, deadline)
     # A delayed infinite-scroll response can extend the page during final quiescence.
     bottom = bottom and await world.evaluate(
         "() => scrollY + innerHeight >= (document.documentElement?.scrollHeight ?? 0)"

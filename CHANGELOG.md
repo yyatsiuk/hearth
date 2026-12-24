@@ -16,6 +16,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
   that Chrome cannot finish in time can be answered with its plain reading. Such an address counted as another site.
 - After hearth starts, a Chrome that connects by itself is back within about 2 seconds instead of up to 15. A page refused
   before that waits for it, at most until 10 s after the start, instead of being answered as if Chrome were not connected.
+- Whole sections no longer go missing from the middle of an article that fades its blocks in as they come into view: text the
+  scroll pass outran is brought into view again and read if the page shows it. Text a page keeps invisible stays out.
 - A page a script draws, whose text came just after hearth had stopped reading, is no longer returned as empty: when a reading
   holds no text and the page still has a request of its own open, the page stays open until its text is there (at most
   4 s more, or 8 s while it is replacing itself) and is read again without loading it a second time.

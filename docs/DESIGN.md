@@ -792,6 +792,15 @@ as an answer, so an empty page that asked for nothing is returned as before. One
 data was just answered is held up to 1.5 s longer, and one whose request never ends about 4 s.
 A glance does not wait.
 
+After the scroll pass, prose still at opacity 0 is given a second chance
+(`engine/browser/unrevealed.py`). Many sites hold each block of an article invisible and fade it in
+once, when an observer reports it in part of the window; the pass moves a whole window at a time and
+can outrun that, and whole sections were then left out as hidden text. Each such block in the text's
+flow (80 characters or more, not laid over the page, not in a button, menu or dialog) is brought into
+view for up to 0.5 s, 3 s in all, two blocks without an answer ending it. Only what the page then
+shows is read: text it keeps invisible stays out. Pages with no such text when the pass starts are not
+looked at again.
+
 ### PageSnapshot
 
 `DOMSnapshot.captureSnapshot` with computed `display, visibility, opacity, position,

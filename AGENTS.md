@@ -59,6 +59,7 @@ Production modules may import their own layer and lower layers.
 | `engine/browser/reader.py` | Owns browser reads, the host queue and HTTP-first comparisons |
 | `engine/browser/page_read.py` | Navigates, settles and captures one open page within its deadline |
 | `engine/browser/late_text.py` | Waits in the open tab for text that comes after an empty reading |
+| `engine/browser/unrevealed.py` | Brings text a page fades in on scroll into view when the scroll pass outran it |
 | `engine/impersonate/` | Optional HTTP client for a blocked typed document |
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |
