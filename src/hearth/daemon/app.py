@@ -47,6 +47,7 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
+from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.models import Document, SearchOptions, SearchResponse
 from hearth.policy.gate import PolicyGate
 from hearth.reading.journal import ReadJournal, record_search
@@ -247,10 +248,12 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
             service.cache.schedule_maintenance()
         watcher = asyncio.create_task(service.idle_watch(shutdown))
         hashing = asyncio.create_task(reader_hashed())  # ready before the first page is stored
+        warming = asyncio.create_task(asyncio.to_thread(pdf_ocr.start_warm_up))
         try:
             yield
         finally:
             await hashing
+            await warming
             retention.cancel()
             with suppress(asyncio.CancelledError):
                 await retention

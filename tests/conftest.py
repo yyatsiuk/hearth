@@ -28,6 +28,8 @@ atexit.register(shutil.rmtree, _IMPORT_ROOT, ignore_errors=True)
 (_IMPORT_ROOT / "machine-policy.toml").write_text("", encoding="utf-8")
 os.environ["HEARTH_HOME"] = str(_IMPORT_ROOT / "home")
 os.environ["HEARTH_POLICY_FILE"] = str(_IMPORT_ROOT / "machine-policy.toml")
+# A daemon or reader that a test starts must not queue macOS text recognition work.
+os.environ["_HEARTH_NO_OCR_WARM_UP"] = "1"
 
 
 _EVALS = Path(__file__).parents[1] / "evals"

@@ -12,6 +12,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- On a Mac, `hearth setup` and every start of the background service have Apple's text recognition model prepared
+  ahead, without waiting for it: macOS compiles it for 30-50 s after an install, a macOS update or a cleanup on a
+  full disk, which the first scanned PDF had to wait out. A scan that times out says the Mac may be preparing it.
 - A site asked without `www.` that answers under `www.`, or the other way round, can earn plain HTTP reads, and a page of it
   that Chrome cannot finish in time can be answered with its plain reading. Such an address counted as another site.
 - A table that names its columns no longer disappears from an article when each row starts with a link to another page of the

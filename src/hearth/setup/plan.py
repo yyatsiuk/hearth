@@ -13,6 +13,7 @@ import httpx
 from hearth.config import Settings, hearth_home
 from hearth.config.private_files import private_directory
 from hearth.daemon.lifecycle import stop_daemon
+from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.setup import default_server
 from hearth.setup.agents import describe_other_agents, launcher, offer_registration
 from hearth.setup.doctor import diagnose, render_doctor
@@ -272,6 +273,17 @@ def _offer(emit: Callable[[str], None], *, dry_run: bool) -> None:
         emit("Connect an agent by running hearth setup --register in a terminal.")
 
 
+def _prepare_scans(emit: Callable[[str], None]) -> None:
+    """Have macOS compile its text recognition model now, not at the first scan; no waiting."""
+    if sys.platform != "darwin" or pdf_ocr.unavailable() is not None:
+        return
+    pdf_ocr.start_warm_up()
+    emit(
+        "Preparing this Mac to read scanned pages in the background; "
+        "the first time it may take up to a minute."
+    )
+
+
 def run_setup(
     *,
     dry_run: bool,
@@ -299,6 +311,7 @@ def run_setup(
         failed = own and problem is not None
     report = asyncio.run(diagnose(quick=quick, optional_search=problem, skip_search=no_search))
     emit(render_doctor(report, compact=True))
+    _prepare_scans(emit)  # after the checks, whose sample line may have prepared it already
     ask = should_ask(emit, ready=report.reader_ok)
     if report.reader_ok:
         # An agent can read pages now; it gets search from the same entry once that works.

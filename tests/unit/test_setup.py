@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -129,6 +130,34 @@ def test_without_docker_only_search_is_skipped(
     assert "WARN Web search:" in output and "Install Docker Desktop" in output
     assert "Reader ready for scrape" in output
     assert "hearth setup --register" in lines[-1]
+
+
+@pytest.mark.parametrize(("missing", "started"), [(None, True), ("run uv sync", False)])
+def test_setup_starts_preparing_scans_where_recognition_is_available(
+    monkeypatch: pytest.MonkeyPatch,
+    no_detached_ocr_warm_up: list[str],
+    missing: str | None,
+    started: bool,
+) -> None:
+    monkeypatch.setattr(setup.sys, "platform", "darwin")
+    monkeypatch.setattr(setup.pdf_ocr, "unavailable", lambda: missing)
+    lines: list[str] = []
+    setup._prepare_scans(lines.append)
+    assert bool(no_detached_ocr_warm_up) is started
+    assert len(lines) == int(started) and all("up to a minute" in line for line in lines)
+
+
+def test_setup_prepares_scans_after_its_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def diagnose(**_: object) -> object:
+        return SimpleNamespace(reader_ok=False, exit_code=1)
+
+    order: list[str] = []
+    monkeypatch.setattr(setup, "diagnose", diagnose)
+    monkeypatch.setattr(setup, "render_doctor", lambda report, compact: "report")
+    monkeypatch.setattr(setup, "should_ask", lambda emit, ready: False)
+    monkeypatch.setattr(setup, "_prepare_scans", lambda emit: order.append("prepare"))
+    assert setup.run_setup(dry_run=False, quick=True, no_search=True, emit=order.append) == 1
+    assert order[-2:] == ["report", "prepare"]
 
 
 @needs_symlinks

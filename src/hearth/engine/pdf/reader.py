@@ -473,12 +473,17 @@ def _without_text(base: Document, raw: RawResource, read: _Read, pages: str) -> 
     if read.ocr_late is not None:
         page = read.ocr_late + 1
         reason = f"Text recognition (OCR) of page {page} did not finish before the time limit. "
+        retry = f"Retry from page {page} with a longer time limit or read the saved PDF."
+        if sys.platform == "darwin":
+            reason += "The Mac may be preparing its text recognition; "
+            reason += "a second try in about a minute usually works. "
+            retry = f"Try again in about a minute, from page {page}."
         reason += "OCR returned text for 0 pages."
         doc = _failure(
             base,
             "timeout",
             reason,
-            suggestion=f"Retry from page {page} with a longer time limit or read the saved PDF.",
+            suggestion=retry,
         )
         return doc.model_copy(update={"saved_path": str(save_bytes(raw, ".pdf"))})
     evidence = f"Pages {pages} of the PDF have" if pages else "PDF has"

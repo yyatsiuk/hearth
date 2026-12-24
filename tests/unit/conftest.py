@@ -54,6 +54,7 @@ def no_detached_ocr_warm_up(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[st
 @pytest.fixture
 def real_ocr_warm_up(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     """The real `start_warm_up`; the test replaces the process start itself."""
+    monkeypatch.delenv(pdf_ocr.NO_WARM_UP, raising=False)
     monkeypatch.setattr(pdf_ocr, "start_warm_up", _REAL_WARM_UP)
     return _REAL_WARM_UP
 

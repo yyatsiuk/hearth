@@ -258,15 +258,15 @@ def _raster(page: Any, dpi: float) -> Raster:
 
 
 def sample_raster(text: str, dpi: float) -> Raster:
-    """One line of Helvetica rendered to grey pixels: a known input for checking OCR."""
+    """Lines of Helvetica rendered to grey pixels: a known input for checking OCR."""
+    lines = text.split("\n")
+    height = 60 + 28 * (len(lines) - 1)
     document = pdfium.PdfDocument.new()
     try:
-        page = document.new_page(24 + len(text) * 12, 60)
-        handle = pdfium_c.FPDFPageObj_NewTextObj(document.raw, b"Helvetica", ctypes.c_float(20))
-        encoded = ctypes.create_string_buffer((text + "\0").encode("utf-16-le"))
-        pdfium_c.FPDFText_SetText(handle, ctypes.cast(encoded, ctypes.POINTER(pdfium_c.FPDF_WCHAR)))
-        pdfium_c.FPDFPageObj_Transform(handle, 1, 0, 0, 1, 12, 22)
-        pdfium_c.FPDFPage_InsertObject(page.raw, handle)
+        page = document.new_page(24 + max(map(len, lines)) * 12, height)
+        for number, line in enumerate(lines):
+            if line:
+                _write_line(document, page, line, height - 38 - 28 * number)
         page.gen_content()
         try:
             return _raster(page, dpi)
@@ -274,6 +274,14 @@ def sample_raster(text: str, dpi: float) -> Raster:
             page.close()
     finally:
         document.close()
+
+
+def _write_line(document: pdfium.PdfDocument, page: pdfium.PdfPage, line: str, y: float) -> None:
+    handle = pdfium_c.FPDFPageObj_NewTextObj(document.raw, b"Helvetica", ctypes.c_float(20))
+    encoded = ctypes.create_string_buffer((line + "\0").encode("utf-16-le"))
+    pdfium_c.FPDFText_SetText(handle, ctypes.cast(encoded, ctypes.POINTER(pdfium_c.FPDF_WCHAR)))
+    pdfium_c.FPDFPageObj_Transform(handle, 1, 0, 0, 1, 12, y)
+    pdfium_c.FPDFPage_InsertObject(page.raw, handle)
 
 
 def _precheck(body: bytes) -> Rejected | None:

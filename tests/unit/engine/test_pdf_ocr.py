@@ -158,13 +158,14 @@ def test_ocr_note_names_the_pages_and_the_risk() -> None:
 
 
 @pytest.mark.usefixtures("real_ocr_warm_up")
-def test_warm_up_starts_one_process_at_a_time(monkeypatch) -> None:
+def test_warm_up_starts_a_process_of_its_own(monkeypatch) -> None:
     started: list[list[str]] = []
     monkeypatch.setattr(pdf_ocr.subprocess, "Popen", lambda command, **_: started.append(command))
     monkeypatch.setattr(pdf_ocr.sys, "platform", "darwin")
+    monkeypatch.setattr(pdf_ocr, "unavailable", lambda: None)
     pdf_ocr.start_warm_up()
-    pdf_ocr.start_warm_up()
-    assert started == [[python_executable(), "-P", "-m", "hearth.engine.pdf.ocr", "300"]]
+    module = ["-P", "-m", "hearth.engine.pdf.ocr", "300", "warm"]
+    assert started == [[python_executable(), *module]]
 
 
 # With the engine.

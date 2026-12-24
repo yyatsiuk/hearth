@@ -420,8 +420,18 @@ reply it covers; a read that takes more (a later offset, `outline`, `section`, `
 rendered at 200 dpi and read by Apple's Vision framework in the same subprocess
 (`engine/pdf/ocr.py`), or on Linux by an installed Tesseract (`engine/pdf/tesseract.py`), with the warning `pdf_ocr` and a header line saying the text may
 misread characters. An OCR timeout reports how many pages yielded text and where to resume.
-On macOS a detached warm-up process loads the engine after a timeout. Pages turned 90
-degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
+macOS compiles
+Vision's recognition model once for each process name and system build, one compilation at a
+time for the whole machine: 30-50 s on the first page, 0.1-0.4 s a page afterwards
+(2026-12-24; recognition on the CPU waits as long), and throws the result away when the disk
+runs short. So a detached warm-up process, at low priority and one at a time, reads a page of
+several paragraphs and exits: from `hearth setup`, at every start of the daemon and after a
+timeout, with no timer. A recognition that finds a warm-up running (`hearth doctor`'s sample
+line, a PDF worker) waits for it within its own time limit, because two processes asking at
+once have the model built twice, one after the other; a warm-up that finds a recognition
+running leaves the work to it. When a paragraph does not come back it logs the counts and tries once
+more. On macOS a scan that times out says the Mac may be preparing text recognition. Pages
+turned 90 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
 **A named page of a scan** (2026-12-24). A query that names a page ("page 12", "p. 12", "the 3rd
 page", "pages 3-5"), or a `first_page` above 1 with a query, has that page, the one after and the
