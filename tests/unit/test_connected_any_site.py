@@ -13,7 +13,7 @@ from hearth.connected_browser.protocol import Authorize, Capture, Hello, SiteAcc
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
 from hearth.engine.ladder.signed_in import MET_CHECK
-from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.models import BlockInfo, DocStats, Document, ScrapeOptions
 from hearth.output.document import render_header
 from hearth.policy.gate import PolicyGate
 from tests.support.fake_engine import page
@@ -278,6 +278,9 @@ async def test_rate_limits_and_reader_errors_do_not_use_the_any_site_profile(
         ("blocked", 429, "perimeterx"),
         # A bare 503 with no rate headers: a shop sent it to this reader's listing page.
         ("error", 503, "http_error"),
+        # Refusals a reply names the person's Chrome for (offer.py): it must then be asked.
+        ("error", 418, "http_error"),
+        ("blocked", 403, "akamai"),
     ],
 )
 async def test_a_check_or_a_403_on_an_unlisted_site_is_read_once_through_the_profile(
@@ -313,6 +316,31 @@ async def test_a_check_or_a_403_on_an_unlisted_site_is_read_once_through_the_pro
         "Your settings let your own Chrome read this page when the public reader could not."
         in render_header(outcome.document)
     )
+
+
+@pytest.mark.parametrize(("sentences", "replaced"), [(20, True), (0, False)])
+async def test_an_almost_empty_page_is_replaced_only_by_a_longer_one(
+    monkeypatch: pytest.MonkeyPatch, sentences: int, replaced: bool
+) -> None:
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    session = browser.connect(Hello(version=1, connected=True))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+
+    async def read(url: str, options: ScrapeOptions, *, automatic: bool, after: str) -> Document:
+        text = "The lamp is made of oak. " * sentences
+        return page(url).model_copy(
+            update={"tier": "connected_browser", "markdown": text or "Denied"}
+        )
+
+    monkeypatch.setattr(browser, "scrape", read)
+    denied = "# Access Denied\n\nYou don't have permission to access this page."
+    public = page(SITE).model_copy(
+        update={"title": "Access Denied", "markdown": denied, "stats": DocStats(words=12)}
+    )
+    outcome = await AfterCheck(browser)(
+        SITE, ScrapeOptions(), public, asyncio.get_running_loop().time() + 20
+    )
+    assert (outcome is not None and outcome.document is not None) is replaced
 
 
 @pytest.mark.parametrize(("kind", "asks"), [("waf_generic", True), ("http_403", False)])

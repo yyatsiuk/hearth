@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from hearth.answers.evidence.compose import render
-from hearth.answers.evidence.reply_notes import behind_check, unlock_note
+from hearth.answers.evidence.reply_notes import behind_check, offer_note, unlock_note
 from hearth.answers.evidence.sources import receipt, usable
 from hearth.models import Document, SearchResponse
 from hearth.search.result_copies import LeftOut
@@ -68,7 +68,15 @@ def named_reply(
         else "No passages from the named pages."
     )
     status = "\n".join(
-        filter(None, (reason, receipt(response, docs, left_out), unlock_note(response, docs)))
+        filter(
+            None,
+            (
+                reason,
+                receipt(response, docs, left_out),
+                unlock_note(response, docs),
+                offer_note(docs),
+            ),
+        )
     )
     others = [url for url, doc in zip(urls, docs, strict=True) if not behind_check(doc)]
     retry = _retries(others, response.query, source, max_chars - len(status) - 1) if others else ""

@@ -37,8 +37,12 @@ reads and sites that prohibit retries keep their usual behavior.
 
 ## Read any site in your profile
 
+A reply names this command when a site refused hearth's own browser and no Chrome is connected
+([when it does](USAGE.md#your-own-signed-in-chrome)). `hearth setup` asks about it once.
+
 Run `hearth browser access on`. In your Chrome, open `chrome://extensions` and turn on
-**Developer mode**. Click **Load unpacked** and select the folder Hearth printed.
+**Developer mode**. Click **Load unpacked** and select the folder Hearth printed. It is a hidden
+folder: paste its path after Cmd+Shift+G on a Mac or Ctrl+L on Linux.
 Any local agent that can call Hearth can then read unprotected HTTP(S) pages as you
 while Chrome runs with the extension loaded. This includes account-specific text on ordinary sites.
 Hearth connects automatically, including after sleep and updates. **Disconnect** pauses
@@ -69,7 +73,10 @@ a six-word loading shell (`incomplete:`) publicly and 1,681 words through the co
 browser. Hearth replaces the public shell only when your Chrome returns more words. In
 benchmark 3 (2026-12-14), the public reader's first result on 20 of 60 shop product pages
 was `not_rendered`, and a browser reading through the same signed-out Chrome profile
-answered 16 of those 20 questions; such a page gets the same read in any-site mode. Other
+answered 16 of those 20 questions; such a page gets the same read in any-site mode. So do an
+HTTP 418, Akamai's refusal page and a page that reads as almost empty (under 50 words) although it
+is titled as a refusal, had not loaded its content, or has none of the words its address names. An
+almost empty page is replaced only by a longer one. Other
 network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
 the hourly limits below. When those slots are used up, the public ladder continues. Pages supplied to `evidence(urls=…)` get the same retry,
@@ -523,7 +530,8 @@ preserves the count. An empty limits list is the installation default.
 Use `hearth browser access on` for any-site mode. For per-site grants, follow these steps.
 
 1. Run `hearth browser install`. On macOS and Linux it finds standard Google Chrome,
-   Chrome for Testing and Chromium data directories. If it finds several or none,
+   Chrome for Testing and Chromium data directories. If it finds several,
+   it uses ordinary Google Chrome and says so. Without that one, or with none at all,
    it stops before installing. Open `chrome://version` in the intended browser and pass
    the parent of **Profile Path** with `--chrome-user-data-dir`. The option works
    with either `hearth browser access on` or `hearth browser install`. A repeat install

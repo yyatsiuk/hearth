@@ -21,7 +21,8 @@ whether `hearth setup` is needed to refresh search settings.
 
 Setup installs web search, checks the reader and offers to register
 hearth with the agents it finds. Use `hearth setup --dry-run` to see the files and commands
-without changing anything, and `hearth setup --quick` to check the search service without
+without changing anything. In a terminal it also asks once, default no, whether hearth may read
+through [your own Chrome](#your-own-signed-in-chrome). Use `hearth setup --quick` to check the search service without
 querying upstream engines. If something fails, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 Setup downloads SearXNG, the program that asks the search engines, from its GitHub archive and
@@ -656,8 +657,15 @@ or click **Connect** for a session. With startup enabled, adding
 including reconnecting automatically after a Hearth restart. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](CONNECTED_BROWSER.md#set-up-a-shop)
 
+Some sites, mostly online shops, refuse hearth's own browser and open in your Chrome. When a
+page is refused (HTTP 403 or 418, a visitor check) or comes back almost empty, and no Chrome is
+connected, the reply has one line that starts with `For the user:` and names the command below.
+It appears once for each site in an agent's session (on the command line, once in half an hour).
+Hearth never turns this on by itself, and the line tells the agent to leave it to you.
+`hearth browser access off` records a no: the line and the question in `hearth setup` stop.
+
 Run `hearth browser access on` to use your own Chrome without per-site grants. Follow
-the two printed lines to load the extension once. Any local agent that can call Hearth
+the two printed steps to load the extension once. Any local agent that can call Hearth
 can then read an unprotected page as you while Chrome runs. `hearth browser access off`
 disconnects Chrome and removes the bridge. Built-in protections include common private
 workspaces, chat histories and employee portals. Catalog product and search pages use the same

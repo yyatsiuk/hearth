@@ -13,6 +13,7 @@ from hearth.answers.passages.ranking import lexical_matcher
 from hearth.answers.passages.scripts import missing_script_terms
 from hearth.engine.detect.checks import unlock_command
 from hearth.models import Document, SearchResponse
+from hearth.output.document.own_chrome import own_chrome_line
 from hearth.output.reply_text import _delimiters
 from hearth.search.result_copies import page_key
 from hearth.tools.caller import unlock_step, words
@@ -53,7 +54,12 @@ def _advice(
 ) -> str:
     # The page-specific step leads: a generic follow-up after it may be replaced.
     step = _next_step(response, docs, question, items, index_results)
-    return " ".join(filter(None, (unlock_note(response, docs), step)))
+    return " ".join(filter(None, (unlock_note(response, docs), offer_note(docs), step)))
+
+
+def offer_note(docs: Sequence[Document]) -> str:
+    """The person's own Chrome, for a named page that refused hearth's (connected_browser/offer)."""
+    return next((line for doc in docs for line in own_chrome_line(doc)), "")
 
 
 def _next_step(

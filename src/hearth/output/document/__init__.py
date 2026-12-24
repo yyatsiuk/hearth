@@ -10,6 +10,7 @@ from hearth.engine.adapters.official_view import record_view
 from hearth.models import Document
 from hearth.output.document.from_offset import from_offset
 from hearth.output.document.notes import _plain_note, _warning_notes, twins_note
+from hearth.output.document.own_chrome import own_chrome_line
 from hearth.output.document.passages import (
     UNCHANGED,
     PassageLimits,
@@ -138,6 +139,7 @@ def _head(
         warnings = ", ".join(_line(w) for w in doc.diagnostics.warnings)
         lines.append(_bounded(unlock_step(f"Warnings: {warnings}")))
         lines.extend(_warning_notes(doc, outline=outline))
+    lines.extend(own_chrome_line(doc))
     if "archived_copy" in doc.diagnostics.warnings and (unlock := doc.meta.get("live_unlock")):
         live = f"To read the live page, ask the user to run `{_line(unlock)}`."
         lines.append(_bounded(unlock_step(live)))

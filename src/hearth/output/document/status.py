@@ -7,6 +7,7 @@ from hearth.answers.passages.counts import visible_text
 from hearth.engine.archive.wayback import snapshot_of
 from hearth.models import Document
 from hearth.output.document.notes import _fresh
+from hearth.output.document.own_chrome import own_chrome_line
 from hearth.output.reply_text import _line
 from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import (
@@ -165,6 +166,7 @@ def _failure(doc: Document, *, outline: bool = False) -> list[str]:
         # Cached failures retain the fetcher's original, caller-neutral receipt.
         suggestion = render_step(suggestion, outline=outline)
     result.append("Next step: " + _line(suggestion))
+    result.extend(own_chrome_line(doc))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")
     return result

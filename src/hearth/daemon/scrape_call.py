@@ -18,6 +18,7 @@ from hearth.changes.runtime_reading import read as read_runtime
 from hearth.changes.runtime_releases import SPECS
 from hearth.connected_browser.after_check import AutomaticRead
 from hearth.connected_browser.fallback import after_login
+from hearth.connected_browser.offer import ChromeOffer
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl.run import map_site
 from hearth.crawl.site_map import map_report
@@ -75,6 +76,13 @@ class Reads:
     def __init__(self, service: "Service", logger: Logger) -> None:
         self.service = service
         self.logger = logger
+        self._offer: ChromeOffer | None = None
+
+    @property
+    def offer(self) -> ChromeOffer:
+        if self._offer is None:
+            self._offer = ChromeOffer(self.service.connected)
+        return self._offer
 
     async def scrape(self, body: ScrapeRequest, request: Request) -> Document:
         async def read() -> Document:
@@ -95,6 +103,8 @@ class Reads:
             )
         elapsed_ms = int((asyncio.get_running_loop().time() - request.state.received) * 1000)
         document = finish_read(document, elapsed_ms, steps)
+        if body.browser == "auto" and not (body.options.screenshots or body.options.wait_for):
+            document = await self.offer.noted(document, body.url, body.source)
         request.state.log_fields = _document_fields(document)
         return document
 
@@ -259,10 +269,15 @@ class Reads:
             browser=self._batch_browser(body),
         )
         request.state.log_fields = batch_fields(result)
-        return result
+        if self._public_only():
+            return result
+        return await self.offer.first_noted(result, body.urls, body.source)
+
+    def _public_only(self) -> bool:
+        return bool((call := current.get(None)) and call.body.public_only)
 
     def _batch_browser(self, body: BatchRequest) -> ConnectedBrowser | None:
-        if (call := current.get(None)) and call.body.public_only:
+        if self._public_only():
             return None
         settings = self.service.gate.settings
         if settings.connected_any_site.enabled and (body.source == "cli" or settings.connected_mcp):
@@ -290,9 +305,15 @@ class Reads:
                     )
                 ) as pages,
             ):
-                async for item in pages:
-                    result.append(item[1])
-                    yield item
+                # One reply names the person's Chrome at most once, whatever number was refused.
+                offered = self._public_only()
+                async for index, document in pages:
+                    shown = document
+                    if not offered:
+                        shown = await self.offer.noted(document, body.urls[index], body.source)
+                        offered = shown is not document
+                    result.append(shown)
+                    yield index, shown
         finally:
             service.active_requests -= 1
             service.last_used = time.monotonic()

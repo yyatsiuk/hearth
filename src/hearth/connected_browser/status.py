@@ -53,6 +53,13 @@ def configured_origins(settings: Settings) -> tuple[str, ...]:
     )
 
 
+def decided(settings: Settings) -> bool:
+    """The person set this up, for every site or for some, or turned it off."""
+    return "enabled" in settings.connected_any_site.model_fields_set or bool(
+        configured_origins(settings)
+    )
+
+
 KEPT = "Kept connected by [connected_keepalive] while Chrome runs."
 OPT_IN = "Enable Connect when Chrome starts in the Hearth popup."
 OLD_BUILD = (

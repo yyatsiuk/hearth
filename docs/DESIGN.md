@@ -596,6 +596,27 @@ off. On by default for single reads and `scrape_top` after a held-out study
 ([2026-11-20](evals/browser-recovery-2026-11-20.md)); never in crawls, glances or `evidence`
 reads. For ten minutes a failed recovery answers repeats of that address with the same selector. A sibling gets an ordinary read. Success clears the record and another refusal skips recovery. `fresh` retries once the server’s pause ends. A recovery that clears the check and then lands on the site's home or error page (`home_redirect`, `error_redirect`) replaces the check as the answer: the check no longer describes the address. [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) has the guards and configuration.
 
+### Naming the person's own Chrome
+
+Some sites refuse hearth's browser and open in the person's: of 60 shop questions Playwright read 12 with
+its own browser and 44 through a person's Chrome (benchmark 3), and a new user never heard of
+`hearth browser access on`. A single scrape, a batch and named `evidence` pages therefore end with one
+line for the person (`connected_browser/offer.py`, `output/document/own_chrome.py`) when all of this holds:
+
+- `after_check.refused_here`: `http_403`, `akamai`, HTTP 418, a check a person can pass, `not_rendered`, or
+  an almost empty `ok` page (`engine/detect/held_back.py`: under 50 words, and titled as a refusal, without
+  its loaded content, or with none of the three or more words its address names). Not a missing page, an
+  outage, a rate limit, a login wall or a page that says why it is short.
+- The person has not decided: no `[connected_any_site] enabled` in the settings either way, no listed site,
+  no `allow_mcp` set (over MCP), no bridge staged. `hearth browser access off` writes `enabled = false`.
+- The site is neither protected nor kept from Chrome or from retries by a host rule, and a Chrome data
+  directory exists on macOS or Linux.
+- The session has not heard of the site; a command names no session and hears again after 30 minutes. A
+  reply names it once, whatever number of pages was refused.
+
+The mark is added to the finished document, never cached. No tool turns this on, and the line tells the agent
+to leave it to the person. What it promises holds: in any-site mode the same results are read through Chrome.
+
 ### Explicit connected browser
 
 `--browser connected` reads one page through the user's own Chrome profile in an inactive tab

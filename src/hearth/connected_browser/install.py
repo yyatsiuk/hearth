@@ -85,9 +85,8 @@ def registered_directory(stage: Path) -> Path | None:
     return None
 
 
-def _chrome_directory(stage: Path) -> Path:
-    if previous := registered_directory(stage):
-        return previous
+def chrome_directories() -> list[Path]:
+    """The data directories of the Chrome builds on this computer, ordinary Chrome first."""
     if sys.platform == "darwin":
         base = Path.home() / "Library/Application Support"
         names = (
@@ -111,8 +110,16 @@ def _chrome_directory(stage: Path) -> Path:
             "google-chrome-for-testing",
             "chromium",
         )
-    found = [base / name for name in names if (base / name).is_dir()]
-    if len(found) == 1:
+    return [base / name for name in names if (base / name).is_dir()]
+
+
+def _chrome_directory(stage: Path) -> Path:
+    if previous := registered_directory(stage):
+        return previous
+    found = chrome_directories()
+    # A test browser beside ordinary Chrome (Chrome for Testing, Chromium) is common and is not
+    # the one a person signs in with. The command names the browser it chose.
+    if len(found) == 1 or (found and found[0].name.lower() in {"chrome", "google-chrome"}):
         return found[0]
     reason = "No standard Chrome data directory found."
     if found:

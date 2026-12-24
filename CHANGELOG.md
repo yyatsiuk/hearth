@@ -83,6 +83,12 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - Web search without Docker on macOS and Linux: `hearth setup` installs SearXNG (130 MB) and hearth starts and stops it
   by itself. An existing search container or `searxng_url` stays in use; [Leave Docker](docs/USAGE.md#leave-docker) says
   how to switch. Windows still needs Docker for search.
+- When a site refuses hearth's own browser (HTTP 403 or 418, a visitor check, an almost empty page) and no Chrome of
+  yours is connected, the reply says once per site and session that your own Chrome may open it and names the one command,
+  `hearth browser access on`. `hearth setup` asks about it once, default no. `hearth browser access off` stops both.
+  With Chrome connected in any-site mode, a 418, Akamai's refusal page and an almost empty page are now read through it too.
+- `hearth browser access on` uses ordinary Google Chrome when several Chrome builds are installed, and says how to reach
+  the hidden folder in the file dialog.
 - A page read in Rust, on by default (`[reading] core = "rust"`). It reads when the `hearth_core` library is installed,
   which hearth does not ship yet; otherwise Python reads every page and the daemon log says so once. `core = "python"`
   keeps Python. `hearth stats` counts the pages Rust read and those left to Python.

@@ -73,7 +73,7 @@ class ToolCall:
             and (body.source == "cli" or settings.connected_mcp)
             else None
         )
-        return await evidence.run(
+        read = await evidence.run(
             service.engine,
             settings,
             body,
@@ -83,6 +83,21 @@ class ToolCall:
             connected=connected,
             question=self.named_question,
         )
+        if not self.named_question or self.body.public_only:
+            return read
+        # Pages the caller named are read through a connected Chrome, so they may name it.
+        for i, page in enumerate(read.pages):
+            if page.document is None:
+                continue
+            noted = await self.reads.offer.noted(page.document, page.url, body.source)
+            if noted is not page.document:
+                pages = (
+                    *read.pages[:i],
+                    page.model_copy(update={"document": noted}),
+                    *read.pages[i + 1 :],
+                )
+                return read.model_copy(update={"pages": pages})
+        return read
 
     async def finish[**P](
         self,

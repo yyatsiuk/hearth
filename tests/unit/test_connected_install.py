@@ -94,7 +94,7 @@ def test_install_refuses_symlink_and_modified_owned_asset(tmp_path: Path) -> Non
     ],
 )
 @needs_connected_browser
-def test_install_discovers_one_data_root_and_requires_a_choice_for_two(
+def test_install_takes_ordinary_chrome_and_asks_between_two_others(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, stable: str, second: str
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -105,16 +105,17 @@ def test_install_discovers_one_data_root_and_requires_a_choice_for_two(
     with pytest.raises(ValueError, match="--chrome-user-data-dir"):
         install(layout)
     first, other = tmp_path / stable, tmp_path / second
-    for root in (first, other):
+    beta = first.with_name({"darwin": "Chrome Beta", "linux": "google-chrome-beta"}[platform])
+    for root in (beta, other):
         root.mkdir(parents=True, mode=0o700)
     with pytest.raises(ValueError, match="--chrome-user-data-dir") as error:
         install(layout)
-    assert str(first) in str(error.value) and str(other) in str(error.value)
+    assert str(beta) in str(error.value) and str(other) in str(error.value)
     assert not list(tmp_path.rglob("NativeMessagingHosts"))
-    other.rmdir()
+    first.mkdir(mode=0o700)
     extension = install(layout)
     assert list((first / "NativeMessagingHosts").glob("*.json"))
-    other.mkdir(mode=0o700)
+    assert not (beta / "NativeMessagingHosts").exists()
     assert install(layout) == extension  # Update the same recorded browser.
     assert not (other / "NativeMessagingHosts").exists()
 

@@ -25,10 +25,12 @@ from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.connected_browser.status import UNSUPPORTED, setup_step
 from hearth.engine.detect.checks import PASSABLE_KINDS
+from hearth.engine.detect.held_back import held_back
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.ladder.signed_in import MET_CHECK, SignedIn
 from hearth.models import Document, ScrapeOptions
 from hearth.origin import normalize_origin
+from hearth.output.document.own_chrome import OfferKind
 from hearth.output.warning_text import ABSTRACT_PREVIEW
 from hearth.reading.request_budget import request_deadline
 
@@ -38,6 +40,10 @@ READ = "connected_check_fallback"
 PREFERRED = "connected_browser_preferred"
 UNAVAILABLE = "connected_check_fallback_unavailable"
 MET_LOGIN = "connected_check_fallback_met_login"
+# What a connected Chrome is asked for in any-site mode. Akamai's refusal page is a 403
+# with the vendor's marks; three shop pages refused in its wording were read through a person's
+# Chrome (benchmark 3).
+_REFUSALS = PASSABLE_KINDS | {"http_403", "akamai"}
 # Leave enough time to open a tab and start rendering, as after a login wall (fallback.py).
 _MIN_READ_S = 3.0
 # Kept back so the public result can still be returned inside the request's deadline.
@@ -55,7 +61,7 @@ def _qualifies(public: Document, any_site: bool) -> bool:
     if public.status == "blocked" and block is not None:
         # Checks a person passes in a moment; not a rate limit or a gone page (and a bare
         # 403 only in any-site mode).
-        return block.kind in (PASSABLE_KINDS | {"http_403"} if any_site else PASSABLE_KINDS)
+        return block.kind in (_REFUSALS if any_site else PASSABLE_KINDS)
     if not any_site:
         return False
     if public.status == "error" and block is not None:
@@ -68,14 +74,42 @@ def _qualifies(public: Document, any_site: bool) -> bool:
         # A shop answered this reader's listing page with a bare 503 and served the user's
         # Chrome the same page, 2,081 words (2026-11-24). A 503 that asks to wait carries
         # rate headers and is a rate limit, not this error (detect.py).
-        if block.kind == "http_error" and public.http_status == 503:
+        # A shop refused this reader with 418 "currently unavailable" on every product page
+        # (2026-12-24).
+        if block.kind == "http_error" and public.http_status in {418, 503}:
             return True
         # A shop ended this reader's HTTP/2 stream on every product page and served the
         # same pages to the user's Chrome (2026-11-23).
         return block.kind == "network" and "err_http2_protocol_error" in block.evidence.lower()
     # An airline page gave the public reader 6 words of a loading shell and the user's
     # Chrome 1,681 words (2026-11-23).
-    return loading_shell(public)
+    return loading_shell(public) or held_back(public)
+
+
+def refused_here(public: Document) -> OfferKind | None:
+    """How a site turned hearth's own browser away where the person's Chrome may be let in.
+
+    Narrower than what a connected Chrome is asked for: an outage (503) and an ended stream
+    are not named to a person who has not connected one.
+    """
+    if not _qualifies(public, True) or not _asks_nothing(public, True):
+        return None
+    if public.ok:
+        return "empty" if held_back(public) else None
+    if public.block is not None and public.block.kind == "not_rendered":
+        return "empty"
+    return "refused" if public.status == "blocked" or public.http_status == 418 else None
+
+
+def _asks_nothing(public: Document, any_site: bool) -> bool:
+    """The site neither asked to wait nor answered with a copy or a file."""
+    return not (
+        _asked_to_wait(public, any_site)
+        # By value: a failed recovery attempt leaves an empty `retry_after` on the result.
+        or public.meta.get("retry_after")
+        or public.meta.get("read_instead")
+        or public.content_type != "html"
+    )
 
 
 def _asked_to_wait(public: Document, any_site: bool) -> bool:
@@ -109,11 +143,7 @@ def listed_origin(
     if (
         not (listed or mode.enabled)
         or not _qualifies(public, mode.enabled)
-        or _asked_to_wait(public, mode.enabled)
-        # By value: a failed recovery attempt leaves an empty `retry_after` on the result.
-        or public.meta.get("retry_after")
-        or public.meta.get("read_instead")
-        or public.content_type != "html"
+        or not _asks_nothing(public, mode.enabled)
         or options.screenshots
         or options.wait_for
         or options.first_page != 1
@@ -189,12 +219,12 @@ class AfterCheck:
             return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {step}{retry}")
         outcome = await self._attempt(url, options, deadline, "check")
         if (
-            loading_shell(public)
+            public.ok
             and outcome.document is not None
             and outcome.document.ok
             and len(outcome.document.markdown.split()) <= len(public.markdown.split())
         ):
-            # The user's browser showed no more than the shell: the public reading stands.
+            # The user's browser showed no more than the short page: the public reading stands.
             return None
         return outcome
 

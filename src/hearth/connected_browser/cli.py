@@ -1,16 +1,11 @@
 """Install and inspect the user-selected connected browser."""
 
 import asyncio
-import os
-from collections.abc import MutableMapping
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 import typer
-
-if TYPE_CHECKING:
-    from hearth.setup.config import ConfigFile
 
 app = typer.Typer(
     no_args_is_help=True, help="Connect a Chrome profile for explicit signed-in reads."
@@ -18,15 +13,15 @@ app = typer.Typer(
 
 
 async def _start_if_absent() -> None:
-    from hearth.daemon.lifecycle import DaemonBusy, ensure_running, probe_health  # noqa: PLC0415
+    from hearth.setup.chrome_access import start_if_absent  # noqa: PLC0415
 
-    # Replacing an older daemon closes its native port, including a read in flight.
-    # Staging needs only a listener. Normal clients negotiate daemon versions on use.
-    try:
-        if await probe_health() is None:
-            await ensure_running()
-    except DaemonBusy:
-        return
+    await start_if_absent()
+
+
+async def _disconnect_if_running() -> None:
+    from hearth.setup.chrome_access import disconnect_if_running  # noqa: PLC0415
+
+    await disconnect_if_running()
 
 
 class Access(StrEnum):
@@ -42,81 +37,24 @@ ChromeDirectory = Annotated[
 ]
 
 
-async def _disconnect_if_running() -> None:
-    from hearth.daemon.client import ServiceClient  # noqa: PLC0415
-    from hearth.daemon.lifecycle import probe_health  # noqa: PLC0415
-
-    if await probe_health() is not None:
-        async with ServiceClient() as client:
-            await client.request("POST", "/v1/browser/disconnect")
-
-
-def _access_config(config: "ConfigFile", *, enabled: bool) -> bytes:
-    doc = config.toml()
-    if "connected_any_site" not in doc:
-        if not enabled:
-            return config.original or b""
-        doc["connected_any_site"] = {}
-    mode = doc["connected_any_site"]
-    if not isinstance(mode, MutableMapping):
-        raise ValueError(f"Use a [connected_any_site] table in {config.path}.")
-    if enabled or mode.get("enabled") is True:
-        mode["enabled"] = enabled
-    return doc.as_string().encode()
-
-
 @app.command()
 def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
     """Turn on signed-in access to unprotected sites in Chrome, or turn it off."""
-    from hearth.config import Settings  # noqa: PLC0415
-    from hearth.config.daemon_paths import paths  # noqa: PLC0415
-    from hearth.connected_browser import lease  # noqa: PLC0415
-    from hearth.connected_browser.install import install, uninstall  # noqa: PLC0415
-    from hearth.setup.config import ConfigFile  # noqa: PLC0415
-    from hearth.setup.files import setup_lock  # noqa: PLC0415
+    from hearth.setup.chrome_access import turn_off, turn_on  # noqa: PLC0415
     from hearth.tools.service_errors import DaemonUnavailable, ServiceError  # noqa: PLC0415
 
-    enabled = state is Access.ON
-    if not enabled and chrome_user_data_dir is not None:
+    if state is Access.OFF and chrome_user_data_dir is not None:
         raise typer.BadParameter("Supply the Chrome directory with access on.")
-    layout = paths()
-    extension = None
-    agent_access = False
     try:
-        if any(
-            key.lower() in {"hearth_connected_any_site", "hearth_connected_any_site__enabled"}
-            for key in os.environ
-        ):
-            raise ValueError("Unset the HEARTH_CONNECTED_ANY_SITE environment override first.")
-        with setup_lock(layout.home.resolve()):
-            config = ConfigFile.read(layout.home / "config.toml")
-            updated = _access_config(config, enabled=enabled)
-            if enabled:
-                settings = Settings()  # Validate policy and existing settings before staging.
-                agent_access = settings.connected_browser.allow_mcp or (
-                    "allow_mcp" not in settings.connected_browser.model_fields_set
-                )
-                extension = install(layout, chrome_user_data_dir, any_site=True)
-                config.write(updated)
-                lease.set_cli_pause(False)
-                asyncio.run(_start_if_absent())
-            else:
-                if config.original is not None:
-                    config.write(updated)
-                try:
-                    uninstall(layout)
-                finally:
-                    asyncio.run(_disconnect_if_running())
+        if state is Access.ON:
+            typer.echo(turn_on(chrome_user_data_dir, start=_start_if_absent))
+            return
+        turn_off(disconnect=_disconnect_if_running)
     except (OSError, ValueError, ServiceError, DaemonUnavailable) as exc:
         raise typer.BadParameter(str(exc)) from None
-    if extension is None:
-        typer.echo("Chrome access is off. Remove Hearth in chrome://extensions to clean up.")
-        return
-    scope = ", including from local agents" if agent_access else ""
     typer.echo(
-        f"Hearth can read unprotected sites as you{scope}.\n"
-        "In your Chrome, open chrome://extensions and turn on Developer mode.\n"
-        f"Click Load unpacked and select {extension} (or reload the existing Hearth card)."
+        "Chrome access is off, and replies no longer suggest it. "
+        "Remove Hearth in chrome://extensions to clean up."
     )
 
 
