@@ -302,3 +302,44 @@ def test_a_price_list_on_a_page_that_calls_itself_an_article_stays() -> None:
     ]
     output = read(article(), n("section", "", *rows))
     assert "size 4" in output and "$ 49.00" in output
+
+
+def staff_table(area: str, *, headed: bool = True) -> Node:
+    def row(tag: str, *cells: str | Node) -> Node:
+        return n("tr", "", *(n(tag, c) if isinstance(c, str) else n(tag, "", c) for c in cells))
+
+    rows = [
+        row(
+            "td",
+            n("a", f"Workshop of {craft}, {area}", href=f"/{area}/{craft}"),
+            f"Ada {craft.title()}",
+            f"Ben {craft.title()}",
+        )
+        for craft in ("weaving and dyeing", "glass and enamel", "clocks and dials")
+    ]
+    head = [n("thead", "", row("th", "Workshop", "Lead", "Steward"))] if headed else []
+    return n("table", "", *head, n("tbody", "", *rows))
+
+
+def test_tables_with_column_headings_keep_their_linked_rows() -> None:
+    # Each row is one internal link with a name or two beside it, as a teaser card is.
+    tables = [
+        part
+        for area in ("north", "south")
+        for part in (n("h3", f"Workshops of the {area}"), staff_table(area))
+    ]
+    output = read(article(), n("div", "", *tables))
+    assert output.count("| [Workshop of") == 6 and output.count("| Workshop | Lead |") == 2
+    assert "Ada Weaving And Dyeing | Ben Weaving And Dyeing" in output
+    assert "### Workshops of the north" in output and "### Workshops of the south" in output
+
+
+def test_a_story_list_beside_a_table_in_one_block_is_still_dropped() -> None:
+    output = read(article(), n("div", "", staff_table("north"), *more_stories()))
+    assert output.count("| [Workshop of") == 3
+    assert "Council approves" not in output and "More from Example" not in output
+
+
+def test_a_layout_table_of_headlines_is_still_dropped() -> None:
+    cells = [n("tr", "", n("td", "", card(i)), n("td", "Two hours ago")) for i in range(4)]
+    assert "Council approves" not in read(article(), n("table", "", n("tbody", "", *cells)))

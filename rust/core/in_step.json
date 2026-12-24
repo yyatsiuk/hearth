@@ -1,5 +1,5 @@
 {
- "interface": 1,
+ "interface": 2,
  "modules": {
   "hearth.config.connected_browser.catalog": "217b165cfd63ba01",
   "hearth.config.connected_browser.identity_markers": "2524df8f88539c88",
@@ -107,7 +107,7 @@
   "hearth.engine.extract.served_tabs": "754f9059c0b10043",
   "hearth.engine.extract.side_lists": "d009aabca7abc134",
   "hearth.engine.extract.statute_headings": "d8645ae80eef850c",
-  "hearth.engine.extract.story_lists": "36986870a82d74a2",
+  "hearth.engine.extract.story_lists": "eb9a9fdc4e48d0f0",
   "hearth.engine.extract.structured_data": "19dcd50a3927988e",
   "hearth.engine.extract.table_entries": "43cbed1a3382fa5c",
   "hearth.engine.extract.text_leaf": "2348dd40449f5f8a",

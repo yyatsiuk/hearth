@@ -14,6 +14,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 - A site asked without `www.` that answers under `www.`, or the other way round, can earn plain HTTP reads, and a page of it
   that Chrome cannot finish in time can be answered with its plain reading. Such an address counted as another site.
+- A table that names its columns no longer disappears from an article when each row starts with a link to another page of the
+  site: such rows looked like a list of other stories. Lists of stories beside the table are still left out.
 - After hearth starts, a Chrome that connects by itself is back within about 2 seconds instead of up to 15. A page refused
   before that waits for it, at most until 10 s after the start, instead of being answered as if Chrome were not connected.
 - Whole sections no longer go missing from the middle of an article that fades its blocks in as they come into view: text the

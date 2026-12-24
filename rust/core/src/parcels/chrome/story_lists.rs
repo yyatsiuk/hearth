@@ -1,4 +1,5 @@
 //! `engine.extract.story_lists`
+use super::edge_tables::has_column_headings;
 use super::split_address;
 use crate::data::story_lists::{BODY_MIN, CARD_MAX_WORDS, CONTAINERS, FLOW, HEADINGS, LISTS_PAGE, MIN_CARDS, MIN_HEADLINE, MIN_MENU_LINKS, MIN_MENU_WORDS, SUBHEADINGS};
 use crate::fail::R;
@@ -204,16 +205,25 @@ fn suggested_posts(tree: &Tree, node: Id, page: &mut Reading) -> HashSet<Id> {
     }
     found
 }
+/// Whether `node` is a table that names its columns: its rows are records, not teasers.
+fn data_table(tree: &Tree, node: Id) -> bool {
+    tree.tag(node) == t::TABLE && has_column_headings(tree, node)
+}
+/// Whether all of `node` may go: a story list or a menu that holds no table of records.
+fn listing(tree: &Tree, node: Id, page: &mut Reading) -> R<bool> {
+    let listed = story_list(tree, node, page)? || menu(tree, node, page)?;
+    Ok(listed && !tree.walk(node).any(|item| data_table(tree, item)))
+}
 /// The largest blocks under `node` that are a story list or a menu.
 fn collect(tree: &Tree, node: Id, page: &mut Reading, in_body: bool) -> R<HashSet<Id>> {
     let mut found = suggested_posts(tree, node, page);
     for &child in tree.kids(node) {
-        if found.contains(&child) || tree.tag(child) == t::TEXT || may_contain_replies(tree, child) {
+        if found.contains(&child) || tree.tag(child) == t::TEXT || may_contain_replies(tree, child) || data_table(tree, child) {
             continue;
         }
         let body = is_article_body(tree, child);
         let candidate = CONTAINERS.has(tree.tag(child)) && !body && !(in_body && FLOW.has(tree.tag(child)));
-        if candidate && (story_list(tree, child, page)? || menu(tree, child, page)?) {
+        if candidate && listing(tree, child, page)? {
             found.insert(child);
         } else {
             found.extend(collect(tree, child, page, in_body || body)?);

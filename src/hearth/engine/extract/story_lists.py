@@ -22,6 +22,7 @@ from hearth.engine.extract.article_body import (
     is_archive,
     is_article_body,
 )
+from hearth.engine.extract.edge_tables import has_column_headings
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.text.links import clean_url
@@ -354,15 +355,29 @@ def _suggested_posts(node: Node, page: _Page) -> set[int]:
     return found
 
 
+def _data_table(node: Node) -> bool:
+    """Whether ``node`` is a table that names its columns: its rows are records, not teasers."""
+    return node.tag == "table" and has_column_headings(node)
+
+
+def _listing(node: Node, page: _Page) -> bool:
+    """Whether all of ``node`` may go: a story list or a menu that holds no table of records."""
+    listed = _story_list(node, page) or _menu(node, page)
+    return listed and not any(_data_table(item) for item in walk(node))
+
+
 def _collect(node: Node, page: _Page, in_body: bool = False) -> frozenset[int]:
     """The largest blocks under ``node`` that are a story list or a menu."""
     found = _suggested_posts(node, page)
     for child in node.children:
         if id(child) in found or child.tag == "#text" or _may_contain_replies(child):
             continue
+        # A record that links to its own page has the shape of a teaser card.
+        if _data_table(child):
+            continue
         body = is_article_body(child)
         candidate = child.tag in _CONTAINERS and not body and not (in_body and child.tag in _FLOW)
-        if candidate and (_story_list(child, page) or _menu(child, page)):
+        if candidate and _listing(child, page):
             found.add(id(child))
         else:
             found |= _collect(child, page, in_body or body)

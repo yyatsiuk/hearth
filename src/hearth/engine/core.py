@@ -35,7 +35,7 @@ PACKAGE = "hearth_core"
 # (tests/unit/engine/test_core_in_step.py tells): a library made before the change is then refused,
 # and Python reads until one with this number is installed. It is the first number of the
 # hearth-core version.
-INTERFACE = 1
+INTERFACE = 2
 FAULT = "fault"
 _LEFT, _FAULT = 1, 2
 
