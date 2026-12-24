@@ -25,6 +25,7 @@ from hearth.engine.browser.ad_hosts import AdBlock
 from hearth.engine.browser.attachments import PendingAttachments
 from hearth.engine.browser.cdp_targets import Session, TargetGuard
 from hearth.engine.browser.driver import _bounded_close
+from hearth.engine.browser.late_text import PageActivity
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
 from hearth.engine.table.archive import size_text
@@ -163,6 +164,7 @@ class BrowserFetch:
         self._main_requests: set[str] = set()
         self._data_requests: dict[str, bool] = {}  # request id -> same origin
         self._data_finished_at: float | None = None
+        self.activity = PageActivity()
         self._peer_spaces: dict[str, str] = {}
         self._peer_ready: dict[str, asyncio.Event] = {}
         self._targets = TargetGuard(self._schedule)
@@ -218,6 +220,7 @@ class BrowserFetch:
         self.session.on("Network.requestWillBeSent", self._request_sent)
         self.session.on("Network.loadingFinished", self._data_finished)
         self.session.on("Network.loadingFailed", self._data_finished)
+        self.activity.watch(self.session, self._main_frame)
         self.session.on("Network.requestWillBeSentExtraInfo", self._request_extra)
         self.session.on("Network.responseReceivedExtraInfo", self._response_extra)
         await self.session.send("Network.enable")

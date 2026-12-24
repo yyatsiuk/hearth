@@ -770,6 +770,18 @@ and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
 pages was measured and not built: it lost content.
 
+A full reading that ends `not_rendered` is looked at once more in the same tab
+(`engine/browser/late_text.py`). Text can be still and the load event past while the page's own
+request for its text is open: one page came back empty in four of ten reads, its text 0.3 s late, and
+shops whose first document has no text and replaces itself were left at the end of the 2.5 s grace.
+While the main frame has a data, script or document request open, or one was answered in the last
+1.5 s, the reader waits for other text, then settles and captures again. The wait ends after 4 s in
+all (`settle.max_s` once a new document is on its way) and before the deadline's reserve. hearth
+requests nothing itself, so a refusal is not repeated. The page's own first document does not count
+as an answer, so an empty page that asked for nothing is returned as before. One whose script or
+data was just answered is held up to 1.5 s longer, and one whose request never ends about 4 s.
+A glance does not wait.
+
 ### PageSnapshot
 
 `DOMSnapshot.captureSnapshot` with computed `display, visibility, opacity, position,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
@@ -12,8 +13,10 @@ from typing import TYPE_CHECKING, Protocol
 from playwright.async_api import Error, Page, Response
 
 from hearth.config import SettleSettings, paths
+from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.diagrams import svg_labels
 from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.browser.late_text import LateText, without_text
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
 from hearth.engine.browser.settle import SettleResult, settle
 from hearth.engine.browser.shots import capture_shots, render_shots
@@ -63,6 +66,13 @@ class OpenPage:
     deadline: float
 
 
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    document: Document
+    snapshot: PageSnapshot
+    captured_at: float
+
+
 async def read_page(
     opened: OpenPage,
     *,
@@ -78,13 +88,49 @@ async def read_page(
     ordinary = await _early_result(opened, response, navigation_ms, public)
     if isinstance(ordinary, ScrapeResult):
         return ordinary
-    settled, snapshot, snapshot_ms = await _capture_settled_page(
-        opened, ordinary, reserve, settle_settings, before_snapshot, public, observed
-    )
-    document, snapshot = await _extract_observed_page(
-        opened, settled, snapshot, navigation_ms, snapshot_ms, public
-    )
-    return await _finish_page(opened, ordinary, snapshot, document)
+
+    async def read_once() -> _Reading:
+        settled, snapshot, snapshot_ms = await _capture_settled_page(
+            opened, ordinary, reserve, settle_settings, before_snapshot, public, observed
+        )
+        captured_at = time.monotonic() - snapshot_ms / 1000
+        document, snapshot = await _extract_observed_page(
+            opened, settled, snapshot, navigation_ms, snapshot_ms, public
+        )
+        return _Reading(document, snapshot, captured_at)
+
+    reading = await read_once()
+    if without_text(reading.document) and not glancing.get():
+        reading = await _with_late_text(opened, reading, reserve, settle_settings.max_s, read_once)
+    return await _finish_page(opened, ordinary, reading.snapshot, reading.document)
+
+
+async def _with_late_text(
+    opened: OpenPage,
+    empty: _Reading,
+    reserve: float,
+    max_s: float,
+    read_once: Callable[[], Awaitable[_Reading]],
+) -> _Reading:
+    """The page as it is once its own text came, else the empty reading (late_text.py)."""
+    late = LateText(opened.page, opened.reader.activity, max_s)
+    reading = empty
+
+    def deadline() -> float:
+        return request_deadline(opened.deadline) - reserve
+
+    try:
+        while without_text(reading.document) and await timed(
+            "settling", late.came(reading.captured_at, deadline)
+        ):
+            log.debug("Text may have come after an empty reading; reading the open page again")
+            reading = await read_once()
+    except (Error, TimeoutError) as exc:
+        # The first reading is still a true account of what the page showed.
+        label = browser_error_label(exc)
+        log.info("Second look at an empty page failed (%s)", label)
+        return empty
+    return reading
 
 
 async def _navigate_with_reserve(

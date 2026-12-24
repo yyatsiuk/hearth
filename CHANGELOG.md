@@ -12,6 +12,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A page a script draws, whose text came just after hearth had stopped reading, is no longer returned as empty: when a reading
+  holds no text and the page still has a request of its own open, the page stays open until its text is there (at most
+  4 s more, or 8 s while it is replacing itself) and is read again without loading it a second time.
 - A page whose content is held back behind a robot-check window, laid over it in the browser while the site answers
   HTTP 200, is reported as blocked and read a second time; its menu and footer were returned as the page. A page
   that is readable under such a window is returned as before.
