@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- After hearth starts, a Chrome that connects by itself is back within about 2 seconds instead of up to 15. A page refused
+  before that waits for it, at most until 10 s after the start, instead of being answered as if Chrome were not connected.
 - A page a script draws, whose text came just after hearth had stopped reading, is no longer returned as empty: when a reading
   holds no text and the page still has a request of its own open, the page stays open until its text is there (at most
   4 s more, or 8 s while it is replacing itself) and is read again without loading it a second time.

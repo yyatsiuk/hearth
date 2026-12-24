@@ -77,6 +77,11 @@ def _listener_address(staged: Path) -> Path:
     return shared
 
 
+# A page refused just after a start waits for this host (arrival.py). One look is a file check
+# or a refused local connection.
+_LONGEST_PAUSE_S = 2.0
+
+
 async def _wait_for_socket(reader: asyncio.StreamReader, socket: Path) -> bool:
     # One native process waits for Hearth use. Closing the Chrome port cancels it.
     def available() -> bool:
@@ -92,7 +97,7 @@ async def _wait_for_socket(reader: asyncio.StreamReader, socket: Path) -> bool:
             done, _ = await asyncio.wait({closed}, timeout=delay)
             if done:
                 return False
-            delay = min(delay * 2, 15)
+            delay = min(delay * 2, _LONGEST_PAUSE_S)
         return True
     finally:
         closed.cancel()
@@ -161,7 +166,7 @@ async def _connect(
                 if not _no_listener(exc):
                     raise
             await asyncio.wait({closed}, timeout=delay)
-            delay = min(delay * 2, 5)
+            delay = min(delay * 2, _LONGEST_PAUSE_S)
         return None
     finally:
         closed.cancel()

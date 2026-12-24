@@ -312,7 +312,10 @@ enabled = true
 ```
 
 If Chrome starts first, one opted-in native host waits for the home’s daemon socket.
-It checks at intervals up to 15 seconds. The next use of Hearth starts the daemon.
+It checks at intervals up to 2 seconds. The next use of Hearth starts the daemon. If a site refuses
+Hearth's own reader before the profile is back, the read waits for it, at most until 10 seconds
+after the start and never past its own deadline. It waits only for a running Chrome that has the
+extension, connects without a click and is not paused. The site may refuse that Chrome too.
 With keepalive off, the extension makes at most five startup attempts once the socket appears.
 **Disconnect** in the popup cancels the wait. An already connected profile resumes after a Hearth
 restart while its idle deadline is still in the future. Resuming keeps that deadline.

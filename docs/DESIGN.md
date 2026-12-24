@@ -647,6 +647,14 @@ the original deadline. The extension never captures the person's tab. A second c
 ends the read as blocked. Sites the user lists for a login or check fallback are tried with
 the profile before the recovery browser, because the public readers fail there.
 
+Chrome reconnects by itself after a start of the daemon, but not at once. A page refused within
+10 s of the start therefore waits for it (`connected_browser/arrival.py`), only while Chrome runs
+with the extension staged, connects without a click and is not paused, and never past the read's
+deadline less the time a connected read needs. The native host looks for the daemon every 2 s at
+most. A local page read just after a start came through a real Chrome 5 of 5 times with that pause
+and 2 of 5 with the earlier one of up to 15 s; Chrome was back before the refusal each time, so the
+wait itself is tested only with a simulated Chrome. Nine public pages gained nothing (2026-12-24).
+
 In any-site mode only, a successful connected retry after a public visitor check or
 bare 403 teaches a preference for that exact origin. A connection keeps at most 256
 preferences in memory for 30 minutes from the paired result. An eligible single auto

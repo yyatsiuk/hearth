@@ -20,6 +20,7 @@ from hearth.config.connected_browser.catalog import product_target
 from hearth.config.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser import quota
+from hearth.connected_browser.arrival import wait_for_chrome
 from hearth.connected_browser.fallback import CheckBrowser, account_page
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.service import After, ConnectedBrowser
@@ -205,14 +206,20 @@ class AfterCheck:
             return None
         if not any_site and settings.connected_limit(origin) is None:
             return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {CHECK_LIMIT_STEP}")
-        state = self.browser.status()
-        origins = state.get("origins")
-        ready = (
-            bool(state.get("any_site_active"))
-            if any_site
-            else isinstance(origins, tuple) and origin in origins
-        )
-        if not state.get("connected") or not ready:
+
+        def ready() -> bool:
+            state = self.browser.status()
+            origins = state.get("origins")
+            granted = (
+                bool(state.get("any_site_active"))
+                if any_site
+                else isinstance(origins, tuple) and origin in origins
+            )
+            return bool(state.get("connected")) and granted
+
+        ends = request_deadline(deadline) - _MARGIN_S - _MIN_READ_S
+        if not await wait_for_chrome(ready, settings, ends):
+            state = self.browser.status()
             stage = await asyncio.to_thread(installation_state, paths())
             step = setup_step(stage, connected=bool(state.get("connected")))
             retry = "" if step == UNSUPPORTED else " Then retry once."
