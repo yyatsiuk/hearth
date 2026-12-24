@@ -9,11 +9,15 @@ from hearth.output.batch import render_batch
 from hearth.output.document import render_document
 from hearth.search.output import render_search
 from tests.support.fake_engine import page
+from tests.support.passages_only import passages_only
 
 URL = "https://example.org/guide"
 
 
-def test_fitting_page_keeps_the_short_answer_its_full_context_identifies() -> None:
+def test_fitting_page_keeps_the_short_answer_its_full_context_identifies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    passages_only(monkeypatch)
     text = (
         "## Incident\n\nThe technician polished a copper pin during shipment. "
         "A wet crate made it corrode.\n\nThe samples reached the warehouse."
@@ -68,7 +72,10 @@ def test_missing_query_respects_explicit_budget_in_each_reader(caller: str) -> N
     assert "Final note from coastal." in reply
 
 
-def test_a_why_question_with_one_explanation_keeps_the_small_budget() -> None:
+def test_a_why_question_with_one_explanation_keeps_the_small_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    passages_only(monkeypatch)
     answer = "Polished copper rings can turn green during storage."
     trials = (
         f"## Trial {i}\n\nThe green deposits on copper may turn darker. "
@@ -80,7 +87,10 @@ def test_a_why_question_with_one_explanation_keeps_the_small_budget() -> None:
     assert answer in reply and len(reply) < 5500
 
 
-def test_widening_keeps_a_shorter_section_that_exceeds_the_initial_budget() -> None:
+def test_widening_keeps_a_shorter_section_that_exceeds_the_initial_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    passages_only(monkeypatch)
     delivery = "A wet crate made it corrode."
     text = f"## Incident\n\nThe technician polished a copper pin during shipment. {delivery}\n\n"
     text += " ".join(
@@ -99,7 +109,10 @@ def test_widening_keeps_a_shorter_section_that_exceeds_the_initial_budget() -> N
 
 
 @pytest.mark.parametrize("caller", ["scrape", "batch", "search"])
-def test_oversized_miss_uses_the_supplied_room_for_the_opening(caller: str) -> None:
+def test_oversized_miss_uses_the_supplied_room_for_the_opening(
+    caller: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passages_only(monkeypatch)
     text = "\n\n".join(f"The depot registers parcel {i} each morning." for i in range(300))
     doc = page(URL, text=text)
     query = "xenolith"

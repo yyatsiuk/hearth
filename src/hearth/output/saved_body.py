@@ -4,6 +4,7 @@ from pathlib import PurePath
 from urllib.parse import urlsplit
 
 from hearth.models import Document
+from hearth.output.reply_text import _bounded, _line
 
 # The file extensions that ask for each kind of answer as received.
 _BODY_SUFFIXES = {"json": {".json"}, "xml": {".xml", ".atom", ".rss"}}
@@ -28,3 +29,16 @@ def writes_body(doc: Document, path: str | PurePath, section: str | None = None)
     """
     suffixes = _BODY_SUFFIXES.get(doc.content_type, set())
     return section is None and PurePath(path).suffix.lower() in suffixes
+
+
+def saved_line(doc: Document, saved_path: str, section: str | None) -> str:
+    if summary := doc.meta.get("saved_summary"):
+        # A data file's rows: how many, of how many sheets, and whether all (table_export).
+        size = summary
+    elif writes_body(doc, saved_path, section):
+        kind = doc.content_type.upper()
+        size = f"{len(doc.markdown.encode()):,} bytes, the {kind} body as received"
+    else:
+        # save_section wrote exactly this text, so its length is the size on disk.
+        size = f"{len(doc.markdown):,} characters"
+    return _bounded(f"Saved: {_line(saved_path)} ({size})")

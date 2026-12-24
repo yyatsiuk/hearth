@@ -28,7 +28,7 @@ from hearth.output.document.status import (
 from hearth.output.link_text import PageLinks, Shortened, link_edits, link_note
 from hearth.output.paging import _slice, slice_shortened
 from hearth.output.reply_text import _bounded, _delimiters, _line
-from hearth.output.saved_body import html_at_pdf_address, writes_body
+from hearth.output.saved_body import html_at_pdf_address, saved_line
 from hearth.output.sections import locate, render_outline, section_view, sections
 from hearth.output.table_hints import next_row, row_hints
 from hearth.output.untrusted_line import untrusted_line
@@ -247,7 +247,7 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
         if same := twins(outline, part, section):
             section_lines.append(twins_note(part, same))
     if saved_path:
-        return framed(_saved_line(doc, saved_path, section))
+        return framed(saved_line(doc, saved_path, section))
     embedded_xml = (
         query is not None
         and doc.content_type == "text"
@@ -269,7 +269,15 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
             section_lines.append(f"Passages chosen from the text after offset {offset:,}.")
         limits = PassageLimits.for_read(requested_chars, default_max_chars)
         passages, used = _passage_lines(
-            doc, query, limits, seen, names, record, section, links=links
+            doc,
+            query,
+            limits,
+            seen,
+            names,
+            record,
+            section,
+            links=links,
+            opens=limits.use_defaults and offset is None,
         )
         # The default passage count already gives the total for the same document.
         counted = (
@@ -299,19 +307,6 @@ def _whole_reply(
     return _sequential(
         markdown, max_chars, offset, table=table, links=None if table else links, read=read
     )
-
-
-def _saved_line(doc: Document, saved_path: str, section: str | None) -> str:
-    if summary := doc.meta.get("saved_summary"):
-        # A data file's rows: how many, of how many sheets, and whether all (table_export).
-        size = summary
-    elif writes_body(doc, saved_path, section):
-        kind = doc.content_type.upper()
-        size = f"{len(doc.markdown.encode()):,} bytes, the {kind} body as received"
-    else:
-        # save_section wrote exactly this text, so its length is the size on disk.
-        size = f"{len(doc.markdown):,} characters"
-    return _bounded(f"Saved: {_line(saved_path)} ({size})")
 
 
 def _sequential(

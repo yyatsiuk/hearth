@@ -15,6 +15,7 @@ from hearth.mcp import server as mcp_server
 from hearth.models import Document
 from hearth.tools.requests import ScrapeRequest
 from tests.support.fake_engine import page
+from tests.support.passages_only import passages_only
 from tests.support.reply_service import installed_replies
 
 URL = "https://example.com/config.js"
@@ -213,6 +214,7 @@ async def _reply(monkeypatch: pytest.MonkeyPatch, text: str, **args: object) -> 
 async def test_the_reply_shows_the_value_and_says_where_the_fragment_stands(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    passages_only(monkeypatch)
     src = _line(1450)
     assert len(src) > 100_000
 

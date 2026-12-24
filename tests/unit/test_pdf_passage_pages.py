@@ -4,10 +4,13 @@ which pages were searched."""
 import re
 from datetime import UTC, datetime
 
+import pytest
+
 from hearth.answers.passages.counts import visible_words
 from hearth.engine.content import content_units, word_count
 from hearth.models import Diagnostics, DocStats, Document
 from hearth.output.render import render_document
+from tests.support.passages_only import passages_only
 
 _SKIPPED = re.compile(r"^\[… ([\d,]+) words skipped …\]$", re.M)
 _SHOWN = re.compile(r"showing about ([\d,]+) of ([\d,]+) words")
@@ -59,7 +62,8 @@ def _body(reply: str) -> str:
     return inside.split("--- end of page content", maxsplit=1)[0]
 
 
-def test_each_passage_of_a_pdf_names_its_page() -> None:
+def test_each_passage_of_a_pdf_names_its_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    passages_only(monkeypatch)
     doc = _timetable_document(
         extra={
             3: "The quartz collection is catalogued by hand.",
@@ -82,7 +86,10 @@ def test_a_page_label_costs_no_words_and_no_room() -> None:
     assert len(_body(reply).strip()) <= 400
 
 
-def test_skipped_words_and_shown_words_add_up_to_the_page_total() -> None:
+def test_skipped_words_and_shown_words_add_up_to_the_page_total(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    passages_only(monkeypatch)
     # Words before the first passage and after the last carry no marker, so the passages open
     # the first page and close the last.
     doc = _timetable_document(

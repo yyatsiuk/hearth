@@ -1,6 +1,7 @@
 """A query that names a page of a scan is answered from that page before the rest is read."""
 
 import json
+import re
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -250,3 +251,24 @@ def test_printed_shift_needs_two_pages_that_agree() -> None:
     assert printed_shift({1: "1", 2: "2"}) == 0
     assert spans([1, 2, 3, 20]) == "1-3, 20"
     assert Plan(Request(1, 1), 3, 1).start() == [1, 2]
+
+
+@pytest.mark.parametrize("blank", [False, True], ids=["named-and-neighbours", "reads-on"])
+def test_the_reply_shows_no_line_of_a_named_page_read_twice(engine, blank) -> None:
+    # The page's opening stands beside the passages (output/document/opening.py).
+    _, texts = engine
+    for sheet in range(1, 14):
+        texts[sheet] = "\n".join(
+            f"Entry {sheet}-{n} lists the torque of the pump and the gasket fitted beside it."
+            for n in range(60)
+        )
+    if blank:
+        texts[12] = ""
+    query = "on page 12, what is the torque of entry 11-3?"
+    doc = read(scan(13), query)
+    assert len(doc.markdown) > 12_000 and doc.meta["pdf_named"] == "12"
+    with focused(query, 30_000):
+        reply = render_document(doc, query=query)
+    assert "Start of the page:" in reply and "Passages for" in reply
+    entries = re.findall(r"Entry \d+-\d+ lists", reply)
+    assert entries and len(entries) == len(set(entries))

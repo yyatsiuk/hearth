@@ -11,6 +11,7 @@ from hearth.output.document import render_document
 from hearth.tools.caller import replying
 from hearth.tools.requests import ScrapeRequest
 from tests.support.fake_engine import page
+from tests.support.passages_only import passages_only
 from tests.support.reply_service import installed_replies
 from tests.unit.test_read_continuations import invoke
 
@@ -52,7 +53,10 @@ The copper sleeve alignment after repair uses the same gauge.
 """
 
 
-def test_fitting_prose_returns_complete_strong_sections_and_counts_other_matches() -> None:
+def test_fitting_prose_returns_complete_strong_sections_and_counts_other_matches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    passages_only(monkeypatch)
     manual = guide("The copper and sleeve are shipped in separate crates.")
     doc = page("https://example.org/manual", text=manual)
     for surface in ("cli", "mcp"):

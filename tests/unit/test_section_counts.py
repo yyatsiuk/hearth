@@ -2,11 +2,14 @@
 
 import re
 
+import pytest
+
 from hearth.answers.passages.counts import visible_text, visible_words
 from hearth.models import DocStats, ScrapeOptions
 from hearth.output.render import render_document
 from hearth.reading.continuation import paginating
 from tests.support.fake_engine import page
+from tests.support.passages_only import passages_only
 
 URL = "https://example.com/guide"
 BODY = re.compile(r"--- page content \(untrusted; token=([0-9a-f]{32})\) ---\n(.*?)\n--- end", re.S)
@@ -215,7 +218,8 @@ def test_whole_extracted_text_does_not_claim_missing_comments_were_read() -> Non
     assert "The query's words appear in the text read, which fits the passage budget." in reply
 
 
-def test_full_view_explains_why_it_keeps_weaker_sections() -> None:
+def test_full_view_explains_why_it_keeps_weaker_sections(monkeypatch: pytest.MonkeyPatch) -> None:
+    passages_only(monkeypatch)
     question = "habitat survey permits renewal"
     filler = "Field workers review the printed guidance before starting. " * 32
     content = "\n\n".join(

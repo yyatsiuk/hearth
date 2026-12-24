@@ -9,13 +9,17 @@ from hearth.models import Document
 from hearth.output.document import render_document
 from hearth.tools.requests import ScrapeRequest
 from tests.support.fake_engine import page
+from tests.support.passages_only import passages_only
 from tests.support.reply_service import installed_replies
 from tests.unit.test_read_continuations import invoke, next_step
 
 URL = "https://example.org/notes"
 
 
-def test_version_heading_owns_its_feature_among_repeated_release_terms() -> None:
+def test_version_heading_owns_its_feature_among_repeated_release_terms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    passages_only(monkeypatch)
     body = "\n\n".join(
         f"## 2.{n}.0 (2025-05-01)\n\n### Features\n\n"
         f"This release adds blue filter support for {'cobalt' if n == 27 else 'copper'}."
@@ -60,6 +64,7 @@ def test_page_title_is_answered_from_the_document() -> None:
 async def test_unmatched_read_continues_the_original_text_without_query(
     monkeypatch: pytest.MonkeyPatch, outline: bool
 ) -> None:
+    passages_only(monkeypatch)
     body = ("# North\n\n" if outline else "") + "Each sample has a number. " * 98
     body += ("\n\n# South\n\n" if outline else "\n\n") + "End of the field guide."
 
@@ -107,7 +112,8 @@ def test_subscript_prose_and_competing_parameter_definitions() -> None:
     assert excerpt.matched and not excerpt.absent and "d<sub>size</sub>" in excerpt.text
 
 
-def test_an_exact_setting_inside_an_oversized_code_block() -> None:
+def test_an_exact_setting_inside_an_oversized_code_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    passages_only(monkeypatch)
     body = "\n".join(f"option_{n} = {n}" for n in range(400))
     text = f"# Options\n\n```toml\n{body}\nnetwork_retries = 83\n```"
     reply = render_document(page(URL, text=text), query="network_retries")

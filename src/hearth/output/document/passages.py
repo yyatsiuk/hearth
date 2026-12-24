@@ -1,46 +1,37 @@
 """The reply to a read that carries a query."""
 
-import json
 import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from hearth.answers.passages.blocks import PAGE_LABEL, Block, context_copies, prefix
-from hearth.answers.passages.counts import visible_words
+from hearth.answers.passages.blocks import prefix
 from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.history import History, remember
-from hearth.answers.passages.label_above import values_under_labels
 from hearth.answers.passages.page_map import MAP_CHARS
 from hearth.answers.passages.prose_sections import broad_context
 from hearth.answers.passages.ranking import lexical_matcher
 from hearth.answers.passages.select import selection
 from hearth.engine.adapters.official_view import RecordView
-from hearth.engine.adapters.release_fields import release_field_answer
 from hearth.engine.content import has_cjk
 from hearth.models import Document
 from hearth.output.document.from_offset import base_offset
+from hearth.output.document.headline import _header, _record_field_lines, _scope
 from hearth.output.document.notes import (
-    _match_notes,
-    _passage_footer,
-    _searched_pages,
     _section_choices,
-    _window_note,
 )
-from hearth.output.document.outside import LABEL, outside_lines
-from hearth.output.document.status import _whole_read_line, cache_age
+from hearth.output.document.opening import (
+    WHOLE_REASON,
+    after_opening,
+    applies,
+    opening_end,
+    visible_past,
+    whole_page,
+)
+from hearth.output.document.read_on import _omitted, _page_quotes, _read_on
 from hearth.output.link_text import PageLinks, Room, Shortened
-from hearth.output.page_downloads import downloads_line
-from hearth.output.paging import _slice
 from hearth.output.reply_text import _bounded, _delimiters, _line
-from hearth.output.warning_text import (
-    ABSTRACT_PREVIEW,
-    explanation,
-)
-from hearth.reading.continuation import full_requested, next_read
-from hearth.reading.focus import PDF_SEARCH
-from hearth.structured.tree import exact_path
-from hearth.tools.caller import arg, command, scrape_step, sizing
+from hearth.reading.continuation import full_requested
 
 
 def _cited_selection(
@@ -200,53 +191,6 @@ def _record_content(content: str, record: RecordView | None) -> list[str]:
     return [opening, content, closing]
 
 
-_TITLE_QUERY = re.compile(
-    r"(?:what(?: is|'s) (?:the )?)?(?:page title|title of (?:the |this )?page)\??", re.I
-)
-
-_TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
-
-
-_SKIP_LINE = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
-
-
-def _excerpt_count(body: str, chosen: Selection, total: int) -> str:
-    quoted = PAGE_LABEL.sub("", _SKIP_LINE.sub("", body))
-    repeated = sum(
-        visible_words(heading) * copies
-        for heading, copies in context_copies(quoted, chosen.visible)
-    )
-    shown = min(total, max(0, visible_words(quoted) - repeated))
-    return f"about {shown:,} of {total:,} words"
-
-
-def _record_field_lines(
-    doc: Document, query: str, limit: int, record: RecordView | None
-) -> list[str]:
-    if (
-        record is None
-        and doc.title
-        and _TITLE_QUERY.fullmatch(query.strip())
-        and not full_requested()
-    ):
-        # The document header has already quoted the title, even when its body omits it.
-        return [f"Read the page with {scrape_step('offset=0', '--offset 0')}."]
-    if doc.meta.get("adapter_endpoint_failed") and exact_path(query):
-        # Page prose cannot establish a value at an explicit path in the failed API record.
-        return ["Warnings: site_api_unavailable", explanation("site_api_unavailable")]
-    answer = release_field_answer(doc, query)
-    if record and (identifier := record.identifier(query)):
-        answer = record.reference + "\n\n" + identifier
-        if len(answer) > limit:
-            return []
-    if not answer:
-        return []
-    opening, closing = _delimiters("page content")
-    body, end = _slice(answer, limit, 0)
-    note = ["Release fields truncated to the character limit."] if end < len(answer) else []
-    return ["", opening, body, closing, *note]
-
-
 UNCHANGED = Shortened("", False, False)
 
 
@@ -276,6 +220,58 @@ def _grown(
     return best, best_room
 
 
+def _choose(  # noqa: PLR0913 - the read, its limits and each way the reply is shaped
+    doc: Document,
+    query: str,
+    limits: PassageLimits,
+    citation: str,
+    names: dict[int, str] | None,
+    seen: History | None,
+    links: PageLinks | None,
+    *,
+    opens: bool,
+) -> tuple[Selection, int, Room, str, str]:
+    """The passages, their budget, the room links leave, the page's opening beside them, and why
+    a page that is now whole is whole."""
+    opens = opens and not base_offset(doc) and applies(doc)
+
+    def select(chars: int) -> Selection:
+        return _cited_selection(
+            doc.markdown, query, chars, "", names, seen, use_miss_budget=not limits.use_defaults
+        )
+
+    chosen, limit = query_selection(doc.markdown, query, limits, citation, names, seen)
+    # A record's citation is charged in shown characters; its pages are not shortened.
+    room = Room.for_page(doc.markdown, None if citation else links)
+    if opens and (whole := whole_page(doc, chosen)):
+        return whole, max(limit, len(doc.markdown)), room, "", WHOLE_REASON
+    if room.links and chosen.excerpt.text != doc.markdown:
+        chosen, room = _grown(chosen, limit, room, select)
+    if not opens:
+        return chosen, limit, room, "", ""
+    chosen, opening = after_opening(doc.markdown, chosen, limit, room, select)
+    return chosen, limit, room, opening, ""
+
+
+def _cited_links(
+    doc: Document, record: RecordView | None, limit: int, links: PageLinks | None
+) -> tuple[str, PageLinks | None]:
+    """The record's citation, when it leaves room for passages, and the links they quote."""
+    citation = record.reference if record else ""
+    if len(citation) + 2 >= limit:
+        citation = ""
+    # Quoted passages drop footnote addresses even where other links stay whole.
+    if record is None:
+        links = links.quoting() if links else PageLinks.footnotes(doc.url, doc.final_url)
+    return citation, links
+
+
+def _is_whole(doc: Document, quoted: str) -> bool:
+    # Reassembled blocks may differ only in whitespace. Equal word counts alone can
+    # also describe a clipped excerpt or a fragment received on the daemon wire.
+    return not _scope(doc) and (quoted == doc.markdown or quoted.split() == doc.markdown.split())
+
+
 def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the reply is shaped
     doc: Document,
     query: str,
@@ -286,83 +282,89 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
     section: str | None = None,
     *,
     links: PageLinks | None = None,
+    opens: bool = False,
 ) -> tuple[list[str], Shortened]:
-    """The reply's lines, and which short link forms they use."""
+    """The reply's lines, and which short link forms they use; `opens` adds the page's start."""
     limit = limits.initial
     if section is None and (field_lines := _record_field_lines(doc, query, limit, record)):
         return field_lines, UNCHANGED
-    citation = record.reference if record else ""
-    if len(citation) + 2 >= limit:
-        citation = ""
-    # Quoted passages drop footnote addresses even where other links stay whole.
-    if record is None:
-        links = links.quoting() if links else PageLinks.footnotes(doc.url, doc.final_url)
-
-    chosen, limit = query_selection(doc.markdown, query, limits, citation, names, seen)
-    # A record's citation is charged in shown characters; its pages are not shortened.
-    room = Room.for_page(doc.markdown, None if citation else links)
-    if room.links and chosen.excerpt.text != doc.markdown:
-        chosen, room = _grown(
-            chosen,
-            limit,
-            room,
-            lambda chars: _cited_selection(
-                doc.markdown, query, chars, "", names, seen, use_miss_budget=not limits.use_defaults
-            ),
-        )
-    excerpt = chosen.excerpt
+    citation, links = _cited_links(doc, record, limit, links)
+    chosen, limit, room, opening, reason = _choose(
+        doc,
+        query,
+        limits,
+        citation,
+        names,
+        seen,
+        links,
+        opens=opens and section is None and record is None,
+    )
     if seen is not None:
         remember(seen, chosen.visible, _line(doc.url))
-    # Batch search can already have shortened an oversized document on the daemon wire.
-    scope = (
-        " in the received part of the page"
-        if any(w.startswith("Document truncated at character ") for w in doc.diagnostics.warnings)
-        else ""
-    )
-    body, quoted = with_citation(excerpt.text, citation, section=section is not None)
+    body, quoted = with_citation(chosen.excerpt.text, citation, section=section is not None)
     shown = room.show(body)
-    copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
-    total = doc.stats.words if section is None else visible_words(doc.markdown)
-    absence = _TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1)
-    # Reassembled blocks may differ only in whitespace. Equal word counts alone can
-    # also describe a clipped excerpt or a fragment received on the daemon wire.
-    whole = not scope and (quoted == doc.markdown or quoted.split() == doc.markdown.split())
-    if whole:
-        why = absence[:1].upper() + absence[1:]
-        if not excerpt.matched:
-            why = (
-                f"Nothing matched the query: {absence}" if absence else "Nothing matched the query."
-            )
-        lines = [_whole_read_line(doc, section, total, copy, why, query, room.grow(limit))]
-    else:
-        counted = _excerpt_count(quoted, chosen, total)
-        searched = _searched_pages(doc) if section is None else ""
-        budget = f" Passage budget {limit:,} characters." if excerpt.budget_limited else ""
-        lines = [
-            f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-            f"showing {counted}{scope}{copy}{searched}.{budget}"
-        ]
-        lines.extend(_match_notes(chosen, absence))
-    # The page may hold its numbers only in a chart and link them as a file (page_downloads.py).
-    if (
-        (not excerpt.matched or excerpt.absent)
-        and ABSTRACT_PREVIEW not in doc.diagnostics.warnings
-        and (downloads := downloads_line(doc.markdown, doc.final_url))
-    ):
-        lines.append(_bounded(downloads))
-    if excerpt.note:
-        lines.append(excerpt.note)
-    if window := _window_note(doc, excerpt):
-        lines.append(window)
-    text = shown.text if whole or record else _with_label_values(shown.text, doc, query, limits)
-    lines.extend(_quoted_passage(text, chosen.outside_gaps))
-    if (
-        section is None
-        and record is None
-        and not base_offset(doc)
-        and (outside := outside_lines(doc, query, limits.ceiling - len(text)))
-    ):
-        lines.extend(["", LABEL, *_quoted_passage(room.show(outside).text, ("", ""))[1:]])
+    whole = _is_whole(doc, quoted)
+    lines = _header(
+        doc,
+        query,
+        chosen,
+        room.grow(limit) if whole else limit,
+        quoted,
+        whole=whole,
+        section=section,
+        opening=opening,
+        why_whole=reason,
+    )
+    body_lines, used = _body_lines(
+        doc, query, limits, chosen, shown, opening, room, record, section, whole=whole
+    )
+    return lines + body_lines, used
+
+
+def _body_lines(  # noqa: PLR0913, PLR0917 - the read, what was chosen from it and how it is shown
+    doc: Document,
+    query: str,
+    limits: PassageLimits,
+    chosen: Selection,
+    shown: Shortened,
+    opening: str,
+    room: Room,
+    record: RecordView | None,
+    section: str | None,
+    *,
+    whole: bool,
+) -> tuple[list[str], Shortened]:
+    """The reply's lines from the quoted text on, and which short link forms they use."""
+    lines, start = _page_quotes(
+        doc,
+        query,
+        limits.ceiling,
+        chosen,
+        shown.text,
+        opening,
+        room,
+        plain=section is None and not record,
+        as_shown=whole or record is not None,
+    )
+    lines.extend(
+        _after_passages(doc, chosen, limits, record, section, whole=whole, opening=opening)
+    )
+    rooted, same_page = shown.rooted or start.rooted, shown.same_page or start.same_page
+    return lines, Shortened(shown.text, rooted, same_page)
+
+
+def _after_passages(
+    doc: Document,
+    chosen: Selection,
+    limits: PassageLimits,
+    record: RecordView | None,
+    section: str | None,
+    *,
+    whole: bool,
+    opening: str,
+) -> list[str]:
+    excerpt = chosen.excerpt
+    lines = []
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more or excerpt.more_sections:
@@ -370,118 +372,9 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
             excerpt.more, excerpt.more_sections, partial=excerpt.budget_limited
         )
         lines.extend(_record_content(choices, record))
-    lines.extend(
-        _read_on(doc, chosen, limits, section, whole=whole, omitted=_omitted(chosen, scope))
-    )
-    return lines, shown
-
-
-def _with_label_values(text: str, doc: Document, query: str, limits: PassageLimits) -> str:
-    """The passages, then each value that stands on the line under a label the question names."""
-    for pair in values_under_labels(doc.markdown, query, text):
-        if len(text) + len(pair) + 2 <= limits.ceiling:
-            text += f"\n\n{pair}"
-    return text
-
-
-def _read_on(
-    doc: Document,
-    chosen: Selection,
-    limits: PassageLimits,
-    section: str | None,
-    *,
-    whole: bool,
-    omitted: bool,
-) -> list[str]:
-    excerpt = chosen.excerpt
-    combined = (
-        limits.use_defaults
-        and not section
-        and not whole
-        and omitted
-        and excerpt.matched
-        and chosen.visible
-        and not sizing()
-        and command() == "scrape"
-        and doc.meta.get(PDF_SEARCH) != "true"
-    )
-    if combined:
-        offset = _passage_offset(doc, chosen.visible[0])
-        return [_passage_footer(excerpt, offset=offset)]
-    lines = [] if whole else _passage_continuation(doc, chosen)
-    if sizing() or (not whole and omitted):
-        lines.append(_passage_footer(excerpt))
-    return lines
-
-
-def _passage_offset(doc: Document, block: Block) -> int:
-    markdown = doc.markdown
-    # Row projections and link labels can differ from the line in the original page.
-    anchor = block.read_anchor or block.linked_text or block.text
-    if not anchor:
-        # A heading with no body is emitted when the next heading starts (or at EOF).
-        offset = markdown[: block.start].rstrip().rfind("\n") + 1
-    else:
-        offset = markdown.find(anchor, block.start)
-        offset = offset if offset >= 0 else max(0, markdown.find(anchor))
-    # A read from an offset numbers its text from the page's start.
-    return max(0, offset + base_offset(doc))
-
-
-def _passage_continuation(doc: Document, chosen: Selection) -> list[str]:
-    if sizing() or command() != "scrape":
-        return []
-    excerpt = chosen.excerpt
-    if excerpt.next_offset is not None:
-        offset = excerpt.next_offset + base_offset(doc)
-        if step := next_read(offset=offset, without_query=True):
-            return ["Next: " + step]
-        return [f"Read on with {arg('offset', offset)} and omit {arg('query')}."]
-    if not excerpt.matched or not chosen.visible:
-        return []
-    offset = _passage_offset(doc, chosen.visible[0])
-    pointer = arg("offset", offset)
-    if doc.meta.get(PDF_SEARCH) == "true":
-        # The page marker itself can be the first shown block, including on an OCR page.
-        first = doc.meta.get("pdf_first_page", "1")
-        for marker in re.finditer(r"^<!-- page (\d+)(?: \(OCR\))? -->$", doc.markdown, re.M):
-            if marker.start() > offset - base_offset(doc):
-                break
-            first = marker[1]
-        if (
-            not excerpt.more
-            and first.isdecimal()
-            and (step := next_read(first_page=int(first), without_query=True))
-        ):
-            return ["Next: " + step]
-        pointer = arg("first_page", first)
-    return [
-        f"In context: {pointer} without {arg('query')}."
-        if excerpt.more
-        else f"Read in context with {pointer} and omit {arg('query')}."
-    ]
-
-
-def _omitted(chosen: Selection, scope: str) -> bool:
-    excerpt = chosen.excerpt
-    return bool(
-        excerpt.clipped
-        or excerpt.shown_words < excerpt.total_words
-        or excerpt.omitted_items
-        or excerpt.omitted_rows
-        or excerpt.update_omission
-        or chosen.earlier
-        or scope
-    )
-
-
-def _quoted_passage(body: str, gaps: tuple[str, str]) -> list[str]:
-    opening, closing = _delimiters("page content")
-    before, after = gaps
-    lines = [""]
-    if before:
-        lines.append(before)
-    lines.extend((opening, body, closing))
-    if after:
-        lines.append(after)
+    if opening:
+        visible = visible_past(chosen.visible, opening_end(doc.markdown))
+        chosen = replace(chosen, visible=visible)
+    omitted = _omitted(chosen, _scope(doc))
+    lines.extend(_read_on(doc, chosen, limits.use_defaults, section, whole=whole, omitted=omitted))
     return lines

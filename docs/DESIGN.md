@@ -1323,6 +1323,8 @@ with a fixed catalog, as the MCP specification requires.
 `query` turns a long page into the passages that answer it. The rule every part keeps: a
 focused reply holds the thing asked for, or says plainly that the page does not have it.
 
+**The page's start** (`output/document/opening.py`). The asked fact often stands in a page's first lines in other words than the question. So a `scrape` with `query` and no `max_chars`, `offset`, `section` or `full` shows a page whose main text has at most 12,000 characters whole, in its own order. A longer page shows up to its first 3,500 characters under `Start of the page:`, cut at the end of a line (inside a long first paragraph, of a sentence or word) and never inside a table row or a code block, then the passages with their own budget; a passage line the opening shows is not repeated. Data files, JSON and XML, site API records, video transcripts, replies from a named field or table lookup, `batch_scrape`, `search` and `evidence` are unchanged. Measured 2026-12-24, scans left out: the reply held the fact on 5 and 7 more of 170 practice pages and on 2 and 0 more of 104 new pages, in no more time, and the replies are longer.
+
 - **Compact answers first.** A table row the question identifies by its label, columns or
   caption (a code or number in the label wins), with its headers, units and continuation
   rows. Tied labels keep a fitting table. Current questions keep the state and up to three newest entries per matching log, with a count and retrieval hint for older updates, or the newest rows of a dated table
