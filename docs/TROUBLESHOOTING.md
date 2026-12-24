@@ -12,12 +12,15 @@ search engine; `hearth doctor --quick` skips the live search queries.
   `[browser] chrome_app` in `~/.hearth/config.toml` to the absolute path of the `.app` or the
   executable. On Linux it looks for Google Chrome and then the distribution's Chromium, and on
   Windows for Chrome and then Edge, in their usual folders.
-- **Docker is missing or stopped.** Open Docker Desktop, wait for it to start, then run
-  `hearth setup` again. On Linux, start Docker Engine with Compose. The reader works without
-  Docker; for search without local Docker, point hearth at a SearXNG server you already run.
-  [Search configuration](CONFIGURATION.md#search)
-- **Port 8081 is taken.** A fresh setup picks a free port and saves it. For an existing
-  setup, see [Search configuration](CONFIGURATION.md#search).
+- **Web search was not installed.** Setup says what failed: the download from github.com, or the
+  packages from PyPI. Run `hearth setup` again; it starts over and keeps an installed version
+  until the new one is complete. The reader works without it.
+- **"SearXNG runs without a sandbox."** Search works. The system lacks Landlock (Linux before 5.13, or
+  switched off), or hearth itself runs inside another sandbox. [What that means](../SECURITY.md)
+- **Search runs in Docker, and Docker is stopped.** Start it, then run `hearth setup` again. On
+  macOS and Linux you can [leave Docker](USAGE.md#leave-docker).
+- **Port 8081 is taken.** This matters only for a container: a fresh setup picks a free port and saves it. For an existing
+  container, see [Search configuration](CONFIGURATION.md#search).
 - **The agent does not list hearth's tools.** Open a new agent session after registering.
   A host that caches tool definitions needs its tool list refreshed or a reconnect after an
   update.

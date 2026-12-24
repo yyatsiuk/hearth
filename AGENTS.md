@@ -140,6 +140,8 @@ Production modules may import their own layer and lower layers.
 | `tools/service_errors.py` | Startup, transport and request errors shared by the daemon clients |
 | `setup/` | Installation plans, packaged search settings, and doctor checks; `setup/shell.py` writes commands for the shell a person will paste them into |
 | `daemon/` | The local service that owns the browser, cache and pacing |
+| `daemon/searxng.py`, `daemon/searxng_main.py` | SearXNG as the daemon's child: start, restart limit and stop; and the script that runs inside SearXNG's own Python, which ends it with the daemon and confines it (macOS sandbox, Landlock and seccomp) |
+| `setup/searxng_program.py`, `setup/searxng_install.py` | The pinned SearXNG release, which homes run it without Docker, and its installation; `setup/default_server.py` tells whether a server at the default address is one this home relies on. No SearXNG code enters this repository |
 | `daemon/sockets.py`, `daemon/loopback.py` | The daemon’s address: a Unix socket, or on Windows a loopback port whose number and token are in a private file. `_HEARTH_LOOPBACK=1` runs the Windows form on every system |
 | `daemon/login_session.py` | Whether a process outlived its macOS login session, so a client replaces a daemon that can no longer launch Chrome |
 | `daemon/offer_*.py` | The offer families’ daemon-side readers, under one public read budget |

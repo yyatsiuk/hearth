@@ -68,9 +68,10 @@ If your shell cannot find `uv` or `hearth`, open a new terminal.
 adding hearth to each. Open a new agent session afterwards. For another agent, it prints the
 command to add as a local (stdio) MCP server.
 
-Web search is optional and needs [Docker Engine](https://docs.docker.com/engine/install/) with
-Compose, or a SearXNG server you already run. Your account must be able to run `docker ps`
-without `sudo`. Start Docker, then run `hearth setup` again.
+Setup also installs web search, which needs no Docker. It uses `uv`, or Python's own `venv` and
+`pip` where `uv` is missing. [How it runs](CONFIGURATION.md#search)
+From kernel 5.13 on, hearth confines it with Landlock ([limits](../SECURITY.md)); without that it
+still works, and `hearth doctor` says that it runs without a sandbox.
 
 [Update and uninstall](USAGE.md#install-and-update)
 
@@ -82,7 +83,7 @@ without `sudo`. Start Docker, then run `hearth setup` again.
 | Pages that need a browser | Yes, in a Chrome window on a private screen (Xvfb) that nobody sees |
 | PDF, Word, PowerPoint, Excel, CSV, video captions | Yes |
 | Scanned PDF pages (text recognition) | Yes, with Tesseract |
-| `search`, and `evidence` without URLs | Yes, with Docker Engine or your own SearXNG |
+| `search`, and `evidence` without URLs | Yes; setup installs it |
 | `unlock` (you pass a site's check in a window) | Yes, on a desktop and with Xvfb |
 | Connected browser (reads through your own signed-in Chrome) | Yes: [setup](CONNECTED_BROWSER.md#setup) |
 

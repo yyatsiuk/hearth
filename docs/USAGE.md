@@ -19,18 +19,39 @@ uv installs the requested Python if needed. If your shell cannot find `hearth`, 
 `uv tool update-shell`, open a new terminal and run `hearth setup`. After a package-only upgrade, run `hearth doctor` to see
 whether `hearth setup` is needed to refresh search settings.
 
-Setup checks the reader, starts search if Docker is available, and offers to register
+Setup installs web search, checks the reader and offers to register
 hearth with the agents it finds. Use `hearth setup --dry-run` to see the files and commands
 without changing anything, and `hearth setup --quick` to check the search service without
 querying upstream engines. If something fails, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
-`hearth setup --no-search` checks the reader and skips Docker. To use `search` or
+Setup downloads SearXNG, the program that asks the search engines, from its GitHub archive and
+its packages from PyPI: about 35 MB, 130 MB on disk under `~/.hearth/search`. hearth checks both
+against fixed checksums and runs it itself; Docker is not needed on macOS and Linux. Running setup
+again changes nothing until an update brings a newer SearXNG. If only the search check fails, setup
+still offers to connect your agents, says why search does not work and ends with exit code 1.
+An address in `[search] searxng_url` and a container made by an earlier setup or a repository
+checkout stay in use. Any other server at `127.0.0.1:8081` is named and not used; if it is yours,
+set `searxng_url`. To move from the container, see
+[Leave Docker](#leave-docker).
+
+The search program may use the internet and write in its own folder; on macOS and Linux (5.13 or later) it may not read
+your home folder, start programs, signal or look into your other programs, or reach Docker, D-Bus or an SSH agent, and on
+macOS and Linux 6.7 or later it cannot connect to services on this computer either (on Linux, those on ports 53, 80 and 443
+stay reachable). Where a system offers no such limits it runs with all rights of your account and `hearth doctor`
+says so; on Windows it runs in Docker, which keeps it away from your files.
+
+At each start SearXNG fetches the public ClearURLs list of tracking parameters from
+`cdn.jsdelivr.net` (or, if that fails, `clearurls.xyz`), so that server sees your address then,
+never your searches. hearth itself removes only the commonest of them from result addresses, so
+the list stays on.
+
+`hearth setup --no-search` checks the reader and installs no search. To use `search` or
 `evidence` without supplying URLs, you can also point hearth at an existing SearXNG
 server. [Search configuration](CONFIGURATION.md#search)
 
 By default, the reader's Chrome closes after 2 idle minutes and the daemon exits after
-30. `hearth daemon stop` stops both. The search container runs separately. To stop it,
-replace `PROJECT` with the Compose project name printed by setup:
+30. `hearth daemon stop` stops both. SearXNG starts with the first search and ends with the
+daemon. A search container, if you have one, runs separately. To stop it, replace `PROJECT` with the Compose project name printed by setup:
 
 ```bash
 (cd "${HEARTH_HOME:-$HOME/.hearth}/search" && docker compose -p PROJECT stop)
@@ -49,17 +70,32 @@ If Hearth stays unavailable, reconnect it (in Claude Code, open `/mcp`, choose *
 then **Reconnect**) or start a new session. If the MCP SDK’s stdin helpers have changed,
 Hearth uses the standard transport and asks you to reconnect or start a new session.
 
+### Leave Docker
+
+If an earlier `hearth setup` made a search container, hearth keeps using it. To let hearth run
+search itself on macOS or Linux, remove the container and its folder. `docker compose ls` shows
+the project name to use for `PROJECT`:
+
+```bash
+docker compose -p PROJECT down --volumes
+rm -r ~/.hearth/search
+```
+
+If `~/.hearth/config.toml` has a `searxng_url` line under `[search]`, delete it. Then run
+`hearth setup`. A container also keeps the program from
+files outside your home, which hearth's own limits do not ([SECURITY.md](../SECURITY.md)). To have a container on a new installation, start Docker and run
+`HEARTH_SEARXNG_PORT=8081 hearth setup`.
+
 ### Uninstall
 
-Remove the `hearth` entry from each agent's configuration, then stop the daemon and the
-search container. `docker compose ls` shows the project name to use for `PROJECT`; skip that
-line if you never ran local search.
+Remove the `hearth` entry from each agent's configuration, then run these. The `docker` line is
+only for a search container; `docker compose ls` shows the project name to use for `PROJECT`.
 
 ```bash
 hearth daemon stop
 docker compose -p PROJECT down --volumes
 uv tool uninstall hearth-reader
-rm -r ~/.hearth    # settings, cache, saved site passes and the docs library
+rm -r ~/.hearth    # settings, cache, SearXNG, saved site passes and the docs library
 ```
 
 ## Connect an agent

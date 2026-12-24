@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import subprocess
+import sys
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -104,6 +105,7 @@ async def test_unchecked_reason_keeps_doctor_healthy(
         Mock(side_effect=result) if isinstance(result, Exception) else Mock(return_value=result)
     )
     monkeypatch.setattr(subprocess, "run", inspect)
+    monkeypatch.setenv("HEARTH_SEARXNG_PORT", "8081")  # search belongs to a container here
     await expect_line(Settings(), _UNCHECKED + reason)
 
 
@@ -132,3 +134,23 @@ async def test_unreadable_packaged_settings_keep_doctor_healthy(
     )
     monkeypatch.setattr(search_settings, "search_settings_content", Mock(side_effect=OSError))
     await expect_line(Settings(), _UNCHECKED + "Could not read the packaged search settings.")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps Docker")
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("current", f"PASS Search settings: {search_settings._OWN_CURRENT}"),
+        ("outdated", f"WARN Search settings: {search_settings._OWN_OUTDATED}"),
+        ("missing", f"{_UNCHECKED}SearXNG is not completely installed. Run hearth setup."),
+        (None, f"{_UNCHECKED}Web search is not installed."),
+    ],
+)
+@pytest.mark.usefixtures("healthy_reader")
+async def test_says_whether_the_program_hearth_runs_is_current(
+    monkeypatch: pytest.MonkeyPatch, state: str | None, expected: str
+) -> None:
+    monkeypatch.setattr(search_settings.Program, "chosen", state is not None)
+    monkeypatch.setattr(search_settings.Program, "state", lambda _: state)
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=FileNotFoundError()))
+    await expect_line(Settings(), expected)

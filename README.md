@@ -79,11 +79,11 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 
 ## Quick start
 
-On a Mac you need Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Docker with Compose is optional and runs local web search. **On Linux**, first install the programs in [hearth on Linux](docs/LINUX.md#install). **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead. Support for both is new.
+On a Mac you need Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Web search needs nothing more: setup adds it. **On Linux**, first install the programs in [hearth on Linux](docs/LINUX.md#install). **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead. Support for both is new.
 
 ```bash
 uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
-hearth setup                        # connect your agents; start local search if Docker runs
+hearth setup                        # add web search; connect your agents
 hearth scrape https://example.org   # try a read
 ```
 
@@ -147,4 +147,4 @@ hearth is closed to contributions for now, so pull requests won't be reviewed or
 
 [User guide](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) · [Benchmarks](docs/BENCHMARKS.md) · [All documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-Licensed under [Apache-2.0](LICENSE); keep the licence and [NOTICE](NOTICE) when redistributing. SearXNG (AGPL-3.0) runs as a separate service over HTTP, and certifi (MPL-2.0) is used unmodified.
+Licensed under [Apache-2.0](LICENSE); keep the licence and [NOTICE](NOTICE) when redistributing. SearXNG (AGPL-3.0) is downloaded by setup and runs unmodified as a separate program that hearth asks over HTTP, and certifi (MPL-2.0) is used unmodified.

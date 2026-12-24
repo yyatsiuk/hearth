@@ -11,7 +11,9 @@ from pathlib import Path
 import httpx
 
 from hearth.config import Settings, hearth_home
+from hearth.config.private_files import private_directory
 from hearth.daemon.lifecycle import stop_daemon
+from hearth.setup import default_server
 from hearth.setup.agents import describe_other_agents, launcher, offer_registration
 from hearth.setup.doctor import diagnose, render_doctor
 from hearth.setup.files import (
@@ -22,6 +24,15 @@ from hearth.setup.files import (
     settings_stamp,
     setup_lock,
 )
+from hearth.setup.searxng_install import install
+from hearth.setup.searxng_program import (
+    DEFAULT_URL,
+    VERSION,
+    Program,
+    runs_program,
+    supported,
+    uses_docker,
+)
 from hearth.setup.shell import command_line
 from hearth.system.files import private_mode
 from hearth.system.spawn import NO_WINDOW
@@ -30,6 +41,14 @@ from hearth.tools.service_errors import DaemonUnavailable
 _SEARCH_COST = (
     "Local search uses Docker with Compose and downloads about 100 MB if the SearXNG image "
     "is missing. Skip it with --no-search."
+)
+_PROGRAM_COST = (
+    f"Web search: hearth downloads SearXNG {VERSION} from github.com and its packages from PyPI "
+    "(about 35 MB, 130 MB on disk) and runs it on this machine. Skip it with --no-search."
+)
+_LEAVE_DOCKER = (
+    "Search no longer needs Docker. To leave it: "
+    "https://github.com/yyatsiuk/hearth/blob/main/docs/USAGE.md#leave-docker"
 )
 _SKIP_SEARCH = "Skipping web search (--no-search)."
 
@@ -83,6 +102,59 @@ async def _wait_for_search(url: str, wait_s: float) -> None:
             await asyncio.sleep(0.25)
 
 
+def _stop_daemon() -> None:
+    try:
+        asyncio.run(stop_daemon())
+    except DaemonUnavailable as exc:
+        raise ValueError("Run hearth daemon stop, then run hearth setup.") from exc
+
+
+def _install_program(emit: Callable[[str], None]) -> str | None:
+    """Make hearth's own SearXNG ready; the daemon starts it with the first search."""
+    home = hearth_home()
+    home.mkdir(mode=private_mode(home), parents=True, exist_ok=True)
+    program = Program(home.resolve())
+    try:
+        with setup_lock(program.home):
+            if not program.chosen:
+                if (seen := default_server.answers()) and default_server.is_hearths():
+                    emit(f"Search keeps using the SearXNG at {DEFAULT_URL}.")
+                    return None
+                if seen:
+                    emit(
+                        f"A server answers at {DEFAULT_URL}. hearth does not use it; if it is "
+                        f'yours, set searxng_url = "{DEFAULT_URL}" under [search] in '
+                        f"{home / 'config.toml'} and run hearth setup again."
+                    )
+                private_directory(program.control)
+                _stop_daemon()  # one that runs would go on asking the default address
+            if program.state() != "current":
+                emit(_PROGRAM_COST)
+                # A running daemon holds the old program, or none.
+                install(program, _stop_daemon)
+    except (ValueError, OSError) as exc:
+        if program.state() != "outdated":
+            return str(exc)
+        emit(f"{exc} Search keeps the SearXNG installed before.")
+        return None
+    emit(f"SearXNG {VERSION} is installed. hearth starts and stops it by itself.")
+    return None
+
+
+def _start_container(emit: Callable[[str], None]) -> str | None:
+    emit(_SEARCH_COST)
+    problem = docker_problem()
+    if problem is None:
+        try:
+            plan = _start_search()
+            emit(f"SearXNG is listening at {plan.url} (Compose project {plan.project}).")
+        except ValueError as exc:
+            problem = str(exc)
+    if supported():
+        emit(_LEAVE_DOCKER)
+    return problem
+
+
 def _start_search() -> SearchPlan:
     home = hearth_home()
     home.mkdir(mode=private_mode(home), parents=True, exist_ok=True)
@@ -91,10 +163,7 @@ def _start_search() -> SearchPlan:
         apply_plan(plan)
         if plan.create_config:
             # An earlier reader-only setup may already have started the daemon.
-            try:
-                asyncio.run(stop_daemon())
-            except DaemonUnavailable as exc:
-                raise ValueError("Run hearth daemon stop, then run hearth setup.") from exc
+            _stop_daemon()
         env = os.environ.copy()
         env.pop("SEARXNG_SECRET", None)
         env["HEARTH_SEARXNG_PORT"] = str(plan.port)
@@ -134,8 +203,11 @@ def _preview(emit: Callable[[str], None], doctor: str, *, no_search: bool) -> No
         emit("Check the reader.")
         return
     if _configured_backend():
-        emit("Use the configured SearXNG. Docker is not needed on this machine.")
+        emit("Use the configured SearXNG. Nothing is installed for search.")
         emit(f"Run {doctor}.")
+        return
+    if _own_program():
+        _preview_program(emit, doctor)
         return
     engine = "Docker Desktop" if sys.platform == "win32" else "Docker Engine"
     emit(f"Check Chrome, Docker Compose and {engine}.")
@@ -157,14 +229,33 @@ def _preview(emit: Callable[[str], None], doctor: str, *, no_search: bool) -> No
     emit(f"Run {doctor} (daemon, cache, test read, PDF OCR and search checks).")
 
 
+def _preview_program(emit: Callable[[str], None], doctor: str) -> None:
+    program = Program(hearth_home().resolve())
+    emit("Check Chrome.")
+    if program.state() == "current":
+        emit(f"Keep SearXNG {VERSION} in {program.folder}")
+    else:
+        emit(_PROGRAM_COST)
+        emit(f"Put it in {program.folder}.")
+        if not program.chosen:
+            emit(f"Keep a SearXNG at {DEFAULT_URL} instead if a hearth checkout made it.")
+        emit("Stop hearth's daemon if it runs; the next call starts it again.")
+    emit(f"Run {doctor} (daemon, cache, test read, PDF OCR and search checks).")
+
+
+def _own_program() -> bool:
+    return runs_program(hearth_home(), Settings().search)
+
+
 def _configured_backend() -> bool:
+    if uses_docker(hearth_home()):
+        return False
+    search = Settings().search
+    if supported():
+        return "searxng_url" in search.model_fields_set
     return (
-        not (hearth_home() / "search/.env").exists()
-        and os.getenv("HEARTH_SEARXNG_PORT") is None
-        and (
-            os.getenv("HEARTH_SEARCH__SEARXNG_URL") is not None
-            or Settings().search.searxng_url.rstrip("/") != "http://127.0.0.1:8081"
-        )
+        os.getenv("HEARTH_SEARCH__SEARXNG_URL") is not None
+        or search.searxng_url.rstrip("/") != DEFAULT_URL
     )
 
 
@@ -198,22 +289,23 @@ def run_setup(
         _preview(emit, doctor, no_search=no_search)
         _offer(emit, dry_run=True)
         return 0
-    problem = None
+    problem, failed = None, False
     if no_search:
         emit(_SKIP_SEARCH)
     elif not _configured_backend():
-        emit(_SEARCH_COST)
-        problem = docker_problem()
-        if problem is None:
-            try:
-                plan = _start_search()
-                emit(f"SearXNG is listening at {plan.url} (Compose project {plan.project}).")
-            except ValueError as exc:
-                problem = str(exc)
+        own = _own_program()
+        problem = _install_program(emit) if own else _start_container(emit)
+        failed = own and problem is not None
     report = asyncio.run(diagnose(quick=quick, optional_search=problem, skip_search=no_search))
     emit(render_doctor(report, compact=True))
     if sys.platform != "win32":
         emit("Optional: hearth browser access on enables signed-in reads through your Chrome.")
-    if not report.exit_code:
+    if report.reader_ok:
+        # An agent can read pages now; it gets search from the same entry once that works.
         _offer(emit, dry_run=False)
-    return report.exit_code
+    if report.reader_ok and (report.exit_code or failed) and report.search_problem:
+        emit(
+            f"{'Page reading works. ' if report.read_ok else ''}Web search does not work yet: "
+            f"{report.search_problem.rstrip('.')}. To try it again, run hearth setup."
+        )
+    return report.exit_code or int(failed)

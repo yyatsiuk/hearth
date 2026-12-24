@@ -7,6 +7,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Query, Request, Response
@@ -35,6 +36,7 @@ from hearth.daemon.login_session import ENDED, HEADER, SessionWatch
 from hearth.daemon.replies import register as register_replies
 from hearth.daemon.scrape_call import Reads
 from hearth.daemon.search_sources import SearchSources
+from hearth.daemon.searxng import SearxngStopped, own_searxng
 from hearth.daemon.stats import UsageStats, collect_stats
 from hearth.daemon.stopping import (
     REFUSAL,
@@ -133,7 +135,9 @@ class Service:
         )
         self.reader = SiteReader(gate=self.gate)
         self.search_sources = SearchSources(self.gate)
-        self.search = SearxngClient(
+        own = own_searxng(paths().home, self.gate)
+        client: Callable[..., SearxngClient] = SearxngClient
+        self.search = (client if own is None else partial(client, transport=own))(
             settings.search,
             engine=self.engine,
             cache=self.cache,
@@ -316,6 +320,10 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     @app.exception_handler(OSError)
     async def expected_error(request: Request, exc: Exception) -> Response:
         return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.exception_handler(SearxngStopped)
+    async def search_stopped(request: Request, exc: Exception) -> Response:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.get("/v1/health")
     async def health(response: Response) -> Health:

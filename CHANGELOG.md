@@ -12,6 +12,7 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- `hearth setup` offers to connect your agents whenever pages can be read; a failed search check held that back before.
 - A `scrape` with a `query` also searches the text a page shows outside its main text, such as a byline, a side column
   or a footer. Up to four matching lines follow the passages under `Outside the main text`. A value on the line under
   a label the question names ("Color:", then "Navy") is shown with its label.
@@ -71,6 +72,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Added
 
+- Web search without Docker on macOS and Linux: `hearth setup` installs SearXNG (130 MB) and hearth starts and stops it
+  by itself. An existing search container or `searxng_url` stays in use; [Leave Docker](docs/USAGE.md#leave-docker) says
+  how to switch. Windows still needs Docker for search.
 - A page read in Rust, on by default (`[reading] core = "rust"`). It reads when the `hearth_core` library is installed,
   which hearth does not ship yet; otherwise Python reads every page and the daemon log says so once. `core = "python"`
   keeps Python. `hearth stats` counts the pages Rust read and those left to Python.

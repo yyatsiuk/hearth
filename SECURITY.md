@@ -29,12 +29,33 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   pipe. Hidden macOS app-bundle launches and all recovery launches use an ephemeral loopback
   DevTools port that other local processes can control while Chrome runs. Recovery also opens a temporary IPv4 loopback port
   that answers every connection with HTTP 404. Loopback is shared by local users.
-  Optional SearXNG listens on `0.0.0.0:8080` inside its container, reachable by peers
-  on its Docker network. The supplied Compose file publishes it without authentication
+  SearXNG, while hearth runs it, listens without authentication on an ephemeral `127.0.0.1` port.
+  In a container it listens on `0.0.0.0:8080` inside, reachable by peers
+  on its Docker network, and the supplied Compose file publishes it without authentication
   on host IPv4 loopback, normally `127.0.0.1:8081`.
+- **SearXNG outside a container.** Setup checks its source and every package against fixed
+  checksums and builds nothing from source. SearXNG reads the replies of search engines, so a flaw in
+  it would act on this machine, where a container would contain it. hearth therefore limits
+  the process before SearXNG loads. This is a second line of defence, not a promise. SearXNG gets none of your shell's variables, and everywhere:
+  - It can write only in a folder made new for each start. The settings hearth gives it, and what hearth reads back, are in another one.
+  - It cannot read files in your home folder, start programs, signal other programs or read their
+    environment, or use Unix sockets, behind which Docker, D-Bus and SSH agents listen.
+  - It can use the internet and other computers on your network, and listen on local ports.
+
+  On macOS (the system's sandbox) it can read files outside your home folder that your account can
+  read, and sees names and sizes inside it. It cannot connect to this computer, a local name server on port 53 excepted, or look up
+  system services such as the keychain. On Linux (Landlock and a seccomp filter; x86-64 and arm64) it can
+  read only system folders such as `/usr` and `/etc` and its own Python. From kernel 6.7 on, TCP connections go to ports 53,
+  80 and 443 only, on this computer too; UDP is not limited, and before 6.7 it can connect to
+  any local TCP port, the debugging port of hearth's Chrome window included. It can still change permissions and times of files
+  you own. Before kernel 6.2 it can empty, not rewrite, a file it may read and you may write, such as its own
+  program files. The filter names single system calls, so rarer ones that no one has listed stay open.
+  Before kernel 5.13, with Landlock switched off, or where another sandbox around hearth refuses, SearXNG runs with
+  all rights of your account; search works and `hearth doctor` warns.
+  To keep it in a container, see [Leave Docker](docs/USAGE.md#leave-docker).
 - **Search queries.** `search`, and `evidence` without URLs, send the query text from the
-  local SearXNG container to the enabled engines: by default Yahoo, DuckDuckGo, Yandex and
-  Naver. Set `[search] disabled_engines` in `$HEARTH_HOME/config.toml` and run `hearth setup`
+  local SearXNG to the enabled engines: by default Yahoo, DuckDuckGo, Yandex and
+  Naver. Set `[search] disabled_engines` in `$HEARTH_HOME/config.toml`, and run `hearth setup` if SearXNG is in a container,
   to remove named engines from the managed server across setups and upgrades. Hearth checks
   those exclusions before dispatching queries, including doctor probes and script-specific
   searches. [Engines](docs/CONFIGURATION.md#engines)

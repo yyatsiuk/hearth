@@ -59,7 +59,7 @@ the CLI and MCP end to end. They are manual, not part of CI:
 ```bash
 uv run python -m tests.support.check_product --local   # no live web, no paid calls
 uv run python -m tests.support.check_service           # daemon lifecycle, socket, MCP stdio
-uv run python -m tests.support.search_product          # needs the SearXNG container
+uv run python -m tests.support.search_product          # needs a local SearXNG
 ```
 
 Coverage is reported, not gated. Test the logic that can be wrong in interesting ways

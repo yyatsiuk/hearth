@@ -178,7 +178,7 @@ async def test_connection_failure_is_a_value(failure: type[httpx.TransportError]
         assert "Status: ERROR" in render_search(result)
         assert "Zero results." not in render_search(result)
         warning = " ".join(result.warnings)
-        assert "start Docker Desktop or Docker Engine and run hearth setup" in warning
+        assert "For local search, run hearth setup" in warning
         assert "SearXNG, start that server" in warning
     finally:
         await client.close()

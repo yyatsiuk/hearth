@@ -473,8 +473,8 @@ def failed_search(
     """Every request failed: the backend, not one engine, is the problem."""
     if all(f.connection_failed for f in failures):
         warning = (
-            "Search backend unavailable. For local search, start Docker Desktop or Docker Engine"
-            " and run hearth setup. For your own SearXNG, start that server."
+            "Search backend unavailable. For local search, run hearth setup (if search runs in"
+            " Docker, start Docker first). For your own SearXNG, start that server."
         )
     else:
         reason = next(f.reason for f in failures if not f.connection_failed)

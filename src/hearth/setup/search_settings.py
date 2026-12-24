@@ -7,6 +7,7 @@ import subprocess
 from hearth.config import SearchSettings, hearth_home
 from hearth.setup.check import Check
 from hearth.setup.files import search_project, search_settings_content, settings_stamp
+from hearth.setup.searxng_program import Program, runs_program
 from hearth.system.spawn import NO_WINDOW
 
 # Read only the running state, published endpoint and stamp; inspect also holds secrets.
@@ -15,6 +16,10 @@ _FORMAT = (
     '{{.HostIp}}:{{.HostPort}} {{end}}\n{{index .Config.Labels "org.hearth.settings-sha256"}}'
 )
 _NAME = "Search settings"
+_OWN_CURRENT = "hearth runs SearXNG itself, in this version's release and with its settings."
+_OWN_OUTDATED = (
+    "SearXNG is not the release this hearth version is made for. Run hearth setup to update it."
+)
 _OWN_SERVER = Check(
     name=_NAME, passed=True, detail="Not checked. Search uses your own SearXNG address."
 )
@@ -25,6 +30,18 @@ def _unchecked(reason: str) -> Check:
 
 
 def search_settings_check(search: SearchSettings) -> Check:
+    """Of whichever way this home runs search."""
+    program = Program(hearth_home())
+    if not runs_program(program.home, search) or not program.chosen:
+        return _container_check(search)
+    if (state := program.state()) == "missing":
+        return _unchecked("SearXNG is not completely installed. Run hearth setup.")
+    old = state == "outdated"
+    detail = _OWN_OUTDATED if old else _OWN_CURRENT
+    return Check(name=_NAME, passed=True, warning=old, detail=detail)
+
+
+def _container_check(search: SearchSettings) -> Check:
     directory = hearth_home().resolve() / "search"
     url = search.searxng_url.rstrip("/")
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", url) or (
@@ -46,7 +63,8 @@ def search_settings_check(search: SearchSettings) -> Check:
             creationflags=NO_WINDOW,
         )
     except FileNotFoundError:
-        return _unchecked("Docker is not installed.")
+        own = runs_program(hearth_home(), search)
+        return _unchecked(f"{'Web search' if own else 'Docker'} is not installed.")
     except subprocess.TimeoutExpired:
         return _unchecked("Docker took too long to respond.")
     except OSError:

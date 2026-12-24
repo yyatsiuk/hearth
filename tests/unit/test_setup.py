@@ -105,6 +105,7 @@ def test_without_docker_only_search_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "reader"))
+    monkeypatch.setattr(setup, "_own_program", lambda: False)  # as on Windows
     monkeypatch.setattr(
         setup, "docker_problem", lambda: "Install Docker Desktop, then run hearth setup."
     )

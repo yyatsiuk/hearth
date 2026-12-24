@@ -22,18 +22,20 @@ from hearth.connected_browser.status import UNSUPPORTED, keepalive_detail, setup
 from hearth.connected_browser.updates import FILTER_UPDATE
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
+from hearth.daemon.searxng_main import UNCONFINED
 from hearth.egress.errors import browser_start_failure
 from hearth.engine.browser.chrome import chrome_executable, discover_chrome
 from hearth.engine.http_first.record import HostRecords
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.fallback.report import credit_status, render_credits
-from hearth.models import Frozen, ScrapeOptions, SearchOptions
+from hearth.models import Frozen, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.search.health import coverage_issues, degraded
 from hearth.search.ranker import model_applies, model_for_choice, packaged_model
 from hearth.setup.agents import pinned_set, registered_tool_sets
 from hearth.setup.check import Check
 from hearth.setup.files import docker_problem
 from hearth.setup.search_settings import search_settings_check
+from hearth.setup.searxng_program import DEFAULT_URL, Program, runs_program
 from hearth.setup.shell import command_line
 from hearth.setup.stray_chrome import stray_pids
 from hearth.tools.requests import Health, ScrapeRequest, SearchRequest
@@ -46,6 +48,21 @@ _OCR_CHECK_S = 90.0
 class DoctorReport(Frozen):
     checks: tuple[Check, ...]
     exit_code: int
+
+    @property
+    def reader_ok(self) -> bool:
+        return all(c.passed for c in self.checks if c.name in {"Chrome", "Daemon", "Cache"})
+
+    @property
+    def read_ok(self) -> bool:
+        """The test read, which can also fail because of its site or the network."""
+        return self.reader_ok and all(c.passed for c in self.checks if c.name == "Scrape canary")
+
+    @property
+    def search_problem(self) -> str | None:
+        """Why web search does not work, if it was checked and does not."""
+        search = (c for c in self.checks if c.name == "Web search")
+        return next((c.detail for c in search if not c.passed), None)
 
 
 _HEADLESS: dict[str, Any] = {
@@ -431,6 +448,12 @@ async def _engine_canaries(client: ServiceClient, engines: tuple[str, ...]) -> l
     return checks
 
 
+def _no_results(response: SearchResponse) -> str:
+    failed = (e for e in response.engines if not e.ok)
+    refused = "; ".join(f"{e.name}: {e.reason or 'no answer'}" for e in failed)
+    return f"No results ({refused})." if refused else "No results."
+
+
 _QUERY = "python asyncio documentation"
 
 
@@ -493,7 +516,7 @@ async def _search_check(
                             if result.results and degraded(result)
                             else "Sample query returned results"
                             if result.results
-                            else "No results. Run hearth doctor --verbose for engine failures."
+                            else _no_results(result)
                         ),
                     )
                 )
@@ -508,13 +531,18 @@ async def _search_check(
                     "remove the excluded engine definitions from your own SearXNG and restart it.",
                 )
             ]
-        if (
-            settings.search.searxng_url.rstrip("/") == "http://127.0.0.1:8081"
+        if runs_program(hearth_home(), settings.search):
+            remedy = "Run hearth setup."
+            if Program(hearth_home()).state() == "missing":
+                remedy = "Run hearth setup to install web search; it needs no Docker."
+            elif isinstance(exc, ServiceError):
+                remedy = f"{exc} {remedy}"
+        elif (
+            settings.search.searxng_url.rstrip("/") == DEFAULT_URL
             or (hearth_home() / "search/.env").exists()
         ):
-            remedy = await asyncio.to_thread(docker_problem) or (
-                "Run hearth setup to start local SearXNG."
-            )
+            docker = await asyncio.to_thread(docker_problem)
+            remedy = docker or "Run hearth setup to start local SearXNG."
         else:
             remedy = "Start your configured SearXNG server and run hearth doctor."
         return [
@@ -524,6 +552,18 @@ async def _search_check(
                 detail=f"Unavailable ({type(exc).__name__}). {remedy}",
             )
         ]
+
+
+def _unconfined_check(settings: Settings) -> Check | None:
+    program = Program(hearth_home())
+    if not runs_program(program.home, settings.search):
+        return None
+    try:
+        reason = (program.control / UNCONFINED).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    detail = f"SearXNG runs without a sandbox, with all rights of your account ({reason})."
+    return Check(name="Search sandbox", passed=True, warning=True, detail=detail)
 
 
 def _offer_check() -> Check:
@@ -573,6 +613,8 @@ async def diagnose(
             )
         )
     # A slow canary may outlive a PID. Inspect after all reads and browser launches.
+    if not skip_search and (unconfined := _unconfined_check(settings)) is not None:
+        checks.append(unconfined)  # after the search checks, which started SearXNG
     checks.append(await asyncio.to_thread(_stray_check, settings.browser.chrome_app))
     registrations = await asyncio.to_thread(registered_tool_sets, Path.home(), settings.mcp)
     checks.extend(
@@ -588,12 +630,11 @@ async def diagnose(
 
 def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
     lines = []
-    reader_ok = all(c.passed for c in report.checks if c.name in {"Chrome", "Daemon", "Cache"})
     for check in report.checks:
         if compact and check.passed and not check.warning:
             if check.name == "Chrome":
                 lines.append(f"Reader browser: {check.detail}")
-            elif check.name == "Scrape canary" and reader_ok:
+            elif check.name == "Scrape canary" and report.reader_ok:
                 lines.append("Reader ready for scrape, map, crawl and library.")
             elif check.name == "Web search":
                 lines.append(f"Web search ready. {check.detail}.")

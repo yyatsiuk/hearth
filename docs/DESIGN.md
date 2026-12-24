@@ -118,7 +118,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 7 | Route by content type: PDFs, Office files and text never go through the HTML path | One browser path for everything | PDFs were the largest single class of failures in the setup hearth replaced. |
 | 8 | Adapters for sites with a supported data endpoint | Scraping their HTML | Each returns the whole page as data, and several (Stack Overflow, npm, PyPI after a few visits) challenge an automated browser. Reddit refuses anonymous clients on every route, so its adapter uses the OAuth API with the user's own app credentials and reports `blocked` without them. |
 | 9 | SQLite cache | Redis | No server to run. Page text and URLs last 24 h by default, files and published transcripts 7 d, search queries and results 15 min. Blocks, incomplete reads, substitute copies and site 404/410s last up to 10 min. Stock lasts up to 1 min, weather alerts 30 s, forecasts 5 min and other time-sensitive records 1 min, 5 min or 1 h. |
-| 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly and reporting engine health on every search. |
+| 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the release, listing engines explicitly and reporting engine health on every search. |
 | 11 | Output budgets with loud truncation and a saved copy (`save`, `-o`) | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
 | 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. The recovery browser can also retain its cookie store when `[browser_recovery] profile = "persistent"`. Evals never use passes. |
 | 13 | PDFium (pypdfium2) for PDFs, with pypdf for inspecting conflicting font encodings | PyMuPDF, pure-Python page extraction | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf/layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
@@ -1771,8 +1771,21 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 
 ### Engines and fusion
 
-- Backend: SearXNG's JSON API at `search.searxng_url`, from the packaged compose file with the
-  image pinned by a dated tag and the engine list curated
+- Backend: SearXNG's JSON API. On macOS and Linux it is a child process of the
+  daemon (`daemon/searxng.py`): setup installs the pinned commit in an environment of its own, and it
+  stays a separate, unmodified AGPL program reached over HTTP. An httpx transport starts it with
+  the first request (under a second, about 85 MB, so nothing starts for a session that only reads), sends each
+  request to that start's own port, restarts it after a crash or a changed `disabled_engines`, and
+  gives up after three failures in five minutes. `daemon/searxng_main.py` runs inside SearXNG's
+  Python: it ends the process when the daemon's pipe closes, so a killed daemon leaves no orphan, and first limits
+  it with the macOS sandbox or, on Linux, Landlock and seccomp (SECURITY.md has the limits; a
+  system without them runs it unlimited and doctor warns). hearth writes the settings to, and trusts,
+  only `search/program-control`, which the process can read and not write. Each start gets a new
+  folder to write in, and the last one is removed unread. That folder also marks
+  the choice: once it exists, search never goes to the default address, even if the program is incomplete. SearXNG's error output names queries, so only its last 4,000 characters are kept, in memory.
+  On Windows (SearXNG imports `pwd`), for a home whose setup made a container, and at an address the
+  person set, the backend is `search.searxng_url`; the packaged compose file pins the same
+  release by a dated tag. The engine list is curated
   (`src/hearth/setup/data/searxng/settings.yml`, whose comments hold the measurement behind
   each engine). A query with CJK characters goes to `search.cjk_engines` when that is set.
 - Hearth asks each engine for its list separately and resolves `categories` locally. With `--site`
@@ -2299,12 +2312,17 @@ scripts/check.sh       the gates
 ### Installation
 
 `uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth` installs the reader (3.12 also works). Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
-The wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
+Setup downloads the SearXNG commit pinned in `setup/searxng_program.py`, checks the SHA-256 of the
+uncompressed archive, installs the hash-locked wheels of `setup/data/searxng/requirements.txt` with uv or
+pip, and moves the finished folder to `$HEARTH_HOME/search/program` in one step; a failure
+before that leaves the earlier one. A configured address and an earlier container are kept, and
+so is a server at the default address if Docker lists it as the container of a hearth checkout;
+any other program there is named and not used, even if searches went to it before setup. Agents are offered whenever Chrome, daemon and cache pass, even if search fails.
+For the container way the wheel carries the Compose inputs; setup copies them to `$HEARTH_HOME/search`, writes a
 private secret once, uses a Compose project derived from that directory, and labels the
 service with the digest of the engine settings so a settings change recreates the container.
 It picks an unused loopback port when 8081 is taken, waits for `/healthz` there, prints the address and project, and tests one read and
-one search. A configured SearXNG elsewhere can serve search without Docker; without a backend,
-setup says how to add one. Interactive setup shows each detected agent client's hearth entry
+one search. Interactive setup shows each detected agent client's hearth entry
 and path before writing it. Linux does all that macOS does, with Xvfb and Tesseract as optional
 system packages that hearth names and never installs ([Linux](LINUX.md)). Windows 11 runs the
 reader headless, without OCR, unlock or the connected browser ([Windows](WINDOWS.md)).

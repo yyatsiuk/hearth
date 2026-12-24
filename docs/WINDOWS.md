@@ -44,7 +44,7 @@ command to add as a local (stdio) MCP server. JSON needs each backslash doubled:
 ```
 
 Web search is optional and needs [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)
-with its default WSL 2 backend. Start it, then run `hearth setup` again.
+with its default WSL 2 backend: SearXNG, the program behind it, does not run on Windows itself. Start it, then run `hearth setup` again.
 
 ### Update and uninstall
 

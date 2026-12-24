@@ -66,9 +66,9 @@ command for abandoned hearth or pytest browser profiles that it can identify.
 
 Four more environment variables are not settings. `HEARTH_POLICY_FILE` names the machine
 policy file ([Host policy](#host-policy)). `HEARTH_EVALS_DIR` moves the eval folder, which
-defaults to `$HEARTH_HOME/evals`. `SEARXNG_SECRET` is the managed search service's secret,
+defaults to `$HEARTH_HOME/evals`. `SEARXNG_SECRET` is the search container's secret,
 64 hexadecimal characters that `hearth setup` generates into `search/.env`; setup ignores a
-value in your shell. `HEARTH_SEARXNG_PORT` is that service's port ([Search](#search)).
+value in your shell. `HEARTH_SEARXNG_PORT` is that container's port ([Search](#search)).
 
 ```toml
 [browser]
@@ -227,7 +227,7 @@ monthly_credit_cap = 200      # 0 or more
 api_url = "https://api.firecrawl.dev/v2/scrape"   # HTTPS; http only for a loopback address
 
 [search]
-searxng_url = "http://127.0.0.1:8081"
+searxng_url = "http://127.0.0.1:8081"   # leave it out unless you run your own SearXNG; set, it is what hearth asks
 timeout_s = 15.0
 min_interval_s = 2.0         # 0 or more; seconds to replenish one of two search starts
 straggler_wait_s = 2.5        # above 0, at most 15; an engine silent this long is given up once most have answered
@@ -616,20 +616,30 @@ and end if the daemon stops.
 
 ## Search
 
-`hearth setup` copies the packaged `compose.yaml` and `searxng/settings.yml` into
-`$HEARTH_HOME/search/` (by default `~/.hearth/search/`). Setup refreshes these copies
+On macOS and Linux, `hearth setup` installs SearXNG in `$HEARTH_HOME/search/program` (by default
+`~/.hearth/search/program`), and hearth runs it: on `127.0.0.1` only, at a free port and with a new
+secret each time. The first search starts it, in under a second. It ends with the
+daemon, and hearth starts it again if it stops by itself, at most three times in five minutes. Its
+settings come from the installed hearth and `disabled_engines` at every start. Its requests do not
+use the proxy variables of your shell.
+
+Search runs in a container instead on Windows, where an earlier setup made one
+(`search/.env` exists), and when `HEARTH_SEARXNG_PORT` is set for `hearth setup`. Setup then
+copies the packaged `compose.yaml` and `searxng/settings.yml` into
+`$HEARTH_HOME/search/`, and refreshes these copies
 from the installed version. Its private `.env` stores the service secret and port.
 On a fresh setup, Hearth picks a free loopback port if 8081 is occupied. Set
 `HEARTH_SEARXNG_PORT` before the first setup to choose it yourself. To change an
 existing managed port, set `HEARTH_SEARXNG_PORT` in `search/.env` and
 `search.searxng_url` in `config.toml` to match, then run `hearth setup`.
 Use `hearth setup --dry-run` to see the planned paths and Compose project name.
+[Leave Docker](USAGE.md#leave-docker)
 
-To search without Docker on the Hearth machine, set `[search] searxng_url` to a
+To use another server, set `[search] searxng_url` to a
 reachable SearXNG instance you manage, with JSON search enabled. For a first setup,
 `HEARTH_SEARCH__SEARXNG_URL` can also select that endpoint. This uses the same
 Hearth client, engine routing and ranking. The server controls which engines are
-available. The wheel supplies the Docker service for a local installation.
+available. Setup then installs nothing for search.
 `hearth doctor --verbose` tests engines individually. `hearth doctor --quick` skips
 querying them.
 
@@ -676,10 +686,11 @@ To exclude engines, add their SearXNG names under the existing `[search]` sectio
 disabled_engines = ["yandex", "naver"]
 ```
 
-Run `hearth setup` to apply the choice. Each setup builds the managed server's engine list
-from the installed package and removes those definitions. The exclusion survives package
-upgrades and changes to the shipped list. To restore an engine, remove its name and rerun
-setup. The default, `[]`, uses the full packaged list. Direct edits to the generated
+A SearXNG that hearth runs itself takes the choice up with the next search. For a container, run
+`hearth setup` to apply it. Both build the engine list
+from the installed package and remove those definitions. The exclusion survives package
+upgrades and changes to the shipped list. To restore an engine, remove its name (and rerun
+setup for a container). The default, `[]`, uses the full packaged list. Direct edits to the generated
 `search/searxng/settings.yml` are replaced on setup.
 
 With exclusions configured, Hearth checks the server inventory before sending a search.
