@@ -127,3 +127,32 @@ async def test_evidence_does_not_look_for_a_copy_of_a_missing_page(
         assert "not_found (http_404; `scrape` tries the archive)" in text
         public.delay.clear()
         assert copied(await single(http))
+
+
+def refused(url: str) -> Document:
+    return blocked().model_copy(update={"url": url, "final_url": url})
+
+
+async def test_evidence_does_not_wait_for_the_copy_of_a_refused_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with readers(monkeypatch, archived=True) as (http, public, _services, _):
+        public.pages |= {PAGE: refused(PAGE), OTHER: _doc(OTHER, markdown=TEXT)}
+        public.delay[_snapshot()] = NEVER
+        async with asyncio.timeout(3):
+            text = await ask(http, question=QUESTION, urls=[PAGE, OTHER])
+        assert TEXT in text and "blocked (" in text
+        assert "tries the archive" not in text and "web.archive.org" not in text
+        # Read alone, the address still gets its copy.
+        public.delay.clear()
+        assert copied(await single(http))
+
+
+async def test_evidence_keeps_a_refused_page_copy_found_while_another_page_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with readers(monkeypatch, archived=True) as (http, public, _services, _):
+        public.pages |= {PAGE: refused(PAGE), OTHER: _doc(OTHER, markdown=TEXT)}
+        public.delay[OTHER] = 1.0
+        text = await ask(http, question=QUESTION, urls=[PAGE, OTHER])
+    assert TEXT in text and "web.archive.org" in text

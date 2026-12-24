@@ -35,7 +35,8 @@ import asyncio
 import contextvars
 import logging
 import math
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -51,7 +52,7 @@ from hearth.ports import ScrapeEngine
 from hearth.reading.focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
 from hearth.reading.timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE, ReadTiming, timing_scope
 from hearth.reading.window import NAMED_PACING_S, TOP, Standing, named_until, waited_for
-from hearth.request_context import current_job, glancing, host_place, standing_in
+from hearth.request_context import copy_wait, current_job, glancing, host_place, standing_in
 from hearth.search.result_copies import page_key, request_key
 
 log = logging.getLogger(__name__)
@@ -81,7 +82,7 @@ class PageRead:
 
 class _Page:
     """One result's reads; the engine's HTTP-first path sees it as a `StandIn`, a host's
-    queues as a `HostPlace`."""
+    queues as a `HostPlace`, a search for its copy as a `CopyWait`."""
 
     def __init__(self, call: ReadSet, index: int, url: str) -> None:
         self.call, self.index, self.url = call, index, url
@@ -98,6 +99,7 @@ class _Page:
         self.public_at: float | None = None
         self.no_plain = False  # no passing plain reading will come (stand_in.py)
         self.spared = False  # a spare was started beside it
+        self.copy_search = False  # refused by its site; only a copy is still looked for
         self.watchers: list[Callable[[], None]] = []
 
     @property
@@ -132,6 +134,15 @@ class _Page:
 
     async def needed(self) -> None:
         await self.call.needed.wait()
+
+    @contextmanager
+    def searching(self) -> Iterator[asyncio.Event]:
+        self.copy_search = True
+        self.call.changed.set()
+        try:
+            yield self.call.copies_unwanted
+        finally:
+            self.copy_search = False
 
     def track(self, work: asyncio.Future[Any]) -> None:
         self.call.track(work)
@@ -245,6 +256,7 @@ class ReadSet:
         self._first_s = enough.first_kept_s if enough and enough.first_kept_s else math.inf
         self._later_s = enough.later_kept_s if enough and enough.later_kept_s else math.inf
         self.changed, self.needed = asyncio.Event(), asyncio.Event()
+        self.copies_unwanted = asyncio.Event()
         self._unwinding: set[asyncio.Future[Any]] = set()
         self._refusals = HostRefusals()
         # Told of each reading while other pages are still awaited (compose.begin_picking).
@@ -323,6 +335,7 @@ class ReadSet:
                 pass
             expired = now >= self.deadline
             self._find_copies()
+            self._leave_copy_searches()
             if now >= self._prefer_until:
                 # The preference window has passed (or the deadline is near): a passing plain
                 # reading in hand stands in at once for a page still rendering, and its render
@@ -358,6 +371,15 @@ class ReadSet:
                 )
             finally:
                 changed.cancel()
+
+    def _leave_copy_searches(self) -> None:
+        """A refused page's copy is waited for while another page is still being read, and
+        with no page read at all; after that the call replies without it."""
+        if all(page.copy_search for page in self._pages if page.running) and any(
+            page.read and page.task is not None and not page.task.result().meta.get("read_instead")
+            for page in self._pages
+        ):
+            self.copies_unwanted.set()
 
     def _extend_deadline(self) -> bool:
         """At the deadline: whether to wait longer for some reads, ending the others."""
@@ -561,6 +583,7 @@ class ReadSet:
         context.run(current_job.set, "batch")
         context.run(glancing.set, True)
         context.run(standing_in.set, page)
+        context.run(copy_wait.set, page)
         context.run(host_place.set, page)
         context.run(timing_scope.set, page.timing)
         context.run(asked_ahead.set, self.asked)

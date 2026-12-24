@@ -78,6 +78,11 @@ def _blocked(document: Document) -> bool:
     return document.status == "blocked" and kind not in _TRANSIENT
 
 
+def refused_for_good(document: Document) -> bool:
+    """A block that waiting does not lift, so only a copy could still answer."""
+    return _blocked(document)
+
+
 def _gone(document: Document) -> bool:
     return document.status == "not_found" or gone_by_dns(document)
 

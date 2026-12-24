@@ -64,7 +64,7 @@ def live_only() -> Iterator[None]:
 
 
 class CopyWait(Protocol):
-    """A multi-page read that may stop waiting for the archived copy of a missing page."""
+    """A multi-page read that may stop waiting for the copy of a missing or refused page."""
 
     def searching(self) -> AbstractContextManager[Event]:
         """Around one page's search; the event is set once only such searches are left."""

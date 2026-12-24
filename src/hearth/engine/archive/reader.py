@@ -95,22 +95,26 @@ class CopyReader:
             return failed
         if not await self._may_disclose(url, failed.document):
             return failed
-        if site_says_gone(failed.document):
-            # The site has answered, so the other pages of the call do not wait for a copy. In
-            # `evidence` none of 89 missing pages came back as one, and each held its call
-            # 6 s at the median (2026-12-23).
-            if standing_in.get() is not None:
-                return replace(failed, note=NOT_AWAITED)
-            if (wait := copy_wait.get()) is not None:
-                return await self._while_wanted(
-                    wait, self._search(url, options, deadline, failed), failed
-                )
+        gone = site_says_gone(failed.document)
+        # The site has answered, so the other pages of the call do not wait for a copy. In
+        # `evidence` one of about 90 missing pages came back as one, no answer rested on it,
+        # and each held its call 6 s at the median (2026-12-23).
+        if gone and standing_in.get() is not None:
+            return replace(failed, note=NOT_AWAITED)
+        # A refused page in `evidence`: about 185 such reads brought 2 copies, both of one page,
+        # and no answer held a figure found only in them (2026-12-23). Its reply stays as it is.
+        refused = standing_in.get() is not None and routes.refused_for_good(failed.document)
+        if (gone or refused) and (wait := copy_wait.get()) is not None:
+            left = replace(failed, note=NOT_AWAITED) if gone else failed
+            return await self._while_wanted(
+                wait, self._search(url, options, deadline, failed), left
+            )
         return await self._search(url, options, deadline, failed)
 
     async def _while_wanted(
-        self, wait: CopyWait, search: Coroutine[Any, Any, ScrapeResult], failed: ScrapeResult
+        self, wait: CopyWait, search: Coroutine[Any, Any, ScrapeResult], left: ScrapeResult
     ) -> ScrapeResult:
-        """The search's result, or `failed` once its call waits for nothing but such searches."""
+        """The search's result, or `left` once its call waits for nothing but such searches."""
         task = asyncio.create_task(search)
         with wait.searching() as unwanted:
             leave = asyncio.create_task(unwanted.wait())
@@ -122,7 +126,7 @@ class CopyReader:
                     task.cancel()
                     self._ending.add(task)
                     task.add_done_callback(self._ending.discard)
-        return task.result() if task.done() else replace(failed, note=NOT_AWAITED)
+        return task.result() if task.done() else left
 
     async def _search(
         self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult

@@ -15,6 +15,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - On a Mac, a call that ends while Chrome is still starting no longer leaves that Chrome running on its own.
 - A page that does not exist (404 or 410) no longer holds up the other pages of an `evidence` or `batch_scrape` call
   while an archived copy is looked for; the reply says that `scrape` of its address looks for one.
+- A page its site refuses no longer holds up an `evidence` reply that has read another page, while a copy of the
+  refused one is looked for; `scrape` of its address still looks for one.
 - The daemon no longer keeps what each `evidence` call worked out after the call has ended.
 - An `evidence` call reads its pages before its slowest search engine has answered: likely pages are asked for early,
   and three engines' answers settle the first ones. `[evidence_early] ahead = 0` and `settled = 0` turn it off.

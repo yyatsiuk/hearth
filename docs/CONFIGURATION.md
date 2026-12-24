@@ -790,6 +790,8 @@ deadline; with less than `min_time_s` of it left, none is looked for and the rep
 A page that answers 404 or 410 does not hold up a reply about several pages: `evidence` looks
 for no copy of it, and `batch_scrape` stops looking once its other pages are done and one of
 them was read. The reply names `scrape` for that address, which looks for the copy.
+A page its site refuses is looked for in `evidence` only while another page of the call is still being
+read, or when no page was read; `scrape` of its address still looks for a copy.
 
 ## Firecrawl recovery (optional)
 
