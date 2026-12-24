@@ -24,6 +24,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
   asked column is shown when it fits. What was chosen or left out is said.
 - A page read with a query shows a financial statement named by its title whole, never one year of three, and shows the rows
   of a PDF table whose title or note matched.
+- A query that names a page of a scanned PDF is answered from that page and its neighbours, recognised first, instead
+  of waiting for the whole file. Recognised pages are kept for a week, so a later call on the same file goes on from
+  there; `hearth cache clear` removes them. Those of a file marked `no-store` or read with your own sign-in are not kept.
 - On a Mac, a call that ends while Chrome is still starting no longer leaves that Chrome running on its own.
 - A page that does not exist (404 or 410) no longer holds up the other pages of an `evidence` or `batch_scrape` call
   while an archived copy is looked for; the reply says that `scrape` of its address looks for one.

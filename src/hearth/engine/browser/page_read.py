@@ -136,6 +136,7 @@ async def _early_result(
             reader.raw,
             deadline=request_deadline(opened.deadline),
             first_page=options.first_page,
+            keep=public,
         )
         if document is not None:
             reader.observe(document)

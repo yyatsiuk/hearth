@@ -183,6 +183,15 @@ class PdfSource:
             entries.append(OutlineEntry(bookmark.level + 1, bookmark.get_title(), page, y))
         return tuple(entries)
 
+    def labelled(self, pages: list[int]) -> tuple[int, ...]:
+        """Positions (from 1) whose page label is one of these numbers and is not the position."""
+        if not pages:
+            return ()
+        labels: dict[str, int] = {}
+        for index in range(self.page_count):
+            labels.setdefault(self._document.get_page_label(index), index + 1)
+        return tuple(at for p in pages if (at := labels.get(str(p))) and at != p)
+
     def _frame(self, number: int) -> Frame:
         page = self._document[number]
         try:

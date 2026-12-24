@@ -3,6 +3,7 @@
 import sqlite3
 import time
 
+from hearth.cache.ocr_pages import UNKEPT
 from hearth.models import Document, ScrapeOptions
 
 
@@ -32,6 +33,7 @@ def pdf_view(doc: Document, body: bytes, options: ScrapeOptions, searching: bool
         deadline=request_deadline(time.monotonic() + options.budget_s),
         searching=searching,
         shown=reply_chars.get(),
+        keep=UNKEPT not in doc.meta,
     )
     warnings = tuple(w for w in doc.diagnostics.warnings if not w.startswith("pdf_"))
     return parsed.model_copy(

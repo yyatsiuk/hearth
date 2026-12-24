@@ -63,7 +63,9 @@ _WARNING_NOTES = {
         "{document_link}. {read_document}"
     ),
     # A long PDF is read a window of pages at a time; the rest needs another request.
-    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were {read}{why}",
+    "pdf_partial": "Partial PDF: only pages {span} of {total:,} were {read}{why}",
+    # The query named a page of a scan (engine/pdf/named.py).
+    "pdf_named_page": "{named_note}",
     # Recognised text misreads characters a text layer never would; say which pages it is.
     "pdf_ocr": (
         "OCR text: {ocr_pages} read had no usable text layer, so their text was recognised "
@@ -149,6 +151,7 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         ),
         "hidden_where": _HIDDEN_WHERE.get(meta.get("hidden_text_source", ""), ""),
         "ocr_pages": _ocr_pages(meta),
+        "named_note": _named_note(meta),
         "read_again": f"Read it again with {fresh}.",
         "document_link": untrusted_url(meta.get("document_link", "")),
         "read_document": words("Read it with scrape(url).", "Read it with hearth scrape URL."),
@@ -162,16 +165,26 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         0 < len(meta.get(key, "")) <= 12 and meta[key].isdecimal()
         for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
     ):
-        return fields | {"first": 0, "last": 0, "total": 0, "why": "."}
+        return fields | {"first": 0, "last": 0, "span": "0-0", "total": 0, "why": "."}
     first, last, total = (
         int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
     )
+    if "pdf_read_pages" in meta:
+        # Named pages are not the start of the file: go on after the run that begins at them.
+        span = meta["pdf_read_pages"]
+        named = int(meta.get("pdf_named", "0").partition("-")[0])
+        runs = [[int(n) for n in run.split("-")] for run in span.split(", ")]
+        last = next((r[-1] for r in runs if r[0] <= named <= r[-1]), runs[0][-1])
+    else:
+        span = f"{first:,}-{last:,}"
     if "pdf_time_limit" in doc.diagnostics.warnings:
         why = "; parsing timed out." if embedded else "; parsing stopped at the time limit."
         if meta.get("pdf_ocr_pages") == "0":
             why += " OCR returned text for 0 pages."
     elif PDF_REPLY_FULL in doc.diagnostics.warnings:
         why = "; reading stopped once the reply was full."
+    elif "pdf_named" in meta:
+        why = "."
     elif last < total:
         count = last - first + 1
         why = (
@@ -195,7 +208,32 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
                 else scrape_step(f"first_page={last + 1}", f"--first-page {last + 1}")
             )
             why += f" Next: {step}." if embedded else f" Continue with {step}."
-    return fields | {"first": first, "last": last, "total": total, "why": why}
+    return fields | {"first": first, "last": last, "span": span, "total": total, "why": why}
+
+
+def _named_note(meta: dict[str, str]) -> str:
+    """Which positions were read for the page a query named, and how to reach the others."""
+    named, total = meta.get("pdf_named", ""), meta.get("pdf_named_total", "")
+    if not named:
+        return ""
+    low = named.partition("-")[0]
+    if low.isdecimal() and total.isdecimal() and int(low) > int(total):
+        return f"Page {named} was named, but the file has {total} pages; it was read in order."
+    note = f"Page {named} was named and read by its position in the file, counting from 1"
+    if at := meta.get("pdf_named_at"):
+        source = (
+            "the file's page labels"
+            if meta.get("pdf_named_by") == "label"
+            else ("the numbers printed on the pages")
+        )
+        note += f"; {source} put it at position {at}, read as well."
+    else:
+        note += "; a number printed on the page may differ."
+    if meta.get("pdf_named_on"):
+        note += " No text was recognised on it, so reading went on from the start."
+    elif low != "1":
+        note += f" Earlier pages: {arg('first_page', 1)} with no page number in the query."
+    return note
 
 
 def _warning_notes(doc: Document, *, outline: bool = False) -> list[str]:

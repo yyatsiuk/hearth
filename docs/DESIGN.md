@@ -423,6 +423,22 @@ misread characters. An OCR timeout reports how many pages yielded text and where
 On macOS a detached warm-up process loads the engine after a timeout. Pages turned 90
 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
+**A named page of a scan** (2026-12-24). A query that names a page ("page 12", "p. 12", "the 3rd
+page", "pages 3-5"), or a `first_page` above 1 with a query, has that page, the one after and the
+one before recognised first (`reading/pdf_named.py`), and they alone answer when the named page
+has any text; a blank or missing one sends the read on through the other pages in order within the
+time limit. The query's words are not the test: on 12 of 17 replies the pages at the named position
+held none of the question's words (a cover, a title page). A position
+in the file can differ from the printed number: the file's page labels, and numbers that stand at
+the edges of two of the pages read, send the read to the other position as well. The reply says
+which positions were read and how to get the rest. Before, 20 questions that each named page 1
+waited a median 23.8 s while up to 221 pages were recognised. Text pages are not affected.
+
+Recognised pages are kept under the hash of the file's bytes (`cache/ocr_pages.py`, in the home's
+`cache/ocr`) for a week, up to 100 MB, so a later call goes on from there; `hearth cache clear`
+removes them. Pages of a download made by a signed-in browser or marked `no-store` are not kept,
+also when a later question is answered from the bytes held for it.
+
 **Office files** are recognised by content type or by the parts inside the ZIP: Word through
 mammoth, PowerPoint as `## Slide N` sections with speaker notes, Excel as one table per sheet
 (200 rows, 30 columns). Data files have their own reader (section 8, Structured reads). A sheet

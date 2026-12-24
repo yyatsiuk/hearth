@@ -89,7 +89,7 @@ def _no_content(raw: RawResource, base: Document) -> Document:
 
 
 def from_raw(  # noqa: PLR0911 - one return for each kind of response
-    raw: RawResource, *, deadline: float | None = None, first_page: int = 1
+    raw: RawResource, *, deadline: float | None = None, first_page: int = 1, keep: bool = True
 ) -> Document | None:
     kind = content_kind(raw.body, raw.headers.get("content-type", ""))
     text = decode_text(raw) if kind not in {"pdf", "binary"} else ""
@@ -170,6 +170,7 @@ def from_raw(  # noqa: PLR0911 - one return for each kind of response
             first_page=first_page,
             searching=searching_pdf(),
             shown=reply_chars.get(),
+            keep=keep,
         )
     if kind == "binary" and (office := office_kind(raw)):
         return _office_document(raw, office, base)

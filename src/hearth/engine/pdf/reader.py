@@ -1,6 +1,7 @@
 """PDF reading order using text blocks, column bands and font evidence."""
 
 import hashlib
+import json
 import logging
 import math
 import re
@@ -8,12 +9,15 @@ import select
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from pypdfium2 import PdfiumError
 
+from hearth.cache import ocr_pages
 from hearth.config import paths
 from hearth.config.private_files import private_directory, private_file_opener
 from hearth.engine.content import content_units
@@ -21,7 +25,7 @@ from hearth.engine.extract.doc_stats import stats
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf.columns import ordered as _ordered
 from hearth.engine.pdf.heading_series import HeadingSeries, cover_year_line, join_display_lines
-from hearth.engine.pdf.ocr_layout import ocr_blocks
+from hearth.engine.pdf.ocr_layout import OcrLine, ocr_blocks
 from hearth.engine.pdf.outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf.parser_process import diagnostic_host, exit_reason, log_font_warning, spawn
 from hearth.engine.pdf.source import PageContent, PdfSource, Rejected, opened
@@ -38,7 +42,8 @@ from hearth.engine.pdf.table_text import PdfTable
 from hearth.engine.pdf.tables import page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.raw_resource import RawResource
-from hearth.reading.focus import PDF_REPLY_FULL, PDF_SEARCH
+from hearth.reading import pdf_named
+from hearth.reading.focus import PDF_REPLY_FULL, PDF_SEARCH, current_focus
 from hearth.worker_process import scratch_directory
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
@@ -130,36 +135,61 @@ def _floor_before(marks: dict[int, tuple[Bookmark, ...]], first: int) -> int:
 
 @dataclass(frozen=True, slots=True)
 class _Read:
-    pages: tuple[str, ...]  # Markdown of each page read, from the window's first page on.
+    pages: tuple[str, ...]  # Markdown of each page read, in the file's order.
     words: int
     links: tuple[str, ...]  # Web links in page order.
     ocr: tuple[int, ...] = ()  # Page numbers (0-based) whose text came from OCR.
     ocr_late: int | None = None  # A page whose OCR did not finish before the time limit.
     wanted_ocr: bool = False  # A page had no usable text layer.
     full: bool = False  # The pages read hold all the reply shows.
+    numbers: tuple[int, ...] = ()  # The page (0-based) of each entry in `pages`.
+    stopped: bool = False  # The time or the reply ran out with pages still to read.
+    plan: pdf_named.Plan | None = None  # Set when the pages of a named page came first.
+
+
+# A recognised page: its displayed width and height in points, and its lines.
+_Kept = tuple[float, float, tuple[OcrLine, ...]]
 
 
 def _recognised(
-    pdf: PdfSource, number: int, page: PageContent, stop_at: float
+    pdf: PdfSource, number: int, page: PageContent, stop_at: float, keep: Path | None
 ) -> PageContent | None:
-    """The page read by OCR, the page as it was when OCR found nothing, or None out of time."""
-    raster = pdf.raster(number, pdf_ocr.OCR_DPI)
-    lines = pdf_ocr.recognise(raster, stop_at - time.monotonic())
-    if lines is None:
-        pdf_ocr.start_warm_up()
-        return None
+    """The page read by OCR, the page as it was when OCR found nothing, or None out of time.
+
+    `keep` holds this file's recognised pages from earlier reads and takes new ones.
+    """
+    name = f"{number}-{pdf_ocr.OCR_DPI}"
+    kept: _Kept | None = _kept_page(keep, name) if keep else None
+    if kept is None:
+        raster = pdf.raster(number, pdf_ocr.OCR_DPI)
+        lines = pdf_ocr.recognise(raster, stop_at - time.monotonic())
+        if lines is None:
+            pdf_ocr.start_warm_up()
+            return None
+        kept = raster.width / raster.scale, raster.height / raster.scale, lines
+        if keep and lines:
+            ocr_pages.save(keep, name, (*kept[:2], [(x.text, x.bbox, x.confidence) for x in lines]))
+    width, height, lines = kept
     blocks = ocr_blocks(lines)
-    return (
-        PageContent(
-            raster.width / raster.scale, blocks, (), page.links, height=raster.height / raster.scale
+    return PageContent(width, blocks, (), page.links, height=height) if blocks else page
+
+
+def _kept_page(keep: Path, name: str) -> _Kept | None:
+    """A page recognised by an earlier read."""
+    data: Any = ocr_pages.load(keep, name)
+    try:
+        width, height, lines = data
+        return (
+            float(width),
+            float(height),
+            tuple(OcrLine(str(text), tuple(box), float(sure)) for text, box, sure in lines),
         )
-        if blocks
-        else page
-    )
+    except (TypeError, ValueError):
+        return None
 
 
 def _read_page(
-    pdf: PdfSource, number: int, stop_at: float
+    pdf: PdfSource, number: int, stop_at: float, keep: Path | None
 ) -> tuple[PageContent | None, bool, bool, float]:
     page = pdf.page(number)
     needs_ocr = not page.blocks or page.scanned
@@ -167,7 +197,7 @@ def _read_page(
         return page, needs_ocr, False, 0.0
     # OCR's one-time engine load cannot predict the next page's parsing time.
     started = time.monotonic()
-    result = _recognised(pdf, number, page, stop_at)
+    result = _recognised(pdf, number, page, stop_at, keep)
     return result, True, result is not None and result is not page, time.monotonic() - started
 
 
@@ -179,6 +209,16 @@ def _window_bookmarks(pdf: PdfSource, window: range) -> dict[int, tuple[Bookmark
     return bookmarks_by_page(pdf.outline(located), pdf.page_count)
 
 
+def _positions(window: range, plan: pdf_named.Plan | None, done: dict[int, str]) -> Iterator[int]:
+    """The window in order, or the pages the plan asks for, given those done so far."""
+    if plan is None:
+        yield from window
+        return
+    yield from (page - 1 for page in plan.start())  # None for a page past the end.
+    while pages := plan.more(done):
+        yield from (page - 1 for page in pages)
+
+
 def _pages_markdown(
     pdf: PdfSource,
     window: range,
@@ -186,11 +226,17 @@ def _pages_markdown(
     *,
     ranked: bool = False,
     shown: int | None = None,
+    plan: pdf_named.Plan | None = None,
+    keep: Path | None = None,
 ) -> _Read:
     """Pages of the window in order, stopping early when the next page might miss stop_at,
-    or `_FULL_S` after they hold the `shown` characters. `ranked` text is a query's."""
+    or `_FULL_S` after they hold the `shown` characters. `ranked` text is a query's. With a
+    `plan`, the pages it names come in its order, and it says whether to go on."""
     marks = _window_bookmarks(pdf, window)
     pages: list[str] = []
+    numbers: list[int] = []
+    done: dict[int, str] = {}  # Position (from 1) to text, for the plan.
+    stopped = False
     table_edges: list[PageTables | None] = []
     links: list[str] = []
     ocr: list[int] = []
@@ -202,18 +248,20 @@ def _pages_markdown(
     wanted = False
     late: int | None = None
     held, full_at = 0, math.inf  # Characters read; when a full reply stops waiting for more.
-    for number in window:
+    for number in _positions(window, plan, done):
         started = time.monotonic()
         end = stop_at - (_RANK_S_PER_CHAR * held if ranked else 0)
         # Twice the slowest page so far: one dense page can take seconds (pdf-cases tokio).
         if pages and (started >= full_at or started + 2 * slowest > end):
+            stopped = True
             break
         page, needs_ocr, recognised, ocr_seconds = _read_page(
-            pdf, number, min(end, full_at + _FULL_S)
+            pdf, number, min(end, full_at + _FULL_S), keep
         )
         wanted = wanted or needs_ocr
         if page is None:
             late = number if full_at == math.inf else None  # A full reply does without it.
+            stopped = True
             break
         if recognised:
             ocr.append(number)
@@ -229,22 +277,59 @@ def _pages_markdown(
         )
         table_edges.append(edges)
         pages.append(markdown)
+        numbers.append(number)
+        done[number + 1] = markdown
         links.extend(page.links)
         words += count
         slowest = max(slowest, time.monotonic() - started)
         held += len(markdown)
         if shown is not None and held >= shown:
             full_at = min(full_at, time.monotonic() + _FULL_S)
+    order = sorted(range(len(numbers)), key=numbers.__getitem__)
     pages = series.apply(pages)
+    pages, table_edges = [pages[i] for i in order], [table_edges[i] for i in order]
+    numbers.sort()
+    if numbers and numbers[-1] - numbers[0] == len(numbers) - 1:  # Tables go on page to page.
+        pages = join_continuations(pages, table_edges, numbers[0] + 1)
+    if keep and ocr:
+        ocr_pages.prune()
     return _Read(
-        tuple(join_continuations(pages, table_edges, window.start + 1)),
+        tuple(pages),
         words,
         tuple(dict.fromkeys(links)),
         ocr=tuple(ocr),
         ocr_late=late,
         wanted_ocr=wanted,
         full=full_at < math.inf,
+        numbers=tuple(numbers),
+        stopped=stopped,
+        plan=plan,
     )
+
+
+def _plan(
+    pdf: PdfSource, wanted: pdf_named.Request | None, first_page: int
+) -> pdf_named.Plan | None:
+    """The reading order for a named page of a scan; a page with text of its own needs none."""
+    total = pdf.page_count
+    if wanted is None or pdf_ocr.unavailable() is not None:
+        return None
+    probe = pdf.page(min(wanted.first, total) - 1)
+    if probe.blocks and not probe.scanned:
+        return None
+    plan = pdf_named.Plan(wanted, total, first_page)
+    plan.labelled = pdf.labelled(plan.named)
+    return plan
+
+
+def _named_meta(plan: pdf_named.Plan) -> dict[str, str]:
+    elsewhere, by = (plan.labelled, "label") if plan.labelled else (plan.printed, "printed")
+    return {
+        "pdf_named": plan.wanted.key,
+        "pdf_named_total": str(plan.total),
+        **({"pdf_named_at": pdf_named.spans(elsewhere), "pdf_named_by": by} if elsewhere else {}),
+        **({"pdf_named_on": "true"} if plan.went_on else {}),
+    }
 
 
 def save_bytes(raw: RawResource, suffix: str) -> Path:
@@ -275,9 +360,12 @@ def _parse_pdf(
     *,
     searching: bool = False,
     shown: int | None = None,
+    named: pdf_named.Request | None = None,
+    keep: bool = False,
 ) -> Document:
     """The window from `first_page`; with `searching`, every page to the end in the time.
-    `shown` is how many characters the reply shows, when that is all the caller takes."""
+    `shown` is how many characters the reply shows, when that is all the caller takes.
+    `named` is the page a query asks for; `keep` keeps recognised pages for later reads."""
     stop_at = time.monotonic() + budget_s - _STOP_MARGIN_S
     base = _base(raw)
     try:
@@ -292,8 +380,15 @@ def _parse_pdf(
                 return _failure(base, "pdf_page_range", reason)
             last_page = total if searching else min(total, first_page - 1 + PDF_PAGE_CAP)
             window = range(first_page - 1, last_page)
+            plan = _plan(pdf, named, first_page) if searching else None
             read = _pages_markdown(
-                pdf, window, stop_at, ranked=searching, shown=None if searching else shown
+                pdf,
+                window,
+                stop_at,
+                ranked=searching,
+                shown=None if searching else shown,
+                plan=plan,
+                keep=ocr_pages.directory_for(raw.body) if keep else None,
             )
             title = pdf.title
     except PdfiumError as exc:
@@ -312,22 +407,30 @@ def _parsed_document(
     *,
     searching: bool,
 ) -> Document:
-    first_page = window.start + 1
-    last = window.start + len(read.pages)
-    partial = window.start > 0 or last < total
+    plan = read.plan
+    numbers = [n + 1 for n in read.numbers]
+    first_page = numbers[0] if numbers else window.start + 1
+    last = numbers[-1] if numbers else window.start
+    partial = len(numbers) < total
+    gaps = bool(numbers) and last - first_page + 1 != len(numbers)
     if not any(read.pages):
         return _without_text(base, raw, read, f"{first_page}-{last}" if partial else "")
     ocr = set(read.ocr)
     markdown = "\n\n".join(
         f"<!-- page {number}{' (OCR)' if number - 1 in ocr else ''} -->\n\n{text}"
-        for number, text in enumerate(read.pages, window.start + 1)
+        for number, text in zip(numbers, read.pages, strict=True)
     )
     meta = (
         {"pdf_pages": str(total), "pdf_first_page": str(first_page), "pdf_last_page": str(last)}
         if partial
         else {}
     )
-    if searching and (last < window.stop or len(read.pages) > PDF_PAGE_CAP):
+    if partial and (plan or gaps):
+        meta["pdf_read_pages"] = pdf_named.spans(numbers)
+    if plan:
+        meta |= _named_meta(plan)
+    cut = read.stopped if plan or gaps else last < window.stop
+    if searching and ((plan and partial) or cut or len(read.pages) > PDF_PAGE_CAP):
         # Only a search that stopped early or went beyond an ordinary window needs its own key.
         meta = {**meta, PDF_SEARCH: "true"}
     if ocr or read.ocr_late is not None:
@@ -342,7 +445,10 @@ def _parsed_document(
                 update={"pages": len(read.pages), "words": read.words}
             ),
             "diagnostics": Diagnostics(
-                warnings=_warnings(read, partial=partial, cut=last < window.stop)
+                warnings=(
+                    *(("pdf_named_page",) if plan else ()),
+                    *_warnings(read, partial=partial, cut=cut),
+                )
             ),
         }
     )
@@ -436,12 +542,16 @@ def read_pdf(
     first_page: int = 1,
     searching: bool = False,
     shown: int | None = None,
+    keep: bool = True,
 ) -> Document:
     """Isolate native PDF work so the scrape deadline can terminate it, not abandon a thread.
 
     `searching` (a read with a query) reads past the page cap to the end or the time limit;
-    `shown` lets any other read stop once its reply is full.
+    `shown` lets any other read stop once its reply is full. `keep` is off for a download a
+    signed-in browser made. Its recognised pages are not kept, nor are those of a `no-store`
+    response; the reading says so, for a later view made from its bytes alone.
     """
+    keep = keep and raw.storable
     if deadline is None:
         from hearth.reading.request_budget import request_deadline  # noqa: PLC0415 - adapter reads
 
@@ -451,6 +561,13 @@ def read_pdf(
     base = _base(raw)
     with scratch_directory(root) as directory:
         raw.save(directory / "input", opener=private_file_opener)
+        focus = current_focus.get() if searching else None
+        wanted = pdf_named.request(focus.query, first_page) if focus else None
+        task = {"named": asdict(wanted) if wanted else None, "keep": keep}
+        with open(
+            directory / "task.json", "w", encoding="utf-8", opener=private_file_opener
+        ) as out:
+            json.dump(task, out)
         remaining = deadline - time.monotonic() - 0.05
         if remaining <= 0:
             return _failure(base, "timeout", "PDF parsing timed out")
@@ -479,7 +596,9 @@ def read_pdf(
         count = document.meta.get("pdf_ocr_pages", "")
         if re.fullmatch(r"[0-9]{1,10}", count):
             logger.info("PDF OCR returned text for %d pages", int(count))
-        return document
+        if keep:
+            return document
+        return document.model_copy(update={"meta": {**document.meta, ocr_pages.UNKEPT: "true"}})
 
 
 def _worker(
@@ -496,7 +615,17 @@ def _worker(
         source_log.addHandler(notice)
         try:
             budget_s = stop - time.time()
-            document = _parse_pdf(raw, first_page, budget_s, searching=searching, shown=shown)
+            task = json.loads((directory / "task.json").read_text(encoding="utf-8"))
+            wanted = task["named"] and pdf_named.Request(**task["named"])
+            document = _parse_pdf(
+                raw,
+                first_page,
+                budget_s,
+                searching=searching,
+                shown=shown,
+                named=wanted,
+                keep=task["keep"],
+            )
         finally:
             source_log.removeHandler(notice)
     (directory / "document.json").write_bytes(document.model_dump_json().encode())

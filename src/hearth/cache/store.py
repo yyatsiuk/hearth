@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError
 
 from hearth.cache import inputs as cache_inputs
 from hearth.cache import maintenance as cache_maintenance
+from hearth.cache import ocr_pages
 from hearth.cache.freshness import RECORD_TTL, STOCK_TTL_S, stock_bearing
 from hearth.cache.kept import KeptConnection
 from hearth.cache.reader_inputs import OPTIONAL_READER_INPUTS as _OPTIONAL_READER_INPUTS
@@ -32,7 +33,14 @@ from hearth.config.private_database import private_database
 from hearth.egress.context import cache_partition
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchStatus
 from hearth.output.warning_text import marked_incomplete
-from hearth.reading.focus import PDF_REPLY_FULL, PDF_SEARCH, reply_chars, searching_pdf
+from hearth.reading.focus import (
+    PDF_REPLY_FULL,
+    PDF_SEARCH,
+    current_focus,
+    reply_chars,
+    searching_pdf,
+)
+from hearth.reading.pdf_named import request
 from hearth.system.files import remove_tree
 from hearth.system.locks import lock
 from hearth.text.links import home_landing
@@ -105,6 +113,24 @@ def _stopped_short(document: Document) -> bool:
         return False
     shown = reply_chars.get()
     return shown is None or len(document.markdown) < shown
+
+
+def _other_pages(document: Document, options: ScrapeOptions) -> bool:
+    """A scan read for one query's pages does not hold what this query asks for."""
+    meta = document.meta
+    if "pdf_partial" not in document.diagnostics.warnings:
+        return False
+    focus = current_focus.get()
+    wanted = request(focus.query, options.first_page) if focus else None
+    if wanted is None:
+        return "pdf_named" in meta
+    if "pdf_ocr" not in document.diagnostics.warnings:
+        return False
+    return any(
+        f"<!-- page {page} (OCR) -->" not in document.markdown
+        and f"<!-- page {page} -->" not in document.markdown
+        for page in range(wanted.first, min(wanted.last, int(meta.get("pdf_pages", 0))) + 1)
+    )
 
 
 def source_epoch(root: Path, extra: tuple[Path, ...] = ()) -> str:
@@ -485,12 +511,14 @@ class SQLiteCache:
                 window = None
             else:
                 expanded = None
-        if search and expanded is not None:
+        stale = expanded if search and expanded and _other_pages(expanded, options) else None
+        if search and expanded is not None and stale is None:
             return expanded
         short = window is not None and _stopped_short(window)
-        if window is not None and not short and (not search or not _page_window(window)):
+        usable = window is not None and not short and (not search or not _page_window(window))
+        if usable and stale is None:
             return window
-        other = window if search or short else expanded
+        other = stale or (window if search or short else expanded)
         if (
             other is None
             or other.url != url
@@ -714,6 +742,10 @@ class SQLiteCache:
                 if entry.is_dir() and not entry.is_symlink():
                     remove_tree(entry)
 
+    def _clear_ocr(self) -> None:
+        if self.path.resolve() == (paths().home / "cache.db").resolve():
+            ocr_pages.clear()
+
     def _stats(self, clear: bool) -> dict[str, int]:
         writing = cache_maintenance.writing(self.path) if clear else nullcontext()
         with self._lock, writing, closing(self._connect()) as conn:
@@ -723,6 +755,7 @@ class SQLiteCache:
                 conn.commit()
                 conn.execute("VACUUM")
                 self._clear_tables()
+                self._clear_ocr()
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return {
                 "documents": conn.execute("SELECT count(*) FROM documents").fetchone()[0],
