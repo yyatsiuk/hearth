@@ -19,6 +19,11 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - A `scrape` with a `query` also searches the text a page shows outside its main text, such as a byline, a side column
   or a footer. Up to four matching lines follow the passages under `Outside the main text`. A value on the line under
   a label the question names ("Color:", then "Navy") is shown with its label.
+- The first reply to a question about a data file holds more of what was asked: a year or month selects the rows dated in it
+  and `2023` finds `2023.0`, a sheet named in the question is searched alone, matched rows come with their values, and every
+  asked column is shown when it fits. What was chosen or left out is said.
+- A page read with a query shows a financial statement named by its title whole, never one year of three, and shows the rows
+  of a PDF table whose title or note matched.
 - On a Mac, a call that ends while Chrome is still starting no longer leaves that Chrome running on its own.
 - A page that does not exist (404 or 410) no longer holds up the other pages of an `evidence` or `batch_scrape` call
   while an archived copy is looked for; the reply says that `scrape` of its address looks for one.

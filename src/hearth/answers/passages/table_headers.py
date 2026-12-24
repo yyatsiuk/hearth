@@ -18,6 +18,7 @@ _UNIT = re.compile(
     r"(?:amounts?|figures?|values?)\s+in\b)",
     re.I,
 )
+_ASIDE = re.compile(r"[*_]{0,2}\([^()]*\)[*_]{0,2}")
 _RULE = re.compile(r"(?:-{3,}|_{3,}|\*{3,})")
 # "Table 3: General top 5 ranks for Topic and Intent." names the table below it, period or not.
 NUMBERED_CAPTION = re.compile(
@@ -111,6 +112,7 @@ def table_caption(page: Sequence["Block"], i: int) -> tuple["Block", ...]:
         ):
             break
         parts.append(previous)
-        if len(parts) == 2:
+        # "Statements of income", "(in millions)", "(unaudited)": two asides name no table.
+        if len(parts) == 2 and not all(_ASIDE.fullmatch(p.text.strip()) for p in parts):
             break
     return tuple(reversed(parts))

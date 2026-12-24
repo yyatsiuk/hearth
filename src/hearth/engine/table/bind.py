@@ -19,6 +19,7 @@ from decimal import Decimal
 from itertools import islice, pairwise
 from typing import NamedTuple
 
+from hearth.engine.table.periods import periods
 from hearth.text.match_text import compatible
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -97,10 +98,12 @@ class Binding:
         """
         if cell is None:
             return ()
+        if named := periods(cell):  # "month 2023" on 2023-05-01
+            words = (*words, *named)
         if self.numeric:
             number = _number(compatible(str(cell)).strip())
             if number is None:
-                return ()
+                return tuple(v for v in self.values if v in named)
             return tuple(v for v, a in zip(self.values, self.amounts, strict=True) if a == number)
         joined = f" {' '.join(words)} "
         for size in range(len(self.values), 0, -1):

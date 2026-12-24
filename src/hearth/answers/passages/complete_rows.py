@@ -53,6 +53,9 @@ _OF_THE_SET = re.compile(
     r"|largest|smallest|biggest|longest|shortest|oldest|rank(?:s|ed|ing)?)\b"
 )
 _OWN_WORDS = 2  # of the question's words in a list's headings before it may take others' room
+_NUMBERS = re.compile(r"\d+")
+_TITLE_WORD = re.compile(r"\w+")
+_TITLE_WORDS = 3  # "Net income" as a heading may as well be a row or a subject
 _LETTER = re.compile(r"[^\W\d_]")
 _DIGITS = re.compile(r"[^\w]|\\")
 
@@ -160,6 +163,15 @@ def _keep(label: int, shape: _Shape, wanted: frozenset[int]) -> tuple[int, ...]:
     return tuple(sorted(keep))
 
 
+def _series(name: str) -> str:
+    """A column's name with every number written alike.
+
+    "Year ended 2023" and "Year ended 2021" are one measure over time. Dropping the widest
+    showed only 2021 of an income statement's three years (recorded agent runs, 2026-12-23).
+    """
+    return " ".join(_NUMBERS.sub("#", name).split())
+
+
 def _thinner(
     keep: tuple[int, ...], shape: _Shape, protected: frozenset[int]
 ) -> tuple[int, ...] | None:
@@ -167,6 +179,11 @@ def _thinner(
     if not spare:
         return None
     gone = max(spare, key=lambda j: shape.stats[j][1])
+    name = shape.names[gone]
+    if _NUMBERS.search(name) and any(
+        j != gone and _series(shape.names[j]) == _series(name) for j in keep
+    ):
+        return None  # "2021" beside a dropped "2023" reads as the whole answer
     return tuple(j for j in keep if j != gone)
 
 
@@ -343,11 +360,13 @@ def _completed(
     q: Question,
     limit: int,
     stay: tuple[Block, ...] | None,
+    *,
+    titled: bool = False,
 ) -> tuple[Block, ...]:
     """The visible blocks with this list, or its asked part, shown in full."""
     shown = [shown_blocks(t, visible) for t in group]
     rows = sum(len(_lines(t)) for t in group)
-    if not any(shown) or rows < _MIN_ROWS:
+    if not titled and (not any(shown) or rows < _MIN_ROWS):
         return visible
     shape = _shape(group, anywhere=stay is None)
     spans = [table_span(t) for t in group]
@@ -356,7 +375,7 @@ def _completed(
     asked = _terms(" ".join(q.words))
     partial = any(not s or shown_in_part(t, s) for t, s in zip(group, shown, strict=True))
     named = _by_name(group, shape, q) or _writes_cell(group, headings, q)
-    one_row = named and not _OF_THE_SET.search(q.raw)
+    one_row = named and not titled and not _OF_THE_SET.search(q.raw)
     if rows * _MIN_ROW_CHARS <= limit and partial and not one_row and asked & headings:
         whole = _List(shape, tuple((t, tuple(_lines(t))) for t in group))
         if (placed := _placed(whole, q, rest, limit, stay)) is not None:
@@ -364,6 +383,36 @@ def _completed(
     if (part := _asked_part(group, shape, q)) is None or _all_shown(part, visible):
         return visible
     return _placed(part, q, rest, limit, ()) or visible
+
+
+def _titled(table: Table, q: Question) -> bool:
+    """Whether the question writes out the table's own heading.
+
+    "Consolidated statements of income, income from operations" names the statement and one
+    of its lines. The line alone sent the caller back for the ones around it, with four
+    fifths of the reply unused (recorded agent runs, 2026-12-23).
+    """
+    titles = [*(h.title for h in table.block.path[-1:]), *table.caption.split("\n\n")]
+    asked = f" {' '.join(_TITLE_WORD.findall(q.raw.lower()))} "
+    named = (_TITLE_WORD.findall(_text(t).lower()) for t in titles)
+    return any(len(w) >= _TITLE_WORDS and f" {' '.join(w)} " in asked for w in named)
+
+
+def _named_rows(table: Table, q: Question) -> tuple[str, ...]:
+    """The rows whose whole label, of two words or more, the question writes out."""
+    asked = f" {' '.join(_TITLE_WORD.findall(q.raw.lower()))} "
+
+    def named(line: str) -> bool:
+        row = cells(line)
+        label = _text(row[table.label_column]) if table.label_column < len(row) else ""
+        words = _TITLE_WORD.findall(label.lower())
+        return len(words) > 1 and f" {' '.join(words)} " in asked
+
+    return tuple(filter(named, _lines(table)))
+
+
+def _rows_shown(table: Table, visible: Sequence[Block]) -> int:
+    return sum(len(b.text.splitlines()) for b in shown_blocks(table, visible))
 
 
 def _families(tables: Sequence[Table]) -> list[list[Table]]:
@@ -382,13 +431,31 @@ def complete_tables(chosen: Selection, page: Sequence[Block], query: str, limit:
     if not excerpt.matched or not any(b.kind == "table" for b in chosen.visible):
         return chosen
     q = Question.parse(query)
-    if q.count is not None or dated_question(query):
-        return chosen  # "top 10", "latest", one date: the rows asked for are already chosen
+    if q.count is not None:
+        return chosen  # "top 10": the rows asked for are already chosen
+    dated = dated_question(query)
     visible = chosen.visible
     lists = _families(list(all_tables(tuple(page))))
     for group in lists:
         stay = _to_keep(group, lists, q, chosen.visible)
-        visible = _completed(group, visible, q, limit, stay)
+        # Tables with the same columns are one list, but a title singles out its own table.
+        titled = [t for t in group if _titled(t, q)]
+        for table in titled:
+            visible = _completed([table], visible, q, limit, None, titled=True)
+        if titled:
+            # "Statements of comprehensive income, income from operations": the line stands
+            # in another statement, so that one is shown too.
+            for table in group:
+                if table not in titled and _named_rows(table, q):
+                    visible = _completed([table], visible, q, limit, None, titled=True)
+            continue
+        if dated:
+            continue  # "latest", one date: the rows asked for are already chosen
+        whole = _completed(group, visible, q, limit, stay)
+        if whole == visible:  # not all of them fit: each that does, the fullest answer first
+            for table in sorted(group, key=lambda t: -_rows_shown(t, visible)):
+                whole = _completed([table], whole, q, limit, None)
+        visible = whole
     if visible == chosen.visible:
         return chosen
     text, words = assemble(visible)

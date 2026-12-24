@@ -22,7 +22,9 @@ class Match:
     more: tuple[tuple[object, ...], ...] = ()  # a wide row's further asked years
     chosen: tuple[int, ...] = ()  # the columns drawn, as positions in `whole`
     asked: tuple[int, ...] = ()  # the columns the question named
+    value: tuple[int, ...] = ()  # the value column taken as asked when the question names none
     position: int = 0  # the row's place among the rows scanned, for a save in file order
+    dated: frozenset[str] = frozenset()  # periods asked that its dates lie in: "2023 in month"
     # The source row with its header, however the reply draws it: a save writes this, so a row
     # shown as year lines (`whole` is None) is still saved as the row it is.
     record: tuple[tuple[object, ...], tuple[object, ...]] | None = None
@@ -73,7 +75,9 @@ def row_item(
         found.found,
         chosen=chosen,
         asked=columns.selected,
+        value=columns.value,
         record=(tuple(header), cells),
+        dated=found.dated,
     )
 
 
@@ -103,6 +107,7 @@ def by_year(
         chosen=chosen,
         asked=tuple(i for i in columns.selected if i not in columns.periods),
         record=(tuple(header), cells),
+        dated=found.dated,
     )
 
 

@@ -92,12 +92,18 @@ def test_asked_columns_over_a_tables_width_come_as_lines_for_a_few_rows(tmp_path
     assert all(f"rate_{n:02d}: 1.{n}" in text for n in range(14)) and "rate_15" not in text
 
 
-def test_asked_columns_left_out_of_many_rows_are_named(tmp_path: Path) -> None:
+def test_every_asked_column_is_shown_or_named(tmp_path: Path) -> None:
     path = _measures(tmp_path / "rates.csv", 20)
     asked = " ".join(f"rate_{n:02d}" for n in range(14))
     text = scan(path, f"North {asked}", 2400)
-    assert "Asked columns not shown, over the 12 a table holds:" in text
-    assert "rate_13" in text.partition("not shown")[2].partition("\n")[0]
+    assert "| rate_12 | rate_13 |" in text and "not shown" not in text
+    wide = tmp_path / "wide.csv"
+    names = [f"rate_{n:02d}" for n in range(60)]
+    lines = [f"Site {i},North," + ",".join(f"{i}.{n}" for n in range(60)) for i in range(20)]
+    wide.write_text("\n".join(["Site,Region," + ",".join(names), *lines]) + "\n", encoding="utf-8")
+    short = scan(wide, "North " + " ".join(names[:50]), 900)  # no room for them all
+    assert "Asked columns not shown, over the 12 a table holds:" in short
+    assert "rate_49" in short.partition("not shown")[2].partition("\n")[0]
 
 
 def test_two_asked_columns_keep_the_table_without_a_note(tmp_path: Path) -> None:

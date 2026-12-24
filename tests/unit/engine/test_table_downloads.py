@@ -154,10 +154,10 @@ def test_one_matched_wide_row_shows_its_values(tmp_path: Path) -> None:
     assert "m8_weekly: 500.8" in text and "Larch" not in text
 
 
-def test_many_matched_wide_rows_keep_the_short_form(tmp_path: Path) -> None:
+def test_many_matched_wide_rows_show_their_first_values_and_name_the_rest(tmp_path: Path) -> None:
     text = scan(_wide(tmp_path, 9), "Juniper County 2022", 4000)
-    assert "Rows: 9 matched" in text and "No measure column named" in text
-    assert "m0_weekly:" not in text
+    assert "Rows: 9 matched" in text and "| m0_weekly | m1_weekly |" in text
+    assert "Columns not shown: m7_weekly, m8_weekly." in text
 
 
 def test_a_matched_row_too_wide_for_the_reply_keeps_the_note(tmp_path: Path) -> None:

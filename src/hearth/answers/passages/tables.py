@@ -607,6 +607,26 @@ def _distinct_row(match: Match, selected: Sequence[Match], requested: frozenset[
     return True
 
 
+def _named_beside(match: Match, selected: Sequence[Match]) -> bool:
+    """Whether the question writes this row's whole label and the row stands in a table already
+    shown, under a label not yet shown there.
+
+    "Total revenues, net income attributable to common stockholders" showed the last row of an
+    income statement and total revenues from another table: neither the statement's own total
+    revenues nor its net income, whose words were covered (recorded agent runs, 2026-12-23).
+    """
+    if not match.row or not match.table:
+        return False
+    beside = [m for m in selected if m.table is match.table and m.row]
+    label = frozenset(_words(_FOOTNOTE.sub("", match.row.label)))
+    return (
+        bool(beside)
+        and len(label) >= 2
+        and label <= match.label
+        and all(m.label != match.label for m in beside)
+    )
+
+
 def _render(matches: Sequence[Match], *, neighbors: bool = False) -> tuple[Block, ...]:
     return tuple(
         sorted(_render_matches(matches, include_neighbors=neighbors), key=lambda b: b.start)
@@ -687,8 +707,10 @@ def _fit_matches(
         if not best.label or not match.exact or not match.label or match.score < best.score * 0.70:
             continue
         if (
-            not (match.label - covered) or (match.label & covered and match.table != best.table)
-        ) and not _distinct_row(match, selected, requested):
+            (not (match.label - covered) or (match.label & covered and match.table != best.table))
+            and not _distinct_row(match, selected, requested)
+            and not _named_beside(match, selected)
+        ):
             continue
         trial = _render([*selected, match])
         if len(assemble(trial)[0]) <= limit:

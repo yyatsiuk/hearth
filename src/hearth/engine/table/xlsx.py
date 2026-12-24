@@ -1,6 +1,6 @@
 """Stream worksheet rows, decoding cells with the workbook's own styles and shared strings."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Container, Iterator, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -157,7 +157,9 @@ def sheets(
     expired: Callable[[], bool],
     bound: Callable[[], Sequence[int]] = _no_columns,
     excluded: Callable[[Sequence[object]], bool] = _never,
+    chosen: Callable[[Sequence[str]], Container[str]] = tuple,
 ) -> Iterator[tuple[str, Iterator[list[object]]]]:
+    """Each sheet `chosen` keeps of the workbook's titles, with its rows."""
     with ZipFile(path) as archive:
         members = archive.infolist()
         if (
@@ -170,7 +172,10 @@ def sheets(
     with path.open("rb") as stream:
         book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
         try:
+            wanted = chosen([sheet.title for sheet in book.worksheets])
             for sheet in book.worksheets:
+                if sheet.title not in wanted:
+                    continue
                 yield sheet.title, _rows(sheet, query, skip, expired, bound, excluded)
         finally:
             book.close()

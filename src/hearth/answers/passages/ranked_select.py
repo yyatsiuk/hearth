@@ -56,6 +56,7 @@ from hearth.answers.passages.scripts import (
 )
 from hearth.answers.passages.spelling import GROUPED_AMOUNT_WITH_UNIT, substring_word
 from hearth.answers.passages.subjects import subject_tables
+from hearth.answers.passages.table_under_note import rows_under_note
 from hearth.answers.passages.unmatched import (
     literal_selection,
     page_start,
@@ -321,6 +322,8 @@ def _budget_choice(
     # A shared run establishes rank. Its accompanying worked example still gets the room left.
     if ranked and not (copies or required) and set(pinned).issubset(shared):
         pinned += example_section(page, ranked[0])
+    if ranked and not (copies or required):
+        pinned += rows_under_note(page, ranked[0], facts.max_chars)
     topic = _topic(page, query, facts.max_chars, copies, required)
     context = (
         frozenset(i for (i,) in set(shared).difference(facts.scripts.groups))

@@ -1357,6 +1357,12 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   selectors (`output/document/section_twins.py`); it used to be silent.
   `evals/tools/focused_reads.py` checks stored replies offline.
 
+  **Rows under a matching note** (`answers/passages/table_under_note.py`). The rows of a PDF table
+  that could not be aligned hold names and numbers, never the question's words, so the best match
+  was its title and note alone. When the best passage stands under a numbered table title, the
+  table's rows come with it, in at most half the reply. A row whose whole label the question
+  writes also joins the rows shown from its table while it fits (`tables.py`).
+
   **Whole lists** (`answers/passages/complete_rows.py`). A question that counts, ranks or
   compares ("rivers longer than 500 km", "stations opened") cannot be answered from the rows a
   word match picked: one row missing changes the answer, and the reply said only "N words
@@ -1366,7 +1372,11 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   column that names a row, the label column, the columns the question names and every short
   column, then `[All N rows shown; columns left out: ...]`. It never fires when the question asks for some rows (a count such as "top 10", or "latest", or one date), shares no
   word with the heading, caption or column names, when the table is a grid of long cells, or when
-  fitting the list would leave only its names. Nor does it when the question names a row (a word
+  fitting the list would leave only its names, or drop one of the columns that differ only by a
+  number ("2023" beside "2021": one year alone reads as the whole answer). Then each table of the
+  list that fits is shown by itself. A table whose own heading of three words or more the question
+  writes out is shown whole, also when a row is named, and brings the table of the same columns
+  that holds a row the question writes. Nor does it when the question names a row (a word
   that is no heading or column but is a short cell value, or a number beside a word for the rows,
   as in "holding 10") and does not ask about the set ("how many", "all", "most"). A list whose
   headings hold two of the question's words may take its room from the other blocks, though never
@@ -1538,7 +1548,17 @@ private temporary file (up to 96 MiB; a declared length over that is refused wit
   reading is never counted as a match without them.
 - A year the question asks for selects its column (also one a two-row header labels), and asked columns come first; a row too
   wide for 12 columns comes as `column: value` lines; a long table shows its value column with the series unit when declared.
-- At most 12 rows and 12 columns within the smaller of `max_chars` and 2,400 characters by
+- A year, month, day or range the question writes also selects the rows whose date cell lies in it (`2023` finds
+  `2023-05-01`, `2023-02 to 2023-05` four months), said as "Matched by date: 2023 in month."; a column of plain years
+  decides before a date column, and `2023.0` is 2023 while `20230` and `0.2023` are not. An asked year no matched row is
+  dated by is said ("No matched row is dated 2020.").
+- A sheet whose title the question writes out (two words or more, or one beside "sheet" or "tab") is searched alone, said
+  as "Only sheet X, as asked; 9 not searched."; when it holds no match, every sheet is searched.
+- When no measure is named, the matched rows carry the file's values: other columns join up to 12, numbers first, a column
+  per year from the latest, and the rest are named after "Columns not shown:". More than 12 asked columns are all shown
+  when they fit. Either may cost a reply that is already cut some of its rows, never one that held them all. Group rows
+  above a header whose labels repeat ("Number", "Percent") join its names.
+- At most 12 rows and 12 columns (more when the question names more) within the smaller of `max_chars` and 2,400 characters by
   default; a larger `max_chars` shows more rows (up to 1,000), and `offset` continues the
   consecutive matches even for CSV or XLSX discovered by content. Query a column name alone to page its rows. For workbooks and data-file URLs, `save` writes all rows or every match (up to
   20,000), as CSV for a `.csv` path or Markdown tables otherwise, and says "PARTIAL" with the

@@ -9,7 +9,7 @@ import sys
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import IO, cast
@@ -91,6 +91,7 @@ class Scan:
     capacity: int = 0
     stop_at: float = math.inf
     declared: Declared = PLAIN
+    every_sheet: bool = False  # also search the sheets a question does not name
 
 
 def select(
@@ -131,6 +132,7 @@ def select(
         selection.expired,
         selection.bound_columns,
         selection.excludes,
+        tuple if plan.every_sheet else selection.choose_sheets,
     ):
         selection.scan(name, iter(rows))
         if selection.partial or selection.timed_out:
@@ -150,6 +152,15 @@ def _unbound(labels: frozenset[str], read: Selection) -> list[str]:
 
 
 def select_bound(path: Path, parsed: Query, limit: int, encoding: str, plan: Scan) -> Selection:
+    """The matching rows of the sheets the question names, or of every sheet when it names none
+    or they hold no match."""
+    found = _select_bound(path, parsed, limit, encoding, plan)
+    if found.sheets and not _found(found):
+        return _select_bound(path, parsed, limit, encoding, replace(plan, every_sheet=True))
+    return found
+
+
+def _select_bound(path: Path, parsed: Query, limit: int, encoding: str, plan: Scan) -> Selection:
     """Rows with the question's bindings; again without those no row held, if none matched.
 
     "TOT_TRK_AADT QZ" names a numeric column followed by a county: no row's TOT_TRK_AADT

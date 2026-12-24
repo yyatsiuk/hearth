@@ -9,6 +9,7 @@ from typing import NamedTuple
 from hearth.engine.table.bind import TIME_NAME, YEAR, Binding, column_kinds, resolve
 from hearth.engine.table.header import Stacked
 from hearth.engine.table.keyed_rows import parts
+from hearth.engine.table.periods import Span, in_question, periods, plain_years, spans, whole_number
 from hearth.text.match_text import compatible
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
@@ -162,13 +163,13 @@ class Query:
         sheet = Query.parse(rest, self.upper, columns, question=self.question)
         return replace(sheet, parts=self.parts, upper=self.upper, source=self.source)
 
-    def identifies(self, cell: object) -> bool:
-        """An identifier cell the question names, never by a lower-case function word."""
-        text = compatible(str(cell)).casefold()
-        if text not in self.phrases:
-            return False
+    def identifies(self, cell: object, *, dates: bool = False) -> str:
+        """An identifier cell as the question names it, never by a lower-case function word."""
         helpers = _QUESTION_HELPERS if self.question else FUNCTION_WORDS
-        return text not in helpers or text in self.upper
+        for text in (compatible(str(cell)).casefold(), whole_number(cell, dates=dates).casefold()):
+            if text in self.phrases and (text not in helpers or text in self.upper):
+                return text
+        return ""
 
 
 def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int], set[int]]:
@@ -205,6 +206,7 @@ class RowMatch(NamedTuple):
     found: frozenset[str]  # those words and the identifiers it matched
     excluded: bool = False  # a bound column holds none of its values
     bound: frozenset[str] = frozenset()  # the bindings the row holds, by label
+    dated: frozenset[str] = frozenset()  # periods asked that a date cell lies in: "2023 in month"
 
 
 _EXCLUDED = RowMatch((0, 0, 0), [], frozenset(), frozenset(), excluded=True)
@@ -226,6 +228,11 @@ class Columns:
     bindings: tuple[Binding, ...] = ()  # a column named with a value: RTE 101
     implied: tuple[str, ...] = ()  # bare numbers before a column, held back: "50 Rank"
     naming: tuple[int, ...] = ()  # a column that names or describes the row
+    dated: tuple[int, ...] = ()  # columns of dates, whatever they are called
+    names: tuple[str, ...] = ()  # the header's text, for a note
+    ranges: tuple[Span, ...] = ()  # "2023-01 to 2023-06"
+    years: frozenset[str] = frozenset()  # asked years a column of their own answers
+    value: tuple[int, ...] = ()  # the value column selected when the question names none
 
     @classmethod
     def infer(
@@ -249,10 +256,10 @@ class Columns:
                     selected.append(matches[0])
         # A year column is one line of its own however it is asked: "2015" or "Y2015" (FAOSTAT
         # Y2015..Y2022 showed five of eight columns, the rest cut without a word, 2026-11-30).
-        periods = [
+        period_columns = [
             i for i, v in enumerate(header) if year_column(v) in query.digits and i not in keys
         ]
-        selected += [i for i in periods if i not in selected]
+        selected += [i for i in period_columns if i not in selected]
         # A year the second row of a two-row header labels names its column too ("Estimate 2023").
         stacked = [
             i
@@ -260,8 +267,10 @@ class Columns:
             if isinstance(v, Stacked) and v.year in query.digits and i not in keys
         ]
         selected += [i for i in stacked if i not in selected]
+        value: list[int] = []
         if not set(selected) - keys:
-            selected += _value_column(names, keys)
+            value = _value_column(names, keys)
+            selected += value
         # In an all-text table the first value alone cannot distinguish keys from measures.
         measure_indices = set(range(len(header))) - keys or set(range(1, len(header))) - ids
         measures = [
@@ -291,8 +300,10 @@ class Columns:
             tuple(sorted(selected)),
             catalog,
             query.whole in names,
-            tuple(periods),
-            tuple(i for i, name in enumerate(names) if _UNIT.search(name) and i not in periods),
+            tuple(period_columns),
+            tuple(
+                i for i, name in enumerate(names) if _UNIT.search(name) and i not in period_columns
+            ),
             # SDMX's TIME_PERIOD before its WORK_PERIOD: a plainer name is the date.
             tuple(
                 sorted(
@@ -303,6 +314,15 @@ class Columns:
             (*direct, *implied) if implicit else direct,
             tuple(b.label for b in implied),
             tuple(i for i, name in enumerate(names) if _NAMING.search(name))[:1],
+            tuple(i for i, v in enumerate(first[: len(header)]) if periods(v)),
+            tuple(" ".join(str(v).split()) if v is not None else "" for v in header),
+            spans(query.source),
+            frozenset(year for i in period_columns if (year := year_column(header[i])))
+            | {v.year for v in header if isinstance(v, Stacked) and v.year in query.digits}
+            | plain_years(
+                query.digits, [first[i] for i in ids if i < len(first) and _TIME.search(names[i])]
+            ),
+            tuple(value),
         )
 
     def projection(
@@ -367,11 +387,23 @@ class Columns:
         labels: set[str] = set()
         exact: set[str] = set()
         identifiers: set[str] = set()
+        dated: set[str] = set()
+        for i in self.dated:
+            if i < len(row) and (
+                asked := in_question(row[i], query.phrases, self.ranges, self.years)
+            ):
+                identifiers.update(asked)
+                indices.append(i)
+                dated.update(f"{period} in {self.names[i]}" for period in asked)
         for i, cell in enumerate(row):
             if i >= self.width:
                 break
-            if cell is not None and i in self.identifiers and query.identifies(cell):
-                identifiers.add(compatible(str(cell)).casefold())
+            if (
+                cell is not None
+                and i in self.identifiers
+                and (named := query.identifies(cell, dates=i in self.times))
+            ):
+                identifiers.add(named)
                 indices.append(i)
             if isinstance(cell, str) and any(c.isalpha() for c in cell):
                 part, full = query.label(cell)
@@ -384,4 +416,6 @@ class Columns:
         held = len(bound_columns)
         rank = (len(labels) + held, len(exact) + held, len(identifiers))
         words = frozenset(labels) | bound_words
-        return RowMatch(rank, indices, words, words | identifiers, bound=bound_labels)
+        return RowMatch(
+            rank, indices, words, words | identifiers, bound=bound_labels, dated=frozenset(dated)
+        )

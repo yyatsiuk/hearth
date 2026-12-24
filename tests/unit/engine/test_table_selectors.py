@@ -191,6 +191,6 @@ def test_few_matched_rows_show_every_column_without_a_second_call(tmp_path: Path
     text = scan(path, "Seattle", 2400)
     assert "| King | Seattle | 1726 | .0405 | .0650 | .1055 |" in text
     assert "No measure column named" not in text
-    # Many rows keep the hint: their measures would not fit beside each other.
+    # So do many rows, side by side, while the reply holds them.
     many = scan(path, "Pierce", 2400)
-    assert "9 matched" in many and "No measure column named" in many
+    assert "9 matched" in many and "| Pierce | Town 8 | 2708 | .0300 | .0650 | .0950 |" in many

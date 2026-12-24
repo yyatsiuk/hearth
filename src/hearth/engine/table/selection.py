@@ -1,17 +1,22 @@
 """Which rows of a table a question keeps, and the reply that shows them."""
 
 import math
+import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from heapq import merge
 from itertools import chain, islice
 
+from hearth.engine.table.bind import YEAR
 from hearth.engine.table.header import series_header, with_unit
 from hearth.engine.table.keyed_rows import KeyGroups, alternate, words
 from hearth.engine.table.names import kept_keys, part_names, unheld
+from hearth.engine.table.periods import spans
 from hearth.engine.table.query import Columns, Query, RowMatch
 from hearth.engine.table.rows import MAX_COLUMNS, Match, aligned, row_item
+from hearth.engine.table.sheet_names import named_sheets, without
+from hearth.engine.table.widen import Added, asked, differing, lists_named, values, widened
 from hearth.text.markdown_table import cell, table
 from hearth.text.match_text import compatible
 
@@ -23,7 +28,12 @@ MAX_WIDTH = 16384  # Excel's physical column limit.
 # This many matched rows show every column instead of asking for a column name: DOR's
 # Seattle row came without its three rates, and a second call was needed (2026-11-26).
 FEW_ROWS = 5
+_YEAR = re.compile(YEAR)
+_NAMES_LEFT = 200  # characters of names listed beside values
 _NO_MATCH = RowMatch((0, 0, 0), [], frozenset(), frozenset())
+
+
+_LAST_ROW = "Last matching row in file order:"
 
 
 @dataclass
@@ -61,6 +71,12 @@ class Selection:
     scanned: int = 0  # rows matched against the question, across sheets
     last: Match | None = None  # separate first-page preview for a single matching key
     words: tuple[str, ...] = ()  # its question words, less what bindings took
+    sheets: tuple[str, ...] = ()  # the sheets the question names, the only ones searched
+    others: int = 0  # the workbook's other sheets
+    dated: tuple[str, ...] = ()  # periods asked, and the date column each was found in
+    absent_years: list[str] = field(default_factory=list)  # asked years no matched row has
+    terse: bool = False  # the first line at its shortest, to keep a row
+    timed: bool = False  # a sheet has a column that dates its rows
 
     def __post_init__(self) -> None:
         if not self.capacity:
@@ -73,6 +89,26 @@ class Selection:
             self.timed_out = True
         return self.timed_out
 
+    def choose_sheets(self, titles: Sequence[str]) -> Sequence[str]:
+        """The sheets to search: those the question names, or every one."""
+        self.sheets = named_sheets(titles, self.query.whole)
+        self.others = len(titles) - len(self.sheets)
+        return self.sheets or titles
+
+    def _sheet_words(self) -> frozenset[str]:
+        return frozenset(word for name in self.sheets for word in words(name))
+
+    def _less_sheets(self, header: Sequence[object]) -> Query:
+        """The question less the names of the sheets it asks for: they are no row's words."""
+        columns = [" ".join(words(str(value))) for value in header]
+        rest = self.query.source
+        for sheet in self.sheets:
+            rest = without(sheet, rest, columns)
+        if rest == self.query.source:
+            return self.query
+        asked = Query.parse(rest, self.query.upper, question=self.query.question)
+        return replace(asked, parts=self.query.parts)
+
     def _names(self) -> list[frozenset[str]]:
         """Each part's names (table_names.py); none for a question in one part.
 
@@ -81,7 +117,7 @@ class Selection:
         """
         if len(self.query.parts) <= 1:
             return []
-        return part_names(self.query.parts, frozenset(self.columns))
+        return part_names(self.query.parts, frozenset(self.columns) | self._sheet_words())
 
     def cannot_hold(self, present: frozenset[str]) -> bool:
         """A row whose label words are among `present` cannot be kept.
@@ -161,11 +197,13 @@ class Selection:
             raise ValueError("Too many columns")
         self.units[name] = unit
         first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
-        columns = Columns.infer(header, first, self.query, self.dropped, implicit=self.implicit)
+        asked = self._less_sheets(header)
+        columns = Columns.infer(header, first, asked, self.dropped, implicit=self.implicit)
         taken = frozenset().union(*(binding.positions for binding in columns.bindings))
         # A bound column's name and value are not loose words a row's labels can hold.
         names = frozenset(word for value in header for word in words(str(value)))
-        query = self.query.for_sheet(taken, names)
+        query = asked.for_sheet(taken, names)
+        self.timed |= bool(columns.times or columns.dated)
         self.current, self.words = columns, tuple(dict.fromkeys(query.whole.split()))
         self._note_bindings(columns)
         # The punctuation in "Total Population, as of 1 July" took "population" for a row name.
@@ -180,10 +218,7 @@ class Selection:
             self.best, self.matches = (0, 0, 0), 0
             self.sample.clear()
             self.keys = KeyGroups(self.start + self.capacity + 1)
-        if not self.first_header or columns.selected:
-            fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
-            labels = [with_unit(header[i], unit) if i == 1 else header[i] for i in fields]
-            self.first_header = table([labels])[: self.limit]
+        self._note_header(header, unit, columns)
         for row in self._candidates(chain((first,), rows) if first else rows, text_rows):
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
@@ -216,6 +251,14 @@ class Selection:
                 # values; decoding the rest of a large file would only count them.
                 self.partial = True
                 return
+
+    def _note_header(self, header: Sequence[object], unit: str, columns: Columns) -> None:
+        """The header a reply without rows shows: the asked columns', or the first sheet's."""
+        if self.first_header and not columns.selected:
+            return
+        fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
+        labels = [with_unit(header[i], unit) if i == 1 else header[i] for i in fields]
+        self.first_header = table([labels])[: self.limit]
 
     def _note_bindings(self, columns: Columns) -> None:
         """What a sheet's bindings are, so the reply can say which no row holds."""
@@ -251,39 +294,122 @@ class Selection:
             # its column ("City is Denver State is MA" has a Denver and an MA), or none does.
             named = (self.held_bindings | self.strict) & self.binding_words.keys()
             known = frozenset().union(*(self.binding_words[label] for label in named))
+            known |= self._sheet_words()
             self.absent = unheld(self.query.source, held, frozenset(self.columns), known)
+            if self.timed:
+                self.absent_years = self._unheld_years(held)
+        self.dated = tuple(sorted({text for item in self.sample for text in item.dated}))
         self.sample = aligned(self.sample)
 
+    def _unheld_years(self, held: Iterable[frozenset[str]]) -> list[str]:
+        """The years asked that no kept row is dated by and no column is named for.
+
+        "2020 unemployment rate" on a file of 2005, 2010 and 2015 returned those years and
+        said nothing of 2020 (recorded agent runs, 2026-12-23).
+        """
+        found = frozenset().union(self.columns, *held)
+        bound = frozenset().union(*self.binding_words.values())
+        ranged = {end for span in spans(self.query.source) for end in span}
+        years = [word for word in self.query.whole.split() if _YEAR.fullmatch(word)]
+        return [y for y in dict.fromkeys(years) if y not in found | bound | ranged]
+
     def result(self) -> str:
+        """The reply: the asked columns, and those that give a value or tell the rows apart."""
         self.settle()
+        text, shown = self._drawn()
+        if not shown or self.column_only:
+            return text
+        if self.cut:
+            cut, self.cut = self.cut, []
+            if (wide := self._wider(asked))[1]:
+                return wide[0]
+            self.cut = cut
+            return text
+        more = values if any(item.catalog for item in self.sample) else differing
+        # A complete list stays complete, and so do the rows of a question that names columns;
+        # any other reply that is already cut may give up two rows in three for their values.
+        spare = shown < self.matches - self.start and not lists_named(self.sample)
+        for share in (1.0, 0.5, 0.25):
+            fuller, rows = self._wider(more, share)
+            if rows == shown or (spare and rows and 3 * rows >= shown):
+                return fuller
+        return text
+
+    def _drawn(self) -> tuple[str, int]:
+        """The rows with the columns the question names, and how many a table shows; 0 when the
+        reply is complete as it is or shows none."""
         catalog = tuple(dict.fromkeys(name for item in self.sample for name in item.catalog))
         whole = self._whole() if catalog else ""
         if whole or (whole := self._asked() or ""):
-            return whole
-        rows = [item.lines(unit=self.units.get(item.sheet, "")) for item in self.sample]
-        last = self.last.lines(unit=self.units.get(self.last.sheet, "")) if self.last else None
+            return whole, 0
+        text, shown = self._fitted(self.sample, self.last, catalog)
+        if shown:
+            return text, shown
+        if not self.matches and not self.named_column and not self.timed_out:
+            return self.counts(0)[: self.limit], 0
+        result = (self.counts(0) + "\n" + self.first_header)[: self.limit]
+        if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
+            return result + "\n" + addition, 0
+        return result, 0
+
+    def _wider(self, added: Added, share: float = 1.0) -> tuple[str, int]:
+        """The same rows with the columns `added` names, and how many fit."""
+        before = [*self.sample, *([self.last] if self.last else [])]
+        items = widened(before, added, share)
+        if items == before:
+            return "", 0
+        last = items.pop() if self.last else None
+        left = dict.fromkeys(
+            name for item in items for name in item.catalog if name not in map(str, item.header)
+        )
+        return self._fitted(items, last, (), _not_shown(tuple(left)) if left else "")
+
+    def _fitted(
+        self, items: Sequence[Match], tail: Match | None, catalog: tuple[str, ...], note: str = ""
+    ) -> tuple[str, int]:
+        """The longest prefix of the items that fits the reply, and its length.
+
+        A row outranks the sentence on a year no row is dated in: where that sentence costs a
+        row, it comes shorter, in the room of the hint on file types, or not at all.
+        """
+        said, self.absent_years = self.absent_years, []
+        text, shown = self._prefix(items, tail, catalog, note)
+        self.absent_years = said
+        if not said:
+            return text, shown
+        for self.terse in (False, True):
+            told, count = self._prefix(items, tail, catalog, note)
+            if count >= shown and (_LAST_ROW in told or _LAST_ROW not in text):
+                break
+        else:
+            told, count = text, shown
+        self.terse = False
+        return told, count
+
+    def _prefix(
+        self, items: Sequence[Match], tail: Match | None, catalog: tuple[str, ...], note: str
+    ) -> tuple[str, int]:
+        rows = [item.lines(unit=self.units.get(item.sheet, "")) for item in items]
+        last = tail.lines(unit=self.units.get(tail.sheet, "")) if tail else None
         while rows:
-            if page := self._page(rows, catalog):
+            if page := self._page(rows, catalog, note=note):
                 # Keep a last-match preview on the first page when it costs at most
                 # two consecutive rows. A long last record must not empty the page.
                 if last and len(rows) < self.matches:
                     for count in range(len(rows), max(0, len(rows) - 3), -1):
-                        if preview := self._page(rows[:count], catalog, last):
-                            return preview
-                return page
+                        if preview := self._page(rows[:count], catalog, last, note=note):
+                            return preview, count
+                return page, len(rows)
             rows.pop()
-        if not self.matches and not self.named_column and not self.timed_out:
-            return self.counts(0)[: self.limit]
-        result = (self.counts(0) + "\n" + self.first_header)[: self.limit]
-        if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
-            return result + "\n" + addition
-        return result
+        return "", 0
 
     def _page(
         self,
         rows: list[tuple[str, str]],
         catalog: tuple[str, ...],
         last: tuple[str, str] | None = None,
+        *,
+        note: str = "",
     ) -> str:
         lines, previous = [self.counts(len(rows), int(last is not None))], ""
         for heading, body in rows:
@@ -293,10 +419,12 @@ class Selection:
             previous = heading
         if last:
             heading, body = last
-            lines.append("Last matching row in file order:")
+            lines.append(_LAST_ROW)
             if previous != heading:
                 lines.append(heading)
             lines.append(body)
+        if note:
+            lines.append(note)
         result = "\n".join(lines)
         if catalog:
             addition = _discovery(catalog, self.limit - len(result) - 1)
@@ -367,7 +495,18 @@ class Selection:
         The inline reply and a save's reply carry the same sentences: a save that reported
         only the rows would count a relaxed reading as a match (2026-12-19 review).
         """
-        found = [f"No row names: {key}." for key in self.absent]
+        found = []
+        if self.sheets:
+            found.append(
+                f"Only sheet {', '.join(self.sheets)}, as asked; {self.others} not searched."
+            )
+        if self.dated:
+            more = f" and {len(self.dated) - 3} more" if len(self.dated) > 3 else ""
+            found.append(f"Matched by date: {', '.join(self.dated[:3])}{more}.")
+        found += [f"No row names: {key}." for key in self.absent]
+        if self.absent_years and self.matches:
+            lead = "None dated" if self.terse else "No matched row is dated"
+            found.append(f"{lead} {', '.join(self.absent_years)}.")
         found += [f"No row has {label}." for label in sorted(self.strict - self.held_bindings)]
         found += [
             f"No row has {label}; its words were read as row values." for label in self.unbound
@@ -454,10 +593,22 @@ class Selection:
             # caller tried to save the workbook (Caltrans truck counts, 2026-11-30).
             text += f" Next rows: offset={end} with the same query, or a larger max_chars"
             if self.can_export:
-                text += "; save_to (CLI -o) with this query writes every matched row "
-                text += "(CSV for a .csv path)"
+                text += "; save_to (CLI -o) with this query writes every matched row"
+                text += "" if self.terse else " (CSV for a .csv path)"
             text += "."
         return text
+
+
+def _not_shown(names: tuple[str, ...]) -> str:
+    """Columns a reply that shows some values leaves out, a few by name."""
+    listed: list[str] = []
+    for name in names:
+        if len(", ".join([*listed, name])) > _NAMES_LEFT:
+            break
+        listed.append(name)
+    left = len(names) - len(listed)
+    text = "Columns not shown: " + ", ".join(listed) + (f" ({left} more)" if left else "")
+    return text + ". Add a column's name to the query to show it."
 
 
 def _discovery(names: tuple[str, ...], room: int) -> str:

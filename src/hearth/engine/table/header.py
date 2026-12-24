@@ -4,6 +4,8 @@ import re
 from collections.abc import Iterator, Sequence
 from itertools import chain, islice
 
+from hearth.engine.table.header_groups import grouped
+
 # Rows read before the header is chosen. The UN's population workbooks put it on row 17,
 # under 16 rows of titles, citation and a group label (WPP2024, 2026-11-30 run).
 LOOKAHEAD = 64
@@ -49,6 +51,9 @@ def split_header(rows: Iterator[Row]) -> tuple[Row, Iterator[Row]]:
     ahead = [*window[start + 1 :], *islice(rows, max(0, _AHEAD - len(window) + start + 1))]
     if (joined := stack(window[start], ahead)) is not None:
         return joined, chain(ahead[1:], rows)
+    if (names := grouped(window[start], window[:start], _text, _label)) is not None:
+        own = [_text(value) for value in window[start]]
+        return tuple(map(Stacked, names, own)), chain(ahead, rows)
     return window[start], chain(ahead, rows)
 
 

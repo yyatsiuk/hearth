@@ -253,13 +253,17 @@ def _already_answered(answer: _CellAnswer, chosen: Selection, question: Question
     return False
 
 
+_REFERENCE = re.compile(r"\b(?:table|figure|exhibit|schedule|section)\s+\d+(?:\.\d+)*\b", re.I)
+
+
 def missed_field(
     page: tuple[Block, ...], query: str, limit: int, chosen: Selection
 ) -> tuple[Block, ...]:
     """Replace a missed lookup only when one row best identifies the requested field(s)."""
     if not any(b.kind == "table" for b in page):
         return ()
-    question = Question.parse(query)
+    # "Table 1.2 ... by subject" asks for a table; 1.2 is not a value to look a row up by.
+    question = Question.parse(_REFERENCE.sub(" ", query))
     if len(question.words) < 2:
         return ()
     best = 0
