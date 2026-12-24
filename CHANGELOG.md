@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A site asked without `www.` that answers under `www.`, or the other way round, can earn plain HTTP reads, and a page of it
+  that Chrome cannot finish in time can be answered with its plain reading. Such an address counted as another site.
 - After hearth starts, a Chrome that connects by itself is back within about 2 seconds instead of up to 15. A page refused
   before that waits for it, at most until 10 s after the start, instead of being answered as if Chrome were not connected.
 - A page a script draws, whose text came just after hearth had stopped reading, is no longer returned as empty: when a reading

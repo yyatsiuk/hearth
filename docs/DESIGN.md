@@ -562,7 +562,9 @@ Chrome for the rest of a run (2026-12-21).
 
 **Trusted host.** The plain request goes through `DirectClient` (admission, pacing, the
 private-network guard, 4 MiB, no cookies) in `timeout_s` (5). It must be a 200 HTML answer on
-the same host with no rate limit, challenge or refresh, extracting `ok` with 50 words. An
+the same host with no rate limit, challenge or refresh, extracting `ok` with 50 words. A host and its `www.`
+twin are the same host here, in a comparison and in a rescue (`record.same_site_host`), the record stays under
+the asked name, and any other subdomain or site is refused. An
 unfilled value (`NaN`, `undefined`) or a shop template (`http_first/shell.py`) sends it to
 Chrome and resets the host; any failure goes to Chrome as if HTTP was never tried. A host that
 did not answer loses its trust, so its next reads do not wait too, and one agreeing comparison

@@ -74,6 +74,15 @@ def host_of(url: str) -> str:
     return f"{host}:{parts.port}" if parts.port else host
 
 
+def same_site_host(url: str, other: str) -> bool:
+    """Whether a page asked at one address and read at the other is still the asked site's page.
+
+    A site answers under its bare name or under `www.` and sends the one to the other; any other
+    subdomain can be a different site.
+    """
+    return host_of(url).removeprefix("www.") == host_of(other).removeprefix("www.")
+
+
 class HostRecords:
     def __init__(self, path: Path | None = None, *, clock: Callable[[], float] = time.time):
         self.path = path if path is not None else paths().cache_db

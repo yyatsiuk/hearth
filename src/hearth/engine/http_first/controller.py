@@ -53,7 +53,7 @@ from hearth.engine.http_first.checks import (
 )
 from hearth.engine.http_first.client import plain_client
 from hearth.engine.http_first.extract import read_plain
-from hearth.engine.http_first.record import HostRecords, host_of
+from hearth.engine.http_first.record import HostRecords, host_of, same_site_host
 from hearth.engine.http_first.refusals import PlainRefusals, refusal
 from hearth.engine.http_first.rescue import (
     MARGIN_S,
@@ -159,7 +159,7 @@ def comparable(document: Document, url: str) -> bool:
         # Nor is text the browser did not show (hidden_text.py).
         and not warnings & _NOT_A_REFERENCE
         and not any(w.startswith(INCOMPLETE) for w in warnings)
-        and host_of(document.final_url) == host_of(url)
+        and same_site_host(document.final_url, url)
     )
 
 
@@ -686,7 +686,7 @@ class HTTPFirst:
         if isinstance(fetched, str):
             return PlainRead(None, None, fetched)
         if reason := plain_verdict(fetched) or (
-            "other_host" if host_of(fetched.final_url) != host_of(url) else None
+            None if await self._landed_here(fetched.final_url, url, options) else "other_host"
         ):
             if refusal(reason):
                 if checking_page_date.get():
@@ -721,6 +721,13 @@ class HTTPFirst:
             }
         )
         return PlainRead(fetched, document.model_copy(update={"diagnostics": timed}), "")
+
+    async def _landed_here(self, final_url: str, url: str, options: ScrapeOptions) -> bool:
+        """Whether the plain request ended on the asked site, on a name plain HTTP may read."""
+        if host_of(final_url) == host_of(url):
+            return True
+        # A pass or a login rule can be kept for one of the two names only.
+        return same_site_host(final_url, url) and await self.eligible(final_url, options)
 
     async def _linked_sheets(
         self, fetched: RawResource, deadline: float, *, fetch: bool
