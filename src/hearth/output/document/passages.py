@@ -10,6 +10,7 @@ from hearth.answers.passages.blocks import PAGE_LABEL, Block, context_copies, pr
 from hearth.answers.passages.counts import visible_words
 from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.label_above import values_under_labels
 from hearth.answers.passages.page_map import MAP_CHARS
 from hearth.answers.passages.prose_sections import broad_context
 from hearth.answers.passages.ranking import lexical_matcher
@@ -26,6 +27,7 @@ from hearth.output.document.notes import (
     _section_choices,
     _window_note,
 )
+from hearth.output.document.outside import LABEL, outside_lines
 from hearth.output.document.status import _whole_read_line, cache_age
 from hearth.output.link_text import PageLinks, Room, Shortened
 from hearth.output.page_downloads import downloads_line
@@ -352,7 +354,15 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         lines.append(excerpt.note)
     if window := _window_note(doc, excerpt):
         lines.append(window)
-    lines.extend(_quoted_passage(shown.text, chosen.outside_gaps))
+    text = shown.text if whole or record else _with_label_values(shown.text, doc, query, limits)
+    lines.extend(_quoted_passage(text, chosen.outside_gaps))
+    if (
+        section is None
+        and record is None
+        and not base_offset(doc)
+        and (outside := outside_lines(doc, query, limits.ceiling - len(text)))
+    ):
+        lines.extend(["", LABEL, *_quoted_passage(room.show(outside).text, ("", ""))[1:]])
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more or excerpt.more_sections:
@@ -364,6 +374,14 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         _read_on(doc, chosen, limits, section, whole=whole, omitted=_omitted(chosen, scope))
     )
     return lines, shown
+
+
+def _with_label_values(text: str, doc: Document, query: str, limits: PassageLimits) -> str:
+    """The passages, then each value that stands on the line under a label the question names."""
+    for pair in values_under_labels(doc.markdown, query, text):
+        if len(text) + len(pair) + 2 <= limits.ceiling:
+            text += f"\n\n{pair}"
+    return text
 
 
 def _read_on(

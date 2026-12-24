@@ -21,6 +21,7 @@ from hearth.engine.browser.tables import capture_table_rows
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.served_html import read_served
 from hearth.engine.document.assemble import from_snapshot
+from hearth.engine.document.outside_text import with_outside_text
 from hearth.engine.extract.page_completeness import AWAITING_DATA
 from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
@@ -257,6 +258,10 @@ async def _extract_observed_page(
         settled.elapsed_ms - settled.scroll_ms,
         page_hooks=public,
     )
+    if time.monotonic() < request_deadline(opened.deadline) - 1:
+        document = await asyncio.to_thread(
+            with_outside_text, document, options, partial(from_snapshot, snapshot)
+        )
     extraction_ms = int((time.monotonic() - extraction_start) * 1000)
     document = document.model_copy(
         update={

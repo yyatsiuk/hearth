@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from fastapi import Request
 from pydantic import BaseModel
 
+from hearth.engine.document.outside_text import META as OUTSIDE
 from hearth.models import Document, SearchResponse
 from hearth.tools.reply import Reply, ReplyCall
 from hearth.tools.requests import (
@@ -94,6 +95,10 @@ class ToolCall:
     async def model_reply(
         self, model: BaseModel, render: Callable[[], str], *, failed: bool = False
     ) -> Reply:
+        if self.body.json_output and isinstance(model, Document) and OUTSIDE in model.meta:
+            # Kept for a query's passages only; the JSON of a read is its main text.
+            meta = {key: value for key, value in model.meta.items() if key != OUTSIDE}
+            model = model.model_copy(update={"meta": meta})
         text = await (
             asyncio.to_thread(model.model_dump_json, indent=2)
             if self.body.json_output

@@ -1,0 +1,68 @@
+"""Lines from outside a page's main text that share the words of the question.
+
+They come after the passages of the main text, in room of their own, and say where they stand
+(engine/document/outside_text.py keeps the text).
+"""
+
+import re
+
+from hearth.answers.passages.ranking import lexical_matcher
+from hearth.engine.document.outside_text import META
+from hearth.models import Document
+
+LABEL = "Outside the main text (byline, side column or footer):"
+# On the pages where a line outside held the fact, it was the best or second-best match.
+_LINES = 4
+_ROOM = 1200
+_LONGEST = 800
+# A menu or a list of links shares a word or two with most questions about its site.
+_LINK_TERMS = 3
+_SHORT = 60
+_LINK = re.compile(r"!?\[[^\[\]]*\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)")
+
+_COOKIES = re.compile(
+    r"\bcookies?\b.{0,200}\b(?:accept|consent|privacy|preferences|experience|reject|settings|"
+    r"policy)\b|\b(?:accept|consent|manage|reject|uses?)\b.{0,80}\bcookies?\b",
+    re.I,
+)
+
+
+def _links_only(line: str) -> bool:
+    return "](" in line and len(re.sub(r"[\W_]+", "", _LINK.sub("", line))) < 3
+
+
+def outside_lines(doc: Document, query: str, room: int) -> str:
+    """The best lines outside the main text, in page order, within `room`; empty for none."""
+    text = doc.meta.get(META, "")
+    room = min(room, _ROOM)
+    if not text or room <= 0:
+        return ""
+    match = lexical_matcher(query)
+    asked = len(match(query).terms)
+    if not asked:
+        return ""
+    lines = text.split("\n")
+    found = []
+    # A cookie notice answers only a question about cookies.
+    about = "cookie" in query.casefold()
+    notices = {n for n, line in enumerate(lines) if not about and _COOKIES.search(line)}
+    for number, line in enumerate(lines):
+        if number in notices:
+            continue
+        terms = len(match(line).terms)
+        needed = min(asked, _LINK_TERMS if _links_only(line) else 2)
+        if terms >= needed:
+            found.append((-terms, number))
+    kept: dict[int, str] = {}
+    for _, number in sorted(found)[:_LINES]:
+        group = [number]
+        # "Phone" and its number, or a heading and its one line, are two lines of one fact.
+        follows = number + 1 < len(lines) and lines[number + 1] and number + 1 not in notices
+        if len(lines[number]) < _SHORT and follows:
+            group.append(number + 1)
+        fresh = {n: lines[n][:_LONGEST] for n in group if n not in kept}
+        size = sum(len(line) + 1 for line in fresh.values())
+        if size <= room:
+            kept |= fresh
+            room -= size
+    return "\n".join(kept[number] for number in sorted(kept))

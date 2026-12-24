@@ -1292,6 +1292,19 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   the room supplied for that page. A fitting page can be returned whole. The continuation after
   an opening resumes at the first unread source character. A map reopens the page or requested
   section at offset zero (`answers/passages/unmatched.py`).
+- **Outside the main text.** A byline, a side column or a footer can hold the answer, and the main
+  text leaves them out. A `scrape` with a `query` keeps those lines beside the document
+  (`engine/document/outside_text.py`: the loaded page read once more in full, less the main text;
+  no second load). Its reply adds up to four of them that share two words with the question, three
+  for a line of links alone, in 1,200 characters of their own after the main passages and under a
+  label that says where they stand (`output/document/outside.py`). They never take a main
+  passage's room or exceed `max_chars`, and a cookie notice answers only a question about cookies.
+  Only a query pays for it: the second reading adds 97% to the processor time of a page read
+  (45 captured pages, Rust read, 2026-12-24: 65 ms a page on average, 585 ms on the slowest). A
+  page's capture is not kept, so a page cached by a read without a query has no such lines.
+- **A label above its value.** "Color:" on one line and "Navy" on the next share no word but the
+  label's with a question. Up to three such pairs whose label the question names follow the
+  passages (`answers/passages/label_above.py`).
 - **The reply** keeps headings with selected passages and definition-list terms with their descriptions. Reference signatures are named sections. A question naming one can return its description and examples.
   A query that returns the whole reading says why and gives its word count. A partial read counts the visible words delivered, using the reader’s word counter, up to the page total (or the section’s own visible-word total). Skip markers, `[page N]` lines and repeated context headings add no words. Block positions, the skip markers and the page total count the same units (`word_count`, as `content_units`: tokens with a letter or digit, each CJK character one; table pipes, rules, bullets and page comments are none), so the markers and the words shown add up to the page total less the words before the first passage and after the last, which carry no marker. It keeps fitting table notes and shows repeated sections once within `max_chars` (`answers/passages/repeats.py`),
   counts other matching sections, gives up to four selectors, and offers a whole-page save for an incomplete view. The word-count line names the character budget when a ranked match could not fit. A reply that would show only headings and short label lines (a date heading and "Weekend Chart") continues with the first content of their section, or with a table past the next heading when a caption line announces it, its first rows under their column headings, up to 2,000 characters in all (`answers/passages/following.py`). A matching line longer than the room normally shows its start.

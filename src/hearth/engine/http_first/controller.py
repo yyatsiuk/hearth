@@ -32,6 +32,7 @@ from hearth.egress.context import current_trace, route_scope
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import render_required
+from hearth.engine.document.outside_text import with_outside_text
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.http_first.agreement import Agreement, agreement
 from hearth.engine.http_first.ahead import NOT_ASKED, Ahead, asked_ahead
@@ -705,6 +706,14 @@ class HTTPFirst:
             return PlainRead(fetched, None, reason)
         if scripted_empty(fetched, document):
             return PlainRead(fetched, None, EMPTY_SHELL)
+        if not fetch_sheets and not checking_page_date.get():
+            # Someone waits for this reading; a comparison needs the main text only.
+            document = await asyncio.to_thread(
+                with_outside_text,
+                document,
+                options,
+                lambda view: read_plain(fetched, view, linked),
+            )
         timed = document.diagnostics.model_copy(
             update={
                 "navigation_ms": int((extracting - started) * 1000),

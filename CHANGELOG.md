@@ -12,6 +12,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A `scrape` with a `query` also searches the text a page shows outside its main text, such as a byline, a side column
+  or a footer. Up to four matching lines follow the passages under `Outside the main text`. A value on the line under
+  a label the question names ("Color:", then "Navy") is shown with its label.
 - On a Mac, a call that ends while Chrome is still starting no longer leaves that Chrome running on its own.
 - A page that does not exist (404 or 410) no longer holds up the other pages of an `evidence` or `batch_scrape` call
   while an archived copy is looked for; the reply says that `scrape` of its address looks for one.
