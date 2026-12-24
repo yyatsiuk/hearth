@@ -31,6 +31,7 @@ from hearth.engine.challenge.browser import (
 from hearth.engine.challenge.guard import NetworkGuard
 from hearth.engine.challenge.quality import has_reading
 from hearth.engine.challenge.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S, close_within
+from hearth.engine.detect.check_window import behind_check
 from hearth.engine.detect.checks import CHECK_CLEARS_S
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.document.outside_text import with_outside_text
@@ -184,6 +185,7 @@ async def inspect_later(  # noqa: PLR0915 - ordered capture with response-identi
                 document = await asyncio.to_thread(
                     from_snapshot, snapshot, options, settled.elapsed_ms - settled.scroll_ms
                 )
+                document = await asyncio.to_thread(behind_check, document, snapshot)
                 document = await asyncio.to_thread(
                     with_outside_text, document, options, partial(from_snapshot, snapshot)
                 )

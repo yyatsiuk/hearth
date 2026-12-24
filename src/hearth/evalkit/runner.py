@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from hearth.config import paths
 from hearth.engine import Engine
 from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.detect.check_window import behind_check
 from hearth.engine.direct.client import RawResource, looks_direct
 from hearth.engine.direct.public_html_http import read_response
 from hearth.engine.direct.resources import from_raw
@@ -109,9 +110,8 @@ def replay(case: Case, root: Path) -> Document:
         (directory / f"{case.id}.document.json").read_text(encoding="utf-8")
     )
     if manifest["kind"] == "snapshot":
-        document = from_snapshot(
-            PageSnapshot.load(directory / f"{case.id}.json.zst"), ScrapeOptions()
-        )
+        snapshot = PageSnapshot.load(directory / f"{case.id}.json.zst")
+        document = behind_check(from_snapshot(snapshot, ScrapeOptions()), snapshot)
         if manifest.get("served"):
             raw = RawResource.load(root / "raw" / case.id)
             document = served_reading(document, raw, ScrapeOptions()) or document

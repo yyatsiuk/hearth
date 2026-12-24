@@ -12,6 +12,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A page whose content is held back behind a robot-check window, laid over it in the browser while the site answers
+  HTTP 200, is reported as blocked and read a second time; its menu and footer were returned as the page. A page
+  that is readable under such a window is returned as before.
 - `hearth setup` offers to connect your agents whenever pages can be read; a failed search check held that back before.
 - A `scrape` with a `query` also searches the text a page shows outside its main text, such as a byline, a side column
   or a footer. Up to four matching lines follow the passages under `Outside the main text`. A value on the line under

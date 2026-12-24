@@ -18,6 +18,7 @@ from hearth.engine.browser.navigation_check import PendingCheck, navigate
 from hearth.engine.browser.settle import SettleResult, settle
 from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser.tables import capture_table_rows
+from hearth.engine.detect.check_window import behind_check
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.served_html import read_served
 from hearth.engine.document.assemble import from_snapshot
@@ -258,6 +259,7 @@ async def _extract_observed_page(
         settled.elapsed_ms - settled.scroll_ms,
         page_hooks=public,
     )
+    document = await asyncio.to_thread(behind_check, document, snapshot)
     if time.monotonic() < request_deadline(opened.deadline) - 1:
         document = await asyncio.to_thread(
             with_outside_text, document, options, partial(from_snapshot, snapshot)

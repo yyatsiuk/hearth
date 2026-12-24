@@ -455,6 +455,15 @@ vendor is captured at once, without settling, and is the answer when the detecto
 refusal. No stored read showed the ordinary reader, which announces automation, clearing such
 a challenge by waiting (`engine/ladder/refusal_exit.py`).
 
+#### Check windows
+
+A vendor's check can come up in the browser over a page answered with HTTP 200. The detector believes a
+vendor's marker only on a page that shows under 350 units of text, and a shop's menu and footer show more.
+So after the read (`engine/detect/check_window.py`) a shown element that carries such a marker, is `fixed` or
+`absolute` and covers four fifths of the window makes the page `blocked` when under 350 words were read from
+it; the second try, the copy and the next step follow as for any refusal. The window alone proves nothing: one
+capture held all 1,076 words of its page under it, and such a page stays `ok` (2026-12-24).
+
 #### Gateway errors
 
 A 502 or 504 on a page someone asked for (`scrape`, one `batch` page; not a crawl, an eval, a glance or an
