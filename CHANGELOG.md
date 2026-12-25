@@ -88,6 +88,7 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - Single reads keep their reading time while waiting for a tab or host. The whole read
   ends within 120 seconds of receipt or the caller’s shorter timeout.
 - `hearth doctor` now warns when the search container still uses older settings after an upgrade.
+- `hearth setup` installs its own search on Python 3.15 too, the version uv fetches on a machine without Python.
 - Open MCP sessions keep their client code and packaged tool declarations through an
   in-place update. If the client could only partly load, its next call after an update
   reports that the server is stopping. Hearth flushes outstanding replies and exits.
