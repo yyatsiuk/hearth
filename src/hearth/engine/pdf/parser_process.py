@@ -54,6 +54,19 @@ def log_font_warning(directory: Path, logger: logging.Logger) -> None:
             logger.warning("Unrecognized PDF worker font warning")
 
 
+_parsing: set[Path] = set()  # The folder of every PDF this process has parsed right now.
+
+
+@contextmanager
+def counted(directory: Path) -> Iterator[int]:
+    """How many other PDFs are being parsed; this one counts for them until the block ends."""
+    _parsing.add(directory)
+    try:
+        yield len(_parsing) - 1
+    finally:
+        _parsing.discard(directory)
+
+
 @contextmanager
 def spawn(
     directory: Path, stop: float, first_page: int, *, searching: bool, shown: int | None

@@ -164,6 +164,11 @@ class PdfSource:
     def title(self) -> str | None:
         return str(self._document.get_metadata_value("Title")).strip() or None
 
+    @property
+    def fonts_unreadable(self) -> bool:
+        """Whether font inspection failed, so that the rest of the read uses PDFium's glyphs."""
+        return self._font_inspection_failed
+
     def outline(self, pages: range) -> tuple[OutlineEntry, ...]:
         """Every bookmark; destinations are located only on the pages that will be read."""
         entries = []

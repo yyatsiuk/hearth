@@ -40,6 +40,30 @@ _PROBES = 10
 def render_batch(
     documents: Sequence[Document], max_chars_each: int = 8000, query: str | None = None
 ) -> str:
+    try:
+        return _reply(documents, max_chars_each, query)
+    except Exception:
+        # Only now is each page laid out on its own, to find the ones that cannot be.
+        checked = [_checked(doc, max_chars_each, query) for doc in documents]
+        if all(new is old for new, old in zip(checked, documents, strict=True)):
+            raise
+        return _reply(checked, max_chars_each, query)
+
+
+def _checked(doc: Document, max_chars_each: int, query: str | None) -> Document:
+    # Loaded for a failure only: a client that prints replies starts without the readers.
+    from hearth.reading.pages import failed_document, log_page_error  # noqa: PLC0415
+
+    try:
+        aggregate_document(doc, max_chars_each, query, {}, shorten_links=True)
+    except Exception as exc:
+        kind = log_page_error("page_render_failed", exc)
+        error = f"The page was read, but laying it out in this reply failed ({kind})."
+        return failed_document(doc.url, error)
+    return doc
+
+
+def _reply(documents: Sequence[Document], max_chars_each: int, query: str | None) -> str:
     # A narrowly fitting batch can have a longer quoted CLI section selector.
     # Prefer the established cuts and still enforce the wire cap in that case.
     for sizing_context in (notice_budget(), nullcontext()):

@@ -12,8 +12,19 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A page whose list entries are `<button>` cards in its main text is read: a card with a heading and a line, or with three lines
+  of text. Filter chips and tabs with a name and a count, buttons that open a menu or panel, and cards inside a menu, a form or an
+  article's header are still left out.
+- With GitHub's API limit used up (60 requests an hour without a token), an issue page whose plain HTML holds the whole
+  thread is read over plain HTTP instead of in Chrome. A thread with comments still to load or a hidden comment is read in Chrome as before.
+- One page of a `batch_scrape` that fails unexpectedly, while it is read, written to its file or laid out in the reply,
+  no longer fails the whole batch or prints the error's text: its entry says it failed and the other pages come back.
+  Text holding half of a surrogate pair failed the whole batch too; that half is now replaced.
 - API documentation keeps the names of its functions, their brackets and return types. Pages made with Sphinx (Python, NumPy,
   PyTorch, Django), Javadoc and TypeDoc lost them, because their boxes are named like the signature under a forum post.
+- `search` with `deep=true` asks its ten pages over plain HTTP before it starts Chrome, as `evidence` does. It had opened
+  nearly every page in Chrome. Several results of one host are asked that way only where plain reads of it have been
+  passing. A search with a `time_range` still renders its pages, for their dates.
 - On a Mac, `hearth setup` and every start of the background service have Apple's text recognition model prepared
   ahead, without waiting for it: macOS compiles it for 30-50 s after an install, a macOS update or a cleanup on a
   full disk, which the first scanned PDF had to wait out. A scan that times out says the Mac may be preparing it.
@@ -28,6 +39,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - A page a script draws, whose text came just after hearth had stopped reading, is no longer returned as empty: when a reading
   holds no text and the page still has a request of its own open, the page stays open until its text is there (at most
   4 s more, or 8 s while it is replacing itself) and is read again without loading it a second time.
+- A `scrape` with a `query` that names a page of a PDF shows that page whole, up to 8,000 characters. Beside a page that is
+  short together with the text outside its main part (12,000 characters in all), that text is shown whole too, not only
+  the lines that share the question's words.
 - A `scrape` with a `query` and no size set also shows how the page begins: a page of up to 12,000 characters is
   shown whole, and a longer one opens with its first lines under `Start of the page` before the passages.
 - A page whose content is held back behind a robot-check window, laid over it in the browser while the site answers
@@ -102,6 +116,10 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Added
 
+- An arXiv paper is read several seconds sooner: its record, its text and its citations are asked for side by side, and the
+  record of a pinned version and of the newest one come in one call instead of two that must lie 3 s apart.
+- A long PDF with a text layer is read in about a third of the time on a Mac or Linux machine with spare cores:
+  files of 40 pages or more that are read whole have their pages laid out by up to four processes. The text is the same.
 - A `scrape` with a `query` answers as soon as the passage it would answer with stands on the page, instead of waiting
   until the page has finished loading. The reply says so, and the finished page is cached for the next question.
   `[early_answers] enabled = false` turns it off.

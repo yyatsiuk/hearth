@@ -163,5 +163,5 @@ async def test_ordinary_reads_keep_their_405_verdict(
             doc = await engine.scrape(url, ScrapeOptions(fallback=False))
     assert doc is not None
     assert (doc.status, doc.http_status) == ("error", 405)
-    # Evidence can run a plain HTTP read alongside its render.
-    assert started.count("/method-refused") == (2 if caller == "evidence" else 1)
+    # Evidence and a deep search can run a plain HTTP read alongside their render.
+    assert started.count("/method-refused") == (2 if caller in ("evidence", "search") else 1)

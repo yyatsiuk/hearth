@@ -121,6 +121,10 @@ class EndpointCooldown:
         if seconds is not None:
             self._start(host, seconds, resource)
 
+    def limited(self, resource: RawResource) -> bool:
+        """Whether this answer says the endpoint's quota or rate limit is used up."""
+        return self._limited_for(resource) is not None
+
     def exhausted(self, host: str, error: Exception, hint_s: float | None = None) -> Exception:
         """Record an adapter's own quota-exhausted error and return it for raising."""
         self._start(host, hint_s if hint_s else None, error)

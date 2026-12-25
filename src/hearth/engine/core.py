@@ -44,7 +44,7 @@ UNICODES = frozenset({"15.0.0", "15.1.0", "16.0.0", "17.0.0"})
 # and how a page reads. Raise it with every change of the Python page read that can change a page
 # (tests/unit/engine/test_core_in_step.py tells): rust/release.py then builds nothing until the
 # library has the change and the number too (rust/core/src/ffi.rs).
-INTERFACE = 3
+INTERFACE = 4
 FAULT = "fault"
 _LEFT, _FAULT = 1, 2
 

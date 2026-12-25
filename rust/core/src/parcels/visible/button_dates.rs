@@ -16,7 +16,8 @@ pub fn is_picker(tree: &Tree, n: Id) -> bool {
     let names = ["class", "id", "aria-label"].map(|k| tree.at(n, k)).join(" ");
     PICKER_NAME.is(&names)
 }
-fn control(tree: &Tree, n: Id) -> bool {
+/// Whether the button shows a state or is one choice among several.
+pub fn is_control(tree: &Tree, n: Id) -> bool {
     STATE_ATTRS.iter().any(|a| tree.has(n, a)) || tree.attr(n, "role").is_some_and(|r| CHOICE_ROLES.contains(&r))
 }
 /// The outermost `<time>` elements below a node, in reading order.
@@ -37,7 +38,7 @@ fn names_a_day(tree: &Tree, time: Id) -> bool {
     !text.is_empty() && !date_free(&text) && !tree.at(time, "datetime").starts_with('P')
 }
 pub fn dated_button(tree: &mut Tree, n: Id, blocked: bool) -> Id {
-    if tree.tag(n) != t::BUTTON || blocked || control(tree, n) {
+    if tree.tag(n) != t::BUTTON || blocked || is_control(tree, n) {
         return n;
     }
     let mut kept: Vec<Id> = vec![];

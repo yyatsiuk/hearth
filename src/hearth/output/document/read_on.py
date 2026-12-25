@@ -7,10 +7,11 @@ from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.label_above import values_under_labels
 from hearth.models import Document
 from hearth.output.document.from_offset import base_offset
+from hearth.output.document.named_page import NamedPage
 from hearth.output.document.notes import _passage_footer
 from hearth.output.document.opening import LABEL as OPENING_LABEL
 from hearth.output.document.outside import LABEL as OUTSIDE_LABEL
-from hearth.output.document.outside import outside_lines
+from hearth.output.document.outside import all_outside, outside_lines
 from hearth.output.link_text import Room, Shortened
 from hearth.output.reply_text import _delimiters
 from hearth.reading.continuation import next_read
@@ -121,42 +122,61 @@ def _quoted_passage(body: str, gaps: tuple[str, str]) -> list[str]:
     return lines
 
 
-def _with_label_values(text: str, doc: Document, query: str, ceiling: int, opening: str) -> str:
+def _with_label_values(
+    text: str, doc: Document, query: str, ceiling: int, opening: str, named: str
+) -> str:
     """The passages, then each value that stands on the line under a label the question names."""
+    # A bare "Yes" on the named page is not the value of a label on another one.
+    there = values_under_labels(named, query, "")
     for pair in values_under_labels(doc.markdown, query, f"{opening}\n\n{text}"):
-        if len(text) + len(pair) + 2 <= ceiling:
+        if pair not in there and len(text) + len(pair) + 2 <= ceiling:
             text += f"\n\n{pair}" if text else pair
     return text
 
 
-def _page_quotes(  # noqa: PLR0913 - the read, what was chosen from it and how it is shown
+def _page_quotes(  # noqa: PLR0913, PLR0917 - the read, what was chosen from it and how it is shown
     doc: Document,
     query: str,
     ceiling: int,
     chosen: Selection,
     passages: str,
     opening: str,
+    named: NamedPage,
     room: Room,
     *,
     plain: bool,
     as_shown: bool,
+    complete: bool,
 ) -> tuple[list[str], Shortened]:
     """The page's quoted text: its opening, the passages and, for a `plain` read of a whole
-    page, the lines from outside the main text. Also the opening as shown."""
+    page, the lines from outside the main text: all of them beside a short page that is `complete`.
+    Also which short link forms those blocks use, with the opening as shown."""
     start = room.show(opening)
     text = passages
     if not as_shown:
-        text = _with_label_values(passages, doc, query, ceiling, opening)
-    lines = _quoted_blocks(start.text, text, chosen.outside_gaps)
-    left = ceiling - len(text) - len(start.text)
-    if plain and not base_offset(doc) and (outside := outside_lines(doc, query, left)):
-        lines.extend(["", OUTSIDE_LABEL, *_quoted_passage(room.show(outside).text, ("", ""))[1:]])
-    return lines, start
+        text = _with_label_values(passages, doc, query, ceiling, opening, named.text)
+    page = room.show(named.text)
+    lines = _quoted_blocks(start.text, text, chosen.outside_gaps, alone=not named.text)
+    if named.text:
+        lines.extend(["", named.label, *_quoted_passage(page.text, ("", ""))[1:]])
+    left = ceiling - len(text) - len(start.text) - len(named.text)
+    outside = ""
+    if plain and not base_offset(doc):
+        outside = (all_outside(doc, left) if complete else "") or outside_lines(doc, query, left)
+    beside = room.show(outside)
+    if outside:
+        lines.extend(["", OUTSIDE_LABEL, *_quoted_passage(beside.text, ("", ""))[1:]])
+    return lines, Shortened(
+        start.text,
+        start.rooted or page.rooted or beside.rooted,
+        start.same_page or page.same_page or beside.same_page,
+    )
 
 
-def _quoted_blocks(opening: str, passages: str, gaps: tuple[str, str]) -> list[str]:
-    """The page's opening under its label, then the passages; neither is printed empty."""
+def _quoted_blocks(opening: str, passages: str, gaps: tuple[str, str], *, alone: bool) -> list[str]:
+    """The page's opening under its label, then the passages; neither is printed empty,
+    unless the reply would be left with no block (`alone`: no other follows)."""
     lines = ["", OPENING_LABEL, *_quoted_passage(opening, ("", ""))[1:]] if opening else []
-    if passages or not opening:
+    if passages or (alone and not opening):
         lines.extend(_quoted_passage(passages, gaps))
     return lines

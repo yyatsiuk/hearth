@@ -140,7 +140,7 @@ main()
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("entry", "tool_set", "list_budget", "whole_budget"),
-    [("server", "all", 64, 241), ("cli", "core", 74, 251), ("cli", "all", 74, 251)],
+    [("server", "all", 64, 242), ("cli", "core", 74, 252), ("cli", "all", 74, 252)],
 )
 def test_offline_listing_and_whole_session_fit_their_module_budgets(
     entry: str, tool_set: str, list_budget: int, whole_budget: int

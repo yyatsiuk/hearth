@@ -167,7 +167,8 @@ class StandIn(Protocol):
         """Work of this page given up and still ending (a render closing its page)."""
 
 
-# Set for each page read of one `evidence` call (read_set.py); None for every other read.
+# Set for each page read of one `evidence` call (read_set.py) or undated deep search
+# (search/deep.py); None for every other read.
 standing_in: ContextVar[StandIn | None] = ContextVar("hearth_standing_in", default=None)
 
 

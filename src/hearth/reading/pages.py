@@ -1,6 +1,8 @@
 """Read and save individual pages through the scrape engine port."""
 
 import logging
+import re
+import traceback
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,6 +14,41 @@ from hearth.output.files import save_document
 from hearth.ports import ScrapeEngine
 
 logger = logging.getLogger(__name__)
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def log_page_error(event: str, error: Exception) -> str:
+    """Log an unexpected error's type and where it was raised, never its text; return the type."""
+    kind = type(error).__name__
+    at = ""
+    for frame, line in traceback.walk_tb(error.__traceback__):
+        at = f"{frame.f_globals.get('__name__', '')}:{line}"
+    logger.error({"operation": "diagnostic", "event": event, "reason": kind, "at": at})
+    return kind
+
+
+def unexpected_failure(url: str, error: Exception) -> Document:
+    kind = log_page_error("page_failed", error)
+    return failed_document(url, f"The read failed unexpectedly ({kind}).")
+
+
+def encodable(document: Document) -> Document:
+    """Half of a surrogate pair cannot be sent or written, and would fail a whole reply."""
+    try:
+        document.model_dump_json()
+    except ValueError:
+        return Document.model_validate(_without_surrogates(document.model_dump()))
+    return document
+
+
+def _without_surrogates(value: object) -> object:
+    if isinstance(value, str):
+        return _LONE_SURROGATE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {_without_surrogates(key): _without_surrogates(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return type(value)(_without_surrogates(item) for item in value)
+    return value
 
 
 def failed_document(url: str, reason: str, block: BlockInfo | None = None) -> Document:
@@ -33,10 +70,7 @@ async def scrape_page(
     except EgressUnavailable as exc:
         return _route_failure(url, exc.route)
     except Exception as exc:
-        logger.error(
-            {"operation": "diagnostic", "event": "page_failed", "reason": type(exc).__name__}
-        )
-        return failed_document(url, f"{type(exc).__name__}: {exc}")
+        return unexpected_failure(url, exc)
 
 
 def _route_failure(url: str, route: str) -> Document:

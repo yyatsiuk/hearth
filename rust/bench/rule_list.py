@@ -419,4 +419,26 @@ RULES: tuple[Rule, ...] = (
         "engine/extract/page_controls.py: size = subtree_stats(node)",
         "'signature' in names and limit == 600",
     ),
+    Rule(
+        "button-is-a-card",
+        PROSE
+        + "<div><button><h2>Alder kettle</h2><p>Holds two litres</p></button>"
+        + "<button disabled><h2>Birch kettle</h2><p>Holds two litres of water for the harbour"
+        + "</p><p>Back in stock in spring</p></button></div>",
+        'engine/extract/content_buttons.py: return replace(node, tag="div")',
+        "'disabled' in node.attrs",
+    ),
+    Rule(
+        "button-is-a-filter",
+        PROSE + "<button aria-pressed=false><h3>Kettles</h3><p>24 results</p></button>",
+        "engine/extract/content_buttons.py: titled = shown.headings",
+        "'aria-pressed' in node.attrs and shown.headings and shown.others",
+    ),
+    Rule(
+        "button-is-a-fare-with-its-day",
+        PROSE + "<button><h3>Coast line</h3><time datetime=2026-11-09>Nov 9, 2026</time>"
+        "<p>$49.50</p><p>Departs 7:30 PM</p></button>",
+        "engine/extract/distiller.py: elif not schedule_label(node, ctx.in_link):",
+        "node.tag == 'button' and card.tag == 'div'",
+    ),
 )

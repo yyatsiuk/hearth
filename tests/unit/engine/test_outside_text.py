@@ -25,6 +25,13 @@ HTML = page(
 )
 
 
+@pytest.fixture
+def longer_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The choice of lines, as beside a page too long to be shown whole; test_asked_parts_whole.py
+    covers a short one, whose outside text is all shown."""
+    monkeypatch.setattr("hearth.output.document.read_on.all_outside", lambda doc, room: "")
+
+
 def read(options: ScrapeOptions | None = None) -> Document:
     return read_plain(response(HTML), options or ScrapeOptions())
 
@@ -34,6 +41,7 @@ def with_rest() -> Document:
         return with_outside_text(read(), ScrapeOptions(), read)
 
 
+@pytest.mark.usefixtures("longer_page")
 def test_a_query_finds_the_fact_in_the_footer_and_says_where_it_stood() -> None:
     document = with_rest()
     assert "7:45" not in document.markdown and "7:45" in document.meta[META]
@@ -60,6 +68,7 @@ def test_passages_of_the_main_text_are_the_same_with_and_without_the_text_outsid
     assert text(before) == text(after) != ""
 
 
+@pytest.mark.usefixtures("longer_page")
 def test_a_cookie_notice_answers_only_a_question_about_cookies() -> None:
     notice = "We use 212 cookies. Manage your cookie preferences for the harbour office."
     assert not outside_of(notice, "harbour office preferences")
@@ -72,6 +81,7 @@ def outside_of(lines: str, query: str, limit: int | None = None) -> str:
     return render_document(document, limit, query=query).partition(LABEL)[2]
 
 
+@pytest.mark.usefixtures("longer_page")
 def test_menus_and_lines_that_share_one_word_do_not_fill_the_reply() -> None:
     menu = "[Harbour office](https://example.com/h) [Harbour tours](https://example.com/t)"
     assert not outside_of(menu + "\nThe office is closed.", "harbour office phone number")
@@ -79,6 +89,7 @@ def test_menus_and_lines_that_share_one_word_do_not_fill_the_reply() -> None:
     assert "gets a new phone number" in outside_of(post, "harbour office phone number")
 
 
+@pytest.mark.usefixtures("longer_page")
 def test_a_short_label_brings_the_line_that_follows_it() -> None:
     assert "555-0100" in outside_of("Harbour office\n555-0100 ext. 2", "harbour office telephone")
     assert "555-0100" not in outside_of("Harbour office\n\n555-0100", "harbour office telephone")

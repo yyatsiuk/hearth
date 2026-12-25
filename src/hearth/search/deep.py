@@ -10,12 +10,15 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlsplit
 
+from hearth.engine.http_first.turns import PlainTurns, plain_turns
 from hearth.engine.ladder.signed_in import signed_in_scope
 from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
 from hearth.ports import ScrapeEngine
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
-from hearth.request_context import glance, live_only
+from hearth.request_context import glance, live_only, standing_in
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
 from hearth.search.snippet_parts import DATES, FAILED, PASSAGE_CHARS, UNREAD, SnippetParts, joined
 from hearth.temporal import document_period, permalink_day, requested_period, search_dates
@@ -42,14 +45,52 @@ class DeepReads:
         )
 
 
+class _PlainFirst:
+    """How a deep search's page is read (`request_context.StandIn`), as `evidence` reads one.
+
+    The page is asked over plain HTTP, and Chrome starts only if that brings no passing reading
+    in time. A passing plain reading answers at once: nothing here waits for a render. The reads
+    are only ranked and quoted from, and none is cached as the page.
+    """
+
+    def __init__(self, deadline: float) -> None:
+        self.deadline = deadline
+
+    def offer(self, final_url: str) -> None:
+        pass
+
+    def declined(self) -> None:
+        pass
+
+    async def needed(self) -> None:
+        pass
+
+    def track(self, work: asyncio.Future[Any]) -> None:
+        pass
+
+
 async def _read_one(
-    engine: ScrapeEngine, url: str, options: ScrapeOptions, timing: ReadTiming
+    engine: ScrapeEngine,
+    url: str,
+    options: ScrapeOptions,
+    timing: ReadTiming,
+    slot: _PlainFirst | None,
+    turns: PlainTurns | None,
 ) -> Document:
-    token = timing_scope.set(timing)
+    token, plain = timing_scope.set(timing), standing_in.set(slot)
+    plain_turns.set(turns)  # this task's own context
     try:
         return await engine.scrape(url, options)
     finally:
+        standing_in.reset(plain)
         timing_scope.reset(token)
+
+
+def _shared_hosts(urls: Sequence[str]) -> dict[str, PlainTurns]:
+    """For each page with another page of its host in the search: the turns of that host."""
+    hosts = Counter(urlsplit(url).hostname for url in urls)
+    turns = {host: PlainTurns() for host, pages in hosts.items() if pages > 1}
+    return {url: turns[host] for url in urls if (host := urlsplit(url).hostname) in turns}
 
 
 type Enough = Callable[[Mapping[str, Document | None]], bool]
@@ -72,6 +113,10 @@ async def read_pages(
     options = ScrapeOptions(timeout_s=timeout_s, fallback=False)
     full = options.model_copy(update={"mode": "full"})
     timings = {url: ReadTiming() for url in urls}
+    # A time window is judged by the dates a page shows, some of which only its render has.
+    end = asyncio.get_running_loop().time() + timeout_s
+    slot = None if verify_dates else _PlainFirst(end)
+    turns = {} if verify_dates else _shared_hosts(tuple(timings))
     # A task keeps the context it was created under. Marked live only, these skip the
     # engine's archive and open-copy routes: a copy would send every blocked result of
     # every deep search to the archive, and it is read after the deadline these reads share.
@@ -81,7 +126,12 @@ async def read_pages(
         tasks = {
             url: asyncio.create_task(
                 _read_one(
-                    engine, url, full if verify_dates and permalink_day(url) else options, timing
+                    engine,
+                    url,
+                    full if verify_dates and permalink_day(url) else options,
+                    timing,
+                    slot,
+                    turns.get(url),
                 )
             )
             for url, timing in timings.items()

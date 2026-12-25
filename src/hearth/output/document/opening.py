@@ -19,7 +19,7 @@ from hearth.output.link_text import Room
 LABEL = "Start of the page:"
 # On 53 questions both replies missed, 3,500 characters and whole pages up to 12,000 held 16 facts.
 _OPENING_CHARS = 3500
-_WHOLE_CHARS = 12_000
+WHOLE_CHARS = 12_000
 WHOLE_REASON = "It is short, so it is shown whole in its own order."
 _PAGES = {"html", "pdf", "text", "office"}
 _TABLES = ("delimited", "table_preview", "table_lookup", "workbook")
@@ -45,12 +45,16 @@ def applies(doc: Document) -> bool:
     )
 
 
+def shows_all(markdown: str, passages: str) -> bool:
+    """Passages that miss only the page's image lines already are the whole page."""
+    shown = passages.split()
+    return shown == markdown.split() or shown == without_image_lines(markdown)[0].split()
+
+
 def whole_page(doc: Document, chosen: Selection) -> Selection | None:
     """The whole of a short page in place of its passages; None when there is nothing to add."""
     markdown = doc.markdown
-    # Passages that miss only the page's image lines already are the whole page.
-    text = without_image_lines(markdown)[0].split()
-    if len(markdown) > _WHOLE_CHARS or chosen.excerpt.text.split() in (markdown.split(), text):
+    if len(markdown) > WHOLE_CHARS or shows_all(markdown, chosen.excerpt.text):
         return None
     excerpt = replace(
         chosen.excerpt,
@@ -231,7 +235,7 @@ def after_opening(
     shows the whole page stays as it is.
     """
     end = opening_end(markdown)
-    if not end or len(markdown) <= _WHOLE_CHARS or chosen.excerpt.text.split() == markdown.split():
+    if not end or len(markdown) <= WHOLE_CHARS or chosen.excerpt.text.split() == markdown.split():
         return chosen, ""
     text = without_repeats(chosen.excerpt.text, markdown, end)
     if room.size(chosen.excerpt.text) > room.size(text):

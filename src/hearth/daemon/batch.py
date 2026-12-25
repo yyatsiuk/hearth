@@ -31,7 +31,14 @@ from hearth.output.render import claim_directory, write_index
 from hearth.ports import ScrapeEngine
 from hearth.reading.focus import focused, table_url
 from hearth.reading.journal import page_read
-from hearth.reading.pages import failed_document, save_page, scrape_page
+from hearth.reading.pages import (
+    encodable,
+    failed_document,
+    log_page_error,
+    save_page,
+    scrape_page,
+    unexpected_failure,
+)
 from hearth.reading.request_budget import current_budget
 from hearth.reading.timing import ReadTiming, timeout_step, timing_scope
 from hearth.request_context import copy_wait, request_scope
@@ -226,6 +233,11 @@ async def _read(
             ):
                 page.returned(_expired(url, timing, started=True, batch=request.urls))
             raise
+        except Exception as exc:
+            # A step around the read failed; a result already in hand still stands.
+            failed = unexpected_failure(url, exc)
+            held = connected.public.get(i) if connected else None
+            return page.returned(held or timing.retained_document or failed)
 
 
 async def _attempt(
@@ -303,15 +315,20 @@ async def _read_public(
 
 
 async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite: bool) -> Document:
+    doc = encodable(doc)
     if output is None or not doc.ok:
         return doc
-    return await asyncio.to_thread(
-        save_page,
-        doc,
-        output.directory / page_filename(i + 1, doc.url, output.directory),
-        output.roots,
-        overwrite=overwrite,
-    )
+    try:
+        return await asyncio.to_thread(
+            save_page,
+            doc,
+            output.directory / page_filename(i + 1, doc.url, output.directory),
+            output.roots,
+            overwrite=overwrite,
+        )
+    except Exception as exc:
+        error = f"File output failed ({log_page_error('page_write_failed', exc)})."
+        return doc.model_copy(update={"status": "error", "error": error, "saved_path": None})
 
 
 def _expired(

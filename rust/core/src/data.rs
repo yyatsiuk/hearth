@@ -195,6 +195,14 @@ pub mod collapsed_panels {
     pub static SKIPPED: Tags = Tags { names: &["button", "input", "option", "select", "textarea"], bits: [0x8000_0000_0002_0000, 0x4000_1000_0000_0000, 0x0000_0000_0001_0000, 0x0000_0000_0000_0000] };
     pub static SR_ONLY: &[&str] = &["screen-reader-only", "screen-reader-text", "sr-only", "visually-hidden"];
 }
+/// hearth.engine.extract.content_buttons
+pub mod content_buttons {
+    use super::Tags;
+    pub const CHARS: i64 = 60;
+    pub const LINES: i64 = 3;
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static SKIPPED: Tags = Tags { names: &["button", "noscript", "script", "select", "style", "svg", "template", "textarea"], bits: [0x0000_0000_0002_0000, 0x4800_0100_0000_0000, 0x0000_0000_0001_8440, 0x0000_0000_0000_0000] };
+}
 /// hearth.engine.extract.content_images
 pub mod content_images {
     pub const MAX_REFERENCES: i64 = 8;

@@ -45,6 +45,8 @@ from hearth.reading.request_budget import (
 )
 
 STACK_API = "api.stackexchange.com"
+# Ends a request nobody waited for yet, so that its host is not blamed for the time running out.
+_NOT_AWAITED = "not awaited"
 
 
 class _MoreData(BaseModel):
@@ -132,9 +134,10 @@ class FetchContext:
         except (httpx.TimeoutException, TimeoutError):
             self.cooldown.timed_out(host, TimeoutError(f"Adapter endpoint {host} timed out"))
             raise
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as end:
             # The request deadline ran out while this endpoint had not answered.
-            if (budget := current_budget.get()) is not None and budget.expired:
+            budget = current_budget.get()
+            if budget is not None and budget.expired and _NOT_AWAITED not in end.args:
                 self.cooldown.timed_out(host, TimeoutError(f"Adapter endpoint {host} timed out"))
             raise
         self.cooldown.answered(resource)
@@ -372,7 +375,26 @@ async def _rxiv(ctx: FetchContext, item: rxiv.Record) -> None:
 
 
 async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
-    await ctx.fetch(item.metadata_url)
+    record_host = endpoint_host(item.record_url)
+    if ctx.cooldown.remembered(record_host) is not None:
+        await ctx.fetch(item.record_url)  # Raises what is remembered, before any request.
+    # Three services, none of which needs another's answer. In a row they took 4-5 s longer,
+    # 3 s of it the pause arXiv asks for between two record calls (2026-12-24).
+    parts = [
+        asyncio.create_task(part)
+        for part in (ctx.fetch(item.record_url), _arxiv_text(ctx, item), _arxiv_index(ctx, item))
+    ]
+    try:
+        for part in parts:
+            await part
+    finally:
+        for part in parts:
+            part.cancel(_NOT_AWAITED)
+        await asyncio.gather(*parts, return_exceptions=True)
+    return "arxiv"
+
+
+async def _arxiv_text(ctx: FetchContext, item: arxiv.Paper) -> None:
     try:
         await ctx.fetch(item.text_url)
     except AdapterEndpointError:
@@ -380,14 +402,13 @@ async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
             raise
         # Papers without a LaTeX source have no HTML edition; read the PDF instead.
         await ctx.fetch(item.pdf_url)
-    if item.version:
-        # A pinned Atom entry reports that version's date, not how many came after it.
-        await _optional_record(ctx, arxiv.Paper(item.identifier).metadata_url)
+
+
+async def _arxiv_index(ctx: FetchContext, item: arxiv.Paper) -> None:
     # An unavailable journal/citation index must not cost the paper its own record.
     work = arxiv.index_object(await _optional_record(ctx, item.work_url))
     if work and (work_id := re.fullmatch(r"https://openalex.org/(W[0-9]+)", str(work.get("id")))):
         await _optional_record(ctx, arxiv.citing_url(work_id[1]), limit_s=5.0)
-    return "arxiv"
 
 
 async def _huggingface(ctx: FetchContext, card: huggingface.Card) -> bool:
