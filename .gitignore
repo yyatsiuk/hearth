@@ -17,6 +17,10 @@ build/
 evals/.cache/
 out/
 
+# The page-read library, when tried in a checkout: only rust/release.py puts it into a package.
+src/hearth/engine/*hearth_core.*
+rust/core/target/
+
 # Local credentials and state that must never be committed.
 .claude/settings.local.json
 *.key

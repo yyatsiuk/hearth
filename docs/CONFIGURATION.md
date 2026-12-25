@@ -86,7 +86,7 @@ timeout_s = 40               # 5 to 90; attempt budget, cleanup uses the outer r
 profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 
 [reading]
-core = "rust"                # default: Rust where the hearth-core library is installed and fits (Python 3.13), else Python; "python" never uses it; "compare" reads both ways and counts differences
+core = "rust"                # default: Rust in the builds that hold its library, else Python; "python" never uses it; "compare" reads both ways and counts differences
 
 [browser_http]
 enabled = false              # needs the browser-http extra, see BROWSER_HTTP.md

@@ -1,8 +1,10 @@
 """The page read in Rust, behind a switch that is on by default (`[reading] core`).
 
 `either` runs the Rust read or today's Python one. Rust answers for a whole page or not at all: a
-page it does not read (None) goes to Python from the start, and the reason is counted. A missing or
-unsuitable library means Python for every page, said once in the log. `compare` reads each page both
+page it does not read (None) goes to Python from the start, and the reason is counted. The library
+is a file beside this module in the builds made for one system (rust/release.py). An installation
+from source has none: Python then reads every page, as with a library that does not fit, and the log
+says so once. `compare` reads each page both
 ways, keeps Python's answer and counts the fields that differ; it is for measuring, not for daily
 use.
 """
@@ -10,9 +12,9 @@ use.
 from __future__ import annotations
 
 import ctypes
-import importlib
 import json
 import logging
+import sys
 import threading
 import unicodedata
 from collections import Counter
@@ -29,12 +31,19 @@ log = logging.getLogger(__name__)
 
 Mode = Literal["python", "rust", "compare"]
 MODES: tuple[str, ...] = get_args(Mode)
-PACKAGE = "hearth_core"
+LIBRARY = Path(__file__).with_name(
+    {"darwin": "libhearth_core.dylib", "win32": "hearth_core.dll"}.get(
+        sys.platform, "libhearth_core.so"
+    )
+)
+# The letter tables of the Pythons whose page read was compared with the library's: 3.12 to 3.15.
+# The library has those of 3.13 and brings them along. The others differ in characters that Unicode
+# added in 2023 to 2025, such as rare Chinese ones; a page without them reads the same.
+UNICODES = frozenset({"15.0.0", "15.1.0", "16.0.0", "17.0.0"})
 # What this module and the library must agree on: the two commands, their first line, their reply,
 # and how a page reads. Raise it with every change of the Python page read that can change a page
-# (tests/unit/engine/test_core_in_step.py tells): a library made before the change is then refused,
-# and Python reads until one with this number is installed. It is the first number of the
-# hearth-core version.
+# (tests/unit/engine/test_core_in_step.py tells): rust/release.py then builds nothing until the
+# library has the change and the number too (rust/core/src/ffi.rs).
 INTERFACE = 2
 FAULT = "fault"
 _LEFT, _FAULT = 1, 2
@@ -93,19 +102,16 @@ class _Core:
 _core = _Core()
 
 
-def _open(path: Path | None) -> Library:
-    if path is None:
-        path = Path(importlib.import_module(PACKAGE).LIBRARY)
+def _open(path: Path) -> Library:
+    if not path.is_file():
+        raise FileNotFoundError("this build of hearth has no library")
     library = Library(path)
-    made = json.loads(library.call("version", b""))
-    if made["interface"] != INTERFACE:
-        raise ValueError(f"it has interface {made['interface']}, this hearth needs {INTERFACE}")
-    if made["unicode"] != unicodedata.unidata_version:
-        # Letters, digits and blanks are decided by Unicode's tables; two versions read some pages
-        # differently.
-        raise ValueError(
-            f"it has Unicode {made['unicode']}, this Python {unicodedata.unidata_version}"
-        )
+    made = json.loads(library.call("version", b""))["interface"]
+    if made != INTERFACE:
+        raise ValueError(f"it has interface {made}, this hearth needs {INTERFACE}")
+    if unicodedata.unidata_version not in UNICODES:
+        # Letters, digits and blanks are decided by Unicode's tables.
+        raise ValueError(f"it was not compared with Unicode {unicodedata.unidata_version}")
     return library
 
 
@@ -119,9 +125,8 @@ def use(mode: Mode, library: Path | None = None) -> str | None:
         if mode == "python":
             return None
         try:
-            _core.library = _open(library)
+            _core.library = _open(library or LIBRARY)
         except (
-            ImportError,
             OSError,
             AttributeError,
             ValueError,

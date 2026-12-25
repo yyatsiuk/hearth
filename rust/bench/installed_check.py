@@ -1,6 +1,7 @@
-"""Does the installed hearth-core package read a page, and like Python?
+"""Does the installed hearth read a page with the library inside it, and like Python?
 
-For every system a release is made for, with no path to a library given.
+usage: installed_check.py            a build for this system: Rust must read the page
+       installed_check.py --without  a build without the library: Python must read it
 """
 
 from __future__ import annotations
@@ -50,7 +51,8 @@ def main() -> int:
         f"Python {sys.version.split()[0]} on {sys.platform}; counts {counts}; reason {reason}; "
         f"same as Python's read: {rust == python}\n"
     )
-    return 0 if counts == {"read": 1} and rust == python else 1
+    expected = {} if "--without" in sys.argv else {"read": 1}
+    return 0 if counts == expected and python.markdown and rust == python else 1
 
 
 if __name__ == "__main__":

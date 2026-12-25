@@ -109,7 +109,7 @@ Each row is a decision with the alternative it beat and the reason.
 
 | # | Decision | Over | Why |
 |---|---|---|---|
-| 1 | Python 3.12 and 3.13, `uv`, `src/` layout | Node/TypeScript | The best libraries for the hard parts (Playwright, PDFium bindings). |
+| 1 | Python 3.12 to 3.15, `uv`, `src/` layout | Node/TypeScript | The best libraries for the hard parts (Playwright, PDFium bindings). |
 | 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once; one process shares browser capacity, cache and pacing. A socket with mode 0600 cannot be reached from the network or from a web page, unlike a localhost port. Python has no such sockets on Windows, so there it is a loopback port that refuses every request without a per-start token (section 9). |
 | 3 | Real Google Chrome, headed and out of sight (on Linux on a private Xvfb screen); ordinary reads announce automation | Headless Chromium | On a set of 24 protected or script-heavy pages, headless Chrome was refused on 22 and headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true; only the recovery tier changes automation markers (section 5, Browser recovery). |
 | 4 | Capture a `PageSnapshot` with CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node and covers shadow DOM and iframes. Layout is what separates content from page furniture on sites with no semantic class names. |
@@ -908,10 +908,12 @@ when `datetime` is a duration, a clock or no day, inside code, or a second time 
 
 `rust/core` is a port of the steps from a parsed page to its `Document`: tree, distill, Markdown, tables, facts,
 products and places. It is on by default (`[reading] core = "rust"`); `core = "python"` keeps Python. The daemon
-uses it when the `hearth_core` library is installed. hearth does not depend on that package yet, because none is published
-(`rust/README.md`, "Releasing the library"). Without the package, with its wheel that holds no library, or when the
-library does not load or its interface number or Unicode version does not fit, Python reads every page and the daemon
-log says so once. `engine/core.py` is the only module that calls it.
+uses the library that hearth's own wheel for the system holds beside `engine/core.py`, the only module that calls it.
+One package means that the library always fits the Python code beside it. An installation from source and the wheel for
+any system hold none. Then, or when the library does not load or its interface number does not fit, Python reads every
+page and the daemon log says so once. Each Python from 3.12 to 3.15 has its own version of Unicode's letter tables; the library
+has those of 3.13, and its read was compared with each. It refuses a Python whose tables were not compared. A limit in
+`requires-python` would not keep such a Python out: uv ignores upper limits there.
 
 Python stays the reference. Rust answers for a whole page or not at all: a page it does not know (a control character,
 a tree changed after its capture, a product page of the connected browser, a page with a hook) goes to Python from the
@@ -2463,7 +2465,7 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth` installs the reader (3.12 also works). Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
+`uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth` installs the reader, which then reads in Python. Nothing is on PyPI yet. `rust/release.py` builds and checks what will be there under the name `hearth-reader`: a wheel with the page-read library for each of five systems, one without it, and the source package (`rust/README.md`, "Releasing"). Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
 Setup downloads the SearXNG commit pinned in `setup/searxng_program.py`, checks the SHA-256 of the
 uncompressed archive, installs the hash-locked wheels of `setup/data/searxng/requirements.txt` with uv or
 pip, and moves the finished folder to `$HEARTH_HOME/search/program` in one step; a failure

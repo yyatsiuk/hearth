@@ -18,6 +18,8 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
     "Topic :: Text Processing :: Markup :: Markdown",
 ]
@@ -95,6 +97,10 @@ path = "src/hearth/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/hearth"]
+
+[tool.hatch.build.targets.sdist]
+# What a build needs, and the source of the library that the ready-made builds hold.
+include = ["/src", "/rust", "/CHANGELOG.md"]
 
 [tool.uv]
 required-environments = [

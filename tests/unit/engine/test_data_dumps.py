@@ -87,3 +87,8 @@ def test_json_nested_past_the_parser_does_not_break_the_read(payload: str) -> No
     out = md(f"<p>Intro text.</p>{PROSE}<div>{payload}</div><p>After.</p>")
     assert "Intro text." in out and "After." in out
     assert len(out) < 600 and "JSON data nested" in out
+
+
+def test_a_long_record_is_not_called_nested_for_its_many_brackets() -> None:
+    payload = "[" + ",".join(['{"a":[1]}'] * 9_000) + "]"
+    assert "a JSON array of 9,000 items" in md(f"<p>Intro text.</p>{PROSE}<div>{payload}</div>")

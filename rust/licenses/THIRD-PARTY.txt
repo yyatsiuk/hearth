@@ -1,4 +1,4 @@
-Works compiled into the hearth-core library besides hearth's own code (Apache-2.0, see LICENSE).
+Works compiled into the page-read library of hearth besides its own code (Apache-2.0, see LICENSE).
 Where a work offers a choice of licences, it is used under the MIT licence.
 
 

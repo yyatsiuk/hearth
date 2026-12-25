@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import json
-import runpy
-import sys
-import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -27,7 +24,6 @@ from hearth.engine.snapshot.steps import FrameSteps, Steps
 from hearth.models import Document, ScrapeOptions
 from hearth.raw_resource import RawResource
 
-RUST = Path(__file__).resolve().parents[3] / "rust"
 URL = "https://site.example/story"
 READ_AT = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
 TEXT = "The harbour bridge opened to walkers again after a winter of repairs. " * 12
@@ -141,33 +137,43 @@ def test_rust_is_the_default_and_python_reads_until_a_daemon_switches() -> None:
     assert core.counts() == {}
 
 
-def _no_package(monkeypatch: pytest.MonkeyPatch, _folder: Path) -> None:
-    monkeypatch.setitem(sys.modules, core.PACKAGE, None)
-
-
-def _empty_package(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
-    """The wheel for a system without a library, with the module wheel.py packs into it."""
-    (folder / core.PACKAGE).mkdir()
-    made = runpy.run_path(str(RUST / "wheel.py"))["WITHOUT"]
-    (folder / core.PACKAGE / "__init__.py").write_text(made, encoding="utf-8")
-    monkeypatch.delitem(sys.modules, core.PACKAGE, raising=False)
-    monkeypatch.syspath_prepend(str(folder))
+def _from_source(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """An installation from Git, or the wheel for any system."""
+    monkeypatch.setattr(core, "LIBRARY", folder / "libhearth_core.so")
 
 
 def _a_library_that_does_not_load(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
-    held = SimpleNamespace(LIBRARY=str(folder / "libhearth_core.dylib"))
-    monkeypatch.setitem(sys.modules, core.PACKAGE, held)
+    held = folder / "libhearth_core.so"
+    held.write_bytes(b"for another system")
+    monkeypatch.setattr(core, "LIBRARY", held)
 
 
-def _another_python(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
-    """A Python with other letter tables than the library, as 3.12 and 3.14 have."""
+def _a_library_that_answers(
+    monkeypatch: pytest.MonkeyPatch, folder: Path, interface: int = core.INTERFACE
+) -> None:
     _a_library_that_does_not_load(monkeypatch, folder)
-    made = json.dumps({"interface": core.INTERFACE, "unicode": "3.0.0"}).encode()
+    made = json.dumps({"interface": interface, "unicode": "15.1.0"}).encode()
     monkeypatch.setattr(core, "Library", lambda _path: Library(lambda _command, _data: made))
 
 
+def _a_later_python(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """Its letter tables are newer than those of any Python compared with the library."""
+    _a_library_that_answers(monkeypatch, folder)
+    monkeypatch.setattr(core, "unicodedata", SimpleNamespace(unidata_version="99.0.0"))
+
+
+def _an_older_library(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    _a_library_that_answers(monkeypatch, folder, core.INTERFACE - 1)
+
+
 @pytest.mark.parametrize(
-    "without", [_no_package, _empty_package, _a_library_that_does_not_load, _another_python]
+    ("without", "why"),
+    [
+        (_from_source, "has no library"),
+        (_a_library_that_does_not_load, "libhearth_core"),
+        (_a_later_python, "not compared with Unicode 99.0.0"),
+        (_an_older_library, "interface"),
+    ],
 )
 def test_the_default_without_a_usable_library_reads_as_python_does_and_logs_one_line(
     monkeypatch: pytest.MonkeyPatch,
@@ -175,11 +181,12 @@ def test_the_default_without_a_usable_library_reads_as_python_does_and_logs_one_
     caplog: pytest.LogCaptureFixture,
     capsys: pytest.CaptureFixture[str],
     without: Callable[[pytest.MonkeyPatch, Path], None],
+    why: str,
 ) -> None:
     expected = read_plain(raw(), ScrapeOptions())
     without(monkeypatch, tmp_path)
 
-    assert core.use(Settings().reading.core) is not None
+    assert why in str(core.use(Settings().reading.core))
     documents = [read_plain(raw(), ScrapeOptions()) for _ in range(2)]
 
     assert documents == [expected, expected]
@@ -207,25 +214,15 @@ def test_an_installation_that_says_python_keeps_python(
     assert caplog.records == []
 
 
-@pytest.mark.parametrize(
-    ("made", "expected"),
-    [
-        ({"interface": core.INTERFACE + 1, "unicode": unicodedata.unidata_version}, "interface"),
-        ({"interface": core.INTERFACE, "unicode": "3.0.0"}, "Unicode 3.0.0"),
-    ],
-)
-def test_a_library_that_does_not_fit_is_not_used(
-    monkeypatch: pytest.MonkeyPatch, made: dict[str, object], expected: str
+@pytest.mark.parametrize("unicode", ["15.0.0", "15.1.0", "16.0.0", "17.0.0"])  # Python 3.12-3.15
+def test_the_library_beside_the_module_reads_on_every_supported_python(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unicode: str
 ) -> None:
-    monkeypatch.setitem(sys.modules, core.PACKAGE, SimpleNamespace(LIBRARY="/nowhere/core.dylib"))
-    library = Library(lambda _command, _data: json.dumps(made).encode())
-    monkeypatch.setattr(core, "Library", lambda _path: library)
+    _a_library_that_answers(monkeypatch, tmp_path)
+    monkeypatch.setattr(core, "unicodedata", SimpleNamespace(unidata_version=unicode))
 
-    reason = core.use("rust")
-
-    assert reason is not None
-    assert expected in reason
-    assert not core.active()
+    assert core.use("rust") is None
+    assert core.active()
 
 
 def test_rust_reads_a_served_page(switch: Callable[..., Library]) -> None:

@@ -41,25 +41,27 @@
 8. No `unwrap` on anything that comes from a page. A fault is caught at the border and costs a second read in Python.
 9. Every text put into the tree is copied. Build a text once, then add it.
 
-## Releasing the library
-People would get the library as the package `hearth-core`: one ready-made wheel for each system and one without a library for all others.
-Nothing is published yet and `pyproject.toml` does not name the package yet. Once it does, it names one exact version, so an update of
-hearth brings the library that its Python code was compared with.
+## A change of the Python page read
+`tests/unit/engine/test_core_in_step.py` fails when the Python page read changes.
 
-The first number of the version is `INTERFACE`, which stands in `core/src/ffi.rs` and in `src/hearth/engine/core.py`. hearth refuses a
-library with another number and reads in Python.
+- No page can read differently (a rename, a speed-up), proven with `check.py` or `join_check.py`: `bench/in_step.py --write --same`.
+- A page can: port the change, raise `INTERFACE` in `src/hearth/engine/core.py` and in `core/src/ffi.rs`, run the checks of `bench/`
+  and `bench/in_step.py --write`. The Python change may be merged first, with the number raised only in `core.py`: hearth from Git
+  reads in Python anyway, and `release.py` builds nothing until the port has the same number.
 
-`wheel.py TARGET [--out DIR]` builds one system's wheel (`wheel.py none`: the one without a library); it needs cargo with that target's
-standard library, and zig for Linux and Windows (`linkers/zig-cc`). The texts in `licenses/` go into every wheel.
-`bench/installed_check.py` reads a made-up page with the installed package and compares every field with Python.
+A new Python brings new letter tables. Run `join_check.py` with it, then add its Unicode version to `UNICODES` in `core.py` and the
+Python to `PYTHONS` in `release.py`.
 
-1. A change of the Python page read makes `tests/unit/engine/test_core_in_step.py` fail.
-   - A page can read differently: raise `INTERFACE` in `engine/core.py`, run `bench/in_step.py --write`. This can be merged at once:
-     people who update read in Python, correctly, until step 4.
-   - No page can (a rename, a speed-up), proven with `check.py` or `join_check.py`: `bench/in_step.py --write --same`.
-2. Port the change, raise `INTERFACE` in `ffi.rs` and the version in `Cargo.toml` to the same first number, run the checks of `bench/`.
-   A fault of the library alone needs only a new second number.
-3. Build every wheel from that source, run `bench/installed_check.py` on each system and publish the wheels. The repository has no
-   workflow for this yet.
-4. Only then name the new version in `pyproject.toml` and run `uv lock`. A version that is not published yet makes every installation
-   of hearth fail.
+## Releasing
+People get the library inside hearth's own package: one wheel for each system, one without it for all others, and the source package.
+
+    uv run python rust/release.py
+
+builds them all into `dist/` and stops at the first thing that is wrong: the library and the Python page read out of step, a
+compiled-in work without its licence text, a path or name of this machine in a file, a damaged or foreign file, or a page read
+differently after installing the file on this system. It needs cargo with the standard library of each target, and zig for Linux and
+Windows (`linkers/zig-cc`; `ZIG` names the program). It publishes nothing. At the end it says what is still missing (the date in the
+changelog, the commit, the tag) or gives the command that publishes. `bench/installed_check.py` is the check to run on other systems.
+
+README links and pictures get addresses that name the tag, so push the tag before publishing. A version can be published once only:
+PyPI never takes the same file name again.

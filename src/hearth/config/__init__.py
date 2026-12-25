@@ -482,8 +482,8 @@ class AdapterSettings(_Section):
 class ReadingSettings(_Section):
     """Which code turns a page into Markdown and facts (engine/core.py)."""
 
-    # "rust" uses the library of the hearth-core package; a page it does not read goes to Python,
-    # and so does every page without that package or a library for the system and Python version.
+    # "rust" uses the library inside the builds made for one system; a page it does not read goes
+    # to Python, and so does every page of an installation from source, which has no library.
     # "compare" reads every page both ways, answers with Python's and counts what differs.
     core: Literal["python", "rust", "compare"] = "rust"
 

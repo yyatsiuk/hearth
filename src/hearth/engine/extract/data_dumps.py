@@ -10,6 +10,7 @@ elsewhere.
 import json
 import re
 from dataclasses import replace
+from typing import Any
 
 from hearth.engine.content import ContentNode, Inline, plain
 
@@ -22,6 +23,23 @@ _MARKUP_SHARE = 0.4
 _MIN_TAGS = 20
 # A page that is itself the document has next to no other text (a title at most).
 _BARE_PAGE = 80
+# Where the parser of Python 3.12 and 3.13 gives up. That of 3.14 goes on for as long as its stack
+# lasts, so the same page would be described in two ways.
+_DEEPEST = 10_000
+
+
+def _parsed(body: str) -> Any:
+    """The JSON value, or RecursionError for one inside the other as on Python 3.12 and 3.13.
+
+    Only the first item of each level is followed. Looking at every item took longer than parsing a
+    5 MB record, and nesting that a later item hides only changes the words of the note.
+    """
+    value = inner = json.loads(body)
+    for _ in range(_DEEPEST):
+        if not inner or not isinstance(inner, dict | list):
+            return value
+        inner = next(iter(inner.values() if isinstance(inner, dict) else inner))
+    raise RecursionError("JSON nested too deep")
 
 
 def _json_kind(text: str) -> str | None:
@@ -29,7 +47,7 @@ def _json_kind(text: str) -> str | None:
     if not body or body[0] not in "{[" or body[-1] not in "}]":
         return None
     try:
-        value = json.loads(body)
+        value = _parsed(body)
     except ValueError:
         return None
     except RecursionError:

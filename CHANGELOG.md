@@ -103,6 +103,7 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - A `scrape` with a `query` answers as soon as the passage it would answer with stands on the page, instead of waiting
   until the page has finished loading. The reply says so, and the finished page is cached for the next question.
   `[early_answers] enabled = false` turns it off.
+- hearth runs on Python 3.14 and 3.15 too.
 - Web search without Docker on macOS and Linux: `hearth setup` installs SearXNG (130 MB) and hearth starts and stops it
   by itself. An existing search container or `searxng_url` stays in use; [Leave Docker](docs/USAGE.md#leave-docker) says
   how to switch. Windows still needs Docker for search.
@@ -112,8 +113,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
   With Chrome connected in any-site mode, a 418, Akamai's refusal page and an almost empty page are now read through it too.
 - `hearth browser access on` uses ordinary Google Chrome when several Chrome builds are installed, and says how to reach
   the hidden folder in the file dialog.
-- A page read in Rust, on by default (`[reading] core = "rust"`). It reads when the `hearth_core` library is installed,
-  which hearth does not ship yet; otherwise Python reads every page and the daemon log says so once. `core = "python"`
+- A page read in Rust, on by default (`[reading] core = "rust"`). Its library is inside
+  hearth's packages for macOS, Linux and Windows, which are not published yet; an installation from Git reads every page in Python. `core = "python"`
   keeps Python. `hearth stats` counts the pages Rust read and those left to Python.
 - A local daemon that owns the browser, the cache and request pacing, behind a CLI and an
   MCP server over stdio. The MCP server lists seven core tools by default; `--tools research`

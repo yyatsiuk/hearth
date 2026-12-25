@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a>
-  <img alt="Python 3.12 and 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB">
+  <img alt="Python 3.12 to 3.15" src="https://img.shields.io/badge/python-3.12%20to%203.15-3776AB">
   <img alt="Platform: macOS, Linux and Windows 11" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%2011-555555">
   <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-yellow">

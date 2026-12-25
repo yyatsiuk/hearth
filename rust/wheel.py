@@ -1,28 +1,24 @@
-"""Build the library for one platform and pack it as a wheel; `none` packs a wheel without one.
-
-    python wheel.py aarch64-apple-darwin [--out dist]
+"""Build the page-read library for one system and put it into hearth's own wheel.
 
 One file serves every Python version (plain C interface, called through ctypes), so the tag is
-py3-none-PLATFORM. The wheel without a library, py3-none-any, is what an installer picks on any
-other platform: importing it says so and hearth reads pages in Python. Needs cargo with the
-target's standard library, and zig for Linux and Windows.
+py3-none-SYSTEM. Needs cargo with the target's standard library, and zig for Linux and Windows.
+release.py calls this for every system.
 """
 
 from __future__ import annotations
 
-import argparse
 import base64
 import hashlib
 import os
 import re
 import subprocess
-import sys
-import tomllib
 import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CORE = HERE / "core"
+THIRD_PARTY = HERE / "licenses/THIRD-PARTY.txt"
+PLACE = "hearth/engine"  # beside core.py, which looks for the file there
 GLIBC = "2.17"  # The oldest glibc of the manylinux wheels hearth's other packages have.
 # target: (wheel tag, file name, zig's name of the target)
 TARGETS = {
@@ -40,27 +36,10 @@ TARGETS = {
     ),
     "x86_64-pc-windows-gnullvm": ("win_amd64", "hearth_core.dll", "x86_64-windows-gnu"),
 }
-WITH = '''"""The page read of hearth as a shared library; hearth loads it (engine/core.py)."""
-
-from pathlib import Path
-
-LIBRARY = str(Path(__file__).with_name("{file}"))
-'''
-WITHOUT = '''"""hearth's page read has no library for this system; hearth reads pages in Python."""
-
-raise ImportError("hearth-core has no library for this system")
-'''
-
-
-def version() -> str:
-    """The first number is the interface: hearth asks the library for it before the first page."""
-    made: str = tomllib.loads((CORE / "Cargo.toml").read_text())["package"]["version"]
-    found = re.search(r"const INTERFACE: u32 = (\d+);", (CORE / "src/ffi.rs").read_text())
-    if found is None or found[1] != made.split(".", 1)[0]:
-        raise SystemExit(
-            f"Cargo.toml has version {made}, ffi.rs has INTERFACE {found and found[1]}"
-        )
-    return made
+# What is compiled in besides hearth's own code; the texts are in THIRD-PARTY.txt.
+LICENSES = "Apache-2.0 AND MIT AND Unicode-3.0"
+ZIG_LICENSES = " AND Apache-2.0 WITH LLVM-exception"
+WINDOWS_LICENSES = " AND ZPL-2.1"
 
 
 def build(target: str) -> bytes:
@@ -116,66 +95,50 @@ def build(target: str) -> bytes:
     return made
 
 
-def pack(tag: str, module: dict[str, bytes], out: Path) -> Path:
-    number, info = version(), f"hearth_core-{version()}.dist-info"
-    tags = [f"Tag: py3-none-{part}" for part in tag.split(".")]
-    notices = {
-        f"{info}/licenses/{f.name}": f.read_bytes() for f in sorted((HERE / "licenses").iterdir())
-    }
-    head = [
-        "Metadata-Version: 2.4",
-        "Name: hearth-core",
-        f"Version: {number}",
-        "Summary: The page read of hearth as a ready-made library",
-        "Project-URL: Repository, https://github.com/yyatsiuk/hearth",
-        "License-Expression: Apache-2.0 AND MIT",
-        *(f"License-File: {Path(name).name}" for name in notices),
-        "Requires-Python: >=3.12",
-        "Description-Content-Type: text/markdown",
-        "",
-        "The page read of [hearth](https://github.com/yyatsiuk/hearth) as a ready-made library.",
-        "hearth installs it by itself; there is nothing here to use without hearth.",
-    ]
-    wheel = [
-        "Wheel-Version: 1.0",
-        "Generator: hearth",
-        f"Root-Is-Purelib: {str(tag == 'any').lower()}",
-        *tags,
-    ]
-    files = {
-        **{f"hearth_core/{name}": data for name, data in module.items()},
-        **notices,
-        f"{info}/METADATA": ("\n".join(head) + "\n").encode(),
-        f"{info}/WHEEL": ("\n".join(wheel) + "\n").encode(),
-    }
-    record = [
-        f"{n},sha256={base64.urlsafe_b64encode(hashlib.sha256(d).digest()).rstrip(b'=').decode()},{len(d)}"
-        for n, d in files.items()
-    ]
-    files[f"{info}/RECORD"] = ("\n".join([*record, f"{info}/RECORD,,"]) + "\n").encode()
-    out.mkdir(parents=True, exist_ok=True)
-    path = out / f"hearth_core-{number}-py3-none-{tag}.whl"
+def pack(plain: Path, target: str, library: bytes, out: Path) -> Path:
+    """The plain wheel of hearth with the library, its licences and the system's tag added."""
+    tag, name, zig = TARGETS[target]
+    with zipfile.ZipFile(plain) as held:
+        files = {item: held.read(item) for item in held.namelist()}
+    info = next(item for item in files if item.endswith(".dist-info/WHEEL")).rpartition("/")[0]
+    del files[f"{info}/RECORD"]
+    files[f"{PLACE}/{name}"] = library
+    files[f"{info}/licenses/{THIRD_PARTY.name}"] = THIRD_PARTY.read_bytes()
+    licenses = LICENSES + ZIG_LICENSES * bool(zig) + WINDOWS_LICENSES * ("windows" in target)
+    files[f"{info}/METADATA"] = _swap(
+        files[f"{info}/METADATA"],
+        {
+            "License-Expression: Apache-2.0\n": f"License-Expression: {licenses}\n",
+            "License-File: NOTICE\n": f"License-File: NOTICE\nLicense-File: {THIRD_PARTY.name}\n",
+        },
+    )
+    tags = "".join(f"Tag: py3-none-{part}\n" for part in tag.split("."))
+    files[f"{info}/WHEEL"] = _swap(
+        files[f"{info}/WHEEL"],
+        {
+            "Root-Is-Purelib: true\n": "Root-Is-Purelib: false\n",
+            "Tag: py3-none-any\n": tags,
+        },
+    )
+    record = [f"{item},sha256={digest(data)},{len(data)}\n" for item, data in files.items()]
+    files[f"{info}/RECORD"] = "".join([*record, f"{info}/RECORD,,\n"]).encode()
+    path = out / plain.name.replace("-any.whl", f"-{tag}.whl")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as packed:
-        for name, data in files.items():
-            entry = zipfile.ZipInfo(name)  # A fixed date: the same input gives the same file.
+        for item, data in files.items():
+            entry = zipfile.ZipInfo(item)  # A fixed date: the same input gives the same file.
             entry.external_attr, entry.compress_type = 0o644 << 16, zipfile.ZIP_DEFLATED
             packed.writestr(entry, data)
     return path
 
 
-def main() -> None:
-    ask = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ask.add_argument("target", choices=[*TARGETS, "none"])
-    ask.add_argument("--out", type=Path, default=HERE / "dist")
-    asked = ask.parse_args()
-    if asked.target == "none":
-        path = pack("any", {"__init__.py": WITHOUT.encode()}, asked.out)
-    else:
-        tag, name, _ = TARGETS[asked.target]
-        module = {"__init__.py": WITH.format(file=name).encode(), name: build(asked.target)}
-        path = pack(tag, module, asked.out)
-    sys.stdout.write(f"{path.name}  {path.stat().st_size:,} bytes\n")
+def digest(data: bytes) -> str:
+    """As RECORD writes it."""
+    return base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
 
 
-if __name__ == "__main__":
-    main()
+def _swap(text: bytes, changes: dict[str, str]) -> bytes:
+    for old, new in changes.items():
+        if text.count(old.encode()) != 1:
+            raise SystemExit(f"the plain wheel does not say {old.strip()!r} once")
+        text = text.replace(old.encode(), new.encode())
+    return text

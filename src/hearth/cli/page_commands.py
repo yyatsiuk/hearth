@@ -1,8 +1,8 @@
 """Commands that make one request and print one answer: scrape, outline and the searches."""
 
+import re
 import sys
 from datetime import UTC, datetime
-from nturl2path import url2pathname as windows_path
 from pathlib import Path, PureWindowsPath
 from typing import Annotated
 from urllib.parse import unquote, urlsplit
@@ -25,12 +25,21 @@ from hearth.models import (
     TimeRange,
 )
 
+_DRIVE = re.compile(r"/*([A-Za-z])[:|](.*)", re.DOTALL)
+
 
 def _file_url_path(url_path: str, *, windows: bool) -> str:
     """The local path a `file:` URL's path names. Windows writes `/C:/a` for `C:\\a`."""
     if not windows:
         return unquote(url_path)
-    converted = windows_path(url_path)
+    # Not the standard library's nturl2path: it is going away, and reads a drive differently
+    # since Python 3.14.
+    path = url_path[2:] if url_path.startswith("///") else url_path  # an empty host
+    found = _DRIVE.fullmatch(path)
+    drive, rest = (f"{found[1].upper()}:", found[2]) if found else ("", path)
+    if ":" in rest or "|" in rest:  # a second drive, or a stream inside a file
+        raise ValueError("Not a path on this computer")
+    converted = drive + unquote(rest.replace("/", "\\"))
     if PureWindowsPath(converted).drive.startswith("\\\\"):  # file:////server/share
         raise ValueError("Remote file authorities are not allowed")
     return converted

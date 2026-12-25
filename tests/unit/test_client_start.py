@@ -297,6 +297,12 @@ def test_build_id_follows_installed_sources_and_keeps_its_digest(
     resized = expected()
     assert resized != touched and build.build_id() == resized
 
+    library = package / "libhearth_core.so"  # the same Python code, now with its library
+    library.write_bytes(b"made")
+    assert build.build_id() != resized
+    library.unlink()
+    assert build.build_id() == resized
+
     new_source = tmp_path / "another.py"
     new_source.touch()
     added = expected()

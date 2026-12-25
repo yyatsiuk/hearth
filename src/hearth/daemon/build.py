@@ -6,6 +6,9 @@ from collections.abc import Iterator
 
 from hearth.config.daemon_paths import package_directory
 
+# The code: the Python files, and the library of a build made for one system (engine/core.py).
+_CODE = (".py", ".dylib", ".so", ".dll")
+
 
 def _sources(directory: str, prefix: str = "") -> Iterator[tuple[str, os.stat_result]]:
     # Path sorts by path components. A depth-first walk of sorted directory entries
@@ -19,7 +22,7 @@ def _sources(directory: str, prefix: str = "") -> Iterator[tuple[str, os.stat_re
     for entry in ordered:
         name = prefix + entry.name
         try:
-            if name.endswith(".py"):
+            if name.endswith(_CODE):
                 yield name, entry.stat()
             directory_entry = entry.is_dir(follow_symlinks=False)
         except OSError:

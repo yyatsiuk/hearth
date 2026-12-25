@@ -25,8 +25,8 @@ uv sync --frozen
 One script runs the gates a pull request must pass (ruff check, ruff format, mypy for this
 system, Linux and Windows, and the unit tests, which need no browser and no network). Run it before
 you push; the local run is the gate. The workflow in `.github/workflows/ci.yml` runs the same script on pushes to `main` and on pull
-requests, on macOS with Python 3.13 (the version in `.python-version`). Python 3.12 is supported and
-is not tested in CI; the browser suite (`pytest -m browser`) runs locally only.
+requests, on macOS with Python 3.13 (the version in `.python-version`). Python 3.12, 3.14 and 3.15 are supported and
+not tested in CI; the browser suite (`pytest -m browser`) runs locally only.
 
 The tests that read scanned PDF pages use macOS text recognition, or Tesseract on Linux. On macOS
 it is a system service: when it does not answer within 120 s they skip with that reason (`pytest -rs` shows it) instead of failing, and
