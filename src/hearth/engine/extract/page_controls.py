@@ -10,6 +10,9 @@
   "cart" group is a button the reader wants named, so it is not in the list. Neither is a
   related or popular list: the functions related to one in a manual, or a school's popular
   courses, are what the page offers.
+* A signature is a box of the site's only where its class says whose it is ("post-signature").
+  Documentation tools give the same word, and "sig", to the names of functions and their
+  parameters: removing those left descriptions that did not say what they describe.
 """
 
 from __future__ import annotations
@@ -39,10 +42,12 @@ MENU_LINK_SHARE = 0.5
 _MIN_MENU_LINKS = 2
 # Words that name a box of the site's, and the most text such a box holds.
 SMALL_BOXES: dict[str, int] = {
-    **dict.fromkeys(("signature", "sig"), 600),
+    "signature": 600,
     **dict.fromkeys(("footer", "colophon", "copyright"), 600),
     **dict.fromkeys(("newsletter", "subscribe", "share", "sharing", "follow", "social"), 100),
 }
+# What a signature is under, named in the same class: a post in a forum, a message in a list.
+_SIGNED = frozenset({"post", "message", "mail", "email", "forum"})
 # A footer of an article, a card or a dialog holds the part's own notes (a disclosure, a price).
 _PART_NAMES = frozenset({"article", "entry", "post", "story", "card", "comment", "review", "modal"})
 _FOOTERS = frozenset({"footer", "colophon", "copyright"})
@@ -53,6 +58,15 @@ _BOX_SHARE = 1 / 3
 def _names(node: Node) -> frozenset[str]:
     text = " ".join(node.attrs.get(k, "") for k in ("class", "id", "aria-label"))
     return frozenset(w.lower() for w in _WORDS.findall(text))
+
+
+def _signs_a_message(node: Node) -> bool:
+    """One class names both, as in "post-signature". The id does not count: in a reference it is
+    the function's own name, and a function can be called "post"."""
+    classes = (
+        {w.lower() for w in _WORDS.findall(name)} for name in node.attrs.get("class", "").split()
+    )
+    return any("signature" in words and words & _SIGNED for words in classes)
 
 
 def _real_links(node: Node) -> list[Node]:
@@ -97,6 +111,8 @@ def _is_small_box(node: Node, total: int) -> bool:
     names = _names(node)
     if names & _FOOTERS and names & _PART_NAMES:
         names -= _FOOTERS
+    if "signature" in names and not _signs_a_message(node):
+        names -= {"signature"}
     limit = max((SMALL_BOXES.get(name, 0) for name in names), default=0)
     size = subtree_stats(node).stripped if limit else 0
     return (

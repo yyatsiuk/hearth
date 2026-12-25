@@ -47,6 +47,32 @@ def test_a_small_box_the_site_names_as_its_own_goes() -> None:
     assert "harbour bridge" in output
 
 
+def test_the_name_of_a_function_is_not_the_signature_of_a_message() -> None:
+    # Sphinx splits a definition into boxes named sig-*; Javadoc and TypeDoc name the whole of it.
+    parts = (
+        n("span", "harbour.", **{"class": "sig-prename descclassname"}),
+        n("span", "open_bridge", **{"class": "sig-name descname"}),
+        n("span", "(", **{"class": "sig-paren"}),
+        n("em", "height", **{"class": "sig-param"}),
+        n("span", ")", **{"class": "sig-paren"}),
+        n("span", " -> Crossing", **{"class": "sig-return"}),
+    )
+    term = n("dt", "", *parts, **{"class": "sig sig-object py", "id": "harbour.open_bridge"})
+    output = page(n("p", SENTENCE), n("dl", "", term, n("dd", "", n("p", SENTENCE + " Again."))))
+    assert "harbour.open_bridge(" in output and ") -> Crossing" in output
+    for name in ("member-signature", "tsd-signature", "func_signature", "signature"):
+        # The id is the function's own name, whatever word that is.
+        for ident in ("closeBridge", "post", "message"):
+            box = n("div", "void closeBridge(int height)", **{"class": name, "id": ident})
+            assert "void closeBridge(int height)" in page(n("p", SENTENCE), box), (name, ident)
+
+
+def test_the_signature_of_a_message_goes_however_its_name_is_written() -> None:
+    for name in ("post-signature owner", "messageSignature", "forum_signature", "mail-signature"):
+        box = n("div", "-- Mia, building boats since 2009.", **{"class": name})
+        assert "building boats" not in page(n("p", SENTENCE), box), name
+
+
 def test_a_large_container_with_the_same_name_is_the_page() -> None:
     text = [n("p", f"{SENTENCE} ({i})") for i in range(12)]
     assert page(n("div", "", *text, **{"class": "footer-wrap"})).count("harbour bridge") == 12

@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- API documentation keeps the names of its functions, their brackets and return types. Pages made with Sphinx (Python, NumPy,
+  PyTorch, Django), Javadoc and TypeDoc lost them, because their boxes are named like the signature under a forum post.
 - A page or README with some twenty-five quotes inside each other, as a long mail thread has, no longer holds up
   the daemon: the time a line took doubled with every quote.
 - A page whose place data gives the place itself as its address (an `@id` that refers back) is read; the read failed with an error before.

@@ -37,6 +37,8 @@
     - "The function will return when any future finishes by raising an exception"
     - "Task 1: start Task 2: start Task 1: done"
     - "See the documentation of Future.remove_done_callback() for more details"
+    - "asyncio.create_task(coro, *, name=None, context=None)"
+    - "asyncio.wait_for(aw, timeout)"
   anti_needles:
     - "Table of Contents"
     - "Previous topic"
