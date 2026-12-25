@@ -204,6 +204,7 @@ pub mod content_images {
 pub mod data_dumps {
     use super::Tags;
     pub const BARE_PAGE: i64 = 80;
+    pub const DEEPEST: i64 = 10000;
     pub const MARKUP_SHARE: f64 = 0.4;
     pub const MIN_CHARS: i64 = 2000;
     pub const MIN_KEYS: i64 = 20;
@@ -425,6 +426,7 @@ pub mod page_controls {
     pub static MENU_TAGS: Tags = Tags { names: &["aside", "div", "header", "ol", "section", "span", "ul"], bits: [0x0080_0008_0000_0080, 0x2000_0400_0000_0000, 0x0000_0000_1000_0008, 0x0000_0000_0000_0000] };
     pub static NOT_MENU: &[&str] = &["breadcrumb", "breadcrumbs", "pagination", "tab", "tablist", "tabs", "toc"];
     pub static PART_NAMES: &[&str] = &["article", "card", "comment", "entry", "modal", "post", "review", "story"];
+    pub static SIGNED: &[&str] = &["email", "forum", "mail", "message", "post"];
 }
 /// hearth.engine.extract.page_dates
 pub mod page_dates {

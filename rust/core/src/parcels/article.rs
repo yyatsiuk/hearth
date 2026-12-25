@@ -805,18 +805,18 @@ pub mod page_chrome {
 
 /// `engine.extract.page_controls`
 pub mod page_controls {
-    use crate::data::page_controls::{BOX_SHARE, BOX_TAGS, FOOTERS, HEADINGS, MENU_LINK_SHARE, MENU_NAMES, MENU_SHARE, MENU_TAGS, MIN_MENU_LINKS, NOT_MENU, PART_NAMES};
+    use crate::data::page_controls::{BOX_SHARE, BOX_TAGS, FOOTERS, HEADINGS, MENU_LINK_SHARE, MENU_NAMES, MENU_SHARE, MENU_TAGS, MIN_MENU_LINKS, NOT_MENU, PART_NAMES, SIGNED};
     use crate::joint::story_lists::prose;
     use crate::names::t;
     use crate::patterns::page_controls::{PRICE, WORDS};
-    use crate::py::{lower, strip};
+    use crate::py::{lower, split, strip};
     use crate::tree::{Id, Tree};
     use std::collections::HashSet;
 
     /// `SMALL_BOXES.get(name, 0)`: `data.rs` has no dicts.
     fn small_box(name: &str) -> usize {
         match name {
-            "signature" | "sig" | "footer" | "colophon" | "copyright" => 600,
+            "signature" | "footer" | "colophon" | "copyright" => 600,
             "newsletter" | "subscribe" | "share" | "sharing" | "follow" | "social" => 100,
             _ => 0,
         }
@@ -827,6 +827,13 @@ pub mod page_controls {
             return HashSet::new();
         }
         WORDS.all(&held.join(" ")).into_iter().map(|w| lower(w).into_owned()).collect()
+    }
+    /// `_signs_a_message`
+    fn signs_a_message(tree: &Tree, n: Id) -> bool {
+        split(tree.at(n, "class")).any(|name| {
+            let words: HashSet<String> = WORDS.all(name).into_iter().map(|w| lower(w).into_owned()).collect();
+            words.contains("signature") && SIGNED.iter().any(|w| words.contains(*w))
+        })
     }
     fn real_links(tree: &Tree, n: Id) -> usize {
         tree.walk(n)
@@ -864,6 +871,9 @@ pub mod page_controls {
         let mut names = names(tree, n);
         if FOOTERS.iter().any(|w| names.contains(*w)) && PART_NAMES.iter().any(|w| names.contains(*w)) {
             names.retain(|w| !FOOTERS.contains(&w.as_str()));
+        }
+        if names.contains("signature") && !signs_a_message(tree, n) {
+            names.remove("signature");
         }
         let limit = names.iter().map(|w| small_box(w)).max().unwrap_or(0);
         let size = if limit > 0 { tree.stats(n).stripped() as usize } else { 0 };

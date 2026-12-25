@@ -18,7 +18,7 @@ fn quiet() {
 }
 
 /// Raised with every change of what `read_html` and `read_capture` take or give; engine/core.py asks for the same number.
-const INTERFACE: u32 = 2;
+const INTERFACE: u32 = 3;
 type Answer = Result<Vec<u8>, String>;
 
 fn command(name: &str, data: &[u8]) -> Answer {

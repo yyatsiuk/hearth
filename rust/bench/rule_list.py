@@ -403,4 +403,20 @@ RULES: tuple[Rule, ...] = (
         f'{PLACE}: country = address.get("addressCountry")',
         "hops == 0 and 'streetAddress' in address",
     ),
+    Rule(
+        "box-names-a-function",
+        PROSE
+        + "<dl><dt class='sig sig-object' id='alder.basin'><span class='sig-name'>basin</span>"
+        "<span class='sig-paren'>(</span><em>depth</em><span class='sig-paren'>)</span></dt>"
+        f"<dd><p>{w.paragraph(2, 3)}</p></dd></dl>"
+        "<div class='tsd-signature' id='post'>basin(depth): Harbor</div>",
+        "engine/extract/page_controls.py: names -= {",
+        "node.attrs.get('id') == 'post'",
+    ),
+    Rule(
+        "box-signs-a-message",
+        PROSE + "<div class='postSignature owner'>Mia of the alder basin</div>" + PROSE,
+        "engine/extract/page_controls.py: size = subtree_stats(node)",
+        "'signature' in names and limit == 600",
+    ),
 )

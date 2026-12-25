@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- API documentation keeps the names of its functions, their brackets and return types. Pages made with Sphinx (Python, NumPy,
+  PyTorch, Django), Javadoc and TypeDoc lost them, because their boxes are named like the signature under a forum post.
 - On a Mac, `hearth setup` and every start of the background service have Apple's text recognition model prepared
   ahead, without waiting for it: macOS compiles it for 30-50 s after an install, a macOS update or a cleanup on a
   full disk, which the first scanned PDF had to wait out. A scan that times out says the Mac may be preparing it.

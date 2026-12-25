@@ -1,5 +1,5 @@
 {
- "interface": 2,
+ "interface": 3,
  "modules": {
   "hearth.config.connected_browser.catalog": "217b165cfd63ba01",
   "hearth.config.connected_browser.identity_markers": "2524df8f88539c88",
@@ -65,7 +65,7 @@
   "hearth.engine.extract.outside_main": "3cbefe6cc72e0425",
   "hearth.engine.extract.page_chrome": "60f4e613e4ad97ff",
   "hearth.engine.extract.page_completeness": "40f5318df172a8b9",
-  "hearth.engine.extract.page_controls": "2dc341e058d26b48",
+  "hearth.engine.extract.page_controls": "4d9074536bcd93d5",
   "hearth.engine.extract.page_dates": "3b31fd06e30df714",
   "hearth.engine.extract.page_share": "6b053285e32bb5f1",
   "hearth.engine.extract.place.closures": "727e1317f877d493",
