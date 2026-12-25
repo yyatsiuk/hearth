@@ -21,6 +21,7 @@ from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.adapters.fetch import FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_urls import target as official_target
+from hearth.engine.adapters.plain_pages import whole_check
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
@@ -143,6 +144,10 @@ class PublicLadder:
             return await self.tiers(url, options, deadline, retry_on_block)
         if not adapted.endpoint_failed:
             return adapted.result
+        if retry_on_block:
+            plain = await self._past_used_up_limit(url, options, deadline, adapted.result)
+            if plain is not None:
+                return plain
         return await self._after_endpoint_failure(
             url, options, deadline, retry_on_block, adapted.result
         )
@@ -173,6 +178,20 @@ class PublicLadder:
             lambda: self.tiers(url, options, deadline, True),
             lambda document, raw: ScrapeResult(document, raw=raw),
         )
+
+    async def _past_used_up_limit(
+        self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult
+    ) -> ScrapeResult | None:
+        """The page over plain HTTP, when its API's limit is used up and the HTML is whole."""
+        if failed.raw is None or not self.endpoints.limited(failed.raw):
+            return None
+        if (whole := whole_check(url)) is None:
+            return None
+        plain = await self.http_first.whole_page(url, options, deadline, whole)
+        if plain is None or plain.document is None:
+            return None
+        meta = {**plain.document.meta, "adapter_endpoint_failed": "true"}
+        return ScrapeResult(plain.document.model_copy(update={"meta": meta}), raw=plain.raw)
 
     async def _after_endpoint_failure(
         self,

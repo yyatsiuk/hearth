@@ -1,5 +1,6 @@
 //! `engine.extract.distiller`, the visibility walk. `_VisibleContext` is `Context`.
 use super::button_dates::{dated_button, is_picker};
+use super::content_buttons::content_button;
 use super::drawn_tables::{cell_button, empty_table, filtered_checkbox_row, normalize_div_table, normalize_grid};
 use super::odometer::reel_value;
 use super::place_open_times::{as_lists, open_time_groups, time_items};
@@ -159,7 +160,12 @@ pub fn visible_tree(tree: &mut Tree, mut n: Id, ctx: Context) -> R<(Option<Id>, 
     if tree.tag(n) == t::BUTTON && (ctx.in_cell || is_cell(tree, n)) {
         n = cell_button(tree, n);
     }
-    n = dated_button(tree, n, ctx.in_picker || ctx.in_code);
+    let card = content_button(tree, n, ctx.in_code || ctx.in_picker || ctx.in_feedback_form || furniture);
+    if card == n {
+        n = dated_button(tree, n, ctx.in_picker || ctx.in_code);
+    } else if schedule_label(tree, n, ctx.in_link).is_empty() {
+        n = card;
+    }
     let schedule = schedule_label(tree, n, ctx.in_link);
     let tag = tree.tag(n);
     let semantic = matches!(tag, t::MATH | t::SEMANTICS | t::ANNOTATION | t::INPUT);

@@ -27,7 +27,14 @@ from hearth.engine.pdf.columns import ordered as _ordered
 from hearth.engine.pdf.heading_series import HeadingSeries, cover_year_line, join_display_lines
 from hearth.engine.pdf.ocr_layout import OcrLine, ocr_blocks
 from hearth.engine.pdf.outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
-from hearth.engine.pdf.parser_process import diagnostic_host, exit_reason, log_font_warning, spawn
+from hearth.engine.pdf.parser_process import (
+    counted,
+    diagnostic_host,
+    exit_reason,
+    log_font_warning,
+    spawn,
+)
+from hearth.engine.pdf.side_by_side import Late, SideBySide, copies, side_by_side
 from hearth.engine.pdf.source import PageContent, PdfSource, Rejected, opened
 from hearth.engine.pdf.structure import TextBlock as _TextBlock
 from hearth.engine.pdf.structure import body_size as _body_size
@@ -63,7 +70,17 @@ logger = logging.getLogger(__name__)
 _SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)+\.?\s+[^\W\d_]")
 
 
-def _page_items(page: PageContent, marks: tuple[Bookmark, ...]) -> tuple[tuple[Item, ...], float]:
+@dataclass(frozen=True, slots=True)
+class _Laid:
+    """A page's items in reading order: all that later steps need of the page."""
+
+    items: tuple[Item, ...]
+    body: float  # The size of its running text.
+    height: float
+    links: tuple[str, ...]
+
+
+def _laid(page: PageContent, marks: tuple[Bookmark, ...]) -> _Laid:
     body = _body_size(page.blocks)
     blocks = tuple(part for block in page.blocks for part in split_headings(block, body))
     tables, blocks = page_tables(page.shapes, blocks, body)
@@ -72,7 +89,7 @@ def _page_items(page: PageContent, marks: tuple[Bookmark, ...]) -> tuple[tuple[I
     markers = (_TextBlock(bbox=box) for box in positions)
     ordered = combine_table_blocks(_ordered((*blocks, *markers), page.width, body), body)
     items = tuple(positions[b.bbox] if not b.lines and b.bbox in positions else b for b in ordered)
-    return apply_bookmarks(items, marks), body
+    return _Laid(apply_bookmarks(items, marks), body, page.height, page.links)
 
 
 def _nested(level: int, text: str, floor: int) -> int:
@@ -85,8 +102,7 @@ def _nested(level: int, text: str, floor: int) -> int:
 
 
 def _page_markdown(
-    page: PageContent,
-    marks: tuple[Bookmark, ...],
+    page: _Laid,
     floor: int,
     *,
     series: HeadingSeries,
@@ -95,7 +111,7 @@ def _page_markdown(
     title: str,
 ) -> tuple[str, int, int, PageTables | None]:
     """Page Markdown, its word count, and the level of the last bookmarked heading so far."""
-    items, body = _page_items(page, marks)
+    items, body = page.items, page.body
     result = []
     words = 0
     offset = 0
@@ -188,17 +204,60 @@ def _kept_page(keep: Path, name: str) -> _Kept | None:
         return None
 
 
-def _read_page(
-    pdf: PdfSource, number: int, stop_at: float, keep: Path | None
-) -> tuple[PageContent | None, bool, bool, float]:
-    page = pdf.page(number)
-    needs_ocr = not page.blocks or page.scanned
-    if not needs_ocr or pdf_ocr.unavailable() is not None:
-        return page, needs_ocr, False, 0.0
-    # OCR's one-time engine load cannot predict the next page's parsing time.
-    started = time.monotonic()
-    result = _recognised(pdf, number, page, stop_at, keep)
-    return result, True, result is not None and result is not page, time.monotonic() - started
+@dataclass(frozen=True, slots=True)
+class _Got:
+    laid: _Laid | None  # None when the time ran out before the page was ready.
+    needs_ocr: bool = False
+    recognised: bool = False
+    waited: float = 0.0  # Seconds that say nothing about how long the next page takes to parse.
+
+
+@dataclass(slots=True)
+class _Pages:
+    """The pages of one read, laid out here or, for a long file, by copies of the parser."""
+
+    pdf: PdfSource
+    marks: dict[int, tuple[Bookmark, ...]]
+    keep: Path | None = None  # Where recognised pages are kept for later reads.
+    ahead: SideBySide | None = None
+
+    def get(self, number: int, end: float, ocr_end: float, *, first: bool) -> _Got:
+        started = time.monotonic()
+        # Once font inspection failed, one parser stops recovering glyphs. The copies that did
+        # not meet the failure go on, so their pages can differ from here on.
+        if self.ahead and not self.pdf.fonts_unreadable:
+            try:
+                if (laid := self.ahead.page(number, end)) is not None:
+                    # The wait ends at the limit by itself, so it need not be foreseen.
+                    return _Got(laid, waited=time.monotonic() - started)
+            except Late:
+                if not first:
+                    return _Got(None)
+                self.ahead = None  # Nothing to answer with yet: read on as without copies.
+        waited = time.monotonic() - started  # For a copy that left the page to this parser.
+        page = self.pdf.page(number)
+        needs_ocr = not page.blocks or page.scanned
+        if not needs_ocr or pdf_ocr.unavailable() is not None:
+            return _Got(self._laid(number, page), needs_ocr, waited=waited)
+        # OCR's one-time engine load cannot predict the next page's parsing time.
+        started = time.monotonic()
+        result = _recognised(self.pdf, number, page, ocr_end, self.keep)
+        waited += time.monotonic() - started
+        if result is None:
+            return _Got(None, needs_ocr=True)
+        return _Got(self._laid(number, result), True, result is not page, waited)
+
+    def _laid(self, number: int, page: PageContent) -> _Laid:
+        return _laid(page, self.marks.get(number, ()))
+
+    def in_copy(self, number: int) -> _Laid | None:
+        """The page as a copy of the parser gives it; None leaves it to the parser."""
+        page = self.pdf.page(number)
+        if not page.blocks or page.scanned:
+            return None  # Text recognition has one engine and one time limit: the parser's.
+        if self.pdf.fonts_unreadable:
+            raise ValueError("Font inspection failed")  # The parser reads on and says so once.
+        return self._laid(number, page)
 
 
 def _window_bookmarks(pdf: PdfSource, window: range) -> dict[int, tuple[Bookmark, ...]]:
@@ -220,19 +279,17 @@ def _positions(window: range, plan: pdf_named.Plan | None, done: dict[int, str])
 
 
 def _pages_markdown(
-    pdf: PdfSource,
+    source: _Pages,
     window: range,
     stop_at: float,
     *,
     ranked: bool = False,
     shown: int | None = None,
     plan: pdf_named.Plan | None = None,
-    keep: Path | None = None,
 ) -> _Read:
     """Pages of the window in order, stopping early when the next page might miss stop_at,
     or `_FULL_S` after they hold the `shown` characters. `ranked` text is a query's. With a
     `plan`, the pages it names come in its order, and it says whether to go on."""
-    marks = _window_bookmarks(pdf, window)
     pages: list[str] = []
     numbers: list[int] = []
     done: dict[int, str] = {}  # Position (from 1) to text, for the plan.
@@ -241,9 +298,9 @@ def _pages_markdown(
     links: list[str] = []
     ocr: list[int] = []
     words = 0
-    series = HeadingSeries(bookmarked=bool(marks))
-    title = " ".join((pdf.title or "").casefold().split())
-    floor = _floor_before(marks, window.start)
+    series = HeadingSeries(bookmarked=bool(source.marks))
+    title = " ".join((source.pdf.title or "").casefold().split())
+    floor = _floor_before(source.marks, window.start)
     slowest = 0.0
     wanted = False
     late: int | None = None
@@ -255,20 +312,18 @@ def _pages_markdown(
         if pages and (started >= full_at or started + 2 * slowest > end):
             stopped = True
             break
-        page, needs_ocr, recognised, ocr_seconds = _read_page(
-            pdf, number, min(end, full_at + _FULL_S), keep
-        )
-        wanted = wanted or needs_ocr
-        if page is None:
-            late = number if full_at == math.inf else None  # A full reply does without it.
+        got = source.get(number, end, min(end, full_at + _FULL_S), first=not pages)
+        wanted = wanted or got.needs_ocr
+        if got.laid is None:
+            # A full reply does without it.
+            late = number if got.needs_ocr and full_at == math.inf else None
             stopped = True
             break
-        if recognised:
+        if got.recognised:
             ocr.append(number)
-        started += ocr_seconds
+        started += got.waited
         markdown, count, floor, edges = _page_markdown(
-            page,
-            marks.get(number, ()),
+            got.laid,
             floor,
             series=series,
             page_index=len(pages),
@@ -279,7 +334,7 @@ def _pages_markdown(
         pages.append(markdown)
         numbers.append(number)
         done[number + 1] = markdown
-        links.extend(page.links)
+        links.extend(got.laid.links)
         words += count
         slowest = max(slowest, time.monotonic() - started)
         held += len(markdown)
@@ -291,7 +346,7 @@ def _pages_markdown(
     numbers.sort()
     if numbers and numbers[-1] - numbers[0] == len(numbers) - 1:  # Tables go on page to page.
         pages = join_continuations(pages, table_edges, numbers[0] + 1)
-    if keep and ocr:
+    if source.keep and ocr:
         ocr_pages.prune()
     return _Read(
         tuple(pages),
@@ -353,7 +408,7 @@ def _base(raw: RawResource) -> Document:
     )
 
 
-def _parse_pdf(
+def _parse_pdf(  # noqa: PLR0913 - the worker's task, part by part
     raw: RawResource,
     first_page: int = 1,
     budget_s: float = PDF_TIMEOUT_S,
@@ -362,10 +417,14 @@ def _parse_pdf(
     shown: int | None = None,
     named: pdf_named.Request | None = None,
     keep: bool = False,
+    spread: bool = False,
+    others: int = 0,
 ) -> Document:
     """The window from `first_page`; with `searching`, every page to the end in the time.
     `shown` is how many characters the reply shows, when that is all the caller takes.
-    `named` is the page a query asks for; `keep` keeps recognised pages for later reads."""
+    `named` is the page a query asks for; `keep` keeps recognised pages for later reads.
+    `spread` lets copies of this process lay out the pages of a long file; only the parser's
+    own process may be copied. `others` is how many more parsers share the machine's cores."""
     stop_at = time.monotonic() + budget_s - _STOP_MARGIN_S
     base = _base(raw)
     try:
@@ -381,15 +440,19 @@ def _parse_pdf(
             last_page = total if searching else min(total, first_page - 1 + PDF_PAGE_CAP)
             window = range(first_page - 1, last_page)
             plan = _plan(pdf, named, first_page) if searching else None
-            read = _pages_markdown(
+            shown = None if searching else shown
+            source = _Pages(
                 pdf,
-                window,
-                stop_at,
-                ranked=searching,
-                shown=None if searching else shown,
-                plan=plan,
-                keep=ocr_pages.directory_for(raw.body) if keep else None,
+                _window_bookmarks(pdf, window),
+                ocr_pages.directory_for(raw.body) if keep else None,
             )
+            # A named page or a full reply ends the read early: pages ahead would be wasted.
+            ahead = spread and plan is None and shown is None
+            count = copies(len(window), others) if ahead else 0
+            with side_by_side(window, source.in_copy, stop_at, count) as source.ahead:
+                read = _pages_markdown(
+                    source, window, stop_at, ranked=searching, shown=shown, plan=plan
+                )
             title = pdf.title
     except PdfiumError as exc:
         # A document that opens can still hold pages PDFium cannot load.
@@ -564,11 +627,11 @@ def read_pdf(
     root = paths().home / "run" / "pdf"
     private_directory(root)
     base = _base(raw)
-    with scratch_directory(root) as directory:
+    with scratch_directory(root) as directory, counted(directory) as others:
         raw.save(directory / "input", opener=private_file_opener)
         focus = current_focus.get() if searching else None
         wanted = pdf_named.request(focus.query, first_page) if focus else None
-        task = {"named": asdict(wanted) if wanted else None, "keep": keep}
+        task = {"named": asdict(wanted) if wanted else None, "keep": keep, "others": others}
         with open(
             directory / "task.json", "w", encoding="utf-8", opener=private_file_opener
         ) as out:
@@ -630,6 +693,8 @@ def _worker(
                 shown=shown,
                 named=wanted,
                 keep=task["keep"],
+                spread=True,
+                others=task["others"],
             )
         finally:
             source_log.removeHandler(notice)

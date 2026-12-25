@@ -57,6 +57,19 @@ class Paper:
         )
 
     @property
+    def record_url(self) -> str:
+        """The record of this version and of the newest one in one answer.
+
+        arXiv returns one entry when they are the same, and only the newest when this version
+        does not exist (checked 2026-12-24).
+        """
+        if not self.version:
+            return self.metadata_url
+        return "https://export.arxiv.org/api/query?" + urlencode(
+            {"id_list": f"{self.identifier}{self.version},{self.identifier}"}
+        )
+
+    @property
     def html_url(self) -> str:
         return f"https://arxiv.org/html/{self.identifier}{self.version}"
 
@@ -107,9 +120,24 @@ def _subjects(entry: ET.Element) -> str:
     return "; ".join(f"{SUBJECTS[t]} ({t})" if t in SUBJECTS else t for t in unique)
 
 
+def _records(raw: RawResource, item: Paper) -> tuple[ET.Element, ET.Element]:
+    """The version read and the newest one, from an answer to `record_url`."""
+    root: ET.Element = fromstring(raw.body)
+    entries = root.findall("a:entry", _ATOM)
+    pinned = next((e for e in entries if _version(e) == item.version), None)
+    entry = _checked(entries[0] if pinned is None and entries else pinned, item)
+    same = [
+        e for e in entries if (p := paper(_text(e, "a:id"))) and p.identifier == item.identifier
+    ]
+    return entry, max(same, key=lambda e: int(_version(e)[1:] or 0), default=entry)
+
+
 def _entry(raw: RawResource, item: Paper) -> ET.Element:
     root: ET.Element = fromstring(raw.body)
-    entry = root.find("a:entry", _ATOM)
+    return _checked(root.find("a:entry", _ATOM), item)
+
+
+def _checked(entry: ET.Element | None, item: Paper) -> ET.Element:
     if entry is None or not _text(entry, "a:title"):
         raise ValueError(f"arXiv has no paper {item.identifier}")
     if identifier := _text(entry, "a:id"):
@@ -314,10 +342,15 @@ def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) ->
     item = paper(url)
     assert item is not None
     by_url = {resource.url: resource for resource in resources}
-    entry = _entry(by_url[item.metadata_url], item)
     unversioned = Paper(item.identifier)
-    latest = entry if not item.version else None
-    if item.version and unversioned.metadata_url in by_url:
+    latest: ET.Element | None
+    if item.version and (both := by_url.get(item.record_url)):
+        entry, latest = _records(both, item)
+    else:
+        entry = _entry(by_url[item.metadata_url], item)
+        latest = entry if not item.version else None
+    # Captures from before 2026-12-24 hold the newest version's record as an answer of its own.
+    if item.version and latest is None and unversioned.metadata_url in by_url:
         try:
             candidate = _entry(by_url[unversioned.metadata_url], unversioned)
             # A stale latest feed can lag the explicitly requested version.

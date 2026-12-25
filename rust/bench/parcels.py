@@ -44,6 +44,7 @@ PARCELS: dict[str, tuple[str, tuple[str, ...]]] = {
         (
             X + "drawn_tables",
             X + "button_dates",
+            X + "content_buttons",
             X + "odometer",
             X + "result_cards",
             X + "place.open_times",

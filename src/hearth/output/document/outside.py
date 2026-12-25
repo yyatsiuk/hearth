@@ -9,6 +9,7 @@ import re
 from hearth.answers.passages.ranking import lexical_matcher
 from hearth.engine.document.outside_text import META
 from hearth.models import Document
+from hearth.output.document.opening import WHOLE_CHARS, applies
 
 LABEL = "Outside the main text (byline, side column or footer):"
 # On the pages where a line outside held the fact, it was the best or second-best match.
@@ -29,6 +30,18 @@ _COOKIES = re.compile(
 
 def _links_only(line: str) -> bool:
     return "](" in line and len(re.sub(r"[\W_]+", "", _LINK.sub("", line))) < 3
+
+
+def all_outside(doc: Document, room: int) -> str:
+    """Everything outside the main text of a page that is short with it; else empty.
+
+    An asked value can share no word with the question ("Navy" for a color), and a short page
+    is shown whole for that reason (opening.py). What stands beside its main text is part of
+    that page, its notices and menus too.
+    """
+    text = doc.meta.get(META, "")
+    fits = len(doc.markdown) + len(text) <= WHOLE_CHARS and len(text) <= room
+    return text if fits and applies(doc) else ""
 
 
 def outside_lines(doc: Document, query: str, room: int) -> str:

@@ -23,6 +23,7 @@ from hearth.engine.extract.code.fields import (
 )
 from hearth.engine.extract.code.lines import code_lines
 from hearth.engine.extract.collapsed_panels import Panels, is_furniture, reading_panels
+from hearth.engine.extract.content_buttons import content_button
 from hearth.engine.extract.drawn_tables import (
     cell_button,
     citation_summary,
@@ -464,7 +465,14 @@ def _visible_tree(  # noqa: PLR0911, PLR0912 - ordered visibility and inherited 
     # Data cells can put their value inside a button that also opens a definition.
     if node.tag == "button" and (ctx.in_cell or is_cell(node)):
         node = cell_button(node)
-    node = dated_button(node, blocked=ctx.in_picker or ctx.in_code)
+    card = content_button(
+        node, blocked=ctx.in_code or ctx.in_picker or ctx.in_feedback_form or furniture
+    )
+    if card is node:
+        node = dated_button(node, blocked=ctx.in_picker or ctx.in_code)
+    elif not schedule_label(node, ctx.in_link):
+        # A card with a price and a departure keeps its whole label below, as a fare does.
+        node = card
     schedule = schedule_label(node, ctx.in_link)
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}

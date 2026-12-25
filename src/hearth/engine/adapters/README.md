@@ -23,8 +23,10 @@ does not say). Until it ends, requests to that host fail immediately with the re
 failure, so pages go straight to the direct and browser tiers instead of spending the
 deadline on an exhausted API (measured 2026-11-17: 56 Stack Overflow pages timed out in
 15 minutes once the anonymous quota was gone). 404 and 410 never start one; other hosts,
-such as `raw.githubusercontent.com` while `api.github.com` cools, are unaffected. The
-Reddit token request goes straight to the token endpoint and is not covered.
+such as `raw.githubusercontent.com` while `api.github.com` cools, are unaffected. While a
+quota or rate limit holds, a GitHub issue page whose HTML holds the whole thread is read over
+plain HTTP (`plain_pages.py`).
+The Reddit token request goes straight to the token endpoint and is not covered.
 
 - Reddit: application-only OAuth with optional `[adapters.reddit]` `client_id` and
   `client_secret`, then serial `/api/morechildren` requests in batches of at most 100 IDs.

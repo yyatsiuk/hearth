@@ -69,6 +69,7 @@ from hearth.engine.http_first.rescue import (
 from hearth.engine.http_first.sheets import LinkedSheets
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.stand_in import held_back, race, stood_in
+from hearth.engine.http_first.turns import plain_turns
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder.signed_in import after_check
 from hearth.engine.ladder.still_loading import still_loading
@@ -125,6 +126,9 @@ class PlainRead:
     reason: str  # why the read goes to the browser; empty when it may be served
 
 
+_HOSTS_NOTED = 2000
+
+
 async def _pass_on(sent: asyncio.Event, waiting: asyncio.Event | None) -> None:
     await sent.wait()
     if waiting is not None:
@@ -178,6 +182,8 @@ class HTTPFirst:
         self.control, self.passes, self._browser = control, passes, browser
         self.store = store if store is not None else HostRecords()
         self.refusals = PlainRefusals()
+        # By host, latest last: whether its last plain reading passed the checks.
+        self._last_passed: dict[str, bool] = {}
         self._date_refusals = PlainRefusals()
         self._client: DirectClient | None = None
         # The page's linked style sheets, fetched once per daemon through `_client` (sheets.py).
@@ -225,10 +231,13 @@ class HTTPFirst:
             or self.control.enabled(options, public_html=True)
             or looks_direct(url)
             or render_required(url, options)
-            # A ranker needs rendered text. A window-only check needs the page's dateline.
+            # A read that must be the live page as shown, or only glances at it, renders it,
+            # unless its call takes a plain reading (`standing_in`: an evidence call's page, a
+            # page a deep search orders by). A window-only check needs the page's dateline.
             or (
                 not checking_page_date.get()
-                and ((glancing.get() and standing_in.get() is None) or not copies_allowed.get())
+                and standing_in.get() is None
+                and (glancing.get() or not copies_allowed.get())
             )
             or current_job.get() in {"crawl", "eval"}
         ):
@@ -275,7 +284,11 @@ class HTTPFirst:
     ) -> R:
         """The page: over plain HTTP for a trusted host when it passes, else `browser()`."""
         # A host that refused a plain request lately wants a browser (refusals.py).
-        if self.refusals.recent(url) or not await self.eligible(url, options):
+        if (
+            self.refusals.recent(url)
+            or not await self.eligible(url, options)
+            or (plain_turns.get() is not None and not await self._reads_plain(url))
+        ):
             _declined()
             return await browser()
         if checking_page_date.get():
@@ -290,6 +303,40 @@ class HTTPFirst:
         result = await browser()
         self._follow(url, options, result.document, None)
         return result
+
+    async def _reads_plain(self, url: str) -> bool:
+        """Whether a plain request is likely to read the page, by its host's last plain reading.
+
+        A plain request that fails takes one of the host's starts, 1.0 to 1.5 s apart, from the
+        renders of the host's other pages in the same call.
+        """
+        last = self._last_passed.get(host_of(url))
+        return (await self.store.get(url)).trusted if last is None else last
+
+    def _note(self, url: str, plain: PlainRead) -> None:
+        if plain.reason == "no_time":
+            return  # never asked
+        host = host_of(url)
+        self._last_passed.pop(host, None)
+        self._last_passed[host] = plain.document is not None
+        if len(self._last_passed) > _HOSTS_NOTED:
+            del self._last_passed[next(iter(self._last_passed))]
+
+    async def whole_page(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        whole: Callable[[bytes], bool],
+    ) -> PlainRead | None:
+        """A plain reading of a page `whole` finds complete, trusted host or not.
+
+        For a page whose API's limit is used up. The host's record is left alone.
+        """
+        if self.refusals.recent(url) or not await self.eligible(url, options):
+            return None
+        plain = await timed("plain", self._asked(url, options, deadline, only=whole))
+        return plain if plain.document is not None else None
 
     async def _trusted_read[R: Read](
         self,
@@ -684,6 +731,27 @@ class HTTPFirst:
         *,
         fetch_sheets: bool = False,
     ) -> PlainRead:
+        if (turns := plain_turns.get()) is not None:
+            async with turns.take() as turn:
+                if not await turn.clear():
+                    return PlainRead(None, None, "no_time")  # not asked: Chrome reads the page
+                plain = await self._asked(url, options, deadline, share, fetch_sheets=fetch_sheets)
+                turn.passed = plain.document is not None
+        else:
+            plain = await self._asked(url, options, deadline, share, fetch_sheets=fetch_sheets)
+        self._note(url, plain)
+        return plain
+
+    async def _asked(  # noqa: PLR0911 - each way a reading ends names its reason
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        share: float = 0.5,
+        *,
+        fetch_sheets: bool = False,
+        only: Callable[[bytes], bool] | None = None,
+    ) -> PlainRead:
         started = time.monotonic()
         fetched = await self._fetch(url, deadline, share)
         if isinstance(fetched, str):
@@ -697,6 +765,8 @@ class HTTPFirst:
                 else:
                     self.refusals.refused(url)
             return PlainRead(fetched, None, reason)
+        if only is not None and not await asyncio.to_thread(only, fetched.body):
+            return PlainRead(fetched, None, "not_whole")
         extracting = time.monotonic()
         linked = await self._linked_sheets(fetched, deadline, fetch=fetch_sheets)
         try:

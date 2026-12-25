@@ -406,6 +406,20 @@ with the fixed 0.5 s margin alone, a 148-152 page OCR reading outlasted the call
 (2026-12-21). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
 large PDF's tail by range was tried and not built: pages in the gap lose words silently.
 
+**Several processes for a long file.** Laying a page out needs only that page and its bookmarks, and was 4.6-5.5 s of
+the 5.8-6.0 s that 348 and 413 pages took (2026-12-24). For a file of 40 pages or more that is read whole, up to four
+forked copies of the parser do that part (`engine/pdf/side_by_side.py`); the parser takes the pages in order and does
+what depends on earlier pages: headings, tables that go on, the time limit. Waiting for a copy ends at the limit by
+itself and does not count as parsing time when the parser judges whether another page fits. Layout took 1.5-1.9 s with
+four copies; six were no faster. A scanned page, a page a copy cannot read and the pages of a copy that died are read by
+the parser itself, so a fault shows as it did before. When font inspection fails, one parser stops recovering glyphs for
+the rest of the file, so from that page on it reads alone. The system's alarm ends each copy shortly after the deadline,
+also when the parser was killed. Not used on Windows (no fork), on fewer than three usable cores (a container's or
+`taskset`'s share, not the machine's), for a named page of a scan, or for a reply that stops when it is full. On a
+machine whose cores are all busy the gain shrinks towards none. A parser that starts while others run gets a smaller
+share of the cores: ten long files begun together are 25 processes on twelve cores and 13 on four, not 50. Those already
+running keep their copies.
+
 **A full reply ends the parse.** A `scrape` with no query, section or save shows the document up to
 `offset` + `max_chars`. Once the pages read hold that much, parsing goes on for 3 s (`_FULL_S`; a
 page begun within it may take as long again) and stops with `pdf_reply_full`: the reply names the
@@ -868,7 +882,7 @@ What a control holds now outranks the markup that set its default. Where the rep
 ### Distill
 
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
-1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Keep the visible `<time>` elements of a button, or a button whose whole text is one full date, outside date pickers and calendars (`engine/extract/button_dates.py`): a post's timestamp is often a button. Drop other controls.
+1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Keep the visible `<time>` elements of a button, or a button whose whole text is one full date, outside date pickers and calendars (`engine/extract/button_dates.py`): a post's timestamp is often a button. A `<button>` that holds an entry of a list is read as a block (`engine/extract/content_buttons.py`): its shown text makes a heading and a further line, or three lines of 60 characters together (a button that shows a state or is one choice of several, such as a filter, a tab or a plan, needs the three lines), it opens no panel or menu (`aria-expanded`, `aria-haspopup`), and it stands outside code, pickers, feedback forms, navigation, menus, dialogs and consent panels. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
    A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar. A table of links at the edge of the page is a side menu only when the page draws text beside it, and one whose first row names two or more columns is never a top or bottom bar (`engine/extract/edge_tables.py`): on a page without a stylesheet every table is as narrow as its text, and a catalogue of 220 linked rows was read as 11 words.
@@ -1049,6 +1063,18 @@ spending the deadline on a refused API. The key is the endpoint host, not the pa
 `raw.githubusercontent.com` keeps working while `api.github.com` cools down. A 404 never
 starts one. `changes` and the copy routes share it.
 
+**A used-up limit.** When the failure is a quota or rate limit (the same answers that start a
+cool-down, 403/429; not a timeout or an outage) and the adapter can tell from a page's HTML that
+it is whole (`engine/adapters/plain_pages.py`), the page is asked once over plain HTTP, paced
+like any request, whether or not its host has earned HTTP first. A response that passes the
+HTTP-first checks and is whole is the reply; its header says it was read over plain HTTP.
+Anything else goes to the browser. Only GitHub issues have such a test, made before anything is
+extracted: the page's embedded data holds every comment the page counts and none is hidden
+(minimised), the markup draws each of them (its `issuecomment-` anchor) and the issue's own text,
+and an unknown layout does not pass. Other timeline events may be left to load where the comment
+count settles it, because the API reading has only the issue and its comments too.
+Pull requests go to the browser. The API is asked again when the cool-down ends.
+
 **README HTML.** READMEs open with raw HTML (centred logos, badge rows). Every README or
 project description returned as Markdown passes through one pure function,
 `adapters/readme_html.py`: HTML blocks are found by CommonMark's rules and emitted by the page
@@ -1063,6 +1089,12 @@ cap (`PYPI_MAX_BYTES`): a project document lists every file of every release.
 
 **Hugging Face.** The card's licence and paper tags sit in buttons the reader drops, so the
 API's data is used; the page is read instead when the API does not serve the repository.
+
+**arXiv requests.** The record, the text and the OpenAlex lookup go to three services and run side by side; a refused record
+ends the other two, and one that is cooling down starts none. When the read's time runs out, only the arXiv host it was
+waiting for counts as having timed out; OpenAlex has a limit of its own. A pinned version and the unversioned identifier go into
+one `id_list`: arXiv returns both records, one when the pinned version is the newest, and only the newest when the version does
+not exist, which stays an error (checked 2026-12-24). Two calls had to lie 3 s apart.
 
 **arXiv.** The PDF loses math, structure and captions, so the HTML edition is read first; a
 `/pdf/` link reads the PDF. LaTeXML's repeated title and author blocks are removed, display
@@ -1278,7 +1310,10 @@ left alone, because it is a file name and a registrable domain at once.
 | `library_add`, `library_search`, `library_list`, `library_sync` | see Docs library | Mirrors and ranked sections |
 | `unlock` | `url` | Opens the page in an ordinary Chrome window for the user to pass its check, then the page (8,000 characters, paging through `scrape`), or that the window is still waiting (section 5, Unlock and passes) |
 
-A batch fails (CLI exit 1) only when no URL was read. A batch reply that does not fit gives
+A batch fails (CLI exit 1) only when no URL was read. An unexpected error in one page's read,
+file write or layout becomes that page's entry, naming the error's type and never its text; the log
+adds where it was raised. Lone surrogates, which no reply or file can encode, are replaced by U+FFFD.
+A batch reply that does not fit gives
 each page in order an equal part of the room left and says that `save(urls, path)` writes them whole.
 A long page is read like a file: `outline` costs a few hundred tokens, then `section` (number,
 title, `A > B` breadcrumb, prefix) returns one section from the cached reading. Headings in code fences are ignored.
@@ -1391,6 +1426,8 @@ focused reply holds the thing asked for, or says plainly that the page does not 
 
 **The page's start** (`output/document/opening.py`). The asked fact often stands in a page's first lines in other words than the question. So a `scrape` with `query` and no `max_chars`, `offset`, `section` or `full` shows a page whose main text has at most 12,000 characters whole, in its own order. A longer page shows up to its first 3,500 characters under `Start of the page:`, cut at the end of a line (inside a long first paragraph, of a sentence or word) and never inside a table row or a code block, then the passages with their own budget; a passage line the opening shows is not repeated. Data files, JSON and XML, site API records, video transcripts, replies from a named field or table lookup, `batch_scrape`, `search` and `evidence` are unchanged. Measured 2026-12-24, scans left out: the reply held the fact on 5 and 7 more of 170 practice pages and on 2 and 0 more of 104 new pages, in no more time, and the replies are longer.
 
+**The page a query names** (`output/document/named_page.py`). "On page 72, what was the total" says where the answer stands. In the same reads (`query`, no `max_chars`, `offset`, `section` or `full`) that page of a file follows the passages whole, up to 8,000 characters and no more than the reply's limit leaves, under a label that says it is counted by position in the file; a range is shown from its first page as far as it fits. Passages of that page and the opening leave out what it shows; passages of other pages keep every line, because a row or a short value both pages hold is a fact of each. Measured 2026-12-24 on 177 stored readings: one more fact, none lost, 15 replies longer.
+
 - **Compact answers first.** A table row the question identifies by its label, columns or
   caption (a code or number in the label wins), with its headers, units and continuation
   rows. Tied labels keep a fitting table. Current questions keep the state and up to three newest entries per matching log, with a count and retrieval hint for older updates, or the newest rows of a dated table
@@ -1436,6 +1473,9 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   Only a query pays for it: the second reading adds 97% to the processor time of a page read
   (45 captured pages, Rust read, 2026-12-24: 65 ms a page on average, 585 ms on the slowest). A
   page's capture is not kept, so a page cached by a read without a query has no such lines.
+  A page whose main text and outside text make at most 12,000 characters is short: with no size set, the reply
+  brings all of the outside text. On 177 stored readings (2026-12-24) that held 2 more facts, on 31 longer replies;
+  as many random lines would have held about as many, since almost nothing is left out.
 - **A label above its value.** "Color:" on one line and "Navy" on the next share no word but the
   label's with a question. Up to three such pairs whose label the question names follow the
   passages (`answers/passages/label_above.py`).
@@ -2104,7 +2144,18 @@ If the limit is reached, the reply notes skipped full reads and keeps the listin
 
 `deep=true` reads the first `search.deep_results` (10) results: cache first, then the ladder
 under host policy, with the paid fallback refused and no copies (a copy would send every
-blocked result of every deep search to an archive). Each read is a glance (section 5, Settle).
+blocked result of every deep search to an archive). Each read is a glance (section 5, Settle),
+asked over plain HTTP first as an `evidence` page is: Chrome starts when that brings no passing
+reading within `[evidence] render_after_s`, and a passing plain reading answers at once. With a
+`time_range` every page is rendered, because some dates stand only in the render.
+A plain request that fails takes a second start at its host, and a single read's starts are 1.0 to
+1.5 s apart. So when several results share a host, they are asked over plain HTTP only where the
+host's last plain reading passed the checks or, with none since the service started, where the
+host is trusted. Each is asked after the one before it has passed; from the first that fails, and
+on any other host, they are rendered at once. Without this rule, two of five script-drawn pages of one host were read in 10 s instead of
+all five in 7.1 s (2026-12-24). In two recorded runs of 85 questions (2026-12-23) deep searches
+had read 247 of 250 pages through Chrome and took 7.1 and 9.0 s at the median, where `evidence`
+took 2.2 and 1.9 s.
 All reads share `search.deep_timeout_s` (10 s, at most 15 so ten deep searches fit a batch),
 two searches read at a time. The model then orders every result again with page evidence for
 the pages read (readable, length, query coverage, quoted phrases, code blocks); it was trained

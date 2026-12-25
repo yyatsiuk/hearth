@@ -17,6 +17,7 @@ from hearth.engine.content import has_cjk
 from hearth.models import Document
 from hearth.output.document.from_offset import base_offset
 from hearth.output.document.headline import _header, _record_field_lines, _scope
+from hearth.output.document.named_page import NONE, NamedPage, beside
 from hearth.output.document.notes import (
     _section_choices,
 )
@@ -25,6 +26,7 @@ from hearth.output.document.opening import (
     after_opening,
     applies,
     opening_end,
+    shows_all,
     visible_past,
     whole_page,
 )
@@ -302,8 +304,12 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
     if seen is not None:
         remember(seen, chosen.visible, _line(doc.url))
     body, quoted = with_citation(chosen.excerpt.text, citation, section=section is not None)
-    shown = room.show(body)
     whole = _is_whole(doc, quoted)
+    named = NONE
+    if opens and section is None and record is None and not whole and not base_offset(doc):
+        named, opening, body = beside(doc.markdown, query, opening, body, limits.ceiling)
+        quoted = body
+    shown = room.show(body)
     lines = _header(
         doc,
         query,
@@ -312,11 +318,11 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         quoted,
         whole=whole,
         section=section,
-        opening=opening,
+        opening=f"{opening}\n\n{named.text}",
         why_whole=reason,
     )
     body_lines, used = _body_lines(
-        doc, query, limits, chosen, shown, opening, room, record, section, whole=whole
+        doc, query, limits, chosen, shown, opening, named, room, record, section, whole=whole
     )
     return lines + body_lines, used
 
@@ -328,6 +334,7 @@ def _body_lines(  # noqa: PLR0913, PLR0917 - the read, what was chosen from it a
     chosen: Selection,
     shown: Shortened,
     opening: str,
+    named: NamedPage,
     room: Room,
     record: RecordView | None,
     section: str | None,
@@ -342,9 +349,11 @@ def _body_lines(  # noqa: PLR0913, PLR0917 - the read, what was chosen from it a
         chosen,
         shown.text,
         opening,
+        named,
         room,
         plain=section is None and not record,
         as_shown=whole or record is not None,
+        complete=limits.use_defaults and shows_all(doc.markdown, chosen.excerpt.text),
     )
     lines.extend(
         _after_passages(doc, chosen, limits, record, section, whole=whole, opening=opening)

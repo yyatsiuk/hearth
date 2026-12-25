@@ -7,6 +7,7 @@ use crate::value::V;
 use std::collections::HashMap;
 
 pub mod button_dates;
+pub mod content_buttons;
 pub mod distiller;
 pub mod drawn_tables;
 pub mod odometer;
@@ -23,6 +24,7 @@ pub fn call(t: &mut Tree, name: &str, a: &V) -> Option<R<V>> {
     Some(match name {
         "button_dates.is_picker" => Ok(button_dates::is_picker(t, n("node")).into()),
         "button_dates.dated_button" => Ok(button_dates::dated_button(t, n("node"), b("blocked")).into()),
+        "content_buttons.content_button" => Ok(content_buttons::content_button(t, n("node"), b("blocked")).into()),
         "distiller.visible_tree" => {
             let held = a.get("ctx");
             let panels = match held.get("panels") {

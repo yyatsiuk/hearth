@@ -50,7 +50,8 @@ def is_picker(node: Node) -> bool:
     return _PICKER_NAME.search(names) is not None
 
 
-def _control(node: Node) -> bool:
+def is_control(node: Node) -> bool:
+    """Whether the button shows a state or is one choice among several."""
     return any(a in node.attrs for a in _STATE_ATTRS) or node.attrs.get("role") in _CHOICE_ROLES
 
 
@@ -78,7 +79,7 @@ def dated_button(node: Node, *, blocked: bool) -> Node:
 
     `blocked` is true inside a picker or code, where a date on a button is not the page's own.
     """
-    if node.tag != "button" or blocked or _control(node):
+    if node.tag != "button" or blocked or is_control(node):
         return node
     kept: list[Node] = []
     for time in filter(_names_a_day, _times(node)):
