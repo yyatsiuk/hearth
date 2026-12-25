@@ -75,8 +75,8 @@ def _cached_line(doc: Document, query: str | None) -> str:
 
 def _source(doc: Document) -> str:
     # HTTP first, a rescue of a browser read that ran out of time, or a plain reading that
-    # stood in for an evidence call's render that was not back.
-    if doc.meta.get("html_source") in {"http_first", "http_rescue", "http_stand_in"}:
+    # stood in for an evidence call's render that was not back; or an archived copy.
+    if doc.meta.get("html_source") in {"http_first", "http_rescue", "http_stand_in", "http_copy"}:
         return "plain HTTP"
     credits = doc.meta.get("credits_used", "")
     if doc.tier == "fallback" and doc.meta.get("provider") == "firecrawl" and credits.isdecimal():

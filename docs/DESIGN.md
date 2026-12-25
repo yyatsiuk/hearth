@@ -761,8 +761,22 @@ On by default; never in crawls, evals or glances, and not for rate limits, login
 walls. A URL goes to OpenAlex or the archive only under the paid fallback's disclosure rule.
 Common Crawl was evaluated and not built: its index failed or missed on every case tried.
 
+An archived copy is opened by asking the archive for its HTML alone, over plain HTTP
+(`HTTPFirst.stored_copy`, `meta.html_source="http_copy"`). The reading must pass the checks of HTTP
+first; no record of agreeing readings is asked for or kept, because the archive's answer for one stored
+page says nothing about the next. A reading that does not pass is rendered in Chrome, which then loads
+no pictures, fonts or recordings and none of the ads and trackers stored with the page
+(`text_only`, `AdBlock`). The reason: every request to the archive waits in its queue, 3.3 s at the
+median by its own `server-timing` header against 1.0 s of work, and Chrome sent 55 requests for a copy at
+the median, a quarter of the answers HTTP 503. On 35 copies opened both ways in turn, Chrome alone took
+25.1 s at the median and gave no copy of 4; this way took 2.7 s (5.8 s when the archive had not just served
+the page) and gave all 35 (2026-12-25). After about 200 requests in 90 s the archive refused every
+connection for a minute or two, so a few rendered copies also cost the next ones.
+
 The archive's availability API is asked first. When it names no copy, fails or has not answered
-within 10 s, its index, the CDX server, is asked once, inside the same deadline. Of 22 pages with a
+within a second, its index, the CDX server, is asked once beside it; the first to name a copy counts,
+and each has 5 s, inside the same deadline. One after the other, with 10 s each, they held a refused
+shop page without a copy 5.2 s where the API alone had held it 1.8 s (2026-12-25). Of 22 pages with a
 copy, asked three times each, the API said "no copy" 6 times, said so again 2 and 5 s later, and
 refused once; the index named the copy all 66 times (2026-12-25). The index gets one question at a
 time, a second apart: of nine asked three at a time, six were refused with HTTP 429, and a pause the

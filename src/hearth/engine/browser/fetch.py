@@ -37,7 +37,7 @@ from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.reading.request_feedback import RequestFeedback
-from hearth.request_context import PUBLIC_REFUSALS, feed_cap, original_redirect
+from hearth.request_context import PUBLIC_REFUSALS, feed_cap, original_redirect, text_only
 from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
@@ -144,6 +144,7 @@ class BrowserFetch:
         self._release_turn = release_turn
         self._original_redirect = original_redirect.get()
         self._feed_cap = feed_cap.get()
+        self._text_only = text_only.get()
         # Set before the page's items are clicked, which a page with a socket rules out.
         self.reads_only = False  # (open_items.py)
         self.socket_opened = False
@@ -762,6 +763,10 @@ class BrowserFetch:
             fetched_at=raw.fetched_at,
         )
 
+    def _brings_no_text(self, kind: str) -> bool:
+        """A picture, font or recording of an archived copy, each one more slow archive answer."""
+        return self._text_only and kind in {"Image", "Media", "Font"}
+
     async def _handle_scoped(  # noqa: PLR0912 - request/response dispatch in wire order
         self, event: dict[str, Any], session: Session
     ) -> None:
@@ -786,7 +791,11 @@ class BrowserFetch:
                 main = paused.resourceType == "Document" and paused.frameId == self._main_frame
                 # Asked here too: with a direct line `_admit` sees no request at all.
                 sends = self.reads_only and paused.request.method not in {"GET", "HEAD"}
-                if sends or self.ad_block.refuses(paused.request.url, main_document=main):
+                if (
+                    sends
+                    or self._brings_no_text(paused.resourceType)
+                    or self.ad_block.refuses(paused.request.url, main_document=main)
+                ):
                     self._withdraw(paused.networkId)
                     await session.send(
                         "Fetch.failRequest",

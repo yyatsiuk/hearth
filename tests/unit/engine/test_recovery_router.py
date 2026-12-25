@@ -367,6 +367,30 @@ async def test_a_page_that_was_read_asks_neither_lookup(monkeypatch: pytest.Monk
     assert result.ok and services.requests == []
 
 
+async def test_the_index_does_not_wait_for_an_api_that_is_slow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(routes, "_HEAD_START_S", 0.01)
+    asked: list[str] = []
+    left: list[str] = []
+
+    async def lookup(endpoint: str) -> bytes:
+        asked.append(endpoint)
+        if endpoint == _index(PAGE):
+            return json.dumps([["timestamp", "original"], ["20261116170239", PAGE]]).encode()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            left.append(endpoint)
+        return b""
+
+    async with asyncio.timeout(routes._LOOKUP_S / 2):
+        snapshot = await routes._snapshot(PAGE, lookup)
+    assert snapshot is not None and snapshot.timestamp == "20261116170239"
+    assert asked == [_availability(PAGE), _index(PAGE)]
+    assert left == [_availability(PAGE)]  # Its request was closed, not left running.
+
+
 async def test_a_lookup_that_does_not_answer_leaves_time_for_the_index(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

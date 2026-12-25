@@ -12,6 +12,8 @@ from importlib.resources import files
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
+from hearth.engine.archive.wayback import unwrap
+
 # Hosts that must never be listed, whatever they also serve: refusing them would hide content,
 # break the page itself, or keep hearth from seeing and reporting a check it must report. A
 # listed entry may not be one of these, a subdomain of one, or a parent of one; the unit test
@@ -362,7 +364,8 @@ class AdBlock:
         """Whether a request is refused before it leaves Chrome."""
         if not self._hosts:
             return False
-        covering = entry(_host(url), self._hosts)
+        # What an archive stored from a listed host is that host's ad or tracker still.
+        covering = entry(_host(unwrap(url)), self._hosts)
         if main_document:
             self._own = covering
             return False

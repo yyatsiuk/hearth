@@ -20,11 +20,15 @@ log = logging.getLogger(__name__)
 
 # Asks a JSON API and returns the body; raises when it does not answer 200.
 Lookup = Callable[[str], Awaitable[bytes]]
+# A lookup's answer about a page address: its capture, or None. ValueError when unreadable.
+Parse = Callable[[bytes, str], wayback.Snapshot | None]
 # Reads a URL through the normal ladder.
 Read = Callable[[str], Awaitable[Document]]
 
-# For each of the archive's two lookups. The slowest answer in 66 took 8.7 s (2026-12-25).
-_LOOKUP_S = 10.0
+# For each of the archive's two lookups. 3 of the index's 66 answers took longer (2026-12-25).
+_LOOKUP_S = 5.0
+# The availability API alone: half its answers came within 0.14 s, one in ten took 5 s or more.
+_HEAD_START_S = 1.0
 # Transient refusals: the page itself is likely readable again soon.
 _TRANSIENT = frozenset({"rate_limited", "http_429"})
 # Query parameters that may carry a credential (signed S3 links, tokens, API keys). A URL
@@ -161,22 +165,36 @@ def _too_old(original: Document, captured: datetime, settings: RecoverySettings)
 
 
 async def _snapshot(url: str, lookup: Lookup) -> wayback.Snapshot | None:
-    """The archive's newest capture; its index is asked when its availability API names none.
+    """The archive's newest capture; its index is asked too when its API names none in a second.
 
     Of 22 pages the archive holds, asked three times each, the API said "no copy" 6 times, again
     when asked 2 and 5 s later, and refused once. The index named the copy every time (2026-12-25).
     """
-    for name, question, parse in (
-        ("availability", wayback.availability_url, wayback.parse_availability),
-        ("index", wayback.index_url, wayback.parse_index),
-    ):
+
+    async def ask(name: str, question: str, parse: Parse) -> wayback.Snapshot | None:
         try:
             async with asyncio.timeout(_LOOKUP_S):
-                if snapshot := parse(await lookup(question(url)), url):
-                    return snapshot
+                return parse(await lookup(question), url)
         except Exception as exc:
             log.info("Wayback %s lookup failed (%s)", name, type(exc).__name__)
-    return None
+            return None
+
+    api = ask("availability", wayback.availability_url(url), wayback.parse_availability)
+    asked = [asyncio.create_task(api)]
+    try:
+        await asyncio.wait(asked, timeout=_HEAD_START_S)
+        if asked[0].done() and (snapshot := asked[0].result()):
+            return snapshot
+        index = ask("index", wayback.index_url(url), wayback.parse_index)
+        asked.append(asyncio.create_task(index))
+        for answer in asyncio.as_completed(asked):
+            if snapshot := await answer:
+                return snapshot
+        return None
+    finally:
+        for task in asked:
+            task.cancel()
+        await asyncio.gather(*asked, return_exceptions=True)
 
 
 async def archived_copy(

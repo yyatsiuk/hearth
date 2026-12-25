@@ -37,6 +37,7 @@ from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.http_first.agreement import Agreement, agreement
 from hearth.engine.http_first.ahead import NOT_ASKED, Ahead, asked_ahead
 from hearth.engine.http_first.checks import (
+    COPY_SOURCE,
     EMPTY_SHELL,
     MIN_WORDS,
     NO_RESPONSE,
@@ -109,6 +110,10 @@ KEEP = 0.9
 MAX_BACKGROUND = 2
 # A spot check is an ordinary browser read; a comparison is one plain request.
 SPOT_CHECK_S = 30.0
+# An archive needs longer than a site: it sent the HTML of two copies in 6.2 and 8.4 s (2026-12-25).
+COPY_S = 15.0
+# Of the time left: Chrome, when it has to follow, finds the copy already fetched by the archive.
+COPY_SHARE = 0.6
 type BrowserRead = Callable[[str, ScrapeOptions], Awaitable[Document]]
 
 
@@ -337,6 +342,23 @@ class HTTPFirst:
             return None
         plain = await timed("plain", self._asked(url, options, deadline, only=whole))
         return plain if plain.document is not None else None
+
+    async def stored_copy(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> Document | None:
+        """A plain reading of an archive's stored copy, or None when Chrome has to read it.
+
+        The archive serves what it stored, so its record as a host says nothing about the next
+        page, and no page adds to it or takes from it. The other checks are the same.
+        """
+        if not await self.eligible(url, options):
+            return None
+        plain = await timed("plain", self._asked(url, options, deadline, COPY_SHARE, copy=True))
+        if plain.document is None:
+            log.info("HTTP-first: an archived copy goes to the browser (%s)", plain.reason)
+            return None
+        meta = {**plain.document.meta, "html_source": COPY_SOURCE}
+        return plain.document.model_copy(update={"meta": meta})
 
     async def _trusted_read[R: Read](
         self,
@@ -751,15 +773,16 @@ class HTTPFirst:
         *,
         fetch_sheets: bool = False,
         only: Callable[[bytes], bool] | None = None,
+        copy: bool = False,
     ) -> PlainRead:
         started = time.monotonic()
-        fetched = await self._fetch(url, deadline, share)
+        fetched = await self._fetch(url, deadline, share, COPY_S if copy else None)
         if isinstance(fetched, str):
             return PlainRead(None, None, fetched)
         if reason := plain_verdict(fetched) or (
             None if await self._landed_here(fetched.final_url, url, options) else "other_host"
         ):
-            if refusal(reason):
+            if refusal(reason) and not copy:
                 if checking_page_date.get():
                     self._date_refusals.refused(url)
                 else:
@@ -774,7 +797,7 @@ class HTTPFirst:
         except (ValueError, RecursionError) as exc:
             return PlainRead(fetched, None, f"extract_{type(exc).__name__}")
         if reason := document_verdict(document):
-            if reason == SHELL and not checking_page_date.get():
+            if reason == SHELL and not copy and not checking_page_date.get():
                 await self._distrust(url)
             return PlainRead(fetched, None, reason)
         if scripted_empty(fetched, document):
@@ -824,13 +847,15 @@ class HTTPFirst:
         record = await self.store.compared(url, False, self.config.agreements)
         log.info("HTTP-first: %s served a page template; trusted=%s", host_of(url), record.trusted)
 
-    async def _fetch(self, url: str, deadline: float, share: float) -> RawResource | str:
+    async def _fetch(
+        self, url: str, deadline: float, share: float, limit_s: float | None = None
+    ) -> RawResource | str:
         """The response, or why there is none, in `share` of the time left at most.
 
         Half by default: a trusted host's page that fails here still needs the browser.
         """
         left = request_deadline(deadline) - time.monotonic()
-        seconds = min(self.config.timeout_s, left * share)
+        seconds = min(self.config.timeout_s if limit_s is None else limit_s, left * share)
         if seconds < 1:
             return "no_time"
         if (call := asked_ahead.get()) is not None and (ahead := call.take(url)) is not None:

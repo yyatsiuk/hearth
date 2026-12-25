@@ -14,7 +14,7 @@ from hearth.cache.recovery import site_says_gone
 from hearth.config import Settings
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import FetchContext, no_browser
-from hearth.engine.archive import routes
+from hearth.engine.archive import routes, wayback
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.direct.public_html_http import refused_public_http
 from hearth.engine.ladder.public import PublicLadder
@@ -30,6 +30,7 @@ from hearth.request_context import (
     copy_wait,
     current_job,
     standing_in,
+    text_only_scope,
 )
 
 log = logging.getLogger(__name__)
@@ -148,7 +149,15 @@ class CopyReader:
             verdict = await self.gate.allows(copy_url)
             if not verdict.allowed:
                 raise PermissionError(verdict.reason or "Denied by policy")
-            return (await self.public.read(copy_url, options, ends, False)).document
+            stored = wayback.snapshot_of(copy_url) is not None  # else an open copy of a paper
+            # The archive answers for its own HTML in one request. Chrome also asks it for every
+            # script and image of the copy, waits for them, and many come back as errors.
+            if stored:
+                plain = await self.public.http_first.stored_copy(copy_url, options, ends)
+                if plain is not None:
+                    return plain
+            with text_only_scope(stored and not (options.include_images or options.screenshots)):
+                return (await self.public.read(copy_url, options, ends, False)).document
 
         refused_urls = (
             (url, failed.document.final_url) if refused_public_http(failed.document) else ()

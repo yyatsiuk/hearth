@@ -63,6 +63,20 @@ def live_only() -> Iterator[None]:
         copies_allowed.reset(token)
 
 
+# True while Chrome renders an archive's stored copy of a page: it loads what can bring text and
+# leaves out the rest (engine/browser/fetch.py).
+text_only: ContextVar[bool] = ContextVar("hearth_text_only", default=False)
+
+
+@contextmanager
+def text_only_scope(wanted: bool) -> Iterator[None]:
+    token = text_only.set(wanted)
+    try:
+        yield
+    finally:
+        text_only.reset(token)
+
+
 class CopyWait(Protocol):
     """A multi-page read that may stop waiting for the copy of a missing or refused page."""
 

@@ -19,7 +19,11 @@ _HTML_TYPES = {"text/html", "application/xhtml+xml"}
 MIN_WORDS = 50
 
 
-_PLAIN_SOURCES = frozenset({"http", "http_first", "http_rescue", "http_stand_in", "served_html"})
+# The reading of an archive's stored copy over plain HTTP (engine/archive/reader.py).
+COPY_SOURCE = "http_copy"
+_PLAIN_SOURCES = frozenset(
+    {"http", "http_first", "http_rescue", "http_stand_in", COPY_SOURCE, "served_html"}
+)
 # Why a plain reading that is an empty result beside a script goes to the browser.
 EMPTY_SHELL = "scripted_empty"
 # Why there is no plain reading when the response passed the client's size limit.

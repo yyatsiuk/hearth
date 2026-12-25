@@ -12,6 +12,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- The Internet Archive's copy of a page that is gone or refuses hearth opens in about 3 s where it took about 25: its
+  HTML is read over plain HTTP, and Chrome renders the copy only when that holds no readable page. Chrome also asked the
+  archive for every stored script and picture and waited for each. Both of the archive's lookups are asked side by side.
 - On a Mac, hearth's questions to its Chrome no longer queue behind the messages of the pages it reads.
 - A page that is gone or refuses hearth is answered from the Internet Archive's copy more often: when the archive's
   lookup says there is no copy, which it sometimes says of a page the archive holds, or fails, its index is asked too.
