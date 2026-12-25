@@ -5,10 +5,11 @@ from asyncio import CancelledError, Timeout, get_running_loop
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from hearth.models import BlockInfo
+from hearth.models import READ_WALL_S, BlockInfo
 from hearth.tools.caller import arg, command, scrape_step, sizing, unlock_step, words
 
 if TYPE_CHECKING:
@@ -17,6 +18,27 @@ if TYPE_CHECKING:
 HOST_QUEUE = "host_queue"
 READER_QUEUE = "reader_queue"
 NOT_STARTED = "not_started"
+# Seconds a read needs besides the download: reaching the site and parsing the file.
+_AFTER_DOWNLOAD_S = 10
+
+
+@dataclass(frozen=True, slots=True)
+class Download:
+    """A file still arriving: the reader's growing buffer, its declared size and its start."""
+
+    body: bytearray
+    total: int | None
+    started: float
+
+    def arrived(self) -> str:
+        of = f" of {self.total / 1e6:.1f}" if self.total else ""
+        return f"{len(self.body) / 1e6:.1f}{of} MB had arrived"
+
+    def seconds_needed(self) -> int | None:
+        """The whole download at the speed seen so far."""
+        if not self.total or not self.body:
+            return None
+        return round(self.total * (time.monotonic() - self.started) / len(self.body))
 
 
 class Span:
@@ -89,6 +111,7 @@ class ReadTiming:
         self.queue_host: str | None = None
         # What the page showed when the read ran out of time (engine/ladder/still_loading.py).
         self.seen: str | None = None
+        self.file: Download | None = None
         self._host_admission: tuple[float, float] | None = None
         self._wait_starts: list[float] = []
 
@@ -167,6 +190,8 @@ class ReadTiming:
             reason = (
                 "Read timed out: most of the time was spent waiting for hearth's turn on this host"
             )
+        elif self.file:
+            reason = f"Read timed out: the file was still downloading, {self.file.arrived()}"
         return self.describe(reason)
 
     def detail(self) -> str:
@@ -238,6 +263,8 @@ def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
     if timing is not None:
         if timing.mostly_host_wait():
             return "Wait for this host's queue to clear or send fewer requests at once." + memory
+        if timing.file:
+            return _download_step(timing.file) + memory
         if timing.seen == "no_response":
             return "The site sent no response in time; use another source." + memory
         if timing.seen == "no_text":
@@ -246,6 +273,16 @@ def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
                 f"{_MORE_TIME}." + memory
             )
     return f"The page did not finish in time; use another source, or {_MORE_TIME}." + memory
+
+
+def _download_step(file: Download) -> str:
+    seconds = file.seconds_needed()
+    if seconds is None:
+        return f"The file did not arrive in time; use another source, or {_MORE_TIME}."
+    needs = f"At this speed the whole file needs about {seconds} s to arrive"
+    if seconds + _AFTER_DOWNLOAD_S > READ_WALL_S:
+        return f"{needs}, more than the {READ_WALL_S} s limit; use another source."
+    return f"{needs}; {_MORE_TIME}."
 
 
 # Bound just the wait to enter a transport's existing network_slot(url) context manager.

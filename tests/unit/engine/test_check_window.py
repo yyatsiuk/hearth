@@ -113,3 +113,57 @@ def test_a_window_inside_a_fixed_frame_of_the_page_counts() -> None:
         around={"position": "fixed"},
     )
     assert behind_check(document, snapshot).status == "blocked"
+
+
+FRAMES = [
+    "https://www.google.com/recaptcha/api2/anchor?k=a",
+    "https://www.recaptcha.net/recaptcha/enterprise/anchor?k=a",
+    "https://newassets.hcaptcha.com/captcha/v1/a/static/hcaptcha.html#frame=checkbox",
+    "https://challenges.cloudflare.com/turnstile/v0/a",
+]
+
+
+def text(words: str) -> Node:
+    return Node("#text", text=words, rect=SMALL)
+
+
+def box(src: str, *, checkbox: bool = True, outside: str = "") -> tuple[Document, PageSnapshot]:
+    mark = {"role": "checkbox"} if checkbox else {}
+    inner = Node("body", rect=SMALL, children=(Node("span", mark, rect=SMALL), text("I am here")))
+    frame = Node("iframe", {"src": src}, rect=SMALL, children=(inner,))
+    holder = Node("div", rect=WHOLE, children=(frame,))
+    extra = (Node("p", rect=WHOLE, children=(text(outside),)),) if outside else ()
+    body = Node("body", rect=WHOLE, children=(*extra, holder))
+    snapshot = PageSnapshot(
+        "https://example.com/door",
+        "https://example.com/door",
+        Node("html", rect=WHOLE, children=(body,)),
+        http_status=200,
+        title="example.com",
+        captured_at=datetime.now(UTC),
+    )
+    return from_snapshot(snapshot, ScrapeOptions()), snapshot
+
+
+@pytest.mark.parametrize("src", FRAMES)
+def test_a_page_that_holds_only_a_checkbox_to_tick_is_a_check(src: str) -> None:
+    document, snapshot = box(src)
+    assert document.ok, document.block
+    refused = behind_check(document, snapshot)
+    assert refused.status == "blocked" and refused.block and not refused.markdown
+    assert refused.block.kind == "verification_widget" and refused.block.suggestion
+
+
+@pytest.mark.parametrize(
+    ("src", "changes"),
+    [
+        (FRAMES[0], {"outside": "Open daily."}),
+        (FRAMES[0], {"checkbox": False}),
+        ("https://player.example.com/anchor", {}),
+    ],
+)
+def test_a_short_page_with_text_of_its_own_or_no_box_to_tick_stays(
+    src: str, changes: dict[str, object]
+) -> None:
+    document, snapshot = box(src, **changes)  # type: ignore[arg-type]
+    assert document.ok and behind_check(document, snapshot) is document

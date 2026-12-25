@@ -1,5 +1,7 @@
 """Text that comes after a reading that had none (docs/DESIGN.md section 5, Settle).
 
+The same holds for a reading that found only a consent window. Nothing on the page is clicked.
+
 A page is settled once its text is still and its load event has fired. A page that a script
 draws can be both while the request for its text is still open: only its menus are on screen,
 or nothing. Of ten reads of one such page four came back empty (2026-12-24); the text arrived
@@ -72,8 +74,15 @@ class PageActivity:
         return self._answered_at is not None and self._answered_at >= moment
 
 
+def behind_window(document: Document) -> bool:
+    """A consent window is all the reading found; the page's text may not have come yet."""
+    return document.block is not None and document.block.kind == "consent_required"
+
+
 def without_text(document: Document) -> bool:
-    return document.block is not None and document.block.kind == "not_rendered"
+    return behind_window(document) or (
+        document.block is not None and document.block.kind == "not_rendered"
+    )
 
 
 class LateText:
@@ -107,6 +116,24 @@ class LateText:
                 return True
         # Text can come while the reading was made, before the first look here.
         return self._time_left(deadline) and self._activity.answered_since(captured_at)
+
+    async def quieted(self, captured_at: float, deadline: Callable[[], float]) -> bool:
+        """Wait until the page is quiet or its time is up; whether to read it again.
+
+        Behind a consent window the window's own text is already there, so the first change of
+        text can be the frame of a page whose text is still to come.
+        """
+        if not self._activity.busy:
+            return False
+        waited = False
+        while self._activity.busy and self._time_left(deadline):
+            waited = True
+            await asyncio.sleep(_SAMPLE_S)
+        return (
+            (waited or self._time_left(deadline))
+            and time.monotonic() + _READ_S < deadline()
+            and self._activity.answered_since(captured_at)
+        )
 
     async def _sample(self) -> list[float] | None:
         """The document's own start and its text length; None while it is being replaced."""

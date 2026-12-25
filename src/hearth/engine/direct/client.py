@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from hearth.ports import DispatchLease, Gatekeeper
 from hearth.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.reading.request_budget import current_budget, dispatch_trace, network_slot
 from hearth.reading.request_feedback import RequestFeedback
+from hearth.reading.timing import Download
 from hearth.request_context import checking_page_date, plain_sent
 
 PDF_CAP = 50 * 1024 * 1024
@@ -393,6 +395,9 @@ async def _read_body(
     content_type = response.headers.get("content-type", "")
     kind = content_kind(b"", content_type)
     cap = max_bytes or (PDF_CAP if kind == "pdf" else TEXT_CAP)
+    budget = current_budget.get()
+    declared = response.headers.get("content-length", "")
+    total = int(declared) if declared.isdecimal() else None
     # A compressed body may send no more bytes than the largest cap it could get.
     async with aclosing(decoded(response, max_bytes or PDF_CAP)) as stream:
         async for chunk in stream:
@@ -407,7 +412,11 @@ async def _read_body(
                 cap = PDF_CAP
             if len(chunks) + len(chunk) > cap:
                 raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
+            if not chunks and budget and chunk.startswith(b"%PDF-"):
+                budget.timing.file = Download(chunks, total, time.monotonic())
             chunks.extend(chunk)
+    if budget:
+        budget.timing.file = None  # the whole file is here
     return bytes(chunks)
 
 

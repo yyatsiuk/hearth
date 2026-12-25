@@ -5,6 +5,7 @@ import pytest
 from hearth.answers.passages.blocks import blocks
 from hearth.answers.passages.select import select
 from hearth.answers.passages.sentences import prose_parts
+from hearth.answers.passages.table_captions import flattened_table
 
 
 def test_list_wrapped_spec_heading_keeps_its_first_value() -> None:
@@ -92,3 +93,36 @@ def test_query_matching_only_a_table_caption_also_keeps_its_notes() -> None:
     )
     text = select(page, "intents", 270).text
     assert "Aster†" in text and "† Values were aggregated." in text
+
+
+def test_matching_table_caption_keeps_the_flattened_table_under_it() -> None:
+    cells = " ".join(f"{n} {n}.5 {n}.7 {n}.6 0.0{n}" for n in range(1, 8))
+    page = (
+        "## Results\n\n" + "Results were collected daily. " * 30 + "\n\n"
+        "Table 2: Recorded quartz\n\n"
+        f"Lab A B Mean SD {cells} N: 7 Mean: 4.25\n\n"
+        "| Box | Mean |\n| --- | --- |\n| 1 | 9.125 |\n\n"
+        "## Other\n\n" + "Other topics. " * 80
+    )
+    text = select(page, "quartz", 700).text
+    assert "Mean: 4.25" in text and "9.125" in text
+    assert "Other topics" not in text
+
+
+def test_a_paragraph_with_a_few_numbers_is_not_a_flattened_table() -> None:
+    prose = "The crew counted 12 birds on day 3 and 14 birds on day 4, then went home early."
+    assert not flattened_table(prose)
+    assert flattened_table("Lab A B 1 2.5 2.7 2.6 0.01 2 3.5 3.7 3.6 0.02 N: 2 Mean: 3.1")
+
+
+def test_a_paragraph_pointing_to_a_table_brings_the_table_under_it() -> None:
+    cells = " ".join(f"{n} {n}.5 {n}.7 {n}.6 0.0{n}" for n in range(1, 8))
+    page = (
+        "## Results\n\n" + "Results were collected daily. " * 30 + "\n\n"
+        "The quartz assay readings from both teams are listed in Table 2.\n\n"
+        "Table 2: Recorded values\n\n"
+        f"Lab A B Mean SD {cells} N: 7 Mean: 4.25\n\n"
+        "## Other\n\n" + "Other topics. " * 80
+    )
+    text = select(page, "quartz assay readings", 700).text
+    assert "Table 2: Recorded values" in text and "Mean: 4.25" in text

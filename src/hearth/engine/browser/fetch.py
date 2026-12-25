@@ -37,6 +37,7 @@ from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.reading.request_feedback import RequestFeedback
+from hearth.reading.timing import Download
 from hearth.request_context import PUBLIC_REFUSALS, feed_cap, original_redirect, text_only
 from hearth.text.links import clean_url
 
@@ -166,6 +167,7 @@ class BrowserFetch:
         self.session: CDPSession | None = None
         self._browser_session: CDPSession | None = None
         self.raw: RawResource | None = None
+        self.downloading: Download | None = None  # a PDF Chrome is still receiving
         self._failure: Exception | None = None
         self.connected_ip_version: Literal[4, 6] | None = None
         self._upgraded_to = ""  # Chrome's own http -> https upgrade of the main document
@@ -876,9 +878,12 @@ class BrowserFetch:
                     cap = PDF_CAP
                 if len(body) + len(data) > cap:
                     raise _too_large(cap, size)
+                if not body and data.startswith(b"%PDF-"):
+                    self.downloading = Download(body, size, time.monotonic())
                 body.extend(data)
                 if chunk["eof"]:
                     break
+            self.downloading = None
             self.raw = RawResource(
                 self.url,
                 event.request.url,

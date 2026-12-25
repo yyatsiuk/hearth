@@ -19,6 +19,7 @@ from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Document, ScrapeOptions
 from hearth.reading.request_budget import current_budget
+from hearth.reading.timing import Download
 
 # Kept back from the read's deadline to capture and extract the page as it stands. A DOM
 # snapshot takes 0.01-0.3 s on most pages and extraction under 0.4 s; an ad-heavy page's
@@ -99,16 +100,17 @@ async def read_as_it_stands(
             )
             document = await asyncio.to_thread(from_snapshot, snapshot, options)
     except (TimeoutError, Error) as exc:
-        raise _seen("no_text") from exc
+        raise _seen("no_text", reader.downloading) from exc
     warnings = document.diagnostics.warnings
     if not document.ok or "thin_content" in warnings:
-        raise _seen("no_text")
+        raise _seen("no_text", reader.downloading)
     diagnostics = document.diagnostics.model_copy(update={"warnings": (*warnings, WARNING)})
     return document.model_copy(update={"diagnostics": diagnostics}), snapshot
 
 
-def _seen(seen: Seen) -> StillLoading:
+def _seen(seen: Seen, file: Download | None = None) -> StillLoading:
     # The timeout's next step names what was seen (read_timing.timeout_step).
     if (budget := current_budget.get()) is not None:
         budget.timing.seen = seen
+        budget.timing.file = file
     return StillLoading(seen)

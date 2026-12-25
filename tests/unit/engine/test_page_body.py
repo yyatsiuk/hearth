@@ -251,3 +251,24 @@ def test_verification_screen_needs_no_exposed_control(title: str, body: str) -> 
 )
 def test_check_label_with_independent_content_stays_readable(body: str) -> None:
     assert read(body, title="Captcha Interception").ok
+
+
+@pytest.mark.parametrize(
+    "behind",
+    [
+        "<main><h1>Spring notes</h1><p>"
+        + "The orchard opens at nine and closes at five. " * 30
+        + "</p></main>",
+        "<main><h1>Spring notes</h1><p>The orchard opens soon.</p></main>",
+    ],
+    ids=["full-text", "teaser"],
+)
+def test_text_behind_a_consent_window_is_returned(behind: str) -> None:
+    doc = read(behind + DIALOG)
+    assert doc.ok and "The orchard opens" in doc.markdown
+    assert "Choose how to read" not in doc.markdown
+
+
+def test_a_consent_window_with_nothing_behind_it_stays_a_wall() -> None:
+    doc = read("<header><h1>Orchard</h1></header><div id='app'></div>" + DIALOG)
+    assert doc.status == "consent_wall"

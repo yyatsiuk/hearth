@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from hearth.answers.passages.blocks import Block, is_list_item
 from hearth.answers.passages.facts import bindings
 from hearth.answers.passages.stamps import stamped_values
-from hearth.answers.passages.table_headers import NUMBERED_CAPTION
+from hearth.answers.passages.table_captions import captioned_table, is_caption
 from hearth.answers.passages.table_notes import table_note_indices
 from hearth.answers.passages.value_runs import value_runs
 from hearth.reply_memo import per_reply
@@ -83,36 +83,6 @@ def _example(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
         return None
     core = tuple(range(j, end))
     return Unit((i, *core), (core,))
-
-
-def _caption(block: Block) -> bool:
-    source = block.source or block.text
-    return block.kind == "prose" and bool(NUMBERED_CAPTION.match(source)) and len(source) <= 300
-
-
-def _captioned_tables(page: tuple[Block, ...], i: int) -> Unit | None:
-    """A numbered caption ("Table 2: ...", maybe split for size) and the tables below it."""
-    if not _caption(page[i]) or (i and page[i - 1].source == page[i].source):
-        return None
-    j = i + 1
-    while j < len(page) and page[j].source == page[i].source and page[j].path == page[i].path:
-        j += 1
-    end = j
-    while end < len(page) and page[end].kind == "table":
-        # A table can already carry this caption as display context for a row excerpt.
-        path = tuple(
-            h for h in page[end].path if not (h.caption and h.word_start == page[i].word_start)
-        )
-        if path != page[i].path:
-            break
-        end += 1
-    if end == j:
-        return None
-    tables = tuple(range(j, end))
-    group = (*range(i, j), *tables)
-    if notes := table_note_indices(page, end - 1):
-        return Unit((*group, *notes), (group, tables))
-    return Unit(group, (tables,))
 
 
 # A printed line: long, one line, not a list item. A PDF can emit each as its own block.
@@ -280,7 +250,8 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
             yield Unit(indices)
             i = indices[-1] + 1
             continue
-        if captioned := _captioned_tables(page, i):
+        if found := captioned_table(page, i, limit):
+            captioned = Unit(*found)
             yield captioned
             i = captioned.indices[-1] + 1
             continue
@@ -317,7 +288,7 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
             and not page[i].text.endswith(":")
             and len(page[i].text) <= 450
             # A numbered caption introduces the table below it, not the one above.
-            and not _caption(page[i])
+            and not is_caption(page[i])
         ):
             unit = Unit((*unit.indices, i), (unit.indices, *unit.alternatives, (i,)))
             i += 1

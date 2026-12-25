@@ -17,7 +17,7 @@ from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.diagrams import svg_labels
 from hearth.engine.browser.early_reading import answering_early
 from hearth.engine.browser.fetch import BrowserFetch
-from hearth.engine.browser.late_text import LateText, without_text
+from hearth.engine.browser.late_text import LateText, behind_window, without_text
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
 from hearth.engine.browser.open_items import read_closed_items
 from hearth.engine.browser.settle import SettleResult, settle
@@ -123,7 +123,10 @@ async def _with_late_text(
 
     try:
         while without_text(reading.document) and await timed(
-            "settling", late.came(reading.captured_at, deadline)
+            "settling",
+            (late.quieted if behind_window(reading.document) else late.came)(
+                reading.captured_at, deadline
+            ),
         ):
             log.debug("Text may have come after an empty reading; reading the open page again")
             reading = await read_once()

@@ -389,6 +389,11 @@ the same under both, so a newer one replaces the other setting's older copy, and
 recovery on uses the other setting's copy when it has none of its own (`cache/recovery.py`).
 Blocks, recovered readings, copies and incomplete reads stay apart.
 
+**A file that did not arrive.** A PDF cut off mid-transfer cannot be opened (PDFium rejects the
+prefix, also of a linearized file), so there are no pages to give. The timeout says the file was
+still downloading, how much of it arrived, how long the whole file needs at that speed, and whether
+the longest limit covers it (`reading/timing.py`, `Download`).
+
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `engine/pdf/layout.py`
 builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
 require matching header and data positions; ambiguous tables keep their rows with an alignment note. A grid whose column rules are drawn the full height of the table is aligned even when justified text leaves wide gaps
@@ -890,6 +895,19 @@ requests nothing itself, so a refusal is not repeated. The page's own first docu
 as an answer, so an empty page that asked for nothing is returned as before. One whose script or
 data was just answered is held up to 1.5 s longer, and one whose request never ends about 4 s.
 A glance does not wait.
+
+A page that shows a CAPTCHA vendor's checkbox (reCAPTCHA, hCaptcha, Turnstile frames) and not one
+word outside that frame is reported as `blocked` (`verification_widget`), not as a short `ok`
+(`engine/detect/check_window.py`): one shop's own check page was read as 5 words (2026-12-25). Any
+word of the page's own keeps it `ok`. hearth does not tick the box.
+
+A full reading that ends `consent_wall` gets the same second look: the window's own text is still
+and the page loaded while the page behind it is empty, and one forum's thread came 1-2 s after the
+reading (2026-12-25). Here the reader waits until the page is quiet, not for the first change of
+text, which can be the page's empty frame; after the 4 s it reads once more what the page holds.
+Nothing is clicked. A page that holds nothing but the window stays `consent_wall`; it costs up to
+about 4 s more while its requests are busy. Any authored text outside headers, menus and footers,
+even a few lines, is the reading.
 
 After the scroll pass, prose still at opacity 0 is given a second chance
 (`engine/browser/unrevealed.py`). Many sites hold each block of an article invisible and fade it in
@@ -1591,6 +1609,11 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   was its title and note alone. When the best passage stands under a numbered table title, the
   table's rows come with it, in at most half the reply. A row whose whole label the question
   writes also joins the rows shown from its table while it fits (`tables.py`).
+
+  **A table with its caption** (`answers/passages/table_captions.py`). A numbered caption and the
+  tables under it compete as one passage, also when a PDF table lost its layout and reads as one
+  paragraph of mostly numbers, which holds none of the question's words. A paragraph that points to
+  "Table N" directly above Table N's caption joins them, in at most half the reply.
 
   **Whole lists** (`answers/passages/complete_rows.py`). A question that counts, ranks or
   compares ("rivers longer than 500 km", "stations opened") cannot be answered from the rows a

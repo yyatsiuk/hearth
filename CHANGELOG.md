@@ -12,6 +12,12 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A read that runs out of time while a PDF downloads says so: how much arrived and how long the whole file needs, in
+  place of "the page showed no text".
+- A `query` answered by a PDF table that lost its layout gets the numbers under the table's caption, not only the
+  sentence that points to the table.
+- A page whose text comes a moment after its cookie window is read with that text instead of being reported as a
+  consent wall, and a page that is nothing but a CAPTCHA box to tick is reported as a check, not as a few words of `ok`.
 - A `query` that quotes text from a page gets the passage that holds it, also when a function name inside the quotation
   names another section.
 - The Internet Archive's copy of a page that is gone or refuses hearth opens in about 3 s where it took about 25: its
