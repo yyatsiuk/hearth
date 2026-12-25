@@ -25,6 +25,7 @@ class Rule:
 
 
 w = made_up.Maker(77_000)
+MAIN = "engine/extract/outside_main.py"
 PROSE = "".join(f"<p>{w.paragraph(3, 5)}</p>" for _ in range(8))
 
 
@@ -57,6 +58,7 @@ def _letters(count: int) -> str:
 # a row of a virtual list
 WINDOW = 'data-index={0} style="position: absolute; transform: translateY({1}px)"'
 OMITTED = ("if omitted := len(figures) - len(lines)", "len(figures) > len(lines)")
+KEYS = "This gate opens with each of the following keys:"
 LONG_LABEL = "Menu of the harbor kitchen with every dish for the cold season {0}"
 MANY = "".join(f"<li>{w.words(1, 2)}</li>" for _ in range(400))  # labels: many words, no paragraph
 
@@ -440,5 +442,280 @@ RULES: tuple[Rule, ...] = (
         "<p>$49.50</p><p>Departs 7:30 PM</p></button>",
         "engine/extract/distiller.py: elif not schedule_label(node, ctx.in_link):",
         "node.tag == 'button' and card.tag == 'div'",
+    ),
+    Rule(
+        "chrome-head-before-the-main-text",
+        (
+            "<section><header><table><tr><td>Cobalt 1910</td></tr></table>"
+            "<h2>Chrome.head.before.main"
+            "</h2><p>Moves crates.</p></header><article>"
+        )
+        + PROSE
+        + "</article></section>",
+        f'{MAIN}: return Node("div", children=(head, *after, main)',
+        "len(blocks) >= 1",
+    ),
+    Rule(
+        "chrome-head-named-by-the-address",
+        (
+            "<section><header><div>named::by::the::address</div><p>Moves crates.</p>"
+            "</header><article>"
+        )
+        + PROSE
+        + "</article></section>",
+        f'{MAIN}: return Node("div", children=(head, *after, main)',
+        "'named' in address",
+    ),
+    Rule(
+        "chrome-head-of-a-class-reference",
+        "<section><div><b>Cobalt</b><p>chrome::head::reference Alder</p></div><article>"
+        + PROSE
+        + "</article></section>",
+        f'{MAIN}: return Node("div", children=(head, *after, main)',
+        "named.tag == 'p'",
+    ),
+    Rule(
+        "chrome-head-without-its-links",
+        (
+            "<section><div><h1>Chrome.head.links</h1><div><a href=/1>Cobalt one</a></div><p>Moves "
+            "<a href=/2>crates</a>.</p></div><p>Dune ember.</p><p>Cobalt for one dollar.</p>"
+            "<div><p>Dune letter</p><form><input></form></div><div><h3><a href=/3>Ember tale"
+            "</a></h3><p>Fjord teaser.</p></div><article>"
+        )
+        + PROSE
+        + "</article></section>",
+        f"{MAIN}: tags = {{node.tag for node in walk(block)}}",
+        "any(n.tag == 'h3' for n in walk(block))",
+    ),
+    Rule(
+        "chrome-head-in-one-block",
+        (
+            "<div><div>Chrome.head.block</div><p>Moves crates.</p><p>Dune <a href=/1>ember</a> "
+            "<code>lift()</code></p><p>Cobalt <a href=/2>offer</a></p><h2><a href=/3>Fjord tale"
+            "</a></h2><p>Grove teaser.</p></div><div>"
+        )
+        + PROSE
+        + "</div>",
+        f"{MAIN}: after = _described(node.children[at + 1 :])",
+        "any(n.tag == 'h2' for n in node.children[at + 1 :])",
+    ),
+    Rule(
+        "chrome-no-head-because-the-address-says-more-than-alder-js",
+        "<div><h1>Alder.js</h1></div><p>Cobalt for one dollar.</p><div>" + PROSE + "</div>",
+        f"{MAIN}: words = _words(found[0])",
+        "text == 'Alder.js'",
+    ),
+    Rule(
+        "chrome-no-head-logo",
+        (
+            "<div><h1><a href=/>Chrome.no.head.logo</a></h1></div>"
+            "<p>Cobalt for one dollar.</p><div>"
+            "<p>Dune letter</p><form><input></form></div><div><h3><a href=/3>Ember tale</a>"
+            "</h3><p>Fjord teaser.</p></div><div>"
+        )
+        + PROSE
+        + "</div>",
+        f'{MAIN}: if node.tag in {{"#text", "a"}}',
+        "node.tag == 'a' and node.attrs.get('href') == '/'",
+    ),
+    Rule(
+        "chrome-no-head-plain-title",
+        (
+            "<header><h1>Alder basin</h1></header><p>Cobalt for one dollar.</p><div>"
+            "<p>Dune letter</p><form><input></form></div><div><h3><a href=/3>Ember tale</a>"
+            "</h3><p>Fjord teaser.</p></div><div>"
+        )
+        + PROSE
+        + "</div>",
+        f"{MAIN}: found = _QUALIFIED.match(text)",
+        "text == 'Alder basin'",
+    ),
+    Rule(
+        "chrome-no-head-related-story",
+        (
+            "<div><h2>The alder count</h2><p>Cobalt met.</p></div><p>Cobalt for one dollar."
+            "</p><div><p>Dune letter</p><form><input></form></div><div><h3>"
+            "<a href=/3>Ember tale</a></h3><p>Fjord teaser.</p></div><div>"
+        )
+        + PROSE
+        + "</div>",
+        f"{MAIN}: found = _QUALIFIED.match(text)",
+        "text == 'The alder count'",
+    ),
+    Rule(
+        "chrome-no-head-own-title",
+        (
+            "<div><span>Chrome.no.head.title</span></div><p>Cobalt for one dollar.</p><div>"
+            "<p>Dune letter</p><form><input></form></div><div><h3><a href=/3>Ember tale</a>"
+            "</h3><p>Fjord teaser.</p></div><div><h1>Ember grove</h1>"
+        )
+        + PROSE
+        + "</div>",
+        f"{MAIN}: titles = [n for n in walk(main) if n.tag in _TITLES]",
+        "sum(n.tag == 'h1' for n in walk(main)) == 1",
+    ),
+    Rule(
+        "chrome-links-inside-a-heading",
+        (
+            "<main><h3><div width=100>in <a href=/1>Cobalt</a> <a href=/2>line 7</a></div>"
+            "<code>lift</code></h3>"
+        )
+        + PROSE
+        + "</main>",
+        "engine/extract/distiller.py: return score >= 3",
+        "around.heading and density > 0.6 and score == 1.5",
+        ("chrome",),
+    ),
+    Rule(
+        "chrome-aside-of-versions",
+        (
+            "<main><div><h1>Alder basin</h1><div role=complementary><span>Cobalt 8.0+</span>"
+            "<span>Dune 2.1-4.0</span></div></div><div>"
+        )
+        + PROSE
+        + "</div></main>",
+        "engine/extract/distiller.py: return density > 0.6 or positioned or peripheral",
+        "around.main and not in_content",
+    ),
+    Rule(
+        "chrome-aside-promotion",
+        (
+            "<main><div><h1>Alder basin</h1><div role=complementary>"
+            "<p>Cobalt for half today.</p></div></div><div>"
+        )
+        + PROSE
+        + "</div></main>",
+        "engine/extract/distiller.py: pieces = [text for item in walk(node)",
+        "any(n.text == 'Cobalt for half today.' for n in walk(node))",
+    ),
+    Rule(
+        "chrome-aside-sign-up",
+        (
+            "<main><div><h1>Alder basin</h1><div role=complementary><p>Get the dune letter."
+            "</p><button>Sign up</button></div></div><div>"
+        )
+        + PROSE
+        + "</div></main>",
+        "engine/extract/distiller.py: pieces = [text for item in walk(node)",
+        "any(n.text == 'Get the dune letter.' for n in walk(node))",
+    ),
+    Rule(
+        "chrome-aside-cookies",
+        (
+            "<main><div><h1>Alder basin</h1><div role=complementary><p>Ember uses cookies."
+            "</p><button>Accept</button></div></div><div>"
+        )
+        + PROSE
+        + "</div></main>",
+        "engine/extract/distiller.py: pieces = [text for item in walk(node)",
+        "any(n.text == 'Ember uses cookies.' for n in walk(node))",
+    ),
+    Rule(
+        "entry-called-as-its-id-or-class",
+        PROSE
+        + "<div width=200 id='basin-set_cookie'>set_cookie(depth)</div>"
+        + "<div id='basin-share'>share(depth) opens</div><p class='member share'>share(it)</p>"
+        + "<div aria-label='share method'>share(it) waits</div><p class=follow>follow(12)</p>"
+        + "<div class='copyright'>copyright(c) Alder</div><div class='share'>Do reshare(it)</div>"
+        + PROSE,
+        'engine/extract/article_body.py: return ""',
+        "part in {'set_cookie', 'share'}",
+    ),
+    Rule(
+        "box-of-the-site-named-by-id-or-label",
+        PROSE
+        + "<div id=share>Do tell a friend</div><div id='share-buttons'>Tell of this</div>"
+        + "<div aria-label='Share this article'>Tell your friends now</div>"
+        + "<div id=newsletter>Our weekly letter in your inbox</div><div id=subscribe>Updates</div>"
+        + "<div id=footer>Alder Ltd, all rights reserved</div><div class=Share>Share this</div>"
+        + "<div class=share>share: by mail or print</div>"
+        + "<div class=copyright>Terms at alder.example/copyright apply</div>"
+        + "<a href='#page-content'>Skip to content</a> <a href='#tab-specs'>Specs</a>"
+        + "".join(
+            f"<div class=wrap id='{x}'>Alder {x}</div>"
+            for x in ("page-header", "page-content", "page-footer", "tab-specs", "tab-share")
+        )
+        + "".join(f"<li class=share id='row-{i}-share'>Share reply {i}</li>" for i in range(5))
+        + PROSE,
+        "engine/extract/page_controls.py: and bool(_words(site_names(node, _named(node))) & names",
+        "not node.attrs.get('class')",
+    ),
+    Rule(
+        "entry-called-menu",
+        PROSE + "<section><div id='basin-menu'>menu(<a href='/t/a'>Alder</a>, <a href='/t/b'>Birch"
+        "</a>)</div></section><section><div class='site-menu'><a href='/t/a'>Alder</a> "
+        "<a href='/t/b'>Birch</a></div></section>" + PROSE,
+        "engine/extract/page_controls.py: and bool(_words(site_names(node, _named(node))) & _MENU",
+        "not _words(site_names(node, _named(node))) & _MENU_NAMES",
+    ),
+    Rule(
+        "entry-called-nav-outside-the-story",
+        "<meta property='og:title' content='The alder basin at noon'><div><h1>The alder basin at "
+        f"noon</h1>{PROSE}</div><div><div id='basin-nav'>nav("
+        + ", ".join(f"<a href='/t/{i}'>Alder{i}</a>" for i in range(5))
+        + ")</div>"
+        + PROSE
+        + "</div>",
+        "engine/extract/article_chrome.py: if menu and linked >= length * 0.5",
+        "menu and len(targets) >= 4 and not _split(node, site=True) & _MENU",
+    ),
+    Rule(
+        "list-between-two-sentences",
+        "<meta property='og:type' content='article'>"
+        + PROSE
+        + "".join(
+            f"<section><p>{intro}</p> <ul>"
+            + "".join(f"<li><a href='/k/{i}'>{w.words(n, n)}</a></li>" for i, n in enumerate(long))
+            + f"</ul>{after}</section>"
+            for intro, after, long in (
+                (
+                    KEYS,
+                    "<p>Whoever holds a key must carry a permit.</p>",
+                    (8, 8, 4),
+                ),
+                (KEYS, f"<p>{KEYS}</p>", (6, 6, 6, 6)),
+                (KEYS, "", (8, 8, 4)),
+                (KEYS, "<p>All keys</p>", (8, 8, 4)),
+                ("Read more on this:", f"<p>{KEYS}</p>", (8, 8, 4)),
+                (
+                    KEYS.replace("with each", "<a href='/x'>with each</a>"),
+                    f"<p>{KEYS}</p>",
+                    (8, 8, 4),
+                ),
+            )
+        )
+        + "<aside><p>Here are some more stories you might want to read:</p><ul>"
+        + "".join(f"<li><a href='/s/{i}'>{w.words(8, 9)}</a></li>" for i in range(5))
+        + f"</ul></aside><div class='site-menu'><p>{KEYS}</p><ul><li>Alder</li></ul><p>{KEYS}</p>"
+        + "<ul>"
+        + "".join(f"<li><a href='/m/{i}'>{w.words(4, 5)}</a></li>" for i in range(9))
+        + "</ul></div>",
+        "engine/extract/story_lists.py: return bool(lists) and len(_links(node, page))",
+        "lists and len(_links(node, page)) - inside < _MIN_CARDS",
+    ),
+    Rule(
+        "copies-in-bare-wrappers",
+        PROSE
+        + "".join(
+            f"<span><div class='operation'><b>{path}</b><div>Opens every gate of the basin named "
+            "in the request</div></div></span>"
+            for path in ("/by-array", "/by-list", "/by-list")
+        ),
+        "engine/extract/repeated_blocks.py: return frozenset(key for key, inner in held",
+        "len(alike) > 1",
+    ),
+    Rule(
+        "prose-beside-code-named-copy",
+        f"<section><div class='body-copy'><p>{w.paragraph(2, 3)}</p></div>"
+        "<p class='member copy'>copy(depth)</p><div class=copy>Copied to it</div>"
+        + "".join(
+            f"<div class='{name}'><span>Copy</span> <span>Copy code to clipboard</span> "
+            "<span>Code copied to clipboard</span></div>"
+            for name in ("copy-button", "copy-tooltip", "code-toolbar-header")
+        )
+        + "<div class=toolbar><a href='#a'>Alder</a> <a href='#b'>Birch</a> <a href='/ask'>Ask an "
+        "assistant about this example</a></div><pre>basin.open(depth)</pre></section>" + PROSE,
+        "engine/extract/code/blocks.py: return not all(map(_COPY.search, named))",
+        "all(map(_COPY.search, named)) and len(text_content(node).strip()) > _CONTROL_LABEL",
     ),
 )

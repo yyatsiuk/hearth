@@ -17,9 +17,9 @@ pub fn call(t: &mut Tree, name: &str, a: &V) -> Option<R<V>> {
         "appended_pages.prune_appended_pages" => Ok(appended_pages::prune_appended_pages(t, n("root")).into()),
         "distiller.prune_chrome" => {
             let flow = distiller::Flow::from(a.get("flow"));
-            distiller::prune_chrome(t, n("node"), &page(), a.get("table_aside").opt_node(), flow).map(V::from)
+            distiller::prune_chrome(t, n("node"), &page(), a.get("table_aside").opt_node(), flow, distiller::Around::default()).map(V::from)
         }
-        "distiller.select_main" => distiller::select_main(t, n("root")).map(|(root, confidence)| {
+        "distiller.select_main" => distiller::select_main(t, n("root"), a.get("url").str()).map(|(root, confidence)| {
             // Python gives the integer 0 for a page with no text, and nowhere else zero.
             V::List(vec![root.into(), if confidence == 0.0 { V::Int(0) } else { V::Float(confidence) }])
         }),
@@ -32,6 +32,7 @@ pub fn call(t: &mut Tree, name: &str, a: &V) -> Option<R<V>> {
         "edge_tables.has_column_headings" => Ok(edge_tables::has_column_headings(t, n("table")).into()),
         "main_table.table_landmark" => Ok(main_table::table_landmark(t, n("root")).into()),
         "outside_main.with_outside_prose" => Ok(outside_main::with_outside_prose(t, n("root"), n("main"), n("selected")).into()),
+        "outside_main.with_page_head" => outside_main::with_page_head(t, n("root"), n("main"), a.get("url").str()).map(V::from),
         "side_lists.prune_side_lists" => side_lists::prune_side_lists(t, n("root"), &page(), base()).map(V::from),
         "story_lists.prune_story_lists" => story_lists::prune_story_lists(t, n("root"), &page(), base()).map(V::from),
         _ => return None,

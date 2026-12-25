@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.extract.appended_pages import prune_appended_pages
+from hearth.engine.extract.article_body import site_names
 from hearth.engine.extract.article_chrome import prune_article_chrome
 from hearth.engine.extract.article_tail import prune_article_tail
 from hearth.engine.extract.button_dates import dated_button, is_picker
@@ -42,7 +43,7 @@ from hearth.engine.extract.key_value_rows import normalize_key_value_rows
 from hearth.engine.extract.main_table import table_landmark
 from hearth.engine.extract.markdown_headings import clean_block_controls, document_page
 from hearth.engine.extract.odometer import reel_value
-from hearth.engine.extract.outside_main import with_outside_prose
+from hearth.engine.extract.outside_main import with_outside_prose, with_page_head
 from hearth.engine.extract.page_chrome import prune_page_chrome
 from hearth.engine.extract.page_controls import prune_page_controls
 from hearth.engine.extract.page_share import shown_chars, story_kept
@@ -124,6 +125,11 @@ _BLOCKS = {
     "h6",
     "hr",
 }
+_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+# "Basin 8.0+", "Basin 8.0-12.0": what a documented thing runs on.
+_RUNS_ON = re.compile(r"[^\W\d][\w .]* \d+(?:\.\d+)+ ?(?:\+|[-\u2013] ?\d+(?:\.\d+)+)")
+# A title and the lines under it are no longer than this; more is the text itself.
+_TITLE_BLOCK_MAX = 400
 _LANDMARKS = {"navigation", "banner", "contentinfo", "complementary", "dialog", "menu"}
 _HINT = re.compile(r"\b(cookie|consent|newsletter|share|related|breadcrumb|promo|sidebar)\b")
 # Consent managers name themselves inside longer ids ("CybotCookiebotDialog" on dl.acm.org).
@@ -205,13 +211,25 @@ def _document_resources(anchors: list[Node], url: str) -> bool:
     )
 
 
-def _hints(node: Node) -> str:
-    """Class and id words, without names that describe what the element contains."""
-    names = (node.attrs.get("class", "") + " " + node.attrs.get("id", "")).split()
+def _hints(named: str) -> str:
+    """The words of a class and an id, without names that describe what the element contains."""
+    names = named.split()
     # "with-sidebar" is a layout that HAS a sidebar: docs.docker.com's API reference index
     # sits in one, and scoring it as the sidebar left 19 words of the reference.
     kept = (name for name in names if not _CONTAINS.match(name))
     return re.sub(r"[-_]", " ", " ".join(kept))
+
+
+def _named_chrome(node: Node) -> bool:
+    """Whether a class or id calls the element a share row, a consent panel, a sidebar..."""
+
+    def says(named: str) -> bool:
+        hints = _hints(named).lower()
+        return bool(_HINT.search(hints) or _CONSENT.search(hints))
+
+    named = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}"
+    # Almost no element has such a name, so whether it is a method's own is asked after it.
+    return says(named) and says(site_names(node, named))
 
 
 def _holds_main(node: Node) -> bool:
@@ -220,8 +238,51 @@ def _holds_main(node: Node) -> bool:
     )
 
 
+class _Around(NamedTuple):
+    """What holds a node, for the rules that ask where on the page it stands."""
+
+    # The lowest edge of the boxes that hold it.
+    bottom: float = 0
+    main: bool = False
+    heading: bool = False
+    parent: Node | None = None
+
+    def inside(self, node: Node) -> "_Around":
+        box = node.rect
+        return _Around(
+            max(self.bottom, box.y + box.height) if box else self.bottom,
+            self.main or node.tag == "main" or node.attrs.get("role") == "main",
+            self.heading or node.tag in _HEADING_TAGS,
+            node,
+        )
+
+
+_NOWHERE = _Around()
+
+
+def _under_title(node: Node, around: _Around) -> bool:
+    """An aside right under the title of the main region that lists the versions a thing runs on.
+
+    Any other aside there can be a promotion, a sign-up box or a cookie banner.
+    """
+    if not around.main or around.parent is None or subtree_stats(node).anchors:
+        return False
+    pieces = [text for item in walk(node) if (text := item.text.strip())]
+    if sum(bool(_RUNS_ON.fullmatch(piece)) for piece in pieces) * 2 <= len(pieces):
+        return False
+    children = around.parent.children
+    at = next((i for i, child in enumerate(children) if child is node), 0)
+    if sum(subtree_stats(child).stripped for child in children[:at]) > _TITLE_BLOCK_MAX:
+        return False
+    return any(item.tag == "h1" for child in children[:at] for item in walk(child))
+
+
 def _boilerplate(
-    node: Node, snapshot: PageSnapshot, in_content: bool = False, flow_rect: Rect | None = None
+    node: Node,
+    snapshot: PageSnapshot,
+    in_content: bool = False,
+    flow_rect: Rect | None = None,
+    around: _Around = _NOWHERE,
 ) -> bool:
     # Require multiple weak signals; semantic navigation alone is definitive.
     role = node.attrs.get("role", "")
@@ -238,7 +299,7 @@ def _boilerplate(
             )
         )
         if (
-            not in_content
+            not (in_content or _under_title(node, around))
             or outside_flow
             or node.attrs.get("aria-label", "").strip().lower() == "advertisement"
         ):
@@ -259,10 +320,12 @@ def _boilerplate(
         anchors = [n for n in walk(node) if n.tag == "a"]
         if not _document_resources(anchors, snapshot.final_url):
             score = 1.5
-    hints = _hints(node)
-    score += 1.5 if _HINT.search(hints.lower()) or _CONSENT.search(hints.lower()) else 0
+    score += 1.5 if _named_chrome(node) else 0
     # Newsletter styling plus a fieldset identifies in-flow signup UI (news-verge-alphago).
-    if "newsletter" in hints.lower().split() and any(n.tag == "fieldset" for n in walk(node)):
+    named = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}"
+    if "newsletter" in _hints(named).lower().split() and any(
+        n.tag == "fieldset" for n in walk(node)
+    ):
         score += 1.5
     positioned = node.styles.get("position") in {"fixed", "sticky"}
     score += 2 if positioned else 0
@@ -272,12 +335,13 @@ def _boilerplate(
     box = node.rect
     peripheral = False
     # Content in a closed <details> has an empty box at the origin; that is no position.
-    if box and (box.width > 0 or box.height > 0):
+    # A box inside a heading is a part of it, wherever on its line it stands.
+    if box and (box.width > 0 or box.height > 0) and not around.heading:
         # Narrow peripheral columns and short top/bottom bars are likely site chrome.
         width, height = snapshot.viewport
         peripheral = box.width < width * 0.25 and (box.x < width * 0.15 or box.x > width * 0.75)
         edge_bar = box.height < height * 0.15 and (
-            box.y < 80 or box.y > snapshot.scroll_size[1] - 100
+            box.y < 80 or box.y > max(snapshot.scroll_size[1], around.bottom) - 100
         )
         if node.tag == "table" and score == 1.5:  # the position would decide
             peripheral = peripheral and text_beside(node, snapshot.root)
@@ -352,9 +416,6 @@ def _diagram(node: Node) -> Node | None:
     line = "Diagram text: " + " · ".join(labels[:80])
     text = replace(texts[0], text=line, children=(), rect=texts[0].rect or node.rect)
     return replace(node, tag="p", attrs={}, children=(text,))
-
-
-_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 
 
 def _disclosure(node: Node, heading: bool) -> bool:
@@ -584,15 +645,20 @@ def _reading_flow(node: Node, snapshot: PageSnapshot, flow: _Flow) -> tuple[_Flo
 
 
 def _prune_chrome(
-    node: Node, snapshot: PageSnapshot, table_aside: Node | None, flow: _Flow = _Flow()
+    node: Node,
+    snapshot: PageSnapshot,
+    table_aside: Node | None,
+    flow: _Flow = _Flow(),
+    around: _Around = _NOWHERE,
 ) -> tuple[Node | None, int]:
     if bare_text(node) or node.attrs.get(CARD_LIST) == "true":
         return node, 0
     if node is not table_aside and _boilerplate(
-        node, snapshot, flow.state == "anchored", flow.rect
+        node, snapshot, flow.state == "anchored", flow.rect, around
     ):
         return None, 1
     flow, principal = _reading_flow(node, snapshot, flow)
+    around = around.inside(node)
     children: list[Node] = []
     removed = 0
     for child in node.children:
@@ -601,7 +667,7 @@ def _prune_chrome(
             child_flow = (
                 _Flow("searching", child.rect or flow.rect) if child is principal else _Flow()
             )
-        kept, count = _prune_chrome(child, snapshot, table_aside, child_flow)
+        kept, count = _prune_chrome(child, snapshot, table_aside, child_flow, around)
         removed += count
         if kept:
             children.append(kept)
@@ -614,7 +680,7 @@ def _separate(nodes: list[Node]) -> list[Node]:
     return [node for node in nodes if id(node) not in inner]
 
 
-def _select_main(root: Node) -> tuple[Node, float]:
+def _select_main(root: Node, url: str) -> tuple[Node, float]:
     total = subtree_stats(root).stripped
     if not total:
         return root, 0
@@ -624,6 +690,7 @@ def _select_main(root: Node) -> tuple[Node, float]:
     # its story and the feed after it; the feed held 72% of the text and was read alone.
     if len(_separate([n for n in candidates if subtree_stats(n).stripped])) > 1:
         candidates = []
+    declared = bool(candidates)
     articles = [n for n in nodes if n.tag == "article"]
     if not candidates and len(articles) == 1:
         candidates = articles
@@ -637,6 +704,8 @@ def _select_main(root: Node) -> tuple[Node, float]:
         return root, 0.5
     best = max(candidates, key=lambda n: subtree_stats(n).chars / subtree_stats(n).nodes)
     selected = with_adjacent_heading(root, best)
+    if selected is best and not declared:
+        selected = with_page_head(root, best, url)
     return with_outside_prose(root, best, selected), subtree_stats(best).stripped / total
 
 
@@ -817,7 +886,7 @@ def distill(
         removed += count
         root, count = prune_side_lists(root, snapshot, base)
         removed += count
-    selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
+    selected, confidence = _select_main(root, snapshot.final_url) if mode == "main" else (root, 1.0)
     empty_sections: tuple[str, ...] = ()
     if mode == "main":
         selected, count = prune_page_chrome(selected, snapshot)

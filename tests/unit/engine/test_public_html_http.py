@@ -436,7 +436,10 @@ async def test_public_http_refusal_can_read_an_independent_archive(
         nonlocal lookups
         if str(request.url) == URL:
             return httpx.Response(403, text="Access denied")
-        assert request.url.host == "archive.org" and request.url.params["url"] == URL
+        assert request.url.params["url"] == URL
+        if request.url.host == "web.archive.org":
+            return httpx.Response(200, json=[])  # the index holds none either
+        assert request.url.host == "archive.org"
         lookups += 1
         if cached_refusal and lookups == 1:
             return httpx.Response(200, json={"archived_snapshots": {}})
@@ -454,9 +457,8 @@ async def test_public_http_refusal_can_read_an_independent_archive(
     assert result.document.url == URL and result.document.meta["read_instead"] == capture
     assert result.document.meta["original_state"] == "is blocked (http_403)"
     assert result.raw is None
-    assert [r.url.host for r in requests] == ["example-forum.com"] + ["archive.org"] * (
-        2 if cached_refusal else 1
-    )
+    first = ["archive.org", "web.archive.org"] if cached_refusal else []
+    assert [r.url.host for r in requests] == ["example-forum.com", *first, "archive.org"]
     assert renders == [read_url]
 
 
@@ -472,7 +474,7 @@ async def test_archive_lookup_redirect_cannot_send_another_request_to_refusing_h
 
     def serve(request: httpx.Request) -> httpx.Response:
         peer = {"network_stream": Peer()}
-        if request.url.host == "archive.org":
+        if request.url.host in {"archive.org", "web.archive.org"}:
             return httpx.Response(302, headers={"location": ORIGIN + "/other"}, extensions=peer)
         return httpx.Response(403, extensions=peer)
 
@@ -485,7 +487,8 @@ async def test_archive_lookup_redirect_cannot_send_another_request_to_refusing_h
     async with Engine(settings, gate=gate, passes=None) as engine:
         doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
     assert doc.status == "blocked" and doc.http_status == 403
-    assert [r.url.host for r in requests] == ["example-forum.com", "archive.org"] and not renders
+    asked = [r.url.host for r in requests]
+    assert asked == ["example-forum.com", "archive.org", "web.archive.org"] and not renders
     assert (await gate.allows(URL)).allowed
 
 

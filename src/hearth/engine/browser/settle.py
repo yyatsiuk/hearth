@@ -56,6 +56,8 @@ class SettleResult:
     # may fill it, had not answered: the reading is of a page that was not finished.
     awaiting_data: bool = False
     pending_at_capture: bool = False
+    # The line that names closed items whose text was not read (closed_items.py).
+    unread_items: str = ""
 
 
 def is_ready(sample: Sample) -> bool:

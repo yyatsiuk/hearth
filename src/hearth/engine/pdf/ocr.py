@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 
 class OcrFailed(RuntimeError):
-    """The engine refused the page; the page is returned without text."""
+    """The engine refused the page; the page is returned without text unless `strict`."""
 
 
 @cache
@@ -136,10 +136,12 @@ def _vision(raster: Raster) -> tuple[OcrLine, ...]:
         return tuple(lines)
 
 
-def _tesseract(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
+def _tesseract(raster: Raster, timeout_s: float, strict: bool) -> tuple[OcrLine, ...] | None:
     try:
         return tesseract.recognise(raster, timeout_s)
     except (OSError, subprocess.SubprocessError) as exc:
+        if strict:
+            raise OcrFailed(type(exc).__name__) from None
         logger.warning(
             "OCR refused a %d x %d pixel page: %s", raster.width, raster.height, type(exc).__name__
         )
@@ -152,8 +154,11 @@ def _warm_up_lock() -> IO[str]:
     return open(folder / "ocr-warm-up.lock", "a", encoding="utf-8", opener=private_file_opener)
 
 
-def recognise(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
+def recognise(
+    raster: Raster, timeout_s: float, *, strict: bool = False
+) -> tuple[OcrLine, ...] | None:
     """Lines in reading order, or None when recognition did not finish within timeout_s.
+    A page the engine refuses has no lines, as a blank one; with `strict` it raises OcrFailed.
 
     On 2026-11-18 a process's first recognition took 30-35 s three times, and longer than
     120 s once, against 0.1-0.6 s a page otherwise, so a page gets its own deadline: the
@@ -169,17 +174,19 @@ def recognise(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
     The lock ends with the process that holds it, however it ends.
     """
     if sys.platform == "linux":
-        return _tesseract(raster, timeout_s)
+        return _tesseract(raster, timeout_s, strict)
     deadline = time.monotonic() + timeout_s
     with _warm_up_lock() as held:
         while not try_lock(held, shared=True):
             if time.monotonic() >= deadline:
                 return None
             time.sleep(_WARM_POLL_S)
-        return recognise_now(raster, deadline - time.monotonic())
+        return recognise_now(raster, deadline - time.monotonic(), strict)
 
 
-def recognise_now(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | None:
+def recognise_now(
+    raster: Raster, timeout_s: float, strict: bool = False
+) -> tuple[OcrLine, ...] | None:
     """Ask Vision at once, on a thread of its own so that the time limit holds."""
     outcome: list[tuple[OcrLine, ...] | BaseException] = []
     finished = threading.Event()
@@ -197,7 +204,7 @@ def recognise_now(raster: Raster, timeout_s: float) -> tuple[OcrLine, ...] | Non
     if not finished.wait(max(0.0, timeout_s)):
         return None
     result = outcome[0]
-    if isinstance(result, OcrFailed):
+    if isinstance(result, OcrFailed) and not strict:
         logger.warning(
             "OCR refused a %d x %d pixel page: %s",
             raster.width,

@@ -29,9 +29,9 @@ fn split_url(url: &str) -> R<crate::url::Split> {
 /// `engine.extract.article_chrome`
 pub mod article_chrome {
     use super::split_url;
-    use crate::data::article_chrome::{ARCHIVE_KEYS, CONTAINERS, KEEP};
+    use crate::data::article_chrome::{ARCHIVE_KEYS, CONTAINERS, KEEP, MENU};
     use crate::fail::R;
-    use crate::joint::article_body::is_article_body;
+    use crate::joint::article_body::{is_article_body, site_names};
     use crate::names::t;
     use crate::page::Page;
     use crate::patterns::article_chrome::{PUBLISHED_TITLES_1, WIDGET, WORDS};
@@ -116,9 +116,12 @@ pub mod article_chrome {
     fn modal(tree: &Tree, n: Id) -> bool {
         split(&lower(tree.at(n, "class"))).any(|c| matches!(c, "modal" | "modal-window" | "modalwindow"))
     }
+    fn site_menu(tree: &Tree, n: Id) -> bool {
+        WORDS.split(&fold(&site_names(tree, n, &format!("{} {}", tree.at(n, "class"), tree.at(n, "id"))))).into_iter().flatten().any(|w| MENU.contains(&w))
+    }
     fn link_block(tree: &Tree, n: Id, words: &[&str], base: &str, widget: bool) -> R<bool> {
         let has = |w: &str| words.contains(&w);
-        let menu = ["navbar", "nav", "menu", "navigation", "sitenav", "footer"].iter().any(|w| has(w));
+        let menu = MENU.iter().any(|w| has(w));
         let ticker = has("breaking") && has("news");
         if !(widget || menu || ticker) && tree.kids(n).iter().filter(|c| matches!(tree.tag(**c), t::A | t::LI)).count() < 8 {
             return Ok(false);
@@ -152,7 +155,7 @@ pub mod article_chrome {
                 }
             }
         }
-        if menu && linked as f64 >= length as f64 * 0.5 && targets.len() >= 4 {
+        if menu && linked as f64 >= length as f64 * 0.5 && targets.len() >= 4 && site_menu(tree, n) {
             return Ok(true);
         }
         if ticker && targets.len() >= 4 && tree.walk(n).filter(|i| tree.tag(*i) == t::LI).count() >= 4 {
@@ -806,6 +809,7 @@ pub mod page_chrome {
 /// `engine.extract.page_controls`
 pub mod page_controls {
     use crate::data::page_controls::{BOX_SHARE, BOX_TAGS, FOOTERS, HEADINGS, MENU_LINK_SHARE, MENU_NAMES, MENU_SHARE, MENU_TAGS, MIN_MENU_LINKS, NOT_MENU, PART_NAMES, SIGNED};
+    use crate::joint::article_body::site_names;
     use crate::joint::story_lists::prose;
     use crate::names::t;
     use crate::patterns::page_controls::{PRICE, WORDS};
@@ -821,12 +825,17 @@ pub mod page_controls {
             _ => 0,
         }
     }
+    fn words(names: &str) -> HashSet<String> {
+        WORDS.all(names).into_iter().map(|w| lower(w).into_owned()).collect()
+    }
+    fn named(tree: &Tree, n: Id) -> String {
+        ["class", "id", "aria-label"].map(|k| tree.at(n, k)).join(" ")
+    }
     fn names(tree: &Tree, n: Id) -> HashSet<String> {
-        let held = ["class", "id", "aria-label"].map(|k| tree.at(n, k));
-        if held.iter().all(|v| v.is_empty()) {
+        if ["class", "id", "aria-label"].iter().all(|k| tree.at(n, k).is_empty()) {
             return HashSet::new();
         }
-        WORDS.all(&held.join(" ")).into_iter().map(|w| lower(w).into_owned()).collect()
+        words(&named(tree, n))
     }
     /// `_signs_a_message`
     fn signs_a_message(tree: &Tree, n: Id) -> bool {
@@ -863,6 +872,7 @@ pub mod page_controls {
             && !has_prose(tree, n)
             && !PRICE.is(&tree.text_content(n))
             && prose(tree, parent, &HashSet::from([n])) == 0
+            && words(&site_names(tree, n, &named(tree, n))).iter().any(|w| MENU_NAMES.contains(&w.as_str()))
     }
     fn is_small_box(tree: &Tree, n: Id, total: usize) -> bool {
         if !BOX_TAGS.has(tree.tag(n)) {
@@ -881,6 +891,7 @@ pub mod page_controls {
             && size <= limit
             && (size as f64) < total as f64 * BOX_SHARE
             && !tree.walk(n).any(|i| tree.tag(i) == t::H1 || super::article_tail::kept(tree, i, None))
+            && words(&site_names(tree, n, &named(tree, n))).iter().any(|w| names.contains(w) && small_box(w) > 0)
     }
     fn found(tree: &Tree, root: Id) -> HashSet<Id> {
         let total = tree.stats(root).stripped() as usize;

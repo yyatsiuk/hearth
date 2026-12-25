@@ -68,6 +68,10 @@ class EndpointCooldown:
             delay = 3.0
         elif parts.netloc == "data.epo.org" and parts.path.startswith("/publication-server/rest/"):
             delay = 9.0
+        elif parts.netloc == "web.archive.org" and parts.path == "/cdx/search/cdx":
+            # Of nine questions, three at a time, six got HTTP 429; of 99 one by one, a second
+            # apart, none (2026-12-25). The copies are read from the same host.
+            delay = 1.0
         else:
             yield
             return

@@ -447,6 +447,17 @@ running leaves the work to it. When a paragraph does not come back it logs the c
 more. On macOS a scan that times out says the Mac may be preparing text recognition. Pages
 turned 90 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
+**Helpers for a long scan.** Threads did not speed recognition up, processes did (2026-12-24, 36 pages,
+the same text: two took 43% fewer seconds a page, three 55%). A read that goes through a scan to its end starts up to
+two helper processes (`engine/pdf/hands.py`) once four pages in a row needed recognition and at least 8 more
+are to come; the machine's cores are shared with the other PDFs being read. The parser goes on recognising pages itself, takes
+the results in the file's order and keeps every limit: the time, the named page first and the end of a full reply, which starts
+no helper. A helper gets its first page only after its engine has answered a sample line, since a new process can wait long
+for it. A page it cannot give, or had when it died, the parser reads; so is a page its engine
+refused, which is told apart from a blank one, because a blank page takes Tesseract as long as a page of text. While
+helpers run each Tesseract keeps to one thread. A machine, container or service with less than 4 GB of memory gets no helper. Helpers are fresh processes, because Apple's
+frameworks are not safe in a copied one, and they end with the parser, also when it is killed.
+
 **A named page of a scan** (2026-12-24). A query that names a page ("page 12", "p. 12", "the 3rd
 page", "pages 3-5"), or a `first_page` above 1 with a query, has that page, the one after and the
 one before recognised first (`reading/pdf_named.py`), and they alone answer when the named page
@@ -750,6 +761,13 @@ On by default; never in crawls, evals or glances, and not for rate limits, login
 walls. A URL goes to OpenAlex or the archive only under the paid fallback's disclosure rule.
 Common Crawl was evaluated and not built: its index failed or missed on every case tried.
 
+The archive's availability API is asked first. When it names no copy, fails or has not answered
+within 10 s, its index, the CDX server, is asked once, inside the same deadline. Of 22 pages with a
+copy, asked three times each, the API said "no copy" 6 times, said so again 2 and 5 s later, and
+refused once; the index named the copy all 66 times (2026-12-25). The index gets one question at a
+time, a second apart: of nine asked three at a time, six were refused with HTTP 429, and a pause the
+archive asks for would also hold the copies, which come from the same host.
+
 A page its own site answers with 404 or 410 does not hold up the pages read beside it. An
 `evidence` call looks for no copy of it: of about 90 such pages one came back as one, no answer
 rested on it, and each held its call 6 s at the median. A batch looks for one while another of its
@@ -868,6 +886,38 @@ view for up to 0.5 s, 3 s in all, two blocks without an answer ending it. Only w
 shows is read: text it keeps invisible stays out. Pages with no such text when the pass starts are not
 looked at again.
 
+Text behind a click on an item's name is read after the first capture (`engine/browser/closed_items.py`,
+`open_items.py`). Many reference generators hide the text of each function until its row is clicked and
+say so nowhere in the markup. Items are looked for in the capture by shape: three or more built alike,
+each with a visible name of its own and a hidden block of its own text right after it, outside menus,
+links and forms, and not already read as a panel. That shape also fits layout variants, hover cards and
+text planted for an agent, so it is never enough. The names are clicked, two first and the rest only if
+one of these opened, with at most 400 clicks and 3 s; what is then on the screen is read from a second
+capture, and a block that stays hidden stays out. Where a page shows one item at a time, each is held open
+after it has stayed open for two frames. A click cannot send anything or lead away: from the first one until
+the tab closes, navigations are cancelled, `window.open`, `alert`, `confirm`, `prompt`, `print`, `showModal`,
+form sending and `sendBeacon` do nothing, and every request but GET and HEAD is refused
+(`BrowserFetch.reads_only`). The clicks are the last thing the tab is asked for, on the elements the capture
+named; a page that opened a WebSocket or whose table gave more rows is not clicked. The first capture stands when the page moved, answered with a dialog or no longer
+shows every word it had shown, short control labels aside, or when
+the second capture takes three times as long as the first; half of the time left stays for the reading. A socket held by a page's Web Worker is not seen, so a click there could still send a message on it. Items
+inside a shadow root are not clicked, only named. This is not a page action for the caller (section 3):
+nothing is chosen or typed. A page read with a kept sign-in or check, or in the reader's own Chrome, is
+never clicked; there `closed_items_unread` names the items. Where time ran out the line starts with `incomplete:`, so that
+the reading is not kept as the whole page. The same line reports
+three or more equal buttons that only say "show" or "expand", whose text the page has not loaded.
+
+On a Mac, Hearth's own DevTools sessions use a second connection to its Chrome
+(`engine/snapshot/direct_line.py`). Playwright's passes every message through its Node.js driver and
+hands them to Python one at a time: six heavy pages made 52,000 messages, and an answer the page gave
+within 4 ms was known 88 ms later on average. The second connection also has Chrome hold every new
+tab, so pop-ups are closed before they ask for anything, and Playwright's own pause of each request,
+which the proxy's password needs, no longer goes through Python. No read waits for the connection to
+open. When it breaks, or answers nothing for about 5 s, its tabs are closed and their reads start once
+more through Playwright. A read that ends does not wait for the connection to let its session go.
+Headless, on Linux and on Windows Chrome is started over a pipe and has no port, and a person's own
+Chrome is never reached this way: there everything goes through Playwright.
+
 ### PageSnapshot
 
 `DOMSnapshot.captureSnapshot` with computed `display, visibility, opacity, position,
@@ -885,13 +935,13 @@ What a control holds now outranks the markup that set its default. Where the rep
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Keep the visible `<time>` elements of a button, or a button whose whole text is one full date, outside date pickers and calendars (`engine/extract/button_dates.py`): a post's timestamp is often a button. A `<button>` that holds an entry of a list is read as a block (`engine/extract/content_buttons.py`): its shown text makes a heading and a further line, or three lines of 60 characters together (a button that shows a state or is one choice of several, such as a filter, a tab or a plan, needs the three lines), it opens no panel or menu (`aria-expanded`, `aria-haspopup`), and it stands outside code, pickers, feedback forms, navigation, menus, dialogs and consent panels. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
    A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them.
-3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar. A table of links at the edge of the page is a side menu only when the page draws text beside it, and one whose first row names two or more columns is never a top or bottom bar (`engine/extract/edge_tables.py`): on a page without a stylesheet every table is as narrow as its text, and a catalogue of 220 linked rows was read as 11 words.
-4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`; not on archive pages, nor lists twelve times longer than the text beside them, nor priced items or names shorter than a headline, nor a table whose first row names two or more columns, nor the block around it); everywhere,
+3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar; one right under the title of the main region that lists the versions a thing runs on is a part of the page, and any other there can be a promotion or a cookie banner. A box inside a heading is never placed at an edge, and the bottom of the page is the lowest edge of what holds the box: a page that scrolls inside a container is only as tall as the window by its own account. A table of links at the edge of the page is a side menu only when the page draws text beside it, and one whose first row names two or more columns is never a top or bottom bar (`engine/extract/edge_tables.py`): on a page without a stylesheet every table is as narrow as its text, and a catalogue of 220 linked rows was read as 11 words.
+4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`; not on archive pages, nor lists twelve times longer than the text beside them, nor priced items or names shorter than a headline, nor a table whose first row names two or more columns, nor the block around it, nor a list between two paragraphs of seven words or more without links, the first ending in a colon, when fewer than three of its links have five words); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
 5. Remove appended pages (`engine/extract/appended_pages.py`); choose a main container only if it
-   holds 55% of the text; a main region that is a grid of cards also keeps the prose blocks outside it (`engine/extract/outside_main.py`). Recall over precision: losing comments is worse than a stray link.
-6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text. Inside the main text, drop link lists named as a menu (not one with prices, beside running text, or holding half the page) and small boxes named as a footer, a share row or the signature of a post or message (not `sig-name`, `member-signature`: documentation names functions so) (`engine/extract/page_controls.py`).
-7. On an article, remove what follows its body (`engine/extract/article_tail.py`). The body is the container the page names (`itemprop=articleBody`, a class such as `post-body`), else the page's one `<article>` with text when it holds the headline and two thirds of the running text: an infinite-scroll template keeps an empty `<article>` after the story for the next one, and the site's modules sit behind it. Comments, notes and paywall text after the body stay. Then drop blocks of off-site links that advertise: two or more links that leave the site, each marked `rel=sponsored` or carrying this page's own address in the link address (a click-through network), with at most eight other words, after at least 300 characters of running text (`engine/extract/promoted_links.py`). Drop later exact copies of a block of 8 words or more, keeping code, tables, headings, a line or list under another heading, and a line that stands three or more times side by side (`engine/extract/repeated_blocks.py`). Detection counts the dropped copies: a page is judged by all it showed.
+   holds 55% of the text; a main region that is a grid of cards also keeps the prose blocks outside it (`engine/extract/outside_main.py`). A reference page that marks no main region keeps the head before the chosen block: the block that holds the qualified name of what it documents (`Basin.Alder`, outside a link, at least half of the last part of the address), then what describes it up to the next heading: blocks without links and forms, or with code. Ordinary titles do not count: among 187 lines that a rule for any title added to 61 ordinary pages, about one in seven was furniture, and a logo or a related story could be taken for the title. Recall over precision: losing comments is worse than a stray link.
+6. Remove publisher controls outside the story, pre-title menus and empty search forms around titled prose, and trailing footer link blocks. Short document navigation follows the text. Inside the main text, drop link lists named as a menu (not one with prices, beside running text, or holding half the page) and small boxes named as a footer, a share row or the signature of a post or message (not `sig-name`, `member-signature`: documentation names functions so) (`engine/extract/page_controls.py`). A reference names an entry after its method or parameter, and that name says nothing about what the box is for (`engine/extract/article_body.py`). So here, for menus and for the hints of step 3, a word of a class or id does not count when the text writes it as a call, `share(depth)` (`site_names`). A parameter without a signature ("share boolean") still goes.
+7. On an article, remove what follows its body (`engine/extract/article_tail.py`). The body is the container the page names (`itemprop=articleBody`, a class such as `post-body`), else the page's one `<article>` with text when it holds the headline and two thirds of the running text: an infinite-scroll template keeps an empty `<article>` after the story for the next one, and the site's modules sit behind it. Comments, notes and paywall text after the body stay. Then drop blocks of off-site links that advertise: two or more links that leave the site, each marked `rel=sponsored` or carrying this page's own address in the link address (a click-through network), with at most eight other words, after at least 300 characters of running text (`engine/extract/promoted_links.py`). Drop later exact copies of a block of 8 words or more, keeping code, tables, headings, a line or list under another heading, a line in two different items of a list, and a line that stands three or more times side by side (`engine/extract/repeated_blocks.py`). Detection counts the dropped copies: a page is judged by all it showed.
 8. Warn below a quarter of visible text retained (`distill_low_confidence`), counting the text without the blanks around it (`engine/extract/page_share.py`: a plain HTTP reading has no layout, so the indentation between tags used to count as shown text), unless 300 characters of running text were kept and at least 60% of what was dropped is link text: a short story among menus and lists of other stories is whole, and what went is not prose. A page whose dropped text is prose keeps the warning. Empty and title-only text reads are `not_rendered`; unfilled value fields are marked incomplete.
 9. A reading that detection passed as `ok` is read again with the page's `<noscript>` text, else with text a script would reveal (opacity 0, `visibility:hidden`, a streamed segment's hidden holder), and kept only if it has 60 words and five times as many: eight times when the first reading has over 20 words, and then a third of the added words must be paragraphs of 15 words or more (`engine/extract/hidden_text.py`). Detection runs on the new text as well. The reply says `hidden_text`. `display:none` is never revealed; a page whose hidden text is not many times its visible text keeps it out. A plain HTTP reading of hidden text still goes to the browser.
 

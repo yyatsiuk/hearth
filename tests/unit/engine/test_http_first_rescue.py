@@ -1,6 +1,8 @@
 """A browser read that runs out of time is answered with the page's plain HTTP reading."""
 
 import asyncio
+import os
+import sys
 import time
 from collections.abc import Callable
 from typing import Any
@@ -38,7 +40,8 @@ RESCUE = Settings(http_first={"enabled": True}, http_rescue={"after_s": 0.05})
 NO_RESCUE = Settings(http_first={"enabled": True}, http_rescue={"after_s": 0})
 # The first read of a process also loads modules: GitHub's Windows machine needs longer for it.
 LIMIT = 1.8 * SLOW_MACHINE
-# How long a browser read lasts that must still run when the plain request starts.
+# How long a browser read lasts at least. One that must still run when the plain request starts
+# also waits for that request (`outlast_the_start`): on a busy Mac 0.3 s passed before it.
 BROWSER_S = 0.3 * SLOW_MACHINE
 NOTE = (
     "Chrome did not finish this page in time. This is its HTML read over plain HTTP, not "
@@ -50,6 +53,32 @@ NOTE = (
 @pytest.fixture(autouse=True)
 async def _hashed_as_by_the_daemon() -> None:
     await reader_hashed()
+
+
+def busy() -> bool:
+    """Whether this Mac has far more to run than it has cores.
+
+    With a load of 19 to 94 on 12 cores (2026-12-24) replies came up to 3.8 s past their bound
+    and plain readings needed more than the 1.25 s they have here. Below 18 all runs passed.
+    GitHub's machines have SLOW_MACHINE for that.
+    """
+    return sys.platform == "darwin" and os.getloadavg()[0] > 1.5 * (os.cpu_count() or 1)
+
+
+def roomy(limit: float) -> float:
+    """The read's limit, three times as long on a busy Mac."""
+    return 3 * limit if busy() else limit
+
+
+def in_time(elapsed: float, bound: float) -> bool:
+    """Whether a reply came by `bound`. A busy Mac may add 5 s, still far less than a reply
+    that waits for a page or request that never ends."""
+    return elapsed < bound or (busy() and elapsed < bound + 5)
+
+
+def outlast_the_start(site: Site) -> None:
+    """The browser read lasts BROWSER_S, and longer until the plain request has started."""
+    site.delay, site.hold = BROWSER_S, site.asked
 
 
 def _timeout() -> PlaywrightTimeout:
@@ -93,18 +122,19 @@ async def test_a_hanging_browser_read_is_given_up_for_a_passing_plain_reading(
 
     monkeypatch.setattr(site, "_close_page", close_page)
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
-        options = ScrapeOptions(fresh=True, timeout_s=LIMIT)
+        limit = roomy(LIMIT)
+        options = ScrapeOptions(fresh=True, timeout_s=limit)
         try:
             # A slow VM can finish a 50 ms fake close before the test resumes. Hold
             # cleanup until the answer arrives; engine.close() must then join it.
-            async with asyncio.timeout(LIMIT + 1):
+            async with asyncio.timeout(limit + 6):
                 document, elapsed = await timed(engine, "/slow", options)
             assert "page closed" not in site.events
         finally:
             closing.set()
     assert_rescued(document)
     # The browser kept its time until shortly before the explicit, hard limit.
-    assert LIMIT - MARGIN_S - 0.1 < elapsed < LIMIT
+    assert limit - MARGIN_S - 0.1 < elapsed and in_time(elapsed, limit)
     assert site.requests == [HOST + "/slow"]
     assert site.events == ["render", "plain", "render cancelled", "page closed"]
 
@@ -125,13 +155,14 @@ async def test_a_delay_at_the_deadline_does_not_cost_the_reading(
 
     if late == "cache-write":
         monkeypatch.setattr(SQLiteCache, "_write", slow)
+    limit = roomy(LIMIT)
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         if late == "event-loop":
-            asyncio.get_running_loop().call_later(LIMIT - MARGIN_S - 0.1, time.sleep, 0.8)
-        options = ScrapeOptions(fresh=True, timeout_s=LIMIT)
+            asyncio.get_running_loop().call_later(limit - MARGIN_S - 0.1, time.sleep, 0.8)
+        options = ScrapeOptions(fresh=True, timeout_s=limit)
         document, elapsed = await timed(engine, "/slow", options)
     assert_rescued(document)
-    assert elapsed < LIMIT + 0.5
+    assert in_time(elapsed, limit + 0.5)
 
 
 @pytest.mark.parametrize(
@@ -143,7 +174,8 @@ async def test_a_browser_timeout_is_answered_with_the_plain_reading(
     monkeypatch: pytest.MonkeyPatch, plain_late: bool
 ) -> None:
     site = Site(monkeypatch)
-    site.delay, site.fail = BROWSER_S, _timeout()
+    outlast_the_start(site)
+    site.fail = _timeout()
     if plain_late:
         # Still in flight when Chrome gives up: the rescue is waited for, within the limit.
         site.gate = asyncio.Event()
@@ -151,7 +183,7 @@ async def test_a_browser_timeout_is_answered_with_the_plain_reading(
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         document, elapsed = await timed(engine, "/slow", ScrapeOptions(fresh=True))
     assert_rescued(document)
-    assert elapsed < (4 if plain_late else 3.3) * BROWSER_S
+    assert in_time(elapsed, (4 if plain_late else 3.3) * BROWSER_S)
     assert site.requests == [HOST + "/slow"]
 
 
@@ -183,7 +215,7 @@ async def test_without_a_passing_plain_reading_the_error_is_todays(
 ) -> None:
     # A browser that raises after 0.3 s must do so well before the limit: with 0.1 s between
     # them, a slow machine answered one of the two reads with the limit's own error.
-    limit = LIMIT if form == "raise" else 0.4
+    limit = roomy(LIMIT) if form == "raise" else 0.4
     documents = []
     for settings in (RESCUE, NO_RESCUE):
         site = Site(monkeypatch, serve)
@@ -193,11 +225,13 @@ async def test_without_a_passing_plain_reading_the_error_is_todays(
             site.hold = asyncio.Event()
         else:
             site.delay, site.fail = BROWSER_S, _timeout()
+            if settings is RESCUE:
+                outlast_the_start(site)
         async with Engine(settings, gate=SchemeGate(), passes=None) as engine:
             # No passing plain reading: the browser is given up at the caller's limit.
             options = ScrapeOptions(fresh=True, timeout_s=limit)
             document, elapsed = await timed(engine, "/slow", options)
-            assert elapsed < limit + 0.2
+            assert in_time(elapsed, limit + 0.2)
             if form == "raise":
                 assert site.requests == ([HOST + "/slow"] if settings is RESCUE else [])
             documents.append(document)
@@ -229,7 +263,7 @@ async def test_a_slow_browser_read_uses_its_rescue_as_the_comparison(
     monkeypatch: pytest.MonkeyPatch, html: str, streak: int
 ) -> None:
     site = Site(monkeypatch, lambda _: httpx.Response(200, html=html))
-    site.delay = BROWSER_S
+    outlast_the_start(site)
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         document, _ = await timed(engine, "/slow", ScrapeOptions(fresh=True))
         await engine.http_first.drain()
@@ -243,10 +277,11 @@ async def test_a_rescue_still_in_flight_never_delays_the_browsers_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = Site(monkeypatch)
-    site.delay, site.gate = BROWSER_S, asyncio.Event()  # the plain response waits until released
+    outlast_the_start(site)
+    site.gate = asyncio.Event()  # the plain response waits until released
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         document, elapsed = await timed(engine, "/slow", ScrapeOptions(fresh=True))
-        assert document.tier == "browser" and elapsed < 3.3 * BROWSER_S
+        assert document.tier == "browser" and in_time(elapsed, 3.3 * BROWSER_S)
         assert not (await engine.http_first.store.get(HOST)).streak
         site.gate.set()
         await engine.http_first.drain()
@@ -274,7 +309,7 @@ async def test_expired_read_returns_while_its_browser_page_closes(
         request = asyncio.create_task(engine.scrape(HOST + "/slow", options))
         try:
             await asyncio.wait_for(closing.wait(), timeout=10)
-            done, _ = await asyncio.wait({request}, timeout=0.5)
+            done, _ = await asyncio.wait({request}, timeout=5.5 if busy() else 0.5)
             assert request in done, "Read deadline waited for browser cleanup"
             document = request.result()
             assert document.block and document.block.kind == "timeout"
@@ -295,7 +330,7 @@ async def test_cancelling_the_request_cancels_the_plain_request_and_leaves_no_ta
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         before = asyncio.all_tasks()
         request = asyncio.create_task(engine.scrape(HOST + "/a", ScrapeOptions(fresh=True)))
-        await site.asked.wait()
+        await asyncio.wait_for(site.asked.wait(), timeout=10)
         request.cancel()
         with pytest.raises(asyncio.CancelledError):
             await request
@@ -396,7 +431,8 @@ async def test_a_rescued_page_is_cached_and_fresh_tries_chrome_again(
 
 async def test_a_rescue_leaves_the_hosts_record_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     site = Site(monkeypatch)
-    site.delay, site.fail = BROWSER_S, _timeout()
+    outlast_the_start(site)
+    site.fail = _timeout()
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         store = engine.http_first.store
         await store.compared(HOST + "/seed", True, 3)
@@ -414,7 +450,7 @@ async def test_other_browser_failures_stand_even_with_a_passing_plain_reading(
     monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     site = Site(monkeypatch)
-    site.delay = BROWSER_S
+    outlast_the_start(site)
     if failure == "refused":
         site.fail = PlaywrightError("page.goto: net::ERR_CONNECTION_REFUSED at " + HOST)
     elif failure == "blocked":
@@ -473,7 +509,7 @@ async def test_with_the_default_start_a_short_limit_is_still_rescued(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The default start is 8 s into a read; a read with 3 s of its own would never get there.
-    limit = 3 * SLOW_MACHINE
+    limit = roomy(3 * SLOW_MACHINE)
     site = Site(monkeypatch)
     site.hold = asyncio.Event()
     async with Engine(
@@ -482,7 +518,7 @@ async def test_with_the_default_start_a_short_limit_is_still_rescued(
         options = ScrapeOptions(fresh=True, timeout_s=limit)
         document, elapsed = await timed(engine, "/slow", options)
     assert_rescued(document)
-    assert limit - MARGIN_S - 0.1 < elapsed < limit
+    assert limit - MARGIN_S - 0.1 < elapsed and in_time(elapsed, limit)
 
 
 @pytest.mark.parametrize("passing", [True, False], ids=["plain-passes", "plain-refused"])
@@ -493,7 +529,7 @@ async def test_a_page_read_as_it_stood_gives_way_to_a_passing_plain_reading(
     # timed out and the rescue answered; it still does. Without one, the page as it stood is
     # the reply instead of an error.
     site = Site(monkeypatch, None if passing else _refused)
-    site.delay = BROWSER_S
+    outlast_the_start(site)
     partial = browser_document(HOST + "/slow")
     site.result = partial.model_copy(
         update={

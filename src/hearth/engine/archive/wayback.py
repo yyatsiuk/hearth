@@ -1,12 +1,14 @@
 """Route 2: the Internet Archive's stored copy of the same URL.
 
-Identity is the URL itself: the availability API answers with the capture closest to now
-(https://archive.org/help/wayback_api.php), and a capture counts only when it recorded HTTP
-200 for this page. The snapshot is read in `if_` mode, which serves the archived page and
-its archived resources without the Wayback toolbar; the links the archive rewrote are
-turned back into the page's own URLs. `id_` mode (the original bytes) was tried and
-rejected: on 2026-11-17 it returned a page still compressed with the original server's
-encoding and no header saying so.
+Identity is the URL itself, and a capture counts only when it recorded HTTP 200 for this page.
+The availability API (https://archive.org/help/wayback_api.php) is asked first, and the archive's
+index, the CDX server (https://github.com/internetarchive/wayback/tree/master/wayback-cdx-server),
+when the API names no copy or fails.
+
+The snapshot is read in `if_` mode, which serves the archived page and its archived resources
+without the Wayback toolbar; the links the archive rewrote are turned back into the page's own
+URLs. `id_` mode (the original bytes) was tried and rejected: on 2026-11-17 it returned a page
+still compressed with the original server's encoding and no header saying so.
 """
 
 from __future__ import annotations
@@ -16,9 +18,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote, urlsplit
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 _AVAILABLE = "https://archive.org/wayback/available"
+_INDEX = "https://web.archive.org/cdx/search/cdx"
 _ARCHIVE = "https://web.archive.org/web"
 _STAMP = re.compile(r"^\d{14}$")
 # An archive URL: the 14-digit (or shorter) capture time, an optional mode such as im_ or
@@ -61,6 +64,17 @@ class _Snapshots(BaseModel):
 class _Availability(BaseModel):
     model_config = ConfigDict(extra="ignore")
     archived_snapshots: _Snapshots
+
+
+_ROWS = TypeAdapter(list[tuple[str, str]])
+
+
+def index_url(url: str) -> str:
+    """The newest capture of `url` that recorded HTTP 200."""
+    return (
+        f"{_INDEX}?url={quote(url, safe='')}"
+        "&output=json&fl=timestamp,original&filter=statuscode:200&limit=-1"
+    )
 
 
 def availability_url(url: str) -> str:
@@ -121,6 +135,20 @@ def parse_availability(body: bytes, url: str) -> Snapshot | None:
     ):
         return None
     return snapshot
+
+
+def parse_index(body: bytes, url: str) -> Snapshot | None:
+    """The index's capture of `url`, or None. Raises ValueError on an invalid answer."""
+    try:
+        rows = _ROWS.validate_json(body)
+    except ValidationError as exc:
+        raise ValueError("Wayback index answer is invalid") from exc
+    # The first row names the columns.
+    for timestamp, original in reversed(rows[1:]):
+        snapshot = snapshot_of(f"{_ARCHIVE}/{timestamp}/{original}")
+        if snapshot is not None and same_page(snapshot.original, url):
+            return snapshot
+    return None
 
 
 def unwrap(text: str) -> str:

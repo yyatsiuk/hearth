@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 from urllib.parse import parse_qsl, urlsplit
 
-from hearth.engine.extract.article_body import is_article_body
+from hearth.engine.extract.article_body import is_article_body, site_names
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, PageSnapshot, walk
 from hearth.text.links import clean_url
@@ -12,6 +12,7 @@ from hearth.text.links import clean_url
 _CONTAINERS = {"div", "section", "ul", "ol", "header", "aside", "li", "form"}
 _WORDS = re.compile(r"[\W_]+")
 _WIDGET = re.compile(r"widget(?:_\w+|-\d+)$")
+_MENU = {"navbar", "nav", "menu", "navigation", "sitenav", "footer"}
 _ARCHIVE_KEYS = {"cat", "category", "tag", "month", "year", "y"}
 _KEEP = {
     "comments",
@@ -111,8 +112,14 @@ def _modal(node: Node) -> bool:
     )
 
 
+def _split(node: Node, *, site: bool = False) -> set[str]:
+    """The words of an id and a class; with `site`, without the name of a method called "menu"."""
+    named = node.attrs.get("class", "") + " " + node.attrs.get("id", "")
+    return set(_WORDS.split((site_names(node, named) if site else named).casefold()))
+
+
 def _link_block(node: Node, words: set[str], base: str, widget: bool) -> bool:
-    menu = bool(words & {"navbar", "nav", "menu", "navigation", "sitenav", "footer"})
+    menu = bool(words & _MENU)
     ticker = {"breaking", "news"} <= words
     # Date archives and tag clouds sometimes contain only unmarked filter links.
     if not (widget or menu or ticker) and sum(c.tag in {"a", "li"} for c in node.children) < 8:
@@ -138,7 +145,7 @@ def _link_block(node: Node, words: set[str], base: str, widget: bool) -> bool:
                     targets.add(url)
                 else:
                     has_external = True
-    if menu and linked >= length * 0.5 and len(targets) >= 4:
+    if menu and linked >= length * 0.5 and len(targets) >= 4 and _split(node, site=True) & _MENU:
         return True
     if ticker and len(targets) >= 4 and sum(n.tag == "li" for n in walk(node)) >= 4:
         return True
@@ -169,9 +176,7 @@ def _footer_notice(node: Node, words: set[str]) -> bool:
 def _shell(node: Node, widgets: bool, modals: bool, base: str) -> bool:
     if node.tag not in _CONTAINERS:
         return False
-    words = set(
-        _WORDS.split((node.attrs.get("class", "") + " " + node.attrs.get("id", "")).casefold())
-    )
+    words = _split(node)
     account_dialog = (
         modals
         and _modal(node)

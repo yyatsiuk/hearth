@@ -19,6 +19,7 @@ from hearth.engine.browser.early_reading import answering_early
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.late_text import LateText, without_text
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
+from hearth.engine.browser.open_items import read_closed_items
 from hearth.engine.browser.settle import SettleResult, settle
 from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser.tables import capture_table_rows
@@ -266,7 +267,8 @@ async def _observe_once(
     # rules out a trust comparison even when the page has no recognized placeholder.
     if reader.data_pending():
         settled = replace(settled, pending_at_capture=True)
-    snapshot = await capture(
+    take = partial(
+        capture,
         page,
         url,
         response,
@@ -275,15 +277,30 @@ async def _observe_once(
         numbers=settled.numbers,
         diagrams=diagrams,
     )
-    snapshot = await capture_table_rows(
+    snapshot = await take()
+    took = time.monotonic() - snapshot_start
+    with_rows = await capture_table_rows(
         page,
         snapshot,
         settle_settings,
         request_deadline(deadline),
         enabled=public and not glancing.get(),
     )
+    if not glancing.get():
+        # Last: from the first click on the tab may only read. A second capture would not hold
+        # the rows a table gave up while it was scrolled.
+        with_rows, unread = await read_closed_items(
+            page,
+            reader,
+            with_rows,
+            take,
+            request_deadline(deadline),
+            took=took,
+            may_click=public and with_rows is snapshot,
+        )
+        settled = replace(settled, unread_items=unread)
     snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
-    return settled, snapshot, snapshot_ms
+    return settled, with_rows, snapshot_ms
 
 
 async def _extract_observed_page(
@@ -335,7 +352,8 @@ async def _extract_observed_page(
                     + settled.growth.warnings(document.stats.words)
                     # Marked incomplete, so that the reading neither earns a host trust nor
                     # passes for a finished page (http_first.comparable, the cache lifetime).
-                    + ((AWAITING_DATA,) if settled.awaiting_data else ()),
+                    + ((AWAITING_DATA,) if settled.awaiting_data else ())
+                    + ((settled.unread_items,) if settled.unread_items else ()),
                 }
             ),
         }

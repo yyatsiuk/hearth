@@ -32,6 +32,7 @@ from tests.unit.engine.test_recovery_router import (
     StoreCache,
     _availability,
     _doc,
+    _index,
     _snapshot,
 )
 from tests.unit.test_evidence_connected import QUESTION, TEXT, ask, tool
@@ -181,7 +182,8 @@ async def test_normal_retry_sees_new_chrome_session_then_prefers_it(
         assert "connected_check_fallback" not in later.diagnostics.warnings
         assert opened == [PAGE, PAGE, SIBLING]
         assert public.calls == ([PAGE, _snapshot()] if archived else [PAGE, PAGE])
-        assert services.requests == [_availability(PAGE)]
+        looked_up = [_availability(PAGE)] if archived else [_availability(PAGE), _index(PAGE)]
+        assert services.requests == looked_up
         if archived:
             answers.append(connected_page(PAGE))
             assert (await single(http)).markdown == TEXT

@@ -10,7 +10,7 @@ it is data and not a copy:
   in two recipes, the same features of two plans), whereas a whole container that repeats is a
   copy wherever it sits;
 * a line in two items of a list built alike whose other text differs (the same dates on two
-  cards);
+  cards, the same summary of two operations), also when each item sits in a bare wrapper;
 * the same line three or more times side by side (the warm-up of each workout in a plan); a
   whole container that many times is a slide cloned for a carousel;
 * inside a quote: its body is dropped only when it is a full copy of a post on the page, and
@@ -68,6 +68,7 @@ class _First:
     record: Node | None  # the item of a list this copy sat in, if any
     whole: bool  # the copy is all the text of its parent: a post body, not one paragraph of it
     section: int = 0
+    wrapped: Node | None = None  # the item it sat in, when the items stand in bare wrappers
 
 
 @dataclass(slots=True)
@@ -82,6 +83,7 @@ class _Seen:
 class _Where:
     record: Node | None = None  # the nearest enclosing item of a group of alike items
     quote: bool = False
+    wrapped: Node | None = None  # the nearest enclosing bare wrapper of such an item
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +91,7 @@ class _Place:
     """Where a block stands among its siblings."""
 
     grouped: bool = False  # an item of a group of alike siblings
+    wrapped: bool = False  # a bare wrapper around such an item
     alone: bool = False  # all the text of its parent
     series: bool = False  # one of SERIES or more equal siblings
 
@@ -139,6 +142,19 @@ def _grouped(children: tuple[Node, ...]) -> frozenset[int]:
     )
 
 
+def _wrapped(children: tuple[Node, ...]) -> frozenset[int]:
+    """The bare wrappers (no class, one child) whose contents are alike: items of a list too."""
+    held: dict[int, Node] = {}
+    for child in children:
+        inner = child
+        while len(inner.children) == 1 and not _traits(inner):
+            inner = inner.children[0]
+        if inner is not child:
+            held[id(child)] = inner
+    alike = _grouped(tuple(held.values()))
+    return frozenset(key for key, inner in held.items() if id(inner) in alike)
+
+
 def _another_record(here: Node | None, first: Node | None) -> bool:
     """Copies in two different items of a list whose other text differs: a field of each item."""
     return (
@@ -169,9 +185,15 @@ def _is_copy(node: Node, key: str, seen: _Seen, where: _Where) -> bool:
     # Only the body of a full copy of a post is dropped (its "X said:" line is a label).
     if where.quote and not first.whole:
         return False
-    if not where.quote and _another_record(where.record, first.record):
+    if not where.quote and (
+        _another_record(where.record, first.record) or _another_record(where.wrapped, first.wrapped)
+    ):
         return False
     return not any(item.tag in _KEPT for item in walk(node))
+
+
+def _first(seen: _Seen, where: _Where, place: _Place) -> _First:
+    return _First(where.record, place.alone, seen.section, where.wrapped)
 
 
 def _key(node: Node) -> str | None:
@@ -195,13 +217,14 @@ def _read(
         return None, 1
     if not node.children:  # a leaf holds no copies: it is only remembered
         if key is not None:
-            seen.first.setdefault(key, _First(where.record, place.alone, seen.section))
+            seen.first.setdefault(key, _first(seen, where, place))
         return node, 0
     inner = _Where(
         node if place.grouped else where.record,
         where.quote or node.tag == "blockquote" or bool(_QUOTE.search(node.attrs.get("class", ""))),
+        node if place.wrapped else where.wrapped,
     )
-    grouped = _grouped(node.children)
+    grouped, wrapped = _grouped(node.children), _wrapped(node.children)
     children: list[Node] = []
     removed = 0
     texts = [subtree_stats(child).stripped > 0 for child in node.children]
@@ -214,6 +237,7 @@ def _read(
         own = keys[index]
         there = _Place(
             grouped=id(child) in grouped,
+            wrapped=id(child) in wrapped,
             alone=sum(texts) == 1 and texts[index],
             series=own is not None and times[own] >= SERIES and _leaf(child),
         )
@@ -222,7 +246,7 @@ def _read(
         if kept is not None:
             children.append(kept)
     if key is not None:
-        seen.first.setdefault(key, _First(where.record, place.alone, seen.section))
+        seen.first.setdefault(key, _first(seen, where, place))
     return with_children(node, tuple(children)), removed
 
 

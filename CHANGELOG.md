@@ -12,6 +12,13 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- On a Mac, hearth's questions to its Chrome no longer queue behind the messages of the pages it reads.
+- A page that is gone or refuses hearth is answered from the Internet Archive's copy more often: when the archive's
+  lookup says there is no copy, which it sometimes says of a page the archive holds, or fails, its index is asked too.
+- Reference pages that show a function's text only after a click on its name are read with that text: Jazzy, Scaladoc and
+  most inherited members in the Android reference lost it. hearth clicks the names in its own Chrome and reads what the page
+  then shows, so text that no click brings up stays out. In a signed-in page nothing is clicked, and the reply names such items.
+- A long scanned PDF read to its end is recognised by up to three processes at once instead of one, with the same text.
 - A page whose list entries are `<button>` cards in its main text is read: a card with a heading and a line, or with three lines
   of text. Filter chips and tabs with a name and a count, buttons that open a menu or panel, and cards inside a menu, a form or an
   article's header are still left out.
@@ -25,6 +32,13 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 - `search` with `deep=true` asks its ten pages over plain HTTP before it starts Chrome, as `evidence` does. It had opened
   nearly every page in Chrome. Several results of one host are asked that way only where plain reads of it have been
   passing. A search with a `time_range` still renders its pages, for their dates.
+- Reference pages made with JSDoc, Haddock and Doxygen keep the name, import line and description that stand before their
+  members. Links inside a heading, a tag row at the end of a page that scrolls inside a box, and the platform versions under the
+  title of Apple's documentation stay too.
+- Reference pages keep an entry named after a website part, such as `follow`, `share`, `footer`, `menu` or `set_cookie`,
+  when it shows its signature (`share(depth)`): its id no longer makes hearth take it for a share row or a menu. They
+  also keep a list of a few links between two sentences, the second of two operations with the same summary, and text
+  above a code block whose class happens to say "copy".
 - On a Mac, `hearth setup` and every start of the background service have Apple's text recognition model prepared
   ahead, without waiting for it: macOS compiles it for 30-50 s after an install, a macOS update or a cleanup on a
   full disk, which the first scanned PDF had to wait out. A scan that times out says the Mac may be preparing it.

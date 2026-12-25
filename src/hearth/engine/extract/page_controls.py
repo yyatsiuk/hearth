@@ -13,12 +13,15 @@
 * A signature is a box of the site's only where its class says whose it is ("post-signature").
   Documentation tools give the same word, and "sig", to the names of functions and their
   parameters: removing those left descriptions that did not say what they describe.
+* A name that the text writes as a method, `share(depth)`, is the entry's in a reference and says
+  nothing about the box (article_body.site_names).
 """
 
 from __future__ import annotations
 
 import re
 
+from hearth.engine.extract.article_body import site_names
 from hearth.engine.extract.article_tail import _kept
 from hearth.engine.extract.story_lists import _prose
 from hearth.engine.snapshot.dom import text_content, with_children
@@ -55,9 +58,16 @@ _FOOTERS = frozenset({"footer", "colophon", "copyright"})
 _BOX_SHARE = 1 / 3
 
 
+def _words(names: str) -> frozenset[str]:
+    return frozenset(w.lower() for w in _WORDS.findall(names))
+
+
+def _named(node: Node) -> str:
+    return " ".join(node.attrs.get(k, "") for k in ("class", "id", "aria-label"))
+
+
 def _names(node: Node) -> frozenset[str]:
-    text = " ".join(node.attrs.get(k, "") for k in ("class", "id", "aria-label"))
-    return frozenset(w.lower() for w in _WORDS.findall(text))
+    return _words(_named(node))
 
 
 def _signs_a_message(node: Node) -> bool:
@@ -101,6 +111,8 @@ def _is_menu(node: Node, parent: Node, total: int) -> bool:
         and _PRICE.search(text_content(node)) is None
         # A menu beside running text in the same element is the author's example, not the site's.
         and _prose(parent, frozenset({id(node)})) == 0
+        # The entry of a method called "menu", with its linked types.
+        and bool(_words(site_names(node, _named(node))) & _MENU_NAMES)
     )
 
 
@@ -120,6 +132,8 @@ def _is_small_box(node: Node, total: int) -> bool:
         and size < total * _BOX_SHARE
         # Comments, notes and code are kept wherever they sit (article_tail._kept).
         and not any(item.tag == "h1" or _kept(item, None) for item in walk(node))
+        # The entry of a method called "share".
+        and bool(_words(site_names(node, _named(node))) & names & SMALL_BOXES.keys())
     )
 
 

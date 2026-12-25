@@ -1,14 +1,14 @@
 //! `engine.extract.story_lists`
 use super::edge_tables::has_column_headings;
 use super::split_address;
-use crate::data::story_lists::{BODY_MIN, CARD_MAX_WORDS, CONTAINERS, FLOW, HEADINGS, LISTS_PAGE, MIN_CARDS, MIN_HEADLINE, MIN_MENU_LINKS, MIN_MENU_WORDS, SUBHEADINGS};
+use crate::data::story_lists::{BODY_MIN, CARD_MAX_WORDS, CONTAINERS, FLOW, HEADINGS, INTRO_WORDS, LISTS_PAGE, MIN_CARDS, MIN_HEADLINE, MIN_MENU_LINKS, MIN_MENU_WORDS, SUBHEADINGS};
 use crate::fail::R;
 use crate::joint::article_body::{declares_article, element_names, is_archive, is_article_body};
 use crate::joint::story_lists::{is_inline, may_contain_replies, prose, run_prose, same_site, title};
 use crate::names::t;
 use crate::page::Page;
 use crate::patterns::story_lists::{PRICE, RELATED_POSTS, SUGGESTED_POSTS_1};
-use crate::py::{chars, lower, split, strip};
+use crate::py::{chars, lower, split, squash, strip};
 use crate::tree::{Id, Tree};
 use crate::url::clean_url;
 use std::collections::{HashMap, HashSet};
@@ -209,20 +209,57 @@ fn suggested_posts(tree: &Tree, node: Id, page: &mut Reading) -> HashSet<Id> {
 fn data_table(tree: &Tree, node: Id) -> bool {
     tree.tag(node) == t::TABLE && has_column_headings(tree, node)
 }
-/// Whether all of `node` may go: a story list or a menu that holds no table of records.
+fn sentence(tree: &Tree, node: Id) -> String {
+    if tree.tag(node) != t::P || tree.walk(node).any(|i| tree.tag(i) == t::A) {
+        return String::new();
+    }
+    let text = squash(&tree.text_content(node));
+    if split(&text).count() as i64 >= INTRO_WORDS { text } else { String::new() }
+}
+/// The lists under `node` itself between a sentence that ends in a colon and another one,
+/// with fewer links as long as a headline than a story list has.
+fn sentence_lists(tree: &Tree, node: Id, page: &mut Reading) -> R<Vec<Id>> {
+    let parts: Vec<Id> = tree.kids(node).iter().copied().filter(|c| tree.tag(*c) != t::TEXT || !strip(tree.text(*c)).is_empty()).collect();
+    let mut found = vec![];
+    for w in parts.windows(3) {
+        if matches!(tree.tag(w[1]), t::UL | t::OL)
+            && sentence(tree, w[0]).ends_with(':')
+            && !sentence(tree, w[2]).is_empty()
+            && (links(tree, w[1], page)?.iter().filter(|l| l.words as i64 >= MIN_HEADLINE).count() as i64) < MIN_CARDS
+        {
+            found.push(w[1]);
+        }
+    }
+    Ok(found)
+}
+/// Whether nearly all links of a block are in such lists of the author's.
+fn written(tree: &Tree, node: Id, page: &mut Reading) -> R<bool> {
+    let mut lists = vec![];
+    for item in tree.walk(node) {
+        lists.extend(sentence_lists(tree, item, page)?);
+    }
+    let mut inside = 0;
+    for &part in &lists {
+        inside += links(tree, part, page)?.len() as i64;
+    }
+    Ok(!lists.is_empty() && (links(tree, node, page)?.len() as i64) - inside < MIN_CARDS)
+}
+/// Whether all of `node` may go: a story list or a menu that holds no table of records and is not the author's.
 fn listing(tree: &Tree, node: Id, page: &mut Reading) -> R<bool> {
     let listed = story_list(tree, node, page)? || menu(tree, node, page)?;
-    Ok(listed && !tree.walk(node).any(|item| data_table(tree, item)))
+    Ok(listed && !tree.walk(node).any(|item| data_table(tree, item)) && !written(tree, node, page)?)
 }
 /// The largest blocks under `node` that are a story list or a menu.
 fn collect(tree: &Tree, node: Id, page: &mut Reading, in_body: bool) -> R<HashSet<Id>> {
     let mut found = suggested_posts(tree, node, page);
+    let written = sentence_lists(tree, node, page)?;
     for &child in tree.kids(node) {
         if found.contains(&child) || tree.tag(child) == t::TEXT || may_contain_replies(tree, child) || data_table(tree, child) {
             continue;
         }
         let body = is_article_body(tree, child);
         let candidate = CONTAINERS.has(tree.tag(child)) && !body && !(in_body && FLOW.has(tree.tag(child)));
+        let candidate = candidate && !written.contains(&child);
         if candidate && listing(tree, child, page)? {
             found.insert(child);
         } else {

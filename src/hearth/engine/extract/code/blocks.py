@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from hearth.engine.content import ContentNode, plain
+from hearth.engine.extract.article_body import site_names
 from hearth.engine.extract.code.fields import language_from_attrs
 from hearth.engine.snapshot.dom import text_content, with_children
 from hearth.engine.snapshot.page import Node, walk
@@ -89,6 +90,10 @@ _CHROME_CLASS = re.compile(
     r")(?:[-_]|$)",
     re.IGNORECASE,
 )
+# Names of a page's text as well as of a control.
+_COPY = re.compile(r"(?:^|[-_])(?:copy|explainer)$", re.IGNORECASE)
+# The longest label of such a control measured beside a code block had 27 characters.
+_CONTROL_LABEL = 40
 _ACTION_LABEL = re.compile(
     r"^(?:copy|copied|run|play|open in playground|expand|collapse|show \d+|show more|show less)",
     re.IGNORECASE,
@@ -143,8 +148,8 @@ def _node_text(node: Node | ContentNode) -> str:
     return text_content(node) if isinstance(node, Node) else plain(node)
 
 
-def is_code_chrome(node: Node | ContentNode) -> bool:
-    """Interface controls, toggles, overlays and gutters sitting inside a code block."""
+def _code_control(node: Node | ContentNode) -> bool | None:
+    """Whether the tag, the role or an attribute makes it a control, or code; None: neither."""
     # Without attributes only a control's tag, or a list that numbers lines, can make chrome.
     if node.tag == "#text" or (
         not node.attrs and node.tag not in {"button", "summary", "textarea", "ul", "ol"}
@@ -168,7 +173,27 @@ def is_code_chrome(node: Node | ContentNode) -> bool:
     # Syntax token spans and actual <code> / line elements are code, never chrome.
     if node.tag == "code" or "token" in tokens or (tokens & CODE_LINE_CLASSES):
         return False
-    return any(_CHROME_CLASS.search(token) for token in tokens)
+    return None
+
+
+def is_code_chrome(node: Node | ContentNode) -> bool:
+    """Interface controls, toggles, overlays and gutters sitting inside a code block."""
+    control = _code_control(node)
+    if control is not None:
+        return control
+    return any(_CHROME_CLASS.search(token) for token in _class_tokens(node))
+
+
+def _chrome_beside(node: Node) -> bool:
+    """A control beside a code block. "copy" is also the text of a page ("body-copy"), so that
+    word alone names a control only where it says little, and `copy()` can be a method."""
+    control = _code_control(node)
+    if control is not None:
+        return control
+    named = [t for t in node.attrs.get("class", "").split() if _CHROME_CLASS.search(t)]
+    if not named or not any(map(_CHROME_CLASS.search, site_names(node, " ".join(named)).split())):
+        return False
+    return not all(map(_COPY.search, named)) or len(text_content(node).strip()) <= _CONTROL_LABEL
 
 
 def _syntaxhighlighter_token_lang(node: Node) -> str:
@@ -442,7 +467,7 @@ def _unwrap_code_wrapper(node: Node, children: tuple[Node, ...]) -> Node:
             kept.append(pre)
         elif not (
             is_code_gutter(child)
-            or is_code_chrome(child)
+            or _chrome_beside(child)
             or (wrapper_lang and _is_decorative_lang_badge(child, effective_lang))
         ):
             kept.append(child)

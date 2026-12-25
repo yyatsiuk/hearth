@@ -93,6 +93,10 @@ _PRICE = re.compile(r"[$\u20ac\u00a3\u00a5]\s?\d|\d\s?(?:usd|eur|gbp)\b", re.I)
 # (short titles of other posts stay), four kept none of them.
 _MIN_HEADLINE = 5
 _MIN_CARDS = 3
+# "The method takes the following kinds of token:" and, under the list, another sentence of so
+# many words: the list is a step in the author's text. A list of stories ends its block, whatever
+# line announces it.
+_INTRO_WORDS = 7
 # A row of topic tags or a breadcrumb is the article's own; a site menu is longer
 # (article-devto-eventloop, article-medium-airbnb).
 _MIN_MENU_LINKS = 8
@@ -360,15 +364,44 @@ def _data_table(node: Node) -> bool:
     return node.tag == "table" and has_column_headings(node)
 
 
+def _sentence(node: Node) -> str:
+    """The text of a paragraph without links that is long enough to be a sentence."""
+    if node.tag != "p" or any(item.tag == "a" for item in walk(node)):
+        return ""
+    words = text_content(node).split()
+    return " ".join(words) if len(words) >= _INTRO_WORDS else ""
+
+
+def _sentence_lists(node: Node, page: _Page) -> tuple[Node, ...]:
+    """The lists under ``node`` itself between a sentence that ends in a colon and another one,
+    with fewer links as long as a headline than a story list has."""
+    parts = [c for c in node.children if c.tag != "#text" or c.text.strip()]
+    return tuple(
+        item
+        for before, item, after in zip(parts, parts[1:], parts[2:], strict=False)
+        if item.tag in {"ul", "ol"} and _sentence(before).endswith(":") and _sentence(after)
+        if sum(link.words >= _MIN_HEADLINE for link in _links(item, page)) < _MIN_CARDS
+    )
+
+
+def _written(node: Node, page: _Page) -> bool:
+    """Whether nearly all links of a block are in such lists of the author's."""
+    lists = [part for item in walk(node) for part in _sentence_lists(item, page)]
+    inside = sum(len(_links(part, page)) for part in lists)
+    return bool(lists) and len(_links(node, page)) - inside < _MIN_CARDS
+
+
 def _listing(node: Node, page: _Page) -> bool:
-    """Whether all of ``node`` may go: a story list or a menu that holds no table of records."""
+    """Whether all of ``node`` may go: a story list or a menu that holds no table of records and
+    is not the author's."""
     listed = _story_list(node, page) or _menu(node, page)
-    return listed and not any(_data_table(item) for item in walk(node))
+    return listed and not any(_data_table(item) for item in walk(node)) and not _written(node, page)
 
 
 def _collect(node: Node, page: _Page, in_body: bool = False) -> frozenset[int]:
     """The largest blocks under ``node`` that are a story list or a menu."""
     found = _suggested_posts(node, page)
+    written = {id(part) for part in _sentence_lists(node, page)}
     for child in node.children:
         if id(child) in found or child.tag == "#text" or _may_contain_replies(child):
             continue
@@ -377,6 +410,7 @@ def _collect(node: Node, page: _Page, in_body: bool = False) -> frozenset[int]:
             continue
         body = is_article_body(child)
         candidate = child.tag in _CONTAINERS and not body and not (in_body and child.tag in _FLOW)
+        candidate = candidate and id(child) not in written
         if candidate and _listing(child, page):
             found.add(id(child))
         else:

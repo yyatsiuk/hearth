@@ -1,12 +1,13 @@
 //! The parts of `engine.extract.distiller` that choose what of the page stays.
 use super::{edge_tables, outside_main, split_address};
-use crate::data::distiller::LANDMARKS;
+use crate::data::distiller::{HEADING_TAGS, LANDMARKS, TITLE_BLOCK_MAX};
 use crate::data::result_cards::CARD_LIST;
 use crate::fail::R;
+use crate::joint::article_body::site_names;
 use crate::joint::text_leaf::bare_text;
 use crate::names::t;
 use crate::page::Page;
-use crate::patterns::distiller::{CONSENT, CONTAINS, DOCUMENT_RESOURCES_1, HINT, HINTS_1, NON_HEADING_TEXT_1, RESOURCE_NAME_1};
+use crate::patterns::distiller::{CONSENT, CONTAINS, DOCUMENT_RESOURCES_1, HINT, HINTS_1, NON_HEADING_TEXT_1, RESOURCE_NAME_1, RUNS_ON};
 use crate::py::{chars, lower, split, strip};
 use crate::tree::{Id, Rect, Tree};
 use crate::url::clean_url;
@@ -72,15 +73,52 @@ fn document_resources(tree: &Tree, anchors: &[Id], url: &str) -> R<bool> {
     }
     Ok(false)
 }
-fn hints(tree: &Tree, n: Id) -> String {
-    let names = format!("{} {}", tree.at(n, "class"), tree.at(n, "id"));
-    let kept: Vec<&str> = split(&names).filter(|name| CONTAINS.starts(name).is_none()).collect();
+fn hints(named: &str) -> String {
+    let kept: Vec<&str> = split(named).filter(|name| CONTAINS.starts(name).is_none()).collect();
     HINTS_1.put(&kept.join(" "), " ").into_owned()
+}
+fn named_chrome(tree: &Tree, n: Id) -> bool {
+    let says = |named: &str| {
+        let hints = hints(named);
+        let hints = lower(&hints);
+        HINT.is(&hints) || CONSENT.is(&hints)
+    };
+    let named = format!("{} {}", tree.at(n, "class"), tree.at(n, "id"));
+    says(&named) && says(&site_names(tree, n, &named))
 }
 fn holds_main(tree: &Tree, node: Id) -> bool {
     tree.walk(node).any(|n| n != node && (tree.tag(n) == t::MAIN || tree.attr(n, "role") == Some("main")))
 }
-fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_rect: Option<Rect>) -> R<bool> {
+/// `Around::default()` is Python's `_NOWHERE`.
+#[derive(Clone, Copy, Default)]
+pub struct Around {
+    bottom: f64,
+    main: bool,
+    heading: bool,
+    parent: Option<Id>,
+}
+impl Around {
+    fn inside(self, tree: &Tree, node: Id) -> Around {
+        Around {
+            bottom: tree.rect(node).map_or(self.bottom, |b| if b.y + b.h > self.bottom { b.y + b.h } else { self.bottom }),
+            main: self.main || tree.tag(node) == t::MAIN || tree.attr(node, "role") == Some("main"),
+            heading: self.heading || HEADING_TAGS.has(tree.tag(node)),
+            parent: Some(node),
+        }
+    }
+}
+fn under_title(tree: &Tree, node: Id, around: Around) -> bool {
+    let Some(parent) = around.parent.filter(|_| around.main && tree.stats(node).anchors == 0) else { return false };
+    let pieces: Vec<&str> = tree.walk(node).map(|item| strip(tree.text(item))).filter(|text| !text.is_empty()).collect();
+    if pieces.iter().filter(|piece| RUNS_ON.whole(piece).is_some()).count() * 2 <= pieces.len() {
+        return false;
+    }
+    let children = tree.kids(parent);
+    let before = &children[..children.iter().position(|child| *child == node).unwrap_or(0)];
+    before.iter().map(|child| i64::from(tree.stats(*child).stripped())).sum::<i64>() <= TITLE_BLOCK_MAX
+        && before.iter().any(|child| tree.walk(*child).any(|item| tree.tag(item) == t::H1))
+}
+fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_rect: Option<Rect>, around: Around) -> R<bool> {
     let role = tree.at(node, "role");
     let tag = tree.tag(node);
     let aside = (tag == t::ASIDE || role == "complementary") && !holds_main(tree, node);
@@ -89,7 +127,7 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
             (Some(b), Some(f)) => b.x >= f.x + f.w || b.x + b.w <= f.x,
             _ => false,
         };
-        if !in_content || outside_flow || lower(strip(tree.at(node, "aria-label"))) == "advertisement" {
+        if !(in_content || under_title(tree, node, around)) || outside_flow || lower(strip(tree.at(node, "aria-label"))) == "advertisement" {
             return Ok(true);
         }
     }
@@ -112,12 +150,11 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
             score = 1.5;
         }
     }
-    let hints = hints(tree, node);
-    let lowered = lower(&hints);
-    if HINT.is(&lowered) || CONSENT.is(&lowered) {
+    if named_chrome(tree, node) {
         score += 1.5;
     }
-    if split(&lowered).any(|w| w == "newsletter") && tree.walk(node).any(|n| tree.tag(n) == t::FIELDSET) {
+    let named = format!("{} {}", tree.at(node, "class"), tree.at(node, "id"));
+    if split(&lower(&hints(&named))).any(|w| w == "newsletter") && tree.walk(node).any(|n| tree.tag(n) == t::FIELDSET) {
         score += 1.5;
     }
     let positioned = matches!(tree.style(node, "position"), Some("fixed" | "sticky"));
@@ -128,10 +165,11 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
         score += 1.5;
     }
     let mut peripheral = false;
-    if let Some(b) = tree.rect(node).filter(|b| b.w > 0.0 || b.h > 0.0) {
+    if let Some(b) = tree.rect(node).filter(|b| (b.w > 0.0 || b.h > 0.0) && !around.heading) {
         let (width, height) = (snapshot.viewport.0 as f64, snapshot.viewport.1 as f64);
         peripheral = b.w < width * 0.25 && (b.x < width * 0.15 || b.x > width * 0.75);
-        let mut edge_bar = b.h < height * 0.15 && (b.y < 80.0 || b.y > (snapshot.scroll.1 - 100) as f64);
+        let bottom = (snapshot.scroll.1 as f64).max(around.bottom) - 100.0;
+        let mut edge_bar = b.h < height * 0.15 && (b.y < 80.0 || b.y > bottom);
         if tag == t::TABLE && score == 1.5 {
             peripheral = peripheral && edge_tables::text_beside(tree, node, snapshot.root);
             edge_bar = edge_bar && !edge_tables::has_column_headings(tree, node);
@@ -196,14 +234,15 @@ fn reading_flow(tree: &Tree, node: Id, snapshot: &Page, flow: Flow) -> (Flow, Op
     }
     (flow, None)
 }
-pub fn prune_chrome(tree: &mut Tree, node: Id, snapshot: &Page, table_aside: Option<Id>, flow: Flow) -> R<(Option<Id>, usize)> {
+pub fn prune_chrome(tree: &mut Tree, node: Id, snapshot: &Page, table_aside: Option<Id>, flow: Flow, around: Around) -> R<(Option<Id>, usize)> {
     if bare_text(tree, node) || tree.attr(node, CARD_LIST) == Some("true") {
         return Ok((Some(node), 0));
     }
-    if Some(node) != table_aside && boilerplate(tree, node, snapshot, flow.state == State::Anchored, flow.rect)? {
+    if Some(node) != table_aside && boilerplate(tree, node, snapshot, flow.state == State::Anchored, flow.rect, around)? {
         return Ok((None, 1));
     }
     let (flow, principal) = reading_flow(tree, node, snapshot, flow);
+    let around = around.inside(tree, node);
     let mut children = Vec::with_capacity(tree.kids(node).len());
     let mut removed = 0;
     for i in 0..tree.kids(node).len() {
@@ -213,7 +252,7 @@ pub fn prune_chrome(tree: &mut Tree, node: Id, snapshot: &Page, table_aside: Opt
             Some(_) => Flow::default(),
             None => flow,
         };
-        let (kept, count) = prune_chrome(tree, child, snapshot, table_aside, child_flow)?;
+        let (kept, count) = prune_chrome(tree, child, snapshot, table_aside, child_flow, around)?;
         removed += count;
         children.extend(kept);
     }
@@ -224,7 +263,7 @@ fn separate(tree: &Tree, nodes: &[Id]) -> usize {
     nodes.iter().filter(|node| !inner.contains(node)).count()
 }
 /// The main region and the share of the page's text in it; 0 only for a page without text.
-pub fn select_main(tree: &mut Tree, root: Id) -> R<(Id, f64)> {
+pub fn select_main(tree: &mut Tree, root: Id, url: &str) -> R<(Id, f64)> {
     let total = tree.stats(root).stripped();
     if total == 0 {
         return Ok((root, 0.0));
@@ -237,6 +276,7 @@ pub fn select_main(tree: &mut Tree, root: Id) -> R<(Id, f64)> {
     if separate(tree, &filled) > 1 {
         candidates.clear();
     }
+    let declared = !candidates.is_empty();
     let articles: Vec<Id> = nodes.iter().copied().filter(|n| tree.tag(*n) == t::ARTICLE).collect();
     if candidates.is_empty() && articles.len() == 1 {
         candidates = articles;
@@ -249,8 +289,11 @@ pub fn select_main(tree: &mut Tree, root: Id) -> R<(Id, f64)> {
     let density = |n: Id| f64::from(tree.stats(n).chars) / f64::from(tree.stats(n).nodes);
     let Some(&first) = candidates.first() else { return Ok((root, 0.5)) };
     let best = candidates.iter().fold(first, |best, &n| if density(n) > density(best) { n } else { best });
-    let selected = crate::parcels::content::with_adjacent_heading(tree, root, best)?;
     let confidence = f64::from(tree.stats(best).stripped()) / total;
+    let mut selected = crate::parcels::content::with_adjacent_heading(tree, root, best)?;
+    if selected == best && !declared {
+        selected = outside_main::with_page_head(tree, root, best, url)?;
+    }
     Ok((outside_main::with_outside_prose(tree, root, best, selected), confidence))
 }
 fn non_heading_text(tree: &Tree, node: Id, out: &mut String) {

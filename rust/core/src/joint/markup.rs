@@ -2,13 +2,38 @@
 
 /// `engine.extract.article_body`
 pub mod article_body {
+    use crate::data::article_body::OPENING;
     use crate::names::t;
-    use crate::patterns::article_body::{ARTICLE_TYPES, BODY_NAME};
-    use crate::py::{lower, split, strip};
+    use crate::patterns::article_body::{ARTICLE_TYPES, BODY_NAME, PARTS};
+    use crate::py::{alnum, digit, head, lower, lstrip, split, strip};
     use crate::tree::{Id, Tree};
 
     pub fn element_names(tree: &Tree, n: Id) -> String {
         lower(&format!("{} {}", tree.at(n, "class"), tree.at(n, "id"))).into_owned()
+    }
+    fn called(name: &str, text: &str) -> bool {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(name).map(|i| i + from) {
+            let (before, after) = (text[..at].chars().next_back(), &text[at + name.len()..]);
+            if after.starts_with('(') && !before.is_some_and(|c| alnum(c) || c == '_') {
+                return !after[1..].chars().next().is_some_and(digit) && !lower(after).starts_with("(c)");
+            }
+            let Some(first) = text[at..].chars().next() else { return false };
+            from = at + first.len_utf8();
+        }
+        false
+    }
+    fn site_part(part: &str, opening: &str) -> String {
+        if called(part, opening) {
+            return String::new();
+        }
+        part.split('_').map(|piece| if called(piece, opening) { "" } else { piece }).collect::<Vec<_>>().join("_")
+    }
+    /// These names of a box without the name of the method whose signature the box holds.
+    pub fn site_names(tree: &Tree, n: Id, named: &str) -> String {
+        let text = tree.text_content(n);
+        let opening = head(lstrip(&text), OPENING as usize);
+        PARTS.sub(named, |part, out| out.push_str(&site_part(part.all(), opening))).into_owned()
     }
     pub fn is_article_body(tree: &Tree, n: Id) -> bool {
         tree.attrs(n).len() > 0 && (lower(tree.at(n, "itemprop")) == "articlebody" || BODY_NAME.is(&element_names(tree, n)))

@@ -74,13 +74,18 @@ def _cores() -> int:
         return count
 
 
+def share(others: int) -> int:
+    """This parser's part of the cores beside `others` more; one core stays free for hearth."""
+    return (_cores() - 1) // (others + 1)
+
+
 def copies(pages: int, others: int) -> int:
     """How many copies to start for this many pages. One core stays free for the rest of hearth;
     `others` more parsers, already running, get as large a share of the rest."""
     # Windows cannot copy a running process, and a copy of a threaded one can deadlock.
     if sys.platform == "win32" or pages < _MIN_PAGES or threading.active_count() > 1:
         return 0
-    count = min(_COPIES, (_cores() - 1) // (others + 1))
+    count = min(_COPIES, share(others))
     return count if count > 1 else 0
 
 

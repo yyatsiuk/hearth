@@ -60,6 +60,7 @@ Production modules may import their own layer and lower layers.
 | `engine/browser/page_read.py` | Navigates, settles and captures one open page within its deadline |
 | `engine/browser/late_text.py` | Waits in the open tab for text that comes after an empty reading |
 | `engine/browser/unrevealed.py` | Brings text a page fades in on scroll into view when the scroll pass outran it |
+| `engine/browser/closed_items.py`, `open_items.py` | Finds items whose text waits behind a click on their name; clicks them and reads what the page then shows |
 | `engine/browser/early_reading.py`, `daemon/early_reads.py`, `reading/early_answer.py` | A query answered from a page that is still loading: the watcher that asks the page, the daemon's owner of the read, and what the two share |
 | `engine/ladder/finishing_reads.py` | Reads that go on behind an early reply, and what makes them give up their tab |
 | `engine/impersonate/` | Optional HTTP client for a blocked typed document |
@@ -68,6 +69,7 @@ Production modules may import their own layer and lower layers.
 | `engine/archive/reader.py` | Admits copy lookups and reads an eligible copy within the original deadline |
 | `engine/core.py`, `rust/` | The page read in Rust: the switch, the only calls to its library, its source, and `rust/release.py`, which builds the packages for PyPI with the library inside. A change of the Python read needs the same change there (`rust/README.md`) |
 | `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
+| `engine/snapshot/direct_line.py` | Hearth's own DevTools connection to its Chrome on a Mac, beside Playwright's; it also closes pop-ups |
 | `engine/snapshot/cdp_reply.py`, `engine/snapshot/numbers.py` | CDP reply transport and numeric node readings shared by capture and settle |
 | `engine/snapshot/dom.py` | Pure operations on snapshot nodes, including text extraction, flattening and revealable content |
 | `engine/document/` | Assembles a `Document` from a snapshot |

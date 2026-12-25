@@ -19,6 +19,7 @@ from playwright.async_api import Error
 
 from hearth.config import RecoverySettings, Settings
 from hearth.engine import Engine
+from hearth.engine.archive import routes
 from hearth.engine.direct.client import DirectClient
 from hearth.engine.ladder.sibling_refusals import SiblingRefused
 from hearth.engine.ladder.signed_in import signed_in_scope
@@ -69,8 +70,12 @@ class Services:
         captures: dict[str, str] | None = None,
         works: dict[str, bytes] | None = None,
         archive_status: int = 200,
+        index_status: int | None = None,
+        available: bool = True,
     ) -> None:
         self.captures = captures or {}
+        self.index_status = index_status or archive_status
+        self.available = available
         self.works = works or {}
         self.archive_status = archive_status
         self.requests: list[str] = []
@@ -80,13 +85,21 @@ class Services:
         assert request.headers["user-agent"].startswith("hearth/"), request.headers
         assert request.method == "GET"
         self.requests.append(str(request.url))
+        if request.url.host == "web.archive.org":
+            assert request.url.path == "/cdx/search/cdx", request.url
+            if self.index_status != 200:
+                return httpx.Response(self.index_status, text="busy")
+            page = request.url.params["url"]
+            stamp = self.captures.get(page)
+            rows = [["timestamp", "original"], [stamp, page]] if stamp else []
+            return httpx.Response(200, json=rows)
         if request.url.host == "archive.org":
             assert request.url.path == "/wayback/available", request.url
             assert set(request.url.params) == {"url"}, request.url
             if self.archive_status != 200:
                 return httpx.Response(self.archive_status, text="busy")
             page = request.url.params["url"]
-            stamp = self.captures.get(page)
+            stamp = self.captures.get(page) if self.available else None
             closest = (
                 {
                     "status": "200",
@@ -207,6 +220,14 @@ def _availability(url: str) -> str:
     return "https://archive.org/wayback/available?url=" + quote(url, safe="")
 
 
+def _index(url: str) -> str:
+    return (
+        "https://web.archive.org/cdx/search/cdx?url="
+        + quote(url, safe="")
+        + "&output=json&fl=timestamp,original&filter=statuscode:200&limit=-1"
+    )
+
+
 async def test_a_blocked_page_is_answered_from_a_labelled_archived_copy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -305,7 +326,67 @@ async def test_an_archive_failure_returns_the_original_result(
     services = Services(captures={PAGE: RECENT}, archive_status=archive_status)
     result = await _scrape(monkeypatch, PAGE, services, browser)
     assert result.status == "blocked" and result.block == CHALLENGE
-    assert browser.calls == [PAGE] and len(services.requests) == 1
+    # Each of the archive's two servers is asked once, and neither again.
+    assert browser.calls == [PAGE]
+    assert services.requests == [_availability(PAGE), _index(PAGE)]
+
+
+@pytest.mark.parametrize("original", ["blocked", "not_found"])
+async def test_a_copy_the_availability_api_does_not_name_is_found(
+    original: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On 2026-12-24 the API said "no copy" of a page in 6 of 10 readings, minutes after naming it.
+    block = CHALLENGE if original == "blocked" else GONE
+    browser = FakeBrowser(
+        {PAGE: _doc(PAGE, original, block), _snapshot(): _doc(_snapshot(), markdown=BODY)}
+    )
+    services = Services(captures={PAGE: RECENT}, available=False)
+    result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert "archived_copy" in result.diagnostics.warnings
+    assert services.requests == [_availability(PAGE), _index(PAGE)]
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_the_index_is_asked_when_the_availability_api_refuses(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    browser = FakeBrowser(
+        {PAGE: _doc(PAGE, "not_found", GONE), _snapshot(): _doc(_snapshot(), markdown=BODY)}
+    )
+    services = Services(captures={PAGE: RECENT}, archive_status=status, index_status=200)
+    result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert "archived_copy" in result.diagnostics.warnings
+    assert services.requests == [_availability(PAGE), _index(PAGE)]
+
+
+async def test_a_page_that_was_read_asks_neither_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    services = Services(captures={PAGE: RECENT})
+    result = await _scrape(
+        monkeypatch, PAGE, services, FakeBrowser({PAGE: _doc(PAGE, markdown=BODY)})
+    )
+    assert result.ok and services.requests == []
+
+
+async def test_a_lookup_that_does_not_answer_leaves_time_for_the_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(routes, "_LOOKUP_S", 0.05 * SLOW_MACHINE)
+    asked: list[str] = []
+
+    async def lookup(url: str) -> bytes:
+        asked.append(url)
+        if url == _availability(PAGE):
+            await asyncio.sleep(30)
+        return json.dumps([["timestamp", "original"], [RECENT, PAGE]]).encode()
+
+    async def read(url: str) -> Document:
+        return _doc(url, markdown=BODY)
+
+    copy = await routes.archived_copy(
+        PAGE, _doc(PAGE, "not_found", GONE), lookup, read, RecoverySettings()
+    )
+    assert copy is not None and copy.final_url == f"https://web.archive.org/web/{RECENT}/{PAGE}"
+    assert asked == [_availability(PAGE), _index(PAGE)]
 
 
 async def test_a_route_that_runs_out_of_time_returns_the_original_result(
@@ -429,7 +510,7 @@ async def test_dns_failure_propagates_when_no_copy_is_found(
         with pytest.raises(Error) as raised:
             await engine.page_recovery.live(PAGE, options, time.monotonic() + 30, True, options)
     assert raised.value is failure
-    assert services.requests == [_availability(PAGE)]
+    assert services.requests == [_availability(PAGE), _index(PAGE)]
 
 
 async def test_sibling_refusal_propagates_without_recovery(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -157,6 +157,7 @@ pub mod repeated_blocks {
         record: Option<Id>,
         whole: bool,
         section: usize,
+        wrapped: Option<Id>,
     }
     #[derive(Default)]
     struct Seen {
@@ -170,10 +171,12 @@ pub mod repeated_blocks {
     struct Where {
         record: Option<Id>,
         quote: bool,
+        wrapped: Option<Id>,
     }
     #[derive(Clone, Copy, Default)]
     struct Place {
         grouped: bool,
+        wrapped: bool,
         alone: bool,
         series: bool,
     }
@@ -221,6 +224,21 @@ pub mod repeated_blocks {
         let alike = |k: &Id, traits: &[String]| traits.iter().any(|one| counts[&(tree.tag(*k), one.as_str())] > 1);
         kids.iter().zip(&held).filter(|(k, traits)| alike(k, traits)).map(|x| *x.0).collect()
     }
+    /// The bare wrappers whose contents are alike.
+    fn wrapped(tree: &Tree, kids: &[Id]) -> HashSet<Id> {
+        let mut held: Vec<(Id, Id)> = vec![];
+        for &child in kids {
+            let mut inner = child;
+            while tree.kids(inner).len() == 1 && traits(tree, inner).is_empty() {
+                inner = tree.kids(inner)[0];
+            }
+            if inner != child {
+                held.push((child, inner));
+            }
+        }
+        let alike = grouped(tree, &held.iter().map(|h| h.1).collect::<Vec<_>>());
+        held.into_iter().filter(|h| alike.contains(&h.1)).map(|h| h.0).collect()
+    }
     fn another_record(tree: &Tree, here: Option<Id>, first: Option<Id>) -> bool {
         matches!((here, first), (Some(a), Some(b)) if a != b && normalized(tree, a) != normalized(tree, b))
     }
@@ -238,7 +256,7 @@ pub mod repeated_blocks {
         if here.quote && !first.whole {
             return false;
         }
-        if !here.quote && another_record(tree, here.record, first.record) {
+        if !here.quote && (another_record(tree, here.record, first.record) || another_record(tree, here.wrapped, first.wrapped)) {
             return false;
         }
         !tree.walk(n).any(|k| KEPT.has(tree.tag(k)))
@@ -272,8 +290,12 @@ pub mod repeated_blocks {
         let mut kept = Vec::with_capacity(kids.len());
         if !kids.is_empty() {
             let quote = here.quote || tree.tag(n) == t::BLOCKQUOTE || tree.attr(n, "class").is_some_and(|c| QUOTE.is(c));
-            let inner = Where { record: if place.grouped { Some(n) } else { here.record }, quote };
-            let grouped = grouped(tree, &kids);
+            let inner = Where {
+                record: if place.grouped { Some(n) } else { here.record },
+                quote,
+                wrapped: if place.wrapped { Some(n) } else { here.wrapped },
+            };
+            let (grouped, wrapped) = (grouped(tree, &kids), wrapped(tree, &kids));
             let texts: Vec<bool> = kids.iter().map(|k| tree.stats(*k).stripped() > 0).collect();
             let single = texts.iter().filter(|x| **x).count() == 1;
             let keys: Vec<Option<String>> = kids.iter().map(|k| key(tree, *k)).collect();
@@ -287,11 +309,12 @@ pub mod repeated_blocks {
                     continue;
                 }
                 let series = own.as_ref().is_some_and(|o| times[o] >= SERIES) && leaf(tree, k);
-                kept.extend(read(tree, k, own, seen, inner, Place { grouped: grouped.contains(&k), alone: single && text, series }));
+                kept.extend(read(tree, k, own, seen, inner, Place { grouped: grouped.contains(&k), wrapped: wrapped.contains(&k), alone: single && text, series }));
             }
         }
         if let Some(key) = key_of {
-            seen.first.entry(key).or_insert(First { record: here.record, whole: place.alone, section: seen.section });
+            let first = First { record: here.record, whole: place.alone, section: seen.section, wrapped: here.wrapped };
+            seen.first.entry(key).or_insert(first);
         }
         Some(tree.with_kids(n, &kept))
     }

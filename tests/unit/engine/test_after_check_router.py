@@ -44,6 +44,7 @@ from tests.unit.engine.test_recovery_router import (
     StoreCache,
     _availability,
     _doc,
+    _index,
     _snapshot,
 )
 
@@ -257,7 +258,7 @@ async def test_without_a_connection_the_ladder_is_main_plus_one_line(
             )
         )
         caches.append(cache)
-        assert services.requests == [_availability(PAGE)]  # the copy is still asked
+        assert services.requests == [_availability(PAGE), _index(PAGE)]  # a copy is still sought
     main, listed = replies
     assert spy.calls == []
     assert caches[0].puts[0].model_dump(exclude={"fetched_at", "diagnostics"}) == caches[1].puts[

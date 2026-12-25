@@ -77,6 +77,8 @@ def test_a_page_out_of_time_or_refused_does_not_fail_the_read(
     assert ocr.recognise(PAGE, 0) is None
     _program(tmp_path, monkeypatch, "exit 1\n")
     assert ocr.recognise(PAGE, 10) == ()
+    with pytest.raises(ocr.OcrFailed):
+        ocr.recognise(PAGE, 10, strict=True)
 
 
 def test_linux_without_tesseract_names_the_package(monkeypatch: pytest.MonkeyPatch) -> None:

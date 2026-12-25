@@ -179,6 +179,8 @@ def test_refused_ocr_page_reports_dimensions_only(
     monkeypatch.setattr(ocr, "_vision", refuse)
     assert ocr.recognise(Raster(bytes(12), 4, 3, 4, 1.0), 1) == ()
     assert caplog.records[-1].getMessage() == "OCR refused a 4 x 3 pixel page: OcrFailed"
+    with pytest.raises(ocr.OcrFailed):
+        ocr.recognise(Raster(bytes(12), 4, 3, 4, 1.0), 1, strict=True)
 
 
 def test_ocr_sample_reports_worker_exit_without_output(

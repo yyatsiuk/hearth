@@ -9,6 +9,7 @@ from typing import Any
 from playwright.async_api import CDPSession, Error, Page
 
 from hearth.egress.browser_errors import browser_error_label
+from hearth.engine.snapshot.direct_line import open_session
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ class ReaderWorld:
 
 @asynccontextmanager
 async def reader_world(page: Page) -> AsyncIterator[ReaderWorld]:
-    session = await page.context.new_cdp_session(page)
+    session = await open_session(page)
     try:
         frames = await session.send("Page.getFrameTree")
         world = await session.send(

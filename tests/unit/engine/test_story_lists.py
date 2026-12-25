@@ -343,3 +343,43 @@ def test_a_story_list_beside_a_table_in_one_block_is_still_dropped() -> None:
 def test_a_layout_table_of_headlines_is_still_dropped() -> None:
     cells = [n("tr", "", n("td", "", card(i)), n("td", "Two hours ago")) for i in range(4)]
     assert "Council approves" not in read(article(), n("table", "", n("tbody", "", *cells)))
+
+
+def links_to_other_pages() -> Node:
+    kinds = (
+        "Upper basin gate access keys",
+        "Lower basin gate access keys",
+        "Personal gate access keys",
+    )
+    return n("ul", "", *(n("li", "", n("a", k, href=f"/keys/{i}")) for i, k in enumerate(kinds)))
+
+
+KEYS = "This gate opens with each of the following kinds of key:"
+RULE = "Whoever holds a key must also carry the permit of the lock keeper."
+MORE = "Here are some more stories you might want to read:"
+
+
+def test_a_list_between_two_sentences_of_the_author_is_no_story_list() -> None:
+    block = n("div", "", n("h3", "Keys"), n("p", KEYS), links_to_other_pages(), n("p", RULE))
+    output = read(article(), block)
+    assert "Upper basin gate access keys" in output and "Personal gate access" in output
+
+
+def test_four_stories_between_two_sentences_are_a_story_list() -> None:
+    stories = n("ul", "", *(n("li", "", card(i)) for i in range(4)))
+    output = read(article(), n("div", "", n("p", MORE), stories, n("p", RULE)))
+    assert "Council approves" not in output and "Whoever holds" not in output
+
+
+@pytest.mark.parametrize("label", [MORE, "Read more on this:", "You may also want to read these"])
+def test_a_list_that_ends_its_block_is_a_story_list_whatever_announces_it(label: str) -> None:
+    output = read(article(), n("div", "", n("p", label), links_to_other_pages()))
+    assert "Upper basin gate" not in output
+    headlines = n("ul", "", *(n("li", "", card(i)) for i in range(4)))
+    assert "Council approves" not in read(article(), n("p", MORE), headlines)
+
+
+def test_a_sidebar_of_stories_is_not_spared_for_one_list_of_the_authors() -> None:
+    stories = n("section", "", *(card(i) for i in range(6)))
+    side = n("div", "", stories, n("p", KEYS), links_to_other_pages(), n("p", RULE))
+    assert "Council approves" not in read(article(), side)

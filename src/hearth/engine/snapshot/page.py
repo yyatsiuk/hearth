@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from hearth.engine.snapshot.articles import ArticleHistory, restore_articles
 from hearth.engine.snapshot.cdp_reply import send_unwrapped
 from hearth.engine.snapshot.deferred import restore_hidden_styles
+from hearth.engine.snapshot.direct_line import open_session
 from hearth.engine.snapshot.dom import flatten_dom, with_children
 from hearth.engine.snapshot.frames import attach_frames
 from hearth.engine.snapshot.numbers import NumberReading
@@ -536,7 +537,7 @@ async def capture(
     diagrams: Mapping[str, str] | None = None,
     numbers: tuple[NumberReading, ...] = (),
 ) -> PageSnapshot:
-    session = await page.context.new_cdp_session(page)
+    session = await open_session(page)
     replies: dict[Frame, tuple[Mapping[str, Any], dict[int, dict[str, str]]]] = {}
     owners: dict[Frame, tuple[Frame, int]] = {}
 

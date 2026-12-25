@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from hearth.connected_browser.identity import withhold_identity
 from hearth.connected_browser.protocol import Capture
+from hearth.engine.browser.closed_items import closed_note
 from hearth.engine.detect.form_checks import visitor_check_prompt
 from hearth.engine.detect.verdict import detect
 from hearth.engine.document.assemble import from_snapshot, stats
@@ -205,8 +206,11 @@ def document_from_capture(
                     "meta": {},  # Catalog searches return only the cards and location.
                 }
             )
+    # The names come from the redacted page, and a signed-in page is never clicked.
+    closed = closed_note(root) if document.ok and not listing else ""
     warnings = (
         *document.diagnostics.warnings,
+        *([closed] if closed else []),
         "connected_browser_uncached",
         *([f"connected_browser_fields_omitted:{omitted}"] if omitted else []),
         *([f"connected_browser_identity_omitted:{withheld}"] if withheld else []),

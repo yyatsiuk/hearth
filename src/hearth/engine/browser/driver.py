@@ -36,6 +36,7 @@ from hearth.engine.browser.chrome import (
     discover_chrome,
     runs_hidden,
 )
+from hearth.engine.snapshot.direct_line import DirectLine, open_line, reach
 from hearth.reading.request_budget import current_budget
 from hearth.system.files import remove_tree
 from hearth.system.processes import (
@@ -215,6 +216,8 @@ class ChromeManager:
         self.settings = settings or BrowserSettings()
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
+        # Beside Playwright, where this Chrome has a port; no read waits for it to open.
+        self._line: asyncio.Task[DirectLine | None] | None = None
         self._profile: Path | None = None
         self._keep_profile = False
         self._process: psutil.Process | None = None
@@ -389,6 +392,7 @@ class ChromeManager:
         await finish_cleanup(self._open_mac_app(app, args, deadline))
         while loop.time() < deadline:
             if endpoint := devtools_socket_url(self._profile):
+                self._line = asyncio.create_task(open_line(endpoint))
                 return await self._playwright.chromium.connect_over_cdp(endpoint, timeout=15000)
             await asyncio.sleep(0.02)
         raise TimeoutError("Chrome did not publish DevToolsActivePort within 15 seconds")
@@ -567,10 +571,11 @@ class ChromeManager:
         # inactive, so the launched-hidden browser stays hidden while the page renders normally.
         browser = context.browser
         assert browser is not None
+        line = self._line.result() if self._line and self._line.done() else None
         session = await browser.new_browser_cdp_session()
         try:
             async with context.expect_page(timeout=15000) as opened:
-                await session.send(
+                target = await session.send(
                     "Target.createTarget",
                     {
                         "url": "about:blank",
@@ -579,7 +584,10 @@ class ChromeManager:
                         "background": True,
                     },
                 )
-            return await opened.value
+            page = await opened.value
+            if line is not None and line.is_open:
+                reach(page, line, target["targetId"])
+            return page
         finally:
             await session.detach()
 
@@ -610,6 +618,7 @@ class ChromeManager:
 
     async def _close_browser(self) -> bool:
         stopped = self._browser is None and self._profile is None and not self._unsafe
+        await self._close_line()
         if self._browser:
             closed = False
             try:
@@ -641,6 +650,14 @@ class ChromeManager:
             self._profile = None
         self._unsafe = not stopped
         return stopped
+
+    async def _close_line(self) -> None:
+        opening, self._line = self._line, None
+        if opening is not None:
+            opening.cancel()  # without effect once it is open
+            await asyncio.wait({opening})
+            if not opening.cancelled() and (line := opening.result()) is not None:
+                await line.close()
 
     async def _remove_profile(self, profile: Path) -> None:
         # Browser.close acknowledges before Chrome finishes flushing its profile. One that

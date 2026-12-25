@@ -125,6 +125,19 @@ async def test_a_new_or_sent_request_needs_its_own_turn(difference: str) -> None
         await reader._release_main()
 
 
+@pytest.mark.parametrize("kind", ["Fetch", "Document"])
+async def test_a_page_that_may_only_read_sends_nothing_and_stays_readable(kind: str) -> None:
+    gate, session = _Gate(), AsyncMock()
+    reader = _reader(gate)
+    reader.reads_only = True
+    sent = _pause("sent", resourceType=kind)
+    sent["request"]["method"] = "POST"
+    await reader._handle(sent, session)
+    assert [call.args[0] for call in session.send.await_args_list] == ["Fetch.failRequest"]
+    assert reader.failure is None
+    assert gate.turns == 0
+
+
 async def test_network_error_pause_is_a_response_without_a_new_request() -> None:
     gate, session = _Gate(), AsyncMock()
     reader = _reader(gate)

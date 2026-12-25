@@ -1,7 +1,8 @@
 """Requests a page starts outside its own tab must not reach a server.
 
 Hearth's DevTools pause covers the page it reads. A pop-up is another target, so only the
-Playwright context check in `BrowserFetch._admit` stops its first request.
+Playwright context check in `BrowserFetch._admit` stops its first request. Where hearth has its
+own line to Chrome, that closes the pop-up instead (test_direct_line.py).
 """
 
 import asyncio
@@ -9,12 +10,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.loopback_site import serve_loopback
 
 from hearth.engine import Engine
-from hearth.engine.browser import reader
+from hearth.engine.browser import driver, reader
 from hearth.models import ScrapeOptions
 from hearth.policy.gate import PolicyGate
 from hearth.ports import Admission
@@ -54,6 +56,7 @@ def site(body: str) -> Iterator[tuple[str, list[str]]]:
 
 
 async def test_popup_requests_never_arrive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(driver, "open_line", AsyncMock(return_value=None))
     paths = ("/popup-allowed", "/denied-popup")
     opened_popups: list[str] = []
     read_page = reader.read_page

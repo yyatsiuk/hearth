@@ -1,9 +1,10 @@
 //! `engine.extract.code.blocks`
 use super::{any_of, blocked, class_tokens, new_pre};
-use crate::data::code_blocks::{CHROME_ROLES, CODE_LINE_CLASSES, EDITOR_MEASURES, GUTTER_CLASSES, INLINE_PARENTS, LANG_BADGE_CLASSES, SH_TOKENS};
+use crate::data::code_blocks::{CHROME_ROLES, CODE_LINE_CLASSES, CONTROL_LABEL, EDITOR_MEASURES, GUTTER_CLASSES, INLINE_PARENTS, LANG_BADGE_CLASSES, SH_TOKENS};
+use crate::joint::article_body::site_names;
 use crate::joint::code_fields::language_from_attrs;
 use crate::names::{heading, t};
-use crate::patterns::code_blocks::{ACTION_LABEL, CHROME_CLASS};
+use crate::patterns::code_blocks::{ACTION_LABEL, CHROME_CLASS, COPY};
 use crate::py::{chars, lines, lower, split, strip};
 use crate::tree::{Change, Id, Tree, set};
 
@@ -29,11 +30,12 @@ pub fn is_code_gutter(tree: &Tree, n: Id) -> bool {
     let texts: Vec<&str> = items.iter().map(|c| c.1.as_str()).collect();
     items.iter().all(|c| tree.tag(c.0) == t::LI) && number_gutter(tree.name(n), &texts)
 }
-pub fn is_code_chrome(tree: &Tree, n: Id) -> bool {
+/// Whether the tag, the role or an attribute makes it a control, or code; None: neither.
+fn code_control(tree: &Tree, n: Id) -> Option<bool> {
     let tag = tree.tag(n);
     let control = matches!(tag, t::BUTTON | t::SUMMARY | t::TEXTAREA);
     if tag == t::TEXT || (tree.attrs(n).len() == 0 && !control && !matches!(tag, t::UL | t::OL)) {
-        return false;
+        return Some(false);
     }
     let role = lower(tree.at(n, "role"));
     if control
@@ -42,24 +44,37 @@ pub fn is_code_chrome(tree: &Tree, n: Id) -> bool {
         || (tree.has(n, "data-slate-zero-width") && tree.attr(n, "data-slate-length") == Some("0"))
         || is_code_gutter(tree, n)
     {
-        return true;
+        return Some(true);
     }
     let tokens = class_tokens(tree, n);
     if any_of(&tokens, EDITOR_MEASURES) {
-        return true;
+        return Some(true);
     }
     if role == "button" {
         let named = strip(tree.at(n, "aria-label"));
         let text = if named.is_empty() { tree.text_content(n) } else { String::new() };
         let label = if named.is_empty() { strip(&text) } else { named };
         if !label.is_empty() && ACTION_LABEL.starts(label).is_some() {
-            return true;
+            return Some(true);
         }
     }
     if tag == t::CODE || tokens.iter().any(|x| x == "token") || any_of(&tokens, CODE_LINE_CLASSES) {
-        return false;
+        return Some(false);
     }
-    tokens.iter().any(|x| CHROME_CLASS.is(x))
+    None
+}
+pub fn is_code_chrome(tree: &Tree, n: Id) -> bool {
+    code_control(tree, n).unwrap_or_else(|| class_tokens(tree, n).iter().any(|x| CHROME_CLASS.is(x)))
+}
+/// A control beside a code block: "copy" is also the text of a page, so that word alone names a control only where it says little.
+fn chrome_beside(tree: &Tree, n: Id) -> bool {
+    code_control(tree, n).unwrap_or_else(|| {
+        let named: Vec<&str> = split(tree.at(n, "class")).filter(|x| CHROME_CLASS.is(x)).collect();
+        if named.is_empty() || !split(&site_names(tree, n, &named.join(" "))).any(|x| CHROME_CLASS.is(x)) {
+            return false;
+        }
+        !named.iter().all(|x| COPY.is(x)) || chars(strip(&tree.text_content(n))) as i64 <= CONTROL_LABEL
+    })
 }
 fn syntaxhighlighter_token_lang(tree: &Tree, n: Id) -> String {
     let mut found: Option<String> = None;
@@ -306,7 +321,7 @@ fn unwrap_code_wrapper(tree: &mut Tree, n: Id, children: &[Id]) -> Id {
         if child == pres[0] {
             kept.push(pre);
         } else if !(is_code_gutter(tree, child)
-            || is_code_chrome(tree, child)
+            || chrome_beside(tree, child)
             || (!wrapper_lang.is_empty() && is_decorative_lang_badge(tree, child, &effective_lang)))
         {
             kept.push(child);

@@ -8,7 +8,9 @@ import pytest
 from hearth.engine.archive.wayback import (
     Snapshot,
     availability_url,
+    index_url,
     parse_availability,
+    parse_index,
     same_page,
     snapshot_of,
     unwrap,
@@ -58,6 +60,37 @@ def test_an_available_capture_is_a_snapshot_with_its_date() -> None:
 )
 def test_anything_but_a_200_capture_of_this_url_is_no_snapshot(body: bytes) -> None:
     assert parse_availability(body, PAGE) is None
+
+
+def test_the_index_is_asked_for_the_newest_good_capture() -> None:
+    assert index_url("https://example.org/a?b=1&c=2") == (
+        "https://web.archive.org/cdx/search/cdx?url=https%3A%2F%2Fexample.org%2Fa%3Fb%3D1%26c%3D2"
+        "&output=json&fl=timestamp,original&filter=statuscode:200&limit=-1"
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "found"),
+    [
+        ([["timestamp", "original"], ["20261116170239", PAGE]], Snapshot("20261116170239", PAGE)),
+        ([], None),
+        ([["timestamp", "original"]], None),
+        # The index folds upper and lower case together: another page is no copy of this one.
+        ([["timestamp", "original"], ["20261116170239", PAGE.replace("quick", "Quick")]], None),
+        ([["timestamp", "original"], ["2026", PAGE]], None),
+    ],
+    ids=["capture", "none", "names_only", "other_page", "bad_timestamp"],
+)
+def test_the_index_names_a_capture_of_this_page_only(
+    rows: list[list[str]], found: Snapshot | None
+) -> None:
+    assert parse_index(json.dumps(rows).encode(), PAGE) == found
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>busy</html>", b'{"error": "busy"}'])
+def test_an_index_without_a_readable_answer_is_an_error(body: bytes) -> None:
+    with pytest.raises(ValueError):
+        parse_index(body, PAGE)
 
 
 def test_an_invalid_answer_is_an_error() -> None:

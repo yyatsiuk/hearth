@@ -128,3 +128,19 @@ def test_a_page_is_judged_by_all_it_showed_and_not_by_what_is_left_after_its_cop
     )
     assert document.status == "ok", document.block
     assert document.markdown.count("harbour bridge") == 1
+
+
+def operation(path: str, **attrs: str) -> Node:
+    summary = n("div", "Opens every gate of the basin named in the request")
+    return n("div", "", n("b", f"POST {path}"), summary, **attrs)
+
+
+def test_two_operations_in_bare_wrappers_keep_the_same_summary() -> None:
+    paths = ("/gate/by-array", "/gate/by-list")
+    rows = [n("span", "", operation(path, **{"class": "operation"})) for path in paths]
+    assert page(n("p", SENTENCE), n("div", "", *rows)).count("Opens every gate") == 2
+
+
+def test_a_wrapped_twin_of_the_same_operation_is_still_a_copy() -> None:
+    rows = [n("span", "", operation("/gate", **{"class": "operation"})) for _ in range(2)]
+    assert page(n("p", SENTENCE), n("div", "", *rows)).count("Opens every gate") == 1

@@ -200,7 +200,7 @@ def test_waiting_for_a_page_a_copy_leaves_to_the_parser_does_not_either(recognis
     # The cover is a scan: its copy is late and then hands it back.
     result = _run(f"""
         ocr.unavailable = lambda: None if {recognised} else "off for this test"
-        reader._recognised = lambda pdf, number, scan, end, keep: real_page(pdf, 1)
+        reader.recognise_page = lambda *_: (612, 792, (ocr.OcrLine(LINE, (56, 60, 500, 72), 1),))
         def slow_start(source, number):
             if number == 0 and os.getpid() != PARSER:
                 time.sleep(1.5)

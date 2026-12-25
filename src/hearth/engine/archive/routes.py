@@ -5,6 +5,7 @@ what they read instead, and any failure of the route returns the original result
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -22,6 +23,8 @@ Lookup = Callable[[str], Awaitable[bytes]]
 # Reads a URL through the normal ladder.
 Read = Callable[[str], Awaitable[Document]]
 
+# For each of the archive's two lookups. The slowest answer in 66 took 8.7 s (2026-12-25).
+_LOOKUP_S = 10.0
 # Transient refusals: the page itself is likely readable again soon.
 _TRANSIENT = frozenset({"rate_limited", "http_429"})
 # Query parameters that may carry a credential (signed S3 links, tokens, API keys). A URL
@@ -157,16 +160,31 @@ def _too_old(original: Document, captured: datetime, settings: RecoverySettings)
     return original.fetched_at - captured > timedelta(days=settings.archive_max_age_days)
 
 
+async def _snapshot(url: str, lookup: Lookup) -> wayback.Snapshot | None:
+    """The archive's newest capture; its index is asked when its availability API names none.
+
+    Of 22 pages the archive holds, asked three times each, the API said "no copy" 6 times, again
+    when asked 2 and 5 s later, and refused once. The index named the copy every time (2026-12-25).
+    """
+    for name, question, parse in (
+        ("availability", wayback.availability_url, wayback.parse_availability),
+        ("index", wayback.index_url, wayback.parse_index),
+    ):
+        try:
+            async with asyncio.timeout(_LOOKUP_S):
+                if snapshot := parse(await lookup(question(url)), url):
+                    return snapshot
+        except Exception as exc:
+            log.info("Wayback %s lookup failed (%s)", name, type(exc).__name__)
+    return None
+
+
 async def archived_copy(
     url: str, original: Document, lookup: Lookup, read: Read, settings: RecoverySettings
 ) -> Document | None:
     if not (_blocked(original) or _gone(original)):
         return None
-    try:
-        snapshot = wayback.parse_availability(await lookup(wayback.availability_url(url)), url)
-    except Exception as exc:
-        log.info("Wayback availability lookup failed (%s)", type(exc).__name__)
-        return None
+    snapshot = await _snapshot(url, lookup)
     if snapshot is None or _too_old(original, snapshot.captured, settings):
         return None
     copy = await _read(read, snapshot.page_url)

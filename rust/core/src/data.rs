@@ -120,12 +120,17 @@ pub mod document_empty_article {
 pub mod appended_pages {
     pub const LEAST_SHARE: f64 = 0.1;
 }
+/// hearth.engine.extract.article_body
+pub mod article_body {
+    pub const OPENING: i64 = 100;
+}
 /// hearth.engine.extract.article_chrome
 pub mod article_chrome {
     use super::Tags;
     pub static ARCHIVE_KEYS: &[&str] = &["cat", "category", "month", "tag", "y", "year"];
     pub static CONTAINERS: Tags = Tags { names: &["aside", "div", "form", "header", "li", "ol", "section", "ul"], bits: [0x0080_2008_0000_0080, 0x2000_0400_0000_0010, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
     pub static KEEP: &[&str] = &["bibliography", "comment-list", "comments", "comments-area", "discussion", "endnotes", "footnotes", "references"];
+    pub static MENU: &[&str] = &["footer", "menu", "nav", "navbar", "navigation", "sitenav"];
 }
 /// hearth.engine.extract.article_tail
 pub mod article_tail {
@@ -150,6 +155,7 @@ pub mod button_dates {
 /// hearth.engine.extract.code.blocks
 pub mod code_blocks {
     use super::Tags;
+    pub const CONTROL_LABEL: i64 = 40;
     pub static CHROME_ROLES: &[&str] = &["alert", "menubar", "progressbar", "status", "tab", "tablist", "toolbar"];
     pub static CODE_LINE_CLASSES: &[&str] = &["blob-code", "cm-line", "code-line", "codemirror-line", "ec-line", "hljs-ln-code", "line", "view-line"];
     pub static EDITOR_MEASURES: &[&str] = &["cm-cursorlayer", "codemirror-cursor", "codemirror-cursors", "codemirror-measure"];
@@ -223,6 +229,7 @@ pub mod data_dumps {
 pub mod distiller {
     use super::Tags;
     pub const DIAGRAM_LABELS: i64 = 3;
+    pub const TITLE_BLOCK_MAX: i64 = 400;
     pub static BLOCKS: Tags = Tags { names: &["article", "aside", "blockquote", "body", "dd", "details", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main", "ol", "p", "pre", "section", "summary", "table", "td", "th", "tr", "ul"], bits: [0x023f_0039_1000_c0c0, 0x2004_4400_0000_0090, 0x0000_0000_1088_5100, 0x0000_0000_0000_0000] };
     pub static DIAGRAM_MIN: &[f64] = &[200.0, 100.0];
     pub static DROP: Tags = Tags { names: &["button", "canvas", "embed", "head", "noscript", "object", "script", "select", "style", "svg", "template", "textarea"], bits: [0x0040_0080_0006_0000, 0x4800_0300_0000_0000, 0x0000_0000_0001_8440, 0x0000_0000_0000_0000] };
@@ -399,10 +406,15 @@ pub mod mathml_tex {
 pub mod outside_main {
     use super::Tags;
     pub const GRID_SHARE: f64 = 0.3;
+    pub const LINKED: f64 = 0.6;
     pub const PROSE_MIN: i64 = 400;
+    pub static CODE: Tags = Tags { names: &["code", "pre"], bits: [0x0000_0000_0080_0000, 0x0004_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static CONTROLS: Tags = Tags { names: &["form", "input", "select", "textarea"], bits: [0x8000_2000_0000_0000, 0x4000_0000_0000_0000, 0x0000_0000_0001_0000, 0x0000_0000_0000_0000] };
     pub static FURNITURE: Tags = Tags { names: &["aside", "footer", "header", "nav"], bits: [0x0080_1000_0000_0080, 0x0000_0080_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
+    pub static GROUPS: Tags = Tags { names: &["div", "ol", "section", "ul"], bits: [0x0000_0008_0000_0000, 0x2000_0400_0000_0000, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
+    pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static INERT: Tags = Tags { names: &["#text", "script", "style"], bits: [0x0000_0000_0000_0001, 0x0800_0000_0000_0000, 0x0000_0000_0000_0040, 0x0000_0000_0000_0000] };
+    pub static TITLES: Tags = Tags { names: &["h1", "h2"], bits: [0x0003_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
 }
 /// hearth.engine.extract.page_chrome
 pub mod page_chrome {
@@ -715,6 +727,7 @@ pub mod story_lists {
     use super::Tags;
     pub const BODY_MIN: i64 = 300;
     pub const CARD_MAX_WORDS: i64 = 80;
+    pub const INTRO_WORDS: i64 = 7;
     pub const LISTS_PAGE: i64 = 12;
     pub const MIN_CARDS: i64 = 3;
     pub const MIN_HEADLINE: i64 = 5;

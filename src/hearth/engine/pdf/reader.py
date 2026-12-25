@@ -9,11 +9,11 @@ import select
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from bisect import bisect_right
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
 
 from pypdfium2 import PdfiumError
 
@@ -24,8 +24,9 @@ from hearth.engine.content import content_units
 from hearth.engine.extract.doc_stats import stats
 from hearth.engine.pdf import ocr as pdf_ocr
 from hearth.engine.pdf.columns import ordered as _ordered
+from hearth.engine.pdf.hands import AFTER, Hands, helpers
 from hearth.engine.pdf.heading_series import HeadingSeries, cover_year_line, join_display_lines
-from hearth.engine.pdf.ocr_layout import OcrLine, ocr_blocks
+from hearth.engine.pdf.ocr_layout import ocr_blocks
 from hearth.engine.pdf.outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf.parser_process import (
     counted,
@@ -34,6 +35,7 @@ from hearth.engine.pdf.parser_process import (
     log_font_warning,
     spawn,
 )
+from hearth.engine.pdf.recognised import KeptPages, Recognised, recognise_page
 from hearth.engine.pdf.side_by_side import Late, SideBySide, copies, side_by_side
 from hearth.engine.pdf.source import PageContent, PdfSource, Rejected, opened
 from hearth.engine.pdf.structure import TextBlock as _TextBlock
@@ -67,6 +69,7 @@ _RANK_S_PER_CHAR = 1.5e-6
 # read whole; a page begun within it may take as long again (a slow first OCR).
 _FULL_S = 3.0
 logger = logging.getLogger(__name__)
+Recognise = Callable[[int, float], Recognised | None]
 _SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)+\.?\s+[^\W\d_]")
 
 
@@ -163,47 +166,6 @@ class _Read:
     plan: pdf_named.Plan | None = None  # Set when the pages of a named page came first.
 
 
-# A recognised page: its displayed width and height in points, and its lines.
-_Kept = tuple[float, float, tuple[OcrLine, ...]]
-
-
-def _recognised(
-    pdf: PdfSource, number: int, page: PageContent, stop_at: float, keep: Path | None
-) -> PageContent | None:
-    """The page read by OCR, the page as it was when OCR found nothing, or None out of time.
-
-    `keep` holds this file's recognised pages from earlier reads and takes new ones.
-    """
-    name = f"{number}-{pdf_ocr.OCR_DPI}"
-    kept: _Kept | None = _kept_page(keep, name) if keep else None
-    if kept is None:
-        raster = pdf.raster(number, pdf_ocr.OCR_DPI)
-        lines = pdf_ocr.recognise(raster, stop_at - time.monotonic())
-        if lines is None:
-            pdf_ocr.start_warm_up()
-            return None
-        kept = raster.width / raster.scale, raster.height / raster.scale, lines
-        if keep and lines:
-            ocr_pages.save(keep, name, (*kept[:2], [(x.text, x.bbox, x.confidence) for x in lines]))
-    width, height, lines = kept
-    blocks = ocr_blocks(lines)
-    return PageContent(width, blocks, (), page.links, height=height) if blocks else page
-
-
-def _kept_page(keep: Path, name: str) -> _Kept | None:
-    """A page recognised by an earlier read."""
-    data: Any = ocr_pages.load(keep, name)
-    try:
-        width, height, lines = data
-        return (
-            float(width),
-            float(height),
-            tuple(OcrLine(str(text), tuple(box), float(sure)) for text, box, sure in lines),
-        )
-    except (TypeError, ValueError):
-        return None
-
-
 @dataclass(frozen=True, slots=True)
 class _Got:
     laid: _Laid | None  # None when the time ran out before the page was ready.
@@ -218,8 +180,13 @@ class _Pages:
 
     pdf: PdfSource
     marks: dict[int, tuple[Bookmark, ...]]
-    keep: Path | None = None  # Where recognised pages are kept for later reads.
+    kept: KeptPages = field(default_factory=KeptPages)
     ahead: SideBySide | None = None
+    # For a long scan: the helpers to start, given the pages to come, and those at work.
+    start_hands: Callable[[Sequence[int], Recognise], Hands | None] | None = None
+    hands: Hands | None = None
+    coming: Sequence[int] = ()  # The pages this read goes through, in the file's order.
+    scans: int = 0  # Pages in a row that had to be recognised now.
 
     def get(self, number: int, end: float, ocr_end: float, *, first: bool) -> _Got:
         started = time.monotonic()
@@ -228,6 +195,7 @@ class _Pages:
         if self.ahead and not self.pdf.fonts_unreadable:
             try:
                 if (laid := self.ahead.page(number, end)) is not None:
+                    self.scans = 0  # A copy gives only pages with text of their own.
                     # The wait ends at the limit by itself, so it need not be foreseen.
                     return _Got(laid, waited=time.monotonic() - started)
             except Late:
@@ -238,14 +206,48 @@ class _Pages:
         page = self.pdf.page(number)
         needs_ocr = not page.blocks or page.scanned
         if not needs_ocr or pdf_ocr.unavailable() is not None:
+            self.scans = 0
             return _Got(self._laid(number, page), needs_ocr, waited=waited)
         # OCR's one-time engine load cannot predict the next page's parsing time.
         started = time.monotonic()
-        result = _recognised(self.pdf, number, page, ocr_end, self.keep)
+        found = self._recognised(number, ocr_end)
         waited += time.monotonic() - started
-        if result is None:
+        if found is None:
+            pdf_ocr.start_warm_up()
             return _Got(None, needs_ocr=True)
-        return _Got(self._laid(number, result), True, result is not page, waited)
+        width, height, lines = found
+        if not (blocks := ocr_blocks(lines)):
+            return _Got(self._laid(number, page), True, waited=waited)
+        result = PageContent(width, blocks, (), page.links, height=height)
+        return _Got(self._laid(number, result), True, True, waited)
+
+    def _recognised(self, number: int, stop_at: float) -> Recognised | None:
+        """The scanned page from an earlier read, a helper or this process; None out of time."""
+        if (page := self.kept.load(number)) is not None:
+            return page
+        self.scans += 1
+        if self.start_hands and self.coming and self.scans > AFTER:
+            self.hands = self.start_hands(
+                self.coming[bisect_right(self.coming, number) :], self._recognised_here
+            )
+            self.start_hands = None
+        if self.hands:
+            try:
+                if (page := self.hands.page(number, stop_at)) is not None:
+                    return page
+            except Late:
+                return None
+        return self._recognised_here(number, stop_at)
+
+    def _recognised_here(self, number: int, stop_at: float) -> Recognised | None:
+        page = recognise_page(self.pdf, number, stop_at)
+        if page:
+            self.kept.save(number, page)
+        return page
+
+    def close(self) -> None:
+        if self.hands:
+            self.hands.close()
 
     def _laid(self, number: int, page: PageContent) -> _Laid:
         return _laid(page, self.marks.get(number, ()))
@@ -254,7 +256,7 @@ class _Pages:
         """The page as a copy of the parser gives it; None leaves it to the parser."""
         page = self.pdf.page(number)
         if not page.blocks or page.scanned:
-            return None  # Text recognition has one engine and one time limit: the parser's.
+            return None  # Text recognition is the parser's, with its helpers (hands.py).
         if self.pdf.fonts_unreadable:
             raise ValueError("Font inspection failed")  # The parser reads on and says so once.
         return self._laid(number, page)
@@ -268,14 +270,20 @@ def _window_bookmarks(pdf: PdfSource, window: range) -> dict[int, tuple[Bookmark
     return bookmarks_by_page(pdf.outline(located), pdf.page_count)
 
 
-def _positions(window: range, plan: pdf_named.Plan | None, done: dict[int, str]) -> Iterator[int]:
+def _positions(
+    source: _Pages, window: range, plan: pdf_named.Plan | None, done: dict[int, str]
+) -> Iterator[int]:
     """The window in order, or the pages the plan asks for, given those done so far."""
     if plan is None:
+        source.coming = window
         yield from window
         return
     yield from (page - 1 for page in plan.start())  # None for a page past the end.
     while pages := plan.more(done):
-        yield from (page - 1 for page in pages)
+        numbers = [page - 1 for page in pages]
+        if plan.went_on:  # The named page did not answer: every other page is read.
+            source.coming, source.scans = numbers, 0
+        yield from numbers
 
 
 def _pages_markdown(
@@ -305,7 +313,7 @@ def _pages_markdown(
     wanted = False
     late: int | None = None
     held, full_at = 0, math.inf  # Characters read; when a full reply stops waiting for more.
-    for number in _positions(window, plan, done):
+    for number in _positions(source, window, plan, done):
         started = time.monotonic()
         end = stop_at - (_RANK_S_PER_CHAR * held if ranked else 0)
         # Twice the slowest page so far: one dense page can take seconds (pdf-cases tokio).
@@ -346,7 +354,7 @@ def _pages_markdown(
     numbers.sort()
     if numbers and numbers[-1] - numbers[0] == len(numbers) - 1:  # Tables go on page to page.
         pages = join_continuations(pages, table_edges, numbers[0] + 1)
-    if source.keep and ocr:
+    if source.kept.directory and ocr:
         ocr_pages.prune()
     return _Read(
         tuple(pages),
@@ -419,12 +427,14 @@ def _parse_pdf(  # noqa: PLR0913 - the worker's task, part by part
     keep: bool = False,
     spread: bool = False,
     others: int = 0,
+    saved: Path | None = None,
 ) -> Document:
     """The window from `first_page`; with `searching`, every page to the end in the time.
     `shown` is how many characters the reply shows, when that is all the caller takes.
     `named` is the page a query asks for; `keep` keeps recognised pages for later reads.
     `spread` lets copies of this process lay out the pages of a long file; only the parser's
-    own process may be copied. `others` is how many more parsers share the machine's cores."""
+    own process may be copied. `others` is how many more parsers share the machine's cores.
+    `saved` is where helpers find the file, to recognise the pages of a long scan."""
     stop_at = time.monotonic() + budget_s - _STOP_MARGIN_S
     base = _base(raw)
     try:
@@ -444,12 +454,24 @@ def _parse_pdf(  # noqa: PLR0913 - the worker's task, part by part
             source = _Pages(
                 pdf,
                 _window_bookmarks(pdf, window),
-                ocr_pages.directory_for(raw.body) if keep else None,
+                KeptPages(ocr_pages.directory_for(raw.body) if keep else None),
             )
+
+            def hands(line: Sequence[int], here: Recognise) -> Hands | None:
+                count = helpers(len(line), others)
+                if not saved or not count:
+                    return None
+                return Hands(saved, line, count, stop_at, source.kept, here)
+
+            if shown is None:  # A full reply ends the read early.
+                source.start_hands = hands
             # A named page or a full reply ends the read early: pages ahead would be wasted.
             ahead = spread and plan is None and shown is None
             count = copies(len(window), others) if ahead else 0
-            with side_by_side(window, source.in_copy, stop_at, count) as source.ahead:
+            with (
+                closing(source),
+                side_by_side(window, source.in_copy, stop_at, count) as source.ahead,
+            ):
                 read = _pages_markdown(
                     source, window, stop_at, ranked=searching, shown=shown, plan=plan
                 )
@@ -695,6 +717,7 @@ def _worker(
                 keep=task["keep"],
                 spread=True,
                 others=task["others"],
+                saved=directory / "input",
             )
         finally:
             source_log.removeHandler(notice)

@@ -270,8 +270,9 @@ MOVED: dict[str, str] = {
     "visible": f"""{X}distiller _DROP _details_rendered _DIAGRAM_MIN _DIAGRAM_LABELS
         _SVG_NON_RENDERING _drawn_text _diagram _HEADING_TAGS _disclosure _VisibleContext _opening
         _ROOT_CONTEXT _child_context _visible_tree _visible_children""",
-    "chrome": f"""{X}distiller _LANDMARKS _HINT _CONSENT _CONTAINS _aside_bounds _resource_name
-        _document_resources _hints _holds_main _boilerplate _principal_container
+    "chrome": f"""{X}distiller _RUNS_ON _TITLE_BLOCK_MAX _LANDMARKS _HINT _CONSENT
+        _CONTAINS _aside_bounds _resource_name _document_resources _hints _holds_main _Around
+        _NOWHERE _under_title _boilerplate _principal_container
         _content_flow _Flow _reading_flow _prune_chrome _separate _select_main
         _non_heading_text _deduplicate_details""",
     "content": f"{X}distiller _BLOCKS _text_content _content _base _links",
@@ -287,7 +288,8 @@ SHARED: dict[str, str] = {
     "engine.detect.subscription": """SKIP_TAGS skipped""",
     "engine.detect.verdict": """LOADING_TEXT Verdict""",
     "engine.extract.article_body": """
-        _ARTICLE_TYPES _BODY_NAME declares_article element_names is_archive is_article_body
+        _ARTICLE_TYPES _BODY_NAME _OPENING _PARTS _called _site_part
+        declares_article element_names is_archive is_article_body site_names
     """,
     "engine.extract.code.diff": """_CODE_HEADING_CLASSES is_code_heading is_section_list""",
     "engine.extract.code.fields": """

@@ -77,3 +77,36 @@ async def test_settle_leaves_the_capture_reserve(opened):
     settle = page_read.settle
     await read(opened)
     assert settle.await_args.kwargs["deadline"] == opened.deadline - 2.5
+
+
+async def test_items_are_clicked_after_everything_else_the_tab_is_asked_for(opened, monkeypatch):
+    # From the first click on, the tab may only read: rows a page posts for would be refused.
+    order: list[str] = []
+
+    async def rows(page, snapshot, *_, **__):
+        order.append("rows")
+        return snapshot
+
+    async def items(page, reader, snapshot, *_, **__):
+        order.append("items")
+        return snapshot, ""
+
+    monkeypatch.setattr(page_read, "capture_table_rows", rows)
+    monkeypatch.setattr(page_read, "read_closed_items", items)
+    await read(opened)
+    assert order == ["rows", "items"]
+
+
+@pytest.mark.parametrize("more", [True, False])
+async def test_items_stay_closed_where_the_table_gave_more_rows(opened, monkeypatch, more):
+    # A second capture would hold only the rows on the screen again.
+    items = AsyncMock(side_effect=lambda page, reader, snapshot, *_, **__: (snapshot, ""))
+    grown = PageSnapshot(URL, URL, Node("main", text="Fixture guide with rows"))
+    monkeypatch.setattr(
+        page_read,
+        "capture_table_rows",
+        AsyncMock(side_effect=lambda page, snapshot, *_, **__: grown if more else snapshot),
+    )
+    monkeypatch.setattr(page_read, "read_closed_items", items)
+    await read(opened)
+    assert items.await_args.kwargs["may_click"] is not more

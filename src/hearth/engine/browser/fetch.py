@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
@@ -28,6 +29,7 @@ from hearth.engine.browser.driver import _bounded_close
 from hearth.engine.browser.late_text import PageActivity
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
+from hearth.engine.snapshot.direct_line import lost, open_session, reaches
 from hearth.engine.table.archive import size_text
 from hearth.models import BlockInfo, Document
 from hearth.policy.gate import PolicyGate
@@ -81,6 +83,11 @@ class _Header(BaseModel):
 class _ClientHints:
     network_id: str
     names: frozenset[str]
+
+
+# Playwright pauses every request in any case, to sign in to hearth's proxy. With no route at all it
+# loses one that Chrome sends again with client hints, and the page never loads (2026-12-24).
+_NO_ADDRESS = re.compile(r"(?!)")
 
 
 class _Paused(BaseModel):
@@ -137,6 +144,9 @@ class BrowserFetch:
         self._release_turn = release_turn
         self._original_redirect = original_redirect.get()
         self._feed_cap = feed_cap.get()
+        # Set before the page's items are clicked, which a page with a socket rules out.
+        self.reads_only = False  # (open_items.py)
+        self.socket_opened = False
         self._next_original = urldefrag(url).url
         self._original_hops: set[str] = set()
         self._site_active = False
@@ -173,6 +183,8 @@ class BrowserFetch:
     def failure(self) -> Exception | None:
         if self._failure:
             return self._failure
+        if gone := lost(self.page):
+            return gone
         try:
             self._routing.check()
         except EgressUnavailable as exc:
@@ -196,10 +208,12 @@ class BrowserFetch:
         return self
 
     async def _setup(self) -> None:
-        # Context routing also covers requests initiated by out-of-process iframe targets.
-        await self.page.context.route("**/*", self._admit)
+        # Context routing also covers a pop-up's requests. The direct line closes pop-ups before
+        # they start, and this second check of every request would only delay everything else.
+        checked = _NO_ADDRESS if reaches(self.page) else "**/*"
+        await self.page.context.route(checked, self._admit)
         await self.page.context.route_web_socket("**/*", self._websocket)
-        self.session = await self.page.context.new_cdp_session(self.page)
+        self.session = await open_session(self.page)
         frame_tree = await self.session.send("Page.getFrameTree")
         self._main_frame = frame_tree["frameTree"]["frame"]["id"]
         browser = self.page.context.browser
@@ -412,6 +426,10 @@ class BrowserFetch:
         if self._original_redirect is not None:
             await route.close(code=1008, reason="Original-public read")
             return
+        if self.reads_only:
+            await route.close(code=1008, reason="The page may only read")
+            return
+        self.socket_opened = True
         parts = urlsplit(route.url)
         if self.ad_block.refuses(route.url, main_document=False):
             await route.close(code=1008, reason="Ad or tracker host refused by the reader")
@@ -431,7 +449,8 @@ class BrowserFetch:
 
     async def _admit(self, route: Route) -> None:
         try:
-            if self._original_redirect is not None and route.request.method not in {"GET", "HEAD"}:
+            guarded = self.reads_only or self._original_redirect is not None
+            if guarded and route.request.method not in {"GET", "HEAD"}:
                 await route.abort("blockedbyclient")
                 return
             if route.request.is_navigation_request() and route.request.frame.page != self.page:
@@ -765,7 +784,9 @@ class BrowserFetch:
                 await self._check_redirect(paused)
             if paused.responseStatusCode is None:
                 main = paused.resourceType == "Document" and paused.frameId == self._main_frame
-                if self.ad_block.refuses(paused.request.url, main_document=main):
+                # Asked here too: with a direct line `_admit` sees no request at all.
+                sends = self.reads_only and paused.request.method not in {"GET", "HEAD"}
+                if sends or self.ad_block.refuses(paused.request.url, main_document=main):
                     self._withdraw(paused.networkId)
                     await session.send(
                         "Fetch.failRequest",

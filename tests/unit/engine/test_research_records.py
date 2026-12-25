@@ -425,6 +425,26 @@ def test_ep_publication_date_comes_from_exact_graph_uri() -> None:
     assert xml.endpoint.endswith("/20240110/patents/EP1234567NWA1/document.xml")
 
 
+async def test_the_archives_index_gets_one_question_a_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    now = [0.0]
+    cooldown = EndpointCooldown(clock=lambda: now[0])
+
+    async def advance(seconds: float) -> None:
+        waits.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(asyncio, "sleep", advance)
+    index = "https://web.archive.org/cdx/search/cdx?url=https%3A%2F%2Fexample.org%2F"
+    copy = "https://web.archive.org/web/20261116170239if_/https://example.org/"
+    for url in [index, copy, index]:
+        async with cooldown.paced_endpoint(url):
+            pass
+    assert waits == [1.0]
+
+
 async def test_xml_spacing_does_not_delay_metadata_and_arxiv_has_its_own_clock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

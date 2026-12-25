@@ -153,7 +153,8 @@ pub fn distill(t: &mut Tree, page: &Page, options: Options, include_selections: 
         let count;
         (root, appended, count) = prune_surroundings(t, root, page, &base)?;
         removed += count;
-        let chosen = ask(t, "chrome: distiller.select_main", vec![("root", root.into())])?;
+        let given = vec![("root", root.into()), ("url", page.final_url.as_str().into())];
+        let chosen = ask(t, "chrome: distiller.select_main", given)?;
         confidence = chosen.list()[1].float();
         let (left, count) = prune_article(t, chosen.list()[0].node(), page, &base)?;
         (root, removed) = (left, removed + count);
