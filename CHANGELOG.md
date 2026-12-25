@@ -12,6 +12,8 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Fixed
 
+- A `query` that quotes text from a page gets the passage that holds it, also when a function name inside the quotation
+  names another section.
 - The Internet Archive's copy of a page that is gone or refuses hearth opens in about 3 s where it took about 25: its
   HTML is read over plain HTTP, and Chrome renders the copy only when that holds no readable page. Chrome also asked the
   archive for every stored script and picture and waited for each. Both of the archive's lookups are asked side by side.

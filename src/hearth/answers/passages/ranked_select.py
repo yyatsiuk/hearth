@@ -34,6 +34,7 @@ from hearth.answers.passages.prose_sections import (
     strongest_sections,
 )
 from hearth.answers.passages.quantity_item import stated_quantity
+from hearth.answers.passages.quoted import quoted_groups
 from hearth.answers.passages.ranked_matches import (
     body_matches,
     equation_groups,
@@ -472,6 +473,24 @@ def _final_excerpt(
     return Selection(excerpt, visible, earlier)
 
 
+def _named_or_lead(
+    facts: _RankInputs, query: str, quoted: _Groups, exact: bool
+) -> tuple[Selection | None, _Groups]:
+    """The named section when it ends the search, else its blocks to place before the rest.
+
+    A named section without the text the question quotes is not the whole answer: it is
+    shown beside that text, and the next best passages fill the room left.
+    """
+    source = facts.source
+    named = _named_selection(source, query, facts.max_chars, facts.names, facts.seen, exact=exact)
+    if named is None:
+        return None, ()
+    shown = {block.start for block in named.visible}
+    if all(facts.page[i].start in shown for group in quoted for i in group):
+        return named, ()
+    return None, tuple((i,) for i, block in enumerate(facts.page) if block.start in shown)
+
+
 def _ranked(
     source: _Page,
     query: str,
@@ -484,14 +503,16 @@ def _ranked(
     markdown, original, total = source.markdown, source.original, source.total
     facts = _ranked_page(source, query, max_chars, names, seen, required)
     pinned = _pinned_groups(facts, query)
-    if (
-        required is None
-        and not facts.priority
-        and (named := _named_selection(source, query, max_chars, names, seen, exact=bool(pinned)))
-    ):
-        return named
+    quoted = quoted_groups(facts.page, query) if required is None else ()
+    lead: _Groups = ()
+    if required is None and not facts.priority:
+        named, lead = _named_or_lead(facts, query, quoted, bool(pinned))
+        if named:
+            return named
     if required is None and reading_size(markdown) > max_chars:
         pinned += option_entries(facts.page, query)
+    # The quotation points at one place, so it is placed before anything else.
+    pinned = quoted + lead + pinned
     question = query
     query = ranking_query(query, asked, markdown)
     ranked, evidence, required, asked = ranked_matches(
