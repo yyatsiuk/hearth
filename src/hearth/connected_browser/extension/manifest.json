@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Hearth connected reader",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Let your local Hearth reader open a background tab for an owner-authorized page.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlRVKdFBJy3AESMGNk2oHgHVbirWFuO2pH2Mv9dWm4ydepRvn1JMKTF+eTBO2akSOBPevoBp0IOy++3wzPw7rt9qaDpbykIAYZ0OcqL3k1CL/mLFPSn2k95ITdmxBbONMkZOoz8R9Plufuq9zpEpmxD/gSj4F3Zeyz51qgSHuG6ZM04YDa2qAwIBmUG/kSQsLDXh1u7jX6qYABkXh3UISBmkQAAsXhMzSn6j74efOb9jy7/vKqyLCBqhg0wGEzoZZtrA54nEhVw7IofgPtbv4A9v+EB9Vx9pJfo1fs/gF9sCxuZDYlA70b1/wjPls+HkOnGzUm97kGIoXbAolLqOl8QIDAQAB",
   "permissions": ["alarms", "debugger", "declarativeNetRequestWithHostAccess", "nativeMessaging", "storage"],

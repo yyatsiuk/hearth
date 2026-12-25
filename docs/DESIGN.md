@@ -687,10 +687,14 @@ to leave it to the person. What it promises holds: in any-site mode the same res
 ### Explicit connected browser
 
 `--browser connected` reads one page through the user's own Chrome profile in an inactive tab
-hearth opens and closes. Always: a grant and host admission per navigation, no click or form,
-the account holder's details withheld before anything reads the page
+hearth opens and closes. Always: a grant and host admission per navigation, no form, the
+account holder's details withheld before anything reads the page
 (`connected_browser/identity.py`), nothing cached, a check in the tab given 8 s
-(`checks.CHECK_CLEARS_S`). For an explicit read, an opt-in in the extension lets the
+(`checks.CHECK_CLEARS_S`), or 15 s after a click (`service.CLICK_CLEARS_S`). With
+`[connected_browser] click_checks` on (the default), a Cloudflare check's checkbox is clicked
+once in that tab with a trusted mouse event: the extension allows the challenges.cloudflare.com
+frame for that read only, and the page the check leads to is captured. For an explicit read, an
+opt-in in the extension lets the
 person open the original URL in a separate normal tab after a same-origin Cloudflare
 check persists. Only the person operates that tab. Closing it requests one new GET
 in the reader tab with the usual grant, admission and pacing checks, still within

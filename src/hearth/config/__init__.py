@@ -288,6 +288,10 @@ def _exact_origins(values: tuple[str, ...]) -> tuple[str, ...]:
 class ConnectedBrowserSettings(_Section):
     allow_mcp: bool = False
     login_fallback_origins: tuple[str, ...] = Field(default=(), max_length=100)
+    # Click the Cloudflare Turnstile checkbox in the person's own Chrome, automatically and
+    # without a person: the one browser where the check can pass. Never in hearth's own
+    # browser (docs/DESIGN.md section 5, Explicit connected browser).
+    click_checks: bool = True
 
     @field_validator("login_fallback_origins")
     @classmethod
@@ -503,6 +507,7 @@ class RecoverySettings(_Section):
 # clients with different field sets recognize the same daemon.
 _LATER_FIELDS: dict[str, frozenset[str]] = {
     "browser_http": frozenset({"public_html"}),
+    "connected_browser": frozenset({"click_checks"}),
     "policy_defaults": frozenset({"silent_after_s"}),
     "search": frozenset({"disabled_engines"}),
 }

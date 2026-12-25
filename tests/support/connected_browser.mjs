@@ -141,9 +141,15 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   }
   const trace = chromeTrace(relaunch, id);
   const nonce = randomBytes(16).toString('hex');
+  // The click test serves a Cloudflare-shaped check frame from a local TLS server under
+  // the real challenges.cloudflare.com name; no other test resolves that host.
+  const challenge = process.env.HEARTH_CONNECTED_TEST_CHALLENGE === '1'
+    ? ['--host-resolver-rules=MAP challenges.cloudflare.com 127.0.0.1', '--ignore-certificate-errors']
+    : [];
   const args = ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-component-update', '--use-mock-keychain', '--hearth-fixture-instance=' + nonce];
+    '--disable-component-update', '--use-mock-keychain', '--hearth-fixture-instance=' + nonce,
+    ...challenge];
   if (linux) spawn(app, [...args, '--password-store=basic'], {stdio: 'ignore'});
   else execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args', ...args]);
   const port = await waitFor(async () => {

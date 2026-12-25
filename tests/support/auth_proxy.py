@@ -142,12 +142,19 @@ class AuthProxy:
             writer.close()
 
 
-def tls_fixture(directory: Path) -> tuple[ssl.SSLContext, Path]:
+def tls_fixture(
+    directory: Path, *, hosts: tuple[str, ...] = ("localhost", "127.0.0.1")
+) -> tuple[ssl.SSLContext, Path]:
     """Generate a short-lived synthetic CA/server certificate, never disabling verification."""
     key, certificate = directory / "key.pem", directory / "certificate.pem"
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
-    names = [x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hosts[0])])
+    names: list[x509.GeneralName] = []
+    for host in hosts:
+        try:
+            names.append(x509.IPAddress(ipaddress.ip_address(host)))
+        except ValueError:
+            names.append(x509.DNSName(host))
     usage = x509.KeyUsage(
         digital_signature=True,
         key_encipherment=True,

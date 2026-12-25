@@ -146,6 +146,7 @@ tools = "core"               # core | small | research | all (offers included); 
 [connected_browser]
 # allow_mcp = false          # explicitly disable signed-in MCP reads in either mode
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback (at most 100)
+click_checks = true          # click a Cloudflare checkbox in your own Chrome (never in hearth's)
 
 [connected_any_site]
 enabled = false              # stage the corresponding Chrome manifest with hearth browser install

@@ -54,6 +54,11 @@ from hearth.request_context import current_job
 
 logger = logging.getLogger(__name__)
 _CLOSE_GRACE_S = 2.0
+# A clicked check that has not cleared by then is reported as it stands. The click and the
+# reload it causes take a few seconds, longer than a check that clears on its own.
+CLICK_CLEARS_S = 15.0
+# Checks whose page can carry a Cloudflare Turnstile checkbox the extension may click.
+CLICKABLE_KINDS = frozenset({"cloudflare_challenge", "waf_generic", "verification_widget"})
 
 # What an automatic read follows: a login wall or a visitor check, each with its own list, or
 # a product call's store search page the public reader could not read ("offers"), only for a
@@ -89,6 +94,7 @@ class _Read:
     check_ended: bool = False
     offer_at: float | None = None
     retry_allowed: bool = True
+    click: bool = False
 
     async def close_lease(self) -> None:
         async with self.authorization:
@@ -99,6 +105,12 @@ def _check(document: Document) -> bool:
     """A page that is a check a person can pass, as the public reader detects it."""
     block = document.block
     return document.status == "blocked" and block is not None and block.kind in PASSABLE_KINDS
+
+
+def _clickable(document: Document) -> bool:
+    """A check whose page may carry the Cloudflare checkbox the extension can click."""
+    block = document.block
+    return document.status == "blocked" and block is not None and block.kind in CLICKABLE_KINDS
 
 
 def _failure(url: str, reason: str, status: Status = "error") -> Document:
@@ -296,6 +308,9 @@ class ConnectedBrowser:
     def _any_site(self) -> bool:
         return self._all_hosts and self.gate.settings.connected_any_site.enabled
 
+    def _click_checks(self) -> bool:
+        return self.gate.settings.connected_browser.click_checks
+
     def _protected(self, url: str) -> bool:
         mode = self.gate.settings.connected_any_site
         return mode.enabled and mode.protected(urlsplit(normalize_origin(url)).hostname or "")
@@ -439,6 +454,9 @@ class ConnectedBrowser:
             return
         read.reviewed = _Reviewed(capture.final_url, document)
         check = _check(document)
+        # The person's own Chrome is the one browser a Cloudflare checkbox can pass; the
+        # extension clicks it there when the setting allows (docs/DESIGN.md section 5).
+        click = self._click_checks() and _clickable(document)
         # The extension owns this preference. Only a deliberate single-page read can
         # offer the original address, once, within its existing capture deadline.
         if (
@@ -456,17 +474,27 @@ class ConnectedBrowser:
             now = asyncio.get_running_loop().time()
             if read.offer_at is None:
                 read.offer_at = now + CHECK_CLEARS_S
+            read.click = click
             self._send(
                 {
                     "type": "capture_review",
                     "id": read.id,
                     "wait": True,
                     "offer_after_ms": max(0, round((read.offer_at - now) * 1000)),
+                    **({"click": True} if click else {}),
                 }
             )
             return
-        wait = check and read.offer_at is None
-        self._send({"type": "capture_review", "id": read.id, "wait": wait})
+        wait = (check or click) and read.offer_at is None
+        read.click = click and wait
+        self._send(
+            {
+                "type": "capture_review",
+                "id": read.id,
+                "wait": wait,
+                **({"click": True} if read.click else {}),
+            }
+        )
         if wait and read.check_watch is None:
             read.check_watch = asyncio.create_task(self._end_check(read))
 
@@ -474,11 +502,17 @@ class ConnectedBrowser:
         """Stop watching a check once checks would have cleared (engine/detect/checks.py).
 
         Nothing presses a check, so the tab used to watch it until the read's own time ran
-        out: 26.7 s for a Broadway Direct page after its public refusal (2026-11-26).
+        out: 26.7 s for a Broadway Direct page after its public refusal (2026-11-26). A
+        clicked check gets longer: the click and the reload it causes take a few seconds.
         """
-        await asyncio.sleep(CHECK_CLEARS_S)
+        await asyncio.sleep(CLICK_CLEARS_S if read.click else CHECK_CLEARS_S)
         reviewed = read.reviewed
-        if self._read is read and not read.result.done() and reviewed and _check(reviewed.document):
+        if (
+            self._read is read
+            and not read.result.done()
+            and reviewed
+            and (_check(reviewed.document) or (read.click and _clickable(reviewed.document)))
+        ):
             read.check_ended = True
             self._send({"type": "cancel", "id": read.id})
 
@@ -697,6 +731,7 @@ class ConnectedBrowser:
                 # Older extensions ignore this; newer ones send the request record only if asked.
                 "trace": True,
                 **({} if read.automatic else {"owner_check": True}),
+                **({"click_check": True} if self._click_checks() else {}),
                 "id": read.id,
                 "url": read.url,
                 **({"any_site": True} if read.any_site else {}),

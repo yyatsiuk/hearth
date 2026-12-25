@@ -12,6 +12,16 @@ opt-in lists, empty by default, let an ordinary scrape use the profile on its ow
 a login wall and after a visitor check. A site may still present a login or
 human-verification challenge.
 
+## Cloudflare checkbox
+
+A Cloudflare check ("Just a moment...", "Verify you are human") is clicked for you in the
+connected profile: the extension allows the challenges.cloudflare.com frame for that read,
+clicks the checkbox once with a trusted mouse event, and captures the page the check leads
+to. It is on by default (`[connected_browser] click_checks = true`); set it to `false` to
+leave every check untouched. The click happens only in your own Chrome, never in hearth's
+own browser, and only on a page the public reader already recognized as a check. A check
+that does not clear within 15 seconds ends the read as blocked.
+
 ## Complete a Cloudflare check in your Chrome
 
 If you want an explicit connected read to wait for you, pin **Hearth connected reader**
@@ -474,7 +484,8 @@ the site is not granted, the public result carries `connected_check_fallback_una
 and its next step, after the `hearth unlock` hint where one is offered, gives the setup step for this installation. It names install and **Load unpacked**
 when the bridge is missing, **Connect** when disconnected, and the exact grant when
 connected to a profile without that site. A failed read or less than three seconds left adds the same
-warning without that line. Nothing on the page is clicked or submitted.
+warning without that line. Nothing on the page is clicked or submitted, except the Cloudflare
+checkbox when `click_checks` is on (the default).
 
 Each read visits the shop as you, signed in, and can hold an inactive tab for seconds.
 Chrome can display its debugger banner. See [What you will see](#what-you-will-see).

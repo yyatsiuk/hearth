@@ -75,6 +75,7 @@ async def _start(
     monkeypatch: pytest.MonkeyPatch, *, automatic: bool = True, retry: bool = True
 ) -> tuple[Extension, asyncio.Task[Document]]:
     monkeypatch.setattr(service, "CHECK_CLEARS_S", BOUND_S)
+    monkeypatch.setattr(service, "CLICK_CLEARS_S", BOUND_S)
     settings = Settings(
         connected_any_site={"enabled": True},
         policy=(HostPolicy(host="example-forum.com", retry_on_block=retry),),

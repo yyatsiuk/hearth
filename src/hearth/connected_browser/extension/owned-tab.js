@@ -24,6 +24,25 @@ const RULE_ID = 1;
 // Reddit's visitor check submits a hidden GET form on load (2026-12-19); without it the
 // read stayed on the empty check page.
 const CSP = "sandbox allow-scripts allow-same-origin allow-forms; frame-src 'none'; object-src 'none'";
+// A clicked check needs the Cloudflare Turnstile frame; every other frame stays blocked.
+const CHECK_FRAME = /^https:\/\/challenges\.cloudflare\.com(?::\d+)?\//;
+const CHECK_CSP = "sandbox allow-scripts allow-same-origin allow-forms; frame-src https://challenges.cloudflare.com:*; object-src 'none'";
+const CHECK_BOX = `(() => {
+  const nodes = [...document.querySelectorAll('input[type="checkbox"], [role="checkbox"], label')];
+  for (const node of nodes) {
+    const box = node.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0) return {x: box.left + box.width / 2, y: box.top + box.height / 2};
+  }
+  return null;
+})()`;
+const CHECK_FRAME_RECT = `(() => {
+  const frame = [...document.querySelectorAll('iframe')].find(el => {
+    try { return new URL(el.src).hostname === 'challenges.cloudflare.com'; } catch { return false; }
+  });
+  if (!frame) return null;
+  const box = frame.getBoundingClientRect();
+  return {x: box.left, y: box.top, width: box.width, height: box.height};
+})()`;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // A returned heading or navigation can be the entire first paint of a loading page.
@@ -46,6 +65,15 @@ function renderedText(doc, strings) {
     }
   }
   return {text: runs.join('\n'), shell: !hasBodyText};
+}
+
+function findFrame(tree, match) {
+  if (match(tree.frame)) return tree.frame;
+  for (const child of tree.childFrames ?? []) {
+    const found = findFrame(child, match);
+    if (found) return found;
+  }
+  return null;
 }
 
 async function removeTab(id) {
@@ -99,6 +127,9 @@ export class OwnedTab {
     this.lateData = false;
     // Only a daemon that validates the record asks for it.
     this.requests = message.trace === true ? new RequestLog() : null;
+    // The daemon asked for a Cloudflare checkbox click, and it happens at most once.
+    this.clickCheck = message.click_check === true;
+    this.clicked = false;
   }
 
   command(method, params = {}) {
@@ -137,7 +168,7 @@ export class OwnedTab {
     await chrome.declarativeNetRequest.updateSessionRules({addRules: [{
       id: RULE_ID, priority: 1,
       action: {type: 'modifyHeaders', responseHeaders: [
-        {header: 'Content-Security-Policy', operation: 'append', value: CSP},
+        {header: 'Content-Security-Policy', operation: 'append', value: this.clickCheck ? CHECK_CSP : CSP},
       ]},
       condition: {tabIds: [tab.id], resourceTypes: ['main_frame']},
     }]});
@@ -180,6 +211,11 @@ export class OwnedTab {
       return;
     }
     if (frameId !== this.mainFrame) {
+      if (this.clickCheck && CHECK_FRAME.test(request.url)) {
+        // The Cloudflare challenge frame is the one frame a clicked check needs.
+        await this.command('Fetch.continueRequest', {requestId});
+        return;
+      }
       await this.command('Fetch.failRequest', {requestId, errorReason: 'BlockedByClient'});
       return;
     }
@@ -418,9 +454,72 @@ export class OwnedTab {
       const review = await this.review(capture.result);
       if (!review?.wait) break;
       sawCheck = true;
+      if (review.click && this.clickCheck && !this.clicked) {
+        this.clicked = true;
+        await this.clickCheckBox();
+      }
       if (!await this.nextNavigation(capture.version, review.offer_after_ms)) break;
     }
     return {type: 'capture_ready', id: this.id};
+  }
+
+  // The Cloudflare Turnstile checkbox lives in a challenges.cloudflare.com frame. Click it
+  // with a trusted mouse event; the check then reloads the page, which the loop captures.
+  async clickCheckBox() {
+    for (let attempt = 0; attempt < 20 && !this.reason; attempt++) {
+      let found;
+      try {
+        found = await this.checkPoint();
+      } catch {
+        found = {point: null, present: true}; // the frame navigated or was not ready yet
+      }
+      if (found.point) {
+        const {x, y} = found.point;
+        await this.command('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y});
+        await this.command('Input.dispatchMouseEvent', {type: 'mousePressed', x, y, button: 'left', clickCount: 1});
+        await this.command('Input.dispatchMouseEvent', {type: 'mouseReleased', x, y, button: 'left', clickCount: 1});
+        return true;
+      }
+      if (!found.present) return false; // no Cloudflare frame on this page
+      await sleep(250);
+    }
+    return false;
+  }
+
+  async checkPoint() {
+    // The frame element is in the main document, so its box is readable even when the
+    // challenge frame is cross-process and absent from this target's frame tree. An isolated
+    // world keeps page JavaScript from replacing the DOM APIs used to find that element.
+    const box = await this.evaluateIn(this.mainFrame, CHECK_FRAME_RECT);
+    if (!box) return {point: null, present: false};
+    const inner = await this.checkBoxIn();
+    if (inner) return {point: {x: box.x + inner.x, y: box.y + inner.y}, present: true};
+    // The checkbox sits at the left of the Turnstile widget.
+    return {
+      point: {x: box.x + Math.min(30, box.width / 2), y: box.y + Math.min(box.height / 2, 32)},
+      present: true,
+    };
+  }
+
+  async evaluateIn(frameId, expression) {
+    const {executionContextId} = await this.command('Page.createIsolatedWorld', {
+      frameId, worldName: 'hearth-check', grantUniveralAccess: true,
+    });
+    const reply = await this.command('Runtime.evaluate', {
+      contextId: executionContextId, returnByValue: true, expression,
+    });
+    return reply?.result?.value ?? null;
+  }
+
+  async checkBoxIn() {
+    try {
+      const {frameTree} = await this.command('Page.getFrameTree');
+      const frame = findFrame(frameTree, candidate => CHECK_FRAME.test(candidate.url ?? ''));
+      if (!frame) return null;
+      return await this.evaluateIn(frame.id, CHECK_BOX);
+    } catch {
+      return null;
+    }
   }
 
   async run() {
