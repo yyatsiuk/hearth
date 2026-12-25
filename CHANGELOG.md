@@ -99,6 +99,9 @@ minor release ([what stays compatible](docs/USAGE.md#compatibility)).
 
 ### Added
 
+- A `scrape` with a `query` answers as soon as the passage it would answer with stands on the page, instead of waiting
+  until the page has finished loading. The reply says so, and the finished page is cached for the next question.
+  `[early_answers] enabled = false` turns it off.
 - Web search without Docker on macOS and Linux: `hearth setup` installs SearXNG (130 MB) and hearth starts and stops it
   by itself. An existing search container or `searxng_url` stays in use; [Leave Docker](docs/USAGE.md#leave-docker) says
   how to switch. Windows still needs Docker for search.

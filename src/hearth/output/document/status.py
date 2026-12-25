@@ -16,7 +16,7 @@ from hearth.output.warning_text import (
     marked_incomplete,
 )
 from hearth.policy.host_pause import RATE_LIMIT_STEP, reported_pause
-from hearth.reading.continuation import full_requested
+from hearth.reading.continuation import full_requested, still_loading
 from hearth.reading.steps import time_line
 from hearth.reading.timing import render_step
 from hearth.tools.caller import command, sizing, words
@@ -50,6 +50,7 @@ def cache_age(doc: Document) -> str:
 
 
 _STALE_FOR_CURRENT_S = 86_400
+_LOADING = "The page had not finished loading."
 
 
 _CURRENT = re.compile(r"\b(?:current(?:ly)?|latest|now|today|in effect)\b", re.I)
@@ -217,6 +218,8 @@ def _whole_read_line(
     elif marked_incomplete(doc) or _PARTIAL_READ.intersection(doc.diagnostics.warnings):
         target = "all the text read in this section" if section else "all the text read"
         subject = "text read"
+    if still_loading(doc):
+        target, subject, why = "all the text read so far", "text read so far", why or _LOADING
     if not why:
         why = (
             "The full view was requested."

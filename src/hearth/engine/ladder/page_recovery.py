@@ -26,6 +26,7 @@ from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Gatekeeper
+from hearth.reading.early_answer import reply_left
 from hearth.reading.steps import timed
 from hearth.request_context import copies_allowed, current_job, glancing, standing_in
 
@@ -196,6 +197,8 @@ class PageRecovery:
         bulk = isinstance(read, BulkAfterCheck)
         if (
             read is None
+            # Nobody waits for this read any more: the person's browser is not opened for it.
+            or reply_left()
             or not retry_on_block
             or current_job.get() != ("batch" if bulk else "scrape")
             or (glancing.get() and (not bulk or standing_in.get() is None))

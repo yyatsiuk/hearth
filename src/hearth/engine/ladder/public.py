@@ -37,6 +37,7 @@ from hearth.models import Document, ScrapeOptions
 from hearth.policy.host_pause import HostCooldown
 from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Gatekeeper
+from hearth.reading.early_answer import render_of, until_reply
 from hearth.reading.focus import current_focus
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.reading.steps import step, timed
@@ -261,9 +262,11 @@ class PublicLadder:
                 if public.raw.render_reusable:
                     prefetched = public.raw
         try:
-            return await self._rendered(
-                url, options, deadline, retry_on_block, prefetched, warnings
-            )
+            with render_of(url):
+                return await until_reply(
+                    self._rendered(url, options, deadline, retry_on_block, prefetched, warnings),
+                    lambda result: result.document.ok,
+                )
         except BodyTooLarge as exc:
             if (named := refused_download(url, refused, exc)) is exc:
                 raise

@@ -27,6 +27,7 @@ class Waiter:
 
     urgent: bool = False
     place: HostPlace | None = None
+    optional: bool = False
 
     def key(self) -> tuple[int, ...]:
         assert self.place is not None

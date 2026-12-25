@@ -33,7 +33,7 @@ from hearth.output.sections import locate, render_outline, section_view, section
 from hearth.output.table_hints import next_row, row_hints
 from hearth.output.untrusted_line import untrusted_line
 from hearth.output.warning_text import UNFILLED_VALUES, explanation
-from hearth.reading.continuation import next_read, save_call
+from hearth.reading.continuation import next_read, save_call, still_loading
 from hearth.reading.focus import PDF_REPLY_FULL
 from hearth.reply_memo import one_reply
 from hearth.shopping import remote_shop_note
@@ -118,6 +118,7 @@ def _head(
     label = _label(doc.diagnostics.warnings)
     # A reading that stopped once its reply was full does not know the document's totals.
     read = " read" if PDF_REPLY_FULL in doc.diagnostics.warnings else ""
+    read = " read so far" if still_loading(doc) else read
     count = f" · {doc.stats.words:,} words{read}" if count_words else ""
     status = f"Status: {label} · {kind} via {_source(doc)}{count} · {when}"
     lines.append(status + _status_routes(doc))
@@ -134,6 +135,8 @@ def _head(
         lines.append(" · ".join(parts))
     if doc.meta.get("html_source") == "http_first":
         lines.append(_plain_note(doc, outline))
+    if still_loading(doc):
+        lines.append("Read while the page was still loading; anything it added later is not here.")
     lines = [_bounded(line) for line in lines]
     if doc.diagnostics.warnings:
         warnings = ", ".join(_line(w) for w in doc.diagnostics.warnings)

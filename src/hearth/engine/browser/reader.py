@@ -24,11 +24,13 @@ from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.page_read import OpenPage, SnapshotHook, read_page
 from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.browser.queue import BrowserQueue
+from hearth.engine.ladder.finishing_reads import FinishingReads
 from hearth.engine.ladder.still_loading import reserve_s
 from hearth.engine.result import ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Gatekeeper
 from hearth.raw_resource import RawResource
+from hearth.reading.early_answer import holding_tab
 from hearth.reading.request_budget import (
     RequestBudget,
     check_host_pause,
@@ -55,6 +57,7 @@ class BrowserReader:
         passes_fit: bool,
         observe_session: Callable[[CDPSession | None, str], PageReadings | None],
         before_snapshot: SnapshotHook,
+        finishing: FinishingReads | None = None,
     ) -> None:
         self._settings = settings
         self._gate = gate
@@ -64,7 +67,7 @@ class BrowserReader:
         self._passes_fit = passes_fit
         self._observe_session = observe_session
         self._before_snapshot = before_snapshot
-        self._queue = BrowserQueue()
+        self._queue = BrowserQueue(finishing)
 
     @property
     def ad_hosts(self) -> frozenset[str]:
@@ -252,4 +255,5 @@ class BrowserReader:
                 bypass=config["bypass"],
             )
             async with self._chrome.page(proxy=proxy) as page:
-                yield page, bridge
+                with holding_tab():
+                    yield page, bridge

@@ -85,6 +85,7 @@ from hearth.request_context import (
     copies_allowed,
     current_job,
     glancing,
+    optional,
     plain_sent,
     standing_in,
     urgent,
@@ -552,6 +553,7 @@ class HTTPFirst:
         # An evidence call's renders hold the host's slots for seconds; its plain requests,
         # which free theirs within a second, start first (policy.py).
         urgent.set(standing_in.get() is not None)
+        optional.set(standing_in.get() is None)
         try:
             # All the time left: the browser is already running and needs none of it back.
             return await self._plain(url, options, ends, share=1.0)
@@ -603,6 +605,7 @@ class HTTPFirst:
         # trace belong to the finished request; this work gets its own.
         current_budget.set(None)
         timing_scope.set(None)
+        optional.set(True)
         trace = current_trace.get()
         try:
             with route_scope(

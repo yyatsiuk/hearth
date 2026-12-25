@@ -59,6 +59,7 @@ from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder import outcomes
 from hearth.engine.ladder.cold_reads import APART, ColdReads, Place, cold_key
 from hearth.engine.ladder.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.ladder.finishing_reads import FinishingReads
 from hearth.engine.ladder.open_reads import may_hold_open, may_store, open_input, view_input
 from hearth.engine.ladder.page_recovery import PageRecovery
 from hearth.engine.ladder.public import PublicLadder
@@ -74,6 +75,7 @@ from hearth.output.warning_text import marked_incomplete
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
 from hearth.ports import Admission, DocumentCache, Gatekeeper
+from hearth.reading.early_answer import early_answer, read_key, reply_left
 from hearth.reading.focus import current_focus, table_export
 from hearth.reading.request_budget import RequestBudget, current_budget
 from hearth.reading.steps import finish_read, note_pacing, read_steps, timed
@@ -126,7 +128,12 @@ class Engine:
         self._failures = RecentFailures()
         # Callers of one cold page that arrive together wait for the first one's cache write.
         self._cold = ColdReads()
-        slots = asyncio.Semaphore(self.settings.browser.max_tabs)
+        # Pages that finish behind an early reply; they give their tab to a read that needs it.
+        full = self.gate.wanted if isinstance(self.gate, PolicyGate) else lambda host: False
+        self.finishing = FinishingReads(self.settings.browser.max_tabs, full)
+        if isinstance(self.gate, PolicyGate):
+            self.gate.on_full_host = self.finishing.host_wanted
+        slots = self.finishing.tabs
         self._attachments = PendingAttachments()
         self.browser = (
             browser
@@ -153,6 +160,7 @@ class Engine:
             passes_fit=passes_fit,
             observe_session=observe_session,
             before_snapshot=before_snapshot,
+            finishing=self.finishing,
         )
         # Plain HTTP for hosts whose pages read the same as in the browser ([http_first]).
         self.http_first = HTTPFirst(
@@ -197,6 +205,7 @@ class Engine:
         await self.close()
 
     async def close(self) -> None:
+        await self.finishing.close()
         # Background comparisons may hold a browser page; stop them before the browser.
         await self.http_first.close()
         await self.open_pages.close()
@@ -408,6 +417,9 @@ class Engine:
         # A read that ran out of time before it reached the site says nothing about it.
         if document.block and document.block.kind == "timeout" and not timing.site.started:
             return
+        # A page that ran out of time behind its early answer did show its text.
+        if reply_left() and not document.ok:
+            return
         self._failures.remember(
             url, document, options, partition, at_page_limit=timing.reached_page_limit
         )
@@ -447,11 +459,45 @@ class Engine:
         admission: Admission,
         trace: RouteTrace,
     ) -> ScrapeResult:
+        if (slot := early_answer.get()) is not None:
+            slot.key = read_key(url, options, trace.partition)
+            slot.dress = lambda doc: mark_remote_shopping(outcomes.stamped(trace, doc, started))
         key = cold_key(url, options, trace.partition) if budget.wall_deadline is not None else None
         # The place is taken before the cache check, so a leader that stores its reading
         # between that check and the wait still wakes this caller.
         with self._cold.enter(key) as place:
             return await self._read_once(url, options, budget, started, admission, trace, place)
+
+    async def _waited(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        budget: RequestBudget,
+        trace: RouteTrace,
+        place: Place,
+    ) -> Place | None:
+        """Wait for a read of this page that runs already; the place to look again from, if any.
+
+        Whatever that read stored answers this caller through the ordinary cache checks; when it
+        left nothing, this caller reads the page. Neither wait hands over a document.
+        """
+        running = (
+            self.finishing.running(read_key(url, options, trace.partition))
+            if budget.wall_deadline is not None
+            and not (options.fresh or options.screenshots or options.max_age_s is not None)
+            else None
+        )
+        if running is not None:
+            with budget.reader_queue():
+                await asyncio.wait({running})
+            return place
+        # Only a competing miss could wait on another caller. Keep the pass store off
+        # the hot cache path and out of uncontended reads.
+        if place.behind and not await self._carries_pass(url):
+            with budget.reader_queue():
+                await place.leader_done()
+            return APART
+        return None
 
     async def _carries_pass(self, url: str) -> bool:
         """Whether the browser would send a stored pass (a person's cleared check) to this page."""
@@ -556,15 +602,9 @@ class Engine:
                 return replace(reused, document=noted(document, recovered.note))
             result = recovered
         else:
-            # Only a competing miss could wait on another caller. Keep the pass store off
-            # the hot cache path and out of uncontended reads.
-            if place.behind and not await self._carries_pass(url):
-                # Another caller is reading this page. Its reading, once stored, answers this
-                # one through the checks above; whatever it left instead, this caller reads on.
-                with budget.reader_queue():
-                    await place.leader_done()
+            if (after := await self._waited(url, requested, budget, trace, place)) is not None:
                 return await self._read_once(
-                    url, requested, budget, started, admission, trace, APART
+                    url, requested, budget, started, admission, trace, after
                 )
             result = await self.page_recovery.live(
                 url, options, budget.deadline, retry_on_block, cache_options

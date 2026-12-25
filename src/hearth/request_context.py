@@ -129,6 +129,10 @@ def glance() -> Iterator[None]:
 # plain request, asked beside renders of the same host that each hold one of its slots for
 # seconds (engine/http_first/stand_in.py). The host's limits and spacing still apply.
 urgent: ContextVar[bool] = ContextVar("hearth_urgent", default=False)
+# True for a request no caller waits for: the plain request beside a slow browser read, and what
+# is compared behind a reply. It waits its turn and never ends a page that is still finishing
+# behind an early answer (engine/ladder/finishing_reads.py).
+optional: ContextVar[bool] = ContextVar("hearth_optional", default=False)
 
 # Given by an evidence call's plain request: set once the host's queue lets the request go, so
 # that the wait before Chrome starts leaves queue time out (engine/http_first/stand_in.py).

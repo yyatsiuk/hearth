@@ -6,6 +6,7 @@ from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from weakref import WeakValueDictionary
 
+from hearth.engine.ladder.finishing_reads import FinishingReads
 from hearth.policy.host_order import Waiter, bypasses, next_turn
 from hearth.reading.request_budget import current_budget
 from hearth.request_context import host_place
@@ -24,9 +25,10 @@ class _Host:
 
 
 class BrowserQueue:
-    def __init__(self) -> None:
+    def __init__(self, finishing: FinishingReads | None = None) -> None:
         self._hosts: dict[str, _Host] = {}
         self._rooms: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
+        self._finishing = finishing
 
     @asynccontextmanager
     async def tab_room(self, host: str, max_tabs: int) -> AsyncIterator[None]:
@@ -38,7 +40,12 @@ class BrowserQueue:
         """
         slots = self._rooms.get(host)
         if slots is None:
-            slots = self._rooms[host] = asyncio.Semaphore(max(1, max_tabs - 1))
+            places = max(1, max_tabs - 1)
+            slots = self._rooms[host] = (
+                self._finishing.room(host, places)
+                if self._finishing is not None
+                else asyncio.Semaphore(places)
+            )
         budget = current_budget.get()
         async with AsyncExitStack() as stack:
             with budget.reader_queue() if budget else nullcontext():

@@ -249,6 +249,16 @@ class EvidenceEarlySettings(TuningSection):
     pick: bool = False
 
 
+class EarlyAnswersSettings(TuningSection):
+    """A `scrape` with a query answers once the passage it would answer with stands.
+
+    The page goes on loading behind the reply and its finished reading is cached
+    (docs/DESIGN.md section 5, Early answers). `enabled = false` waits for the finished page.
+    """
+
+    enabled: bool = True
+
+
 class AdBlockingSettings(_Section):
     """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
 
@@ -540,6 +550,7 @@ class Settings(BaseSettings):
     evidence_early: EvidenceEarlySettings = EvidenceEarlySettings()
     evidence_reply: EvidenceReplySettings = EvidenceReplySettings()
     evidence_extend: EvidenceExtendSettings = EvidenceExtendSettings()
+    early_answers: EarlyAnswersSettings = EarlyAnswersSettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     mcp: MCPSettings = MCPSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()

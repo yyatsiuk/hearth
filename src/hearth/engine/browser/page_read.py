@@ -15,6 +15,7 @@ from playwright.async_api import Error, Page, Response
 from hearth.config import SettleSettings, paths
 from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.diagrams import svg_labels
+from hearth.engine.browser.early_reading import answering_early
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.late_text import LateText, without_text
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
@@ -238,20 +239,22 @@ async def _observe_once(
 ) -> tuple[SettleResult, PageSnapshot, int]:
     page, reader, url = opened.page, opened.reader, opened.url
     options, deadline = opened.options, opened.deadline
-    settled = await timed(
-        "settling",
-        settle(
-            page,
-            settle_settings,
-            # Leave time to capture the observed shell if it stays pending.
-            deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
-            wait_for=options.wait_for,
-            mode=options.mode,
-            glance=glancing.get(),
-            data_pending=reader.data_pending,
-            only_external_data=reader.only_external_data,
-        ),
-    )
+    # A travel page's own response reader completes its reading; such a page is not shown early.
+    async with answering_early(opened, response, public=public and observed is None):
+        settled = await timed(
+            "settling",
+            settle(
+                page,
+                settle_settings,
+                # Leave time to capture the observed shell if it stays pending.
+                deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
+                wait_for=options.wait_for,
+                mode=options.mode,
+                glance=glancing.get(),
+                data_pending=reader.data_pending,
+                only_external_data=reader.only_external_data,
+            ),
+        )
     if original_redirect.get() is None:
         await before_snapshot(
             page, url, request_deadline(deadline), public=public, observed=observed

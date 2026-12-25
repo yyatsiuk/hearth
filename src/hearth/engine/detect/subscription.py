@@ -12,6 +12,7 @@ from hearth.engine.extract.structured_data import ld_documents, ld_items, schema
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot.page import Node, PageSnapshot
+    from hearth.models import Document
 from hearth.engine.snapshot.dom import text_content
 from hearth.text.links import clean_url
 
@@ -46,6 +47,13 @@ _RESTRICTION = re.compile(
 _OFFER = re.compile(
     r"\bsubscribe\b[^.!?]{0,80}\bfor full access\b"
     r"|\bto read this (?:story|article)\b[^.!?]{0,120}\bsubscribe\b",
+    re.I,
+)
+# Some publishers end the excerpt with an explicit cut-off instead of paywall markup.
+_ENDS = re.compile(
+    r"(?:^|\n)\s*(?:this (?:article|story) continues for subscribers|"
+    r"(?:the rest of this (?:article|story) is (?:available |reserved )?"
+    r"(?:for|to) subscribers)(?: only)?)[.!]?\s*$",
     re.I,
 )
 _TIER = {"article:content_tier", "og:article:content_tier", "article_content_tier"}
@@ -240,4 +248,11 @@ def subscription_preview(snapshot: PageSnapshot, read: int) -> bool:
             clipped or _CUTOFF.search(last_paragraph) or _missing_published_words(snapshot, read)
         )
         and _declares_paid(snapshot, clipped)
+    )
+
+
+def shows_preview(document: Document) -> bool:
+    """A reading marked as a preview, or one whose text ends by sending the reader to subscribe."""
+    return "possible_paywall" in document.diagnostics.warnings or bool(
+        _ENDS.search(document.markdown[-256:])
     )

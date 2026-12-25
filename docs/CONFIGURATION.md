@@ -134,6 +134,9 @@ ahead_top = 3                # 1 to 10; ...only for pages among this many first 
 settled = 3                  # 0 to 5; engines whose answers settle the order: its first pages are read at once (0 waits for the final order)
 pick = false                 # true: pick passages from each page as it arrives, not from all of them at the end (more work, a shorter end)
 
+[early_answers]
+enabled = true               # answer a scrape with a query once its passage stands; the page finishes loading behind the reply
+
 [ad_blocking]
 enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
 

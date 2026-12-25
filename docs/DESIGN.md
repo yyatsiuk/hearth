@@ -508,6 +508,45 @@ With 50 or more units of main text it returns `incomplete: still loading when th
 Incomplete public readings serve follow-ups for up to `ttl_blocked_s` (default 600 s, subject to shorter freshness limits); a thin one is not kept and is asked again.
 `fresh` asks the site again. Without readable text, the timeout reports the observed response or the dominant host wait.
 
+#### Early answers
+
+A `scrape` with a `query` is answered as soon as the passage it would answer with stands on the page; most of a
+render's time is spent waiting for a page to become still, and the passage is usually there before that. The whole
+read runs in one task of the daemon (`daemon/early_reads.py`). While the page settles, a watcher beside the settling
+(`engine/browser/early_reading.py`) looks at the shown text every 0.3 s. From the first settled text on, and only when
+the text has changed, it captures and reads the page as for a reply and runs the reply's own passage selection. The
+page is answered with when one passage holds at least 30% of the question's content words, holds text of its own
+besides a heading, and is the same in two looks 0.3 s apart. A page that would be returned as `not_rendered`, or is on
+its way to another document, is never answered with; its late text is waited for as in any read. A page that took
+longer than 0.5 s to read is read once only. The rule was fixed first and then counted once, on 171 pages: 105 early
+answers, 17.7% of the reply seconds without the three largest savings, and one answer whose passage changed
+afterwards. Live, on 191 pages read twice with it and twice without (2026-12-24), 25 to 40% of the pages read in Chrome
+were answered early, in 41 to 49% fewer seconds, and no early reply missed a fact that both reads without it showed.
+
+The reply is the usual one, and its header says that the page was still loading when it was read. What it shows is
+"all the text read so far", never the whole page, also where a short page is shown in full. It asks for no
+second call. The read then goes on in the same task, inside its deadline and in its own tab and host place, and stores
+the finished reading as any read does. The early reading is never stored.
+
+- **Who may have the finished reading.** Nobody is handed it. A caller that asks for the same address with the same
+  options waits until the running read ends and then looks in the cache, as after any other read, so a page the cache
+  may not keep, or may not give to this caller, is read again: the finished reading of a `no-store` page answers only
+  the agent session that read it. `fresh=true` reads anew. The wait counts against the caller's own time: a follow-up
+  with a shorter timeout than the running read has left can time out while it waits.
+- **What ends it.** Its deadline; the daemon's shutdown; another read that finds no free tab or no free place at the
+  host, at once and the oldest first (`engine/ladder/finishing_reads.py`). Before the reply, a caller that leaves ends
+  the read as before. A request nobody waits for (the plain request beside a slow browser read, a comparison behind a
+  reply) waits its turn and ends no read.
+- **What does not follow the reply.** When the page fails or turns out refused behind it, no recovery browser, copy,
+  paid reader or person's Chrome is asked, and no failure is remembered for the address.
+- **What waits for the finished page.** A read without a query or with `section`, `offset`, `images`, `screenshots`,
+  `wait_for` or a saved file; JSON output; `batch_scrape` and `evidence`; files and PDFs; the person's own Chrome; an
+  address that carries a login; a page read with a stored pass; a visitor check; a page that shows under
+  500 characters; a travel page whose own data response completes the reading; and a reading marked incomplete, a
+  paywall's preview or an ad-block notice, because another reader may still improve it.
+
+`[early_answers] enabled = false` turns it off.
+
 #### Concurrent cache misses
 
 When ordinary anonymous scrapes miss the cache for the same address, options and route, the

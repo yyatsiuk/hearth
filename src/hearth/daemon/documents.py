@@ -21,6 +21,7 @@ from hearth.tools.sets import listed
 
 if TYPE_CHECKING:
     from hearth.engine.http_first.ahead import Ahead
+    from hearth.engine.ladder.finishing_reads import FinishingReads
     from hearth.engine.result import ScrapeResult
 
 from hearth.reading.pages import _route_failure, failed_document, scrape_page
@@ -60,6 +61,11 @@ class AdmittedEngine:
         operation = getattr(self._engine, "operation", None)
         async with operation() if operation else nullcontext():
             yield
+
+    @property
+    def finishing(self) -> "FinishingReads | None":
+        """Reads that go on behind an early reply; None for an engine without Chrome's tabs."""
+        return getattr(self._engine, "finishing", None)
 
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         with page_read(url) as page:

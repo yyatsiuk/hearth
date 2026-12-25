@@ -6,13 +6,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from hearth.models import ScrapeOptions
+from hearth.models import Document, ScrapeOptions
 from hearth.tools.caller import command, save_step, words
 
 type Value = str | int | float | bool
 _request: ContextVar[dict[str, Value] | None] = ContextVar("paged_read", default=None)
 # The reading choices that change what a saved copy holds, or whether the read succeeds.
 _SAVED = ("first_page", "mode", "browser", "browser_http", "fallback", "timeout_s")
+# In the document's `meta` when it was read from a page that was still loading (early_answer.py).
+READ_WHILE_LOADING = "read_while_loading"
 
 
 @contextmanager
@@ -49,6 +51,11 @@ def paginating(
         yield
     finally:
         _request.reset(token)
+
+
+def still_loading(document: Document) -> bool:
+    """Whether the page can hold more than this reading: the reply never calls it whole."""
+    return READ_WHILE_LOADING in document.meta
 
 
 def full_requested() -> bool:

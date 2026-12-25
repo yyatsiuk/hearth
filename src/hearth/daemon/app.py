@@ -202,6 +202,7 @@ class Service:
                 not self.active_requests
                 and not self.jobs.running
                 and not self.unlocks.running
+                and not self.engine.finishing
                 and time.monotonic() - self.last_used >= self.settings.daemon.idle_exit_s
             ):
                 shutdown()

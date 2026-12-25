@@ -15,7 +15,7 @@ from hearth.output.page_downloads import downloads_line
 from hearth.output.paging import _slice
 from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.output.warning_text import ABSTRACT_PREVIEW, explanation
-from hearth.reading.continuation import full_requested
+from hearth.reading.continuation import full_requested, still_loading
 from hearth.structured.tree import exact_path
 from hearth.tools.caller import scrape_step
 
@@ -25,14 +25,14 @@ _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
 _SKIP_LINE = re.compile(r"^\[… [\d,]+ words skipped …\]$", re.M)
 
 
-def _excerpt_count(body: str, chosen: Selection, total: int, opened: int) -> str:
+def _excerpt_count(body: str, chosen: Selection, total: int, opened: int, so_far: str = "") -> str:
     quoted = PAGE_LABEL.sub("", _SKIP_LINE.sub("", body))
     repeated = sum(
         visible_words(heading) * copies
         for heading, copies in context_copies(quoted, chosen.visible)
     )
     shown = min(total, opened + max(0, visible_words(quoted) - repeated))
-    return f"about {shown:,} of {total:,} words"
+    return f"about {shown:,} of {total:,} words{so_far}"
 
 
 def _header(  # noqa: PLR0913 - one argument for each thing the first lines state
@@ -59,9 +59,12 @@ def _header(  # noqa: PLR0913 - one argument for each thing the first lines stat
             why = (
                 f"Nothing matched the query: {absence}" if absence else "Nothing matched the query."
             )
-        first = _whole_read_line(doc, section, total, copy, why or why_whole, query, limit)
+        # "It is short" is about the finished page, which nobody has seen yet.
+        why = why or ("" if still_loading(doc) else why_whole)
+        first = _whole_read_line(doc, section, total, copy, why, query, limit)
         return [first, *_notices(doc, chosen)]
-    counted = _excerpt_count(quoted, chosen, total, visible_words(opening))
+    so_far = " read so far" if still_loading(doc) else ""
+    counted = _excerpt_count(quoted, chosen, total, visible_words(opening), so_far)
     searched = _searched_pages(doc) if section is None else ""
     budget = f" Passage budget {limit:,} characters." if excerpt.budget_limited else ""
     lines = [

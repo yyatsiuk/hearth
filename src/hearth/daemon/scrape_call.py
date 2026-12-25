@@ -22,7 +22,7 @@ from hearth.connected_browser.offer import ChromeOffer
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl.run import map_site
 from hearth.crawl.site_map import map_report
-from hearth.daemon import single_read
+from hearth.daemon import early_reads, single_read
 from hearth.daemon.batch import BatchOutput, batch_pages, batch_scrape
 from hearth.daemon.jobs import JobFailed
 from hearth.daemon.logging import log_request
@@ -134,6 +134,8 @@ class Reads:
             document = await (
                 timed("owner", self.service.connected.scrape(body.url, body.options))
                 if body.browser == "connected"
+                else early_reads.read(self.service.engine, body)
+                if self.service.gate.settings.early_answers.enabled
                 else self.service.engine.scrape(body.url, body.options)
             )
         if automatic and not self.service.gate.settings.connected_any_site.enabled:

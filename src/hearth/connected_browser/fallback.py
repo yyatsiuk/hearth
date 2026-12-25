@@ -2,11 +2,11 @@
 
 import asyncio
 import logging
-import re
 from typing import Protocol
 
 from hearth.connected_browser import quota
 from hearth.connected_browser.service import After, ConnectedBrowser
+from hearth.engine.detect.subscription import shows_preview
 from hearth.engine.ladder.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
 from hearth.origin import normalize_connected_url, normalize_origin
@@ -54,21 +54,6 @@ def _login_wall(public: Document) -> bool:
         and public.block is not None
         and public.block.kind == "login_required"
         and public.meta.get("login_evidence") in {"http_401", "password_form", "email_code_form"}
-    )
-
-
-# Some publishers end the excerpt with an explicit cut-off instead of paywall markup.
-_CUTOFF = re.compile(
-    r"(?:^|\n)\s*(?:this (?:article|story) continues for subscribers|"
-    r"(?:the rest of this (?:article|story) is (?:available |reserved )?"
-    r"(?:for|to) subscribers)(?: only)?)[.!]?\s*$",
-    re.IGNORECASE,
-)
-
-
-def _preview(doc: Document) -> bool:
-    return "possible_paywall" in doc.diagnostics.warnings or bool(
-        _CUTOFF.search(doc.markdown[-256:])
     )
 
 
@@ -127,7 +112,7 @@ async def account_page(  # noqa: PLR0911 - each refusal preserves the public res
     deadline: float,
 ) -> SignedIn | None:
     """Read the same account page once, before public recovery, including cached previews."""
-    preview = public.ok and public.http_status == 200 and _preview(public)
+    preview = public.ok and public.http_status == 200 and shows_preview(public)
     login = _login_wall(public)
     if (
         not (login or preview)
@@ -166,7 +151,7 @@ async def account_page(  # noqa: PLR0911 - each refusal preserves the public res
             else "connected_account_read_unavailable"
         )
     warning = "connected_login_fallback" if login else "connected_subscription_read"
-    if _preview(result) or (preview and result.markdown == public.markdown):
+    if shows_preview(result) or (preview and result.markdown == public.markdown):
         warning = "connected_subscription_preview"
     diagnostics = result.diagnostics.model_copy(
         update={"warnings": (*result.diagnostics.warnings, warning)}

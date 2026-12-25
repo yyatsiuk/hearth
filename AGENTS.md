@@ -60,6 +60,8 @@ Production modules may import their own layer and lower layers.
 | `engine/browser/page_read.py` | Navigates, settles and captures one open page within its deadline |
 | `engine/browser/late_text.py` | Waits in the open tab for text that comes after an empty reading |
 | `engine/browser/unrevealed.py` | Brings text a page fades in on scroll into view when the scroll pass outran it |
+| `engine/browser/early_reading.py`, `daemon/early_reads.py`, `reading/early_answer.py` | A query answered from a page that is still loading: the watcher that asks the page, the daemon's owner of the read, and what the two share |
+| `engine/ladder/finishing_reads.py` | Reads that go on behind an early reply, and what makes them give up their tab |
 | `engine/impersonate/` | Optional HTTP client for a blocked typed document |
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |

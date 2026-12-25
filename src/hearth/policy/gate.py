@@ -24,6 +24,7 @@ from hearth.request_context import (
     current_job,
     discovery_file,
     host_place,
+    optional,
     urgent,
 )
 from hearth.text.urls import normalize_url
@@ -102,6 +103,8 @@ class PolicyGate:
         self._pending_dispatch: dict[str, _Dispatch] = {}
         # Requests waiting to start, by host: who goes first (host_order.py).
         self._queued: dict[str, list[Waiter]] = {}
+        # Told of a host whose places are all taken while a request waits for one.
+        self.on_full_host: Callable[[str], None] | None = None
         self.policy_error: str | None = None
         self._reload_lock = asyncio.Lock()
         self._last_start: dict[str, float] = {}
@@ -431,7 +434,7 @@ class PolicyGate:
         jitter = self._random() * self.settings.policy_defaults.default_jitter_s
         # An evidence call's plain requests start before others queued for the host, and its
         # pages of one host start in rank order (host_order.py).
-        me = Waiter(urgent=urgent.get(), place=host_place.get())
+        me = Waiter(urgent=urgent.get(), place=host_place.get(), optional=optional.get())
         queued = self._queued.setdefault(host, [])
         queued.append(me)
         # A page's place can change while it waits (its plain request was refused).
@@ -463,6 +466,8 @@ class PolicyGate:
                         or self._active.get(host, 0) >= limit
                         or goes_later(me, queued)
                     ):
+                        if self.on_full_host and not me.optional and self._full(host):
+                            self.on_full_host(host)
                         async with self._waiting_for_start(host):
                             await condition.wait()
                         continue
@@ -491,6 +496,13 @@ class PolicyGate:
             if me.urgent or me.place is not None:
                 # Requests that let this one go first look again, also on cancellation.
                 self._wake_waiters(host)
+
+    def _full(self, host: str) -> bool:
+        return self._active.get(host, 0) >= self._limits(host)[0]
+
+    def wanted(self, host: str) -> bool:
+        """Whether a request somebody needs waits because every place of this host is taken."""
+        return any(not w.optional for w in self._queued.get(host, ())) and self._full(host)
 
     def _limits(self, host: str, *, jitter: float = 0.0) -> tuple[int, float]:
         defaults, rule = self.settings.policy_defaults, self._rule(host)
