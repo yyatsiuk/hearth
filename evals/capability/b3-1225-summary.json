@@ -1,0 +1,40 @@
+{
+ "date": "2026-12-25",
+ "hearth": "0.1.0",
+ "model": "Claude Sonnet 5.5",
+ "claude_code": "2.1.318",
+ "tasks": 360,
+ "alone": {
+  "correct": 240,
+  "wrong": 17,
+  "no_answer": 103,
+  "median_seconds": 20.4,
+  "median_cost_usd": 0.0486,
+  "total_cost_usd": 18.92,
+  "correct_14_december_claude_only": 226,
+  "runs_without_cost": 0
+ },
+ "with": {
+  "correct": 291,
+  "wrong": 20,
+  "no_answer": 49,
+  "median_seconds": 12.4,
+  "median_cost_usd": 0.0278,
+  "total_cost_usd": 14.92,
+  "correct_14_december_claude_only": 270,
+  "runs_without_cost": 1
+ },
+ "paired": {
+  "only_with": 64,
+  "only_alone": 13,
+  "p": 0.0
+ },
+ "hearth_only": {
+  "correct": 286,
+  "correct_14_december_code": 283,
+  "correct_14_december_claude_only": 292,
+  "only_new": 15,
+  "only_old": 12,
+  "p": 0.7011
+ }
+}

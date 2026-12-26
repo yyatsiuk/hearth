@@ -1,4 +1,7 @@
-"""The README's benchmark 3 block, in plain words, built only from b3-summary.json.
+"""The README's benchmark 3 block, in plain words, built only from the two summary files.
+
+The later main comparison (b3-1225-summary.json) leads; the 14 December chart of one-tool setups
+follows. The bullets about Claude Code's own tools on 14 December go to docs/BENCHMARKS.md.
 
 Every sentence is chosen from the verdicts and the numbers, so it stays true if the data change:
 "cheaper" only when the median costs are lower, "matched" only when no difference was measured.
@@ -7,9 +10,8 @@ p-values stay in docs/BENCHMARKS.md.
 
 from typing import Any
 
-from evals.capability import b3_words
+from evals.capability import b3_latest, b3_words
 from evals.capability.b3_card import WORDS, lowest, rivals, tools_tested
-from evals.capability.b3_chart import headline_groups
 from evals.capability.b3_details import WRITEUP, headline_alt, measured, picture
 from evals.capability.b3_names import GROUPS, KINDS, ROW_SHORT, setup_name
 from evals.capability.b3_row_cost import cost_rows_finding
@@ -21,33 +23,12 @@ from evals.capability.b3_words import (
 )
 
 INSTALLED = "cc_hearth_installed"
-MODEL = "Claude Sonnet 5.5, at most 5 minutes and 25 turns a question"
 HOW_TO_READ = (
-    "**How to read it.** The top group is Claude Code with its own web tools (WebFetch,"
-    " WebSearch and the shell), alone or with hearth added. The bottom group turns those tools"
-    " off and gives Claude Code just one web tool, to show how each does on its own. Every"
-    " setup runs at its defaults; the method page also has setups that read through a Chrome"
-    " profile on your Mac. Under each bar, time, context and cost are each the typical (median)"
-    " value per question: the seconds it took, how many tokens the model was holding when it"
-    " answered, and the spend at API prices."
+    "**How to read it.** Every setup runs at its defaults; the method page also has setups that"
+    " read through a Chrome profile on your Mac. Under each bar are the typical seconds a"
+    " question took, how many tokens the model was holding when it answered, and the spend at"
+    " API prices."
 )
-
-
-def how_to_read(summary: dict[str, Any]) -> str:
-    """The fixed reading guide, plus how many runs each total leaves out."""
-    # Only the setups the chart shows; a hidden setup's time-outs say nothing about these totals.
-    missing = [
-        shown(summary, arm)["per_question"]["cost_usd_missing"]
-        for _, group in headline_groups(summary)
-        for arm in group
-    ]
-    worst = max(missing, default=0)
-    if not worst:
-        return HOW_TO_READ
-    return (
-        HOW_TO_READ + f" Totals leave out runs that hit the time limit without logging a cost:"
-        f" at most {worst} of {summary['tasks']} per setup."
-    )
 
 
 def kinds_table(summary: dict[str, Any]) -> list[str]:
@@ -195,29 +176,28 @@ def _listing(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
 
 
-def readme_block(summary: dict[str, Any]) -> str:
-    total = summary["tasks"]
-    bullets = [
-        own_tools_bullet(summary),
-        gains_bullet(summary),
-        readers_bullet(summary),
-        cost_rows_finding(summary),
-    ]
+def readme_block(summary: dict[str, Any], latest: dict[str, Any]) -> str:
+    bullets = [readers_bullet(summary), cost_rows_finding(summary)]
     lines = [
-        f"We gave Claude Code {total} questions whose answers web tools often miss, and graded"
-        f" every answer. Every setup is the same Claude Code ({MODEL}); only its web tools"
-        " change.",
+        *b3_latest.readme_lines(latest),
         "",
-        *kinds_table(summary),
+        "### One web tool only (14 December 2026)",
+        "",
+        "Here Claude Code's own web tools and shell were off, so each tool was its only way to"
+        f" the web. {b3_latest.rerun_sentence(latest)}",
         "",
         picture("benchmark3", headline_alt(summary)),
         "",
-        how_to_read(summary),
+        HOW_TO_READ,
         "",
-        "**What it shows**",
         *(f"- {b}" for b in bullets if b),
         "",
-        f"[Full method, results for each kind of question, statistical tests and caveats]"
-        f"({WRITEUP})",
+        "**The questions**",
+        "",
+        *kinds_table(summary),
+        "",
+        f"[Method of the {b3_latest.day(latest, year=False)} comparison]({b3_latest.ANCHOR})"
+        f" \u00b7 [14 December: every setup, each kind of question, statistical tests and"
+        f" caveats]({WRITEUP})",
     ]
     return "\n".join(lines)

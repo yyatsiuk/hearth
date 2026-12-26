@@ -11,6 +11,7 @@ import pytest
 from evals.capability import (
     b3_chart,
     b3_context,
+    b3_latest,
     b3_names,
     b3_readme,
     b3_report,
@@ -159,7 +160,8 @@ def test_denied_runs_leave_the_pair_and_the_repeat_is_counted() -> None:
 
 def test_committed_summary_matches_readme_and_charts() -> None:
     summary = json.loads(b3_report.SUMMARY.read_text(encoding="utf-8"))
-    for path, content in b3_report.outputs(summary).items():
+    latest = json.loads(b3_latest.LATEST.read_text(encoding="utf-8"))
+    for path, content in b3_report.outputs(summary, latest).items():
         assert Path(path).read_text(encoding="utf-8") == content, f"rerun b3_report for {path}"
 
 
@@ -172,7 +174,7 @@ def test_a_measured_rival_gets_its_line_table_columns_and_bar() -> None:
     assert "**Playwright MCP: 1 of 360, hearth only, Chrome on 3**" in details
     assert "Playwright MCP;" not in details  # not listed as unmeasured
     assert "hearth only, Chrome on against Playwright MCP" in details
-    readme = b3_readme.readme_block(summary)
+    readme = b3_readme.readme_block(summary, LATER)
     assert (
         "**As Claude Code's only web tool, hearth held its own:** it got 3 of 360 right,"
         " against 1 for a similar tool (Playwright MCP 1). On this benchmark it showed no"
@@ -190,7 +192,7 @@ def test_no_dagger_in_the_readme_or_charts_and_one_plain_sentence_in_benchmarks(
     ]
     summary = b3_summary.summarise(grades, {}, flags=set())
     assert all(v["status"] == "measured" for v in summary["arms"].values())
-    shown = {"readme": b3_readme.readme_block(summary)}
+    shown = {"readme": b3_readme.readme_block(summary, LATER)}
     for mode, theme in b3_chart.THEMES.items():
         shown[f"chart-{mode}"] = b3_chart.headline(summary, theme)
         shown[f"groups-{mode}"] = b3_chart.by_row(summary, theme, "cc_default", "cc_hearth_added")
@@ -239,7 +241,7 @@ def test_crawl4ai_is_also_given_without_the_runs_where_stealth_was_on(tmp_path: 
         " without those runs it answered 2 of 358."
     )
     assert sentence in b3_tables.results_block(summary)
-    assert "stealth" not in b3_readme.readme_block(summary)  # the short README links to it
+    assert "stealth" not in b3_readme.readme_block(summary, LATER)  # the short README links to it
     assert summary["arms"]["cc_crawl4ai"]["stealth"]["without_flagged"]["wilson95"]
 
 
@@ -283,6 +285,40 @@ def test_rival_prediction_columns_compare_hearth_only_with_the_rival() -> None:
     assert "of 24 row predictions held." in table  # two columns measured here
 
 
+LATER: dict[str, Any] = {
+    "date": "2027-01-05",
+    "hearth": "9.9.9",
+    "model": "Claude Sonnet 9",
+    "claude_code": "9.0.0",
+    "tasks": 360,
+    **{
+        name: {
+            "correct": correct,
+            "wrong": 10,
+            "no_answer": 360 - correct - 10,
+            "median_seconds": seconds,
+            "median_cost_usd": cost,
+            "total_cost_usd": 360 * cost,
+            "runs_without_cost": 0,
+            "correct_14_december_claude_only": before,
+        }
+        for name, correct, seconds, cost, before in (
+            ("alone", 200, 20.0, 0.05, 201),
+            ("with", 230, 12.0, 0.03, 229),
+        )
+    },
+    "paired": {"only_with": 40, "only_alone": 10, "p": 0.0},
+    "hearth_only": {
+        "correct": 222,
+        "correct_14_december_code": 220,
+        "correct_14_december_claude_only": 221,
+        "only_new": 6,
+        "only_old": 4,
+        "p": 0.75,
+    },
+}
+
+
 def _every_setup(gain: set[str], *, alone_cost: float = 1.0) -> dict[str, Any]:
     arms = [a for a in b3_summary.CLAUDE_ARMS if a != "cc_default"]
     grades = [g for arm in arms for g in _full(arm, gain)]
@@ -292,17 +328,11 @@ def _every_setup(gain: set[str], *, alone_cost: float = 1.0) -> dict[str, Any]:
 
 def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_values() -> None:
     gain = {f"R8-{i:02d}" for i in range(1, 21)}
-    readme = b3_readme.readme_block(_every_setup(gain))
-    assert len(readme.splitlines()) <= 40, "the README block must stay at 40 lines or fewer"
+    readme = b3_readme.readme_block(_every_setup(gain), LATER)
+    assert len(readme.splitlines()) <= 45, "the README block must stay short"
     assert "| Kind of question | Questions |" in readme
     assert "**How to read it.**" in readme
-    assert (
-        "**Adding hearth made Claude Code right more often:** 0 → 20 correct with hearth's"
-        " default settings, costing" in readme
-    )
     assert "Chrome on" not in readme  # the summary shows defaults only
-    gains = "**The largest gains:** speech late in long videos 0 → 20 of 30."
-    assert gains in readme
     assert "**As Claude Code's only web tool, hearth held its own:** it got 20 of 360" in readme
     assert (
         "it showed no measurable difference from Playwright MCP, Wigolo, Crawl4AI, Tavily and"
@@ -310,21 +340,44 @@ def test_the_readme_block_explains_the_setups_kinds_and_findings_without_p_value
     )
     assert "compete" not in readme  # shown beside the similar tools, not as a contest
     assert "hearth (Chrome on)" not in readme  # no Chrome profile as the only web tool
-    assert "and $360.00 instead of $360.00 for all 360 questions" in readme
     assert "p =" not in readme and "p <" not in readme  # p-values stay in BENCHMARKS
     assert "as installed" not in readme
     assert "docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14" in readme
 
 
+def test_the_readme_leads_with_the_later_comparison_and_keeps_the_older_one_out() -> None:
+    gain = {f"R8-{i:02d}" for i in range(1, 21)}
+    readme = b3_readme.readme_block(_every_setup(gain), LATER)
+    assert readme.startswith("**5 January 2027, hearth 9.9.9.**")
+    assert "230 right instead of 200" in readme and "(the median)" in readme
+    assert "instead of 20.0 s and $0.050." in readme
+    assert "| Correct of 360 | 200 | 230 |" in readme
+    assert "| Typical time per question | 20.0 s | 12.0 s |" in readme
+    assert readme.index("| Correct of 360") < readme.index("### One web tool only")
+    assert "was run again on 5 January and got 222 of 360" in readme
+    assert "compare them only within 14 December" in readme
+    assert "Adding hearth" not in readme and "largest gains" not in readme  # 14 December history
+
+
+def test_the_method_page_gives_the_judge_the_check_and_the_older_result() -> None:
+    gain = {f"R8-{i:02d}" for i in range(1, 21)}
+    summary = _every_setup(gain)
+    history = [b3_readme.own_tools_bullet(summary), b3_readme.gains_bullet(summary)]
+    page = b3_latest.benchmarks_block(LATER, history)
+    for words in ("5 January 2027", "Claude alone", "Grok", "201 and 229", "0 \u2192 20"):
+        assert words in page
+
+
 def test_cheaper_is_said_only_when_the_mean_costs_are_lower() -> None:
     gain = {f"R8-{i:02d}" for i in range(1, 21)}
-    assert "right more often and cheaper to run:" in b3_readme.readme_block(
+    assert "right more often and cheaper to run:" in b3_readme.own_tools_bullet(
         _every_setup(gain, alone_cost=2.0)
     )
-    dearer = b3_readme.readme_block(_every_setup(gain, alone_cost=0.5))
+    dearer = b3_readme.own_tools_bullet(_every_setup(gain, alone_cost=0.5))
     assert "cheaper" not in dearer and "right more often, but dearer to run:" in dearer
-    level = b3_readme.readme_block(_every_setup(gain))
+    level = b3_readme.own_tools_bullet(_every_setup(gain))
     assert "cheaper" not in level and "dearer" not in level
+    assert "and $360.00 instead of $360.00 for all 360 questions" in level
 
 
 def test_the_kinds_table_covers_every_row_once_and_sums_to_360() -> None:
@@ -359,11 +412,12 @@ def test_every_headline_chart_row_carries_its_time_context_and_median_cost_line(
     measured = [a for a, v in summary["arms"].items() if v["status"] == "measured"]
     assert len(measured) == 10
     lines = re.findall(r">([^<]* per question)</text>", chart)
-    assert len(lines) == len(measured) - 2  # defaults only: no Chrome-on setup
-    assert "Chrome on" not in chart
+    # One web tool only: not Claude Code with its own tools, and no Chrome-on setup.
+    assert len(lines) == len(measured) - 4
+    assert "Chrome on" not in chart and "14 December 2026" in chart
     line = r"\d+ s · \d+k tokens in context · \$\d\.\d{3} per question"
     assert all(re.fullmatch(line, x) for x in lines)
-    assert "Claude Code with its own web tools" in chart and "One web tool only" in chart
+    assert "Claude Code with its own web tools" not in chart and "One web tool only" in chart
 
 
 def test_context_is_the_input_of_the_last_main_model_request(tmp_path: Path) -> None:
@@ -395,7 +449,7 @@ def test_a_rival_hearth_beat_says_who_was_ahead() -> None:
     hearth = {f"R1-{i:02d}" for i in range(1, 31)}
     grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
     grades += _full("cc_hearth_public", hearth) + _full("cc_wigolo", set())
-    readme = b3_readme.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    readme = b3_readme.readme_block(b3_summary.summarise(grades, {}, flags=set()), LATER)
     assert (
         "**As Claude Code's only web tool, hearth held its own:** it got 30 of 360 right,"
         " against 0 for a similar tool (Wigolo 0). On this benchmark it was clearly ahead"
@@ -405,7 +459,7 @@ def test_a_rival_hearth_beat_says_who_was_ahead() -> None:
     # The other way round, the lead says so: a loss is never softened into "held its own".
     grades = _full("cc_default", set()) + _full("cc_hearth_added", set())
     grades += _full("cc_hearth_public", set()) + _full("cc_wigolo", hearth)
-    readme = b3_readme.readme_block(b3_summary.summarise(grades, {}, flags=set()))
+    readme = b3_readme.readme_block(b3_summary.summarise(grades, {}, flags=set()), LATER)
     assert (
         "**As Claude Code's only web tool, hearth was clearly behind Wigolo:** it got 0" in readme
     )
@@ -532,15 +586,14 @@ def test_the_readme_and_method_page_add_the_own_browser_run() -> None:
         "**As Claude Code's only web tool, hearth held its own:** it got 10 of 360 right,"
         " against 13 for a similar tool (Playwright MCP 13)."
     )
-    [(_, own), (_, readers)] = b3_chart.headline_groups(summary)
-    assert own == ["cc_default"]
+    [(_, readers)] = b3_chart.headline_groups(summary)
     assert readers == ["cc_playwright_default", "cc_hearth_public"]
     chart = b3_chart.headline(summary, b3_chart.THEMES["dark"])
     assert "Playwright MCP: 13 of 360 correct" in chart and "Chrome on: 15" not in chart
-    readme = b3_readme.readme_block(summary)
+    readme = b3_readme.readme_block(summary, LATER)
     assert "Chrome profile" in readme  # only the pointer to the method page
     assert "came from the Chrome profile" not in readme
-    assert len(readme.splitlines()) <= 40
+    assert len(readme.splitlines()) <= 45
     line = b3_words.reader_finding(summary, "cc_playwright")
     assert line.endswith(
         "Run again in its own browser, its default, on the 110 shop, refusing and unreadable"
@@ -557,13 +610,3 @@ def test_the_readme_and_method_page_add_the_own_browser_run() -> None:
         " that run is reported beside the main one."
     )
     assert "Later on" not in b3_names.planned_note([], "#amendments")
-
-
-def test_how_to_read_counts_time_outs_only_in_the_setups_shown() -> None:
-    grades = _full("cc_default", set()) + _full("cc_hearth_installed", set())
-    hidden = [  # hearth only, Chrome on is left out of the README, so its time-outs are too
-        replace(g, cost_usd=None) if g.id in {"R1-01", "R1-02", "R1-03"} else g
-        for g in _full("cc_hearth3", set())
-    ]
-    summary = b3_summary.summarise([*grades, *hidden], {}, flags=set())
-    assert "Totals leave out" not in b3_readme.how_to_read(summary)

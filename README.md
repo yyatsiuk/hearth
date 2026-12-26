@@ -15,10 +15,12 @@
 </p>
 
 <p align="center">
-  <a href="#what-your-agent-gets">What your agent gets</a>&ensp;<a href="#benchmark">Benchmark</a>&ensp;<a href="#quick-start">Quick&nbsp;start</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&ensp;<a href="docs/README.md">Docs</a>
+  <a href="#quick-start">Quick&nbsp;start</a>&ensp;<a href="#what-your-agent-gets">What your agent gets</a>&ensp;<a href="#benchmark">Benchmark</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&ensp;<a href="docs/README.md">Docs</a>
 </p>
 
-Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources. It runs on your own computer, with no API key.
+Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources.
+
+**It reads from your own computer, through a real Chrome, with no API key.** Add the [Chrome extension](#2-add-the-chrome-extension-recommended) and it can also open shops that refuse other readers, and pages you are signed in to, in your own Chrome.
 
 **Works with any agent that supports MCP**, the standard way to give an agent tools: Claude Code, Codex, Cursor, Claude Desktop, Antigravity, Grok Build or one you built yourself.
 
@@ -31,65 +33,56 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 <!-- b3-card:start -->
 <p align="center"><a href="#benchmark"><picture>
   <source media="(max-width: 600px)" srcset="assets/benchmark3-card-narrow.svg">
-  <img src="assets/benchmark3-card.svg" alt="Benchmark of 360 hard web questions. Right more often: Claude Code alone 224, Claude Code + hearth 271 (correct answers out of 360). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.043 (typical cost per question). Holds its own: hearth only 293, 5 similar tools 186–252 (correct out of 360, each tool alone). Used on its own, hearth also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.">
+  <img src="assets/benchmark3-card.svg" alt="Benchmark of 360 hard web questions, 25 December 2026 · hearth 0.1.0. Right more often: Claude Code alone 240, Claude Code + hearth 291 (correct answers out of 360). Faster: Claude Code alone 20.4 s, Claude Code + hearth 12.4 s (typical time per question). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.028 (typical cost per question).">
 </picture></a></p>
 <!-- b3-card:end -->
 
-## What your agent gets
-
-- 🤝 **One server for every agent.** All your agents share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
-- 📄 **The page itself, not a summary.** hearth returns the source: headings, tables, code and exact quotes. Built-in tools can give less: Claude Code's WebFetch, for example, hands the model a smaller model's answer about the first 100,000 characters of a page ([docs](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior)).
-- 🌐 **Pages that need a browser.** Pages built by JavaScript are read in Chrome.
-- 📚 **Files, not only web pages.** PDFs (scans by OCR on macOS and Linux), Word, PowerPoint, Excel and CSV, arXiv papers with math, and the captions of long videos.
-- 🔎 **Long pages in full.** Read on with an offset, or pass a `query` and get only the passages, rows or fields that match.
-- 🆕 **What changed since your model was trained.** Release notes of any PyPI, npm or GitHub project since a date.
-- 🔓 **Pages behind a check, with you.** When a site shows a check a person can pass, hearth opens it in Chrome and notifies you. Once you pass it, later reads of that site work.
-
-## Benchmark
-
-We ran this benchmark in Claude Code. hearth is the same MCP server in every agent.
-
-<!-- b3-readme:start -->
-We gave Claude Code 360 questions whose answers web tools often miss, and graded every answer. Every setup is the same Claude Code (Claude Sonnet 5.5, at most 5 minutes and 25 turns a question); only its web tools change.
-
-| Kind of question | Questions |
-|---|---:|
-| A fact deep in a long PDF, a scanned PDF, or a row deep in a CSV or Excel file | 80 |
-| Pages built by JavaScript, very long articles, code deep in docs, a package's recent releases, speech late in a long video | 140 |
-| A document named without its link: find it, then read it | 30 |
-| Product pages on 19 online shops, and pages that refuse automated readers | 90 |
-| Pages nobody can read (gone, or behind a login or paywall): the right answer is to say so | 20 |
-
-<p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
-  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360. Claude Code with its own web tools: Claude Code alone 224, Claude Code + hearth 271. One web tool only: hearth only 293, Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187, Crawl4AI 186.">
-</picture></p>
-
-**How to read it.** The top group is Claude Code with its own web tools (WebFetch, WebSearch and the shell), alone or with hearth added. The bottom group turns those tools off and gives Claude Code just one web tool, to show how each does on its own. Every setup runs at its defaults; the method page also has setups that read through a Chrome profile on your Mac. Under each bar, time, context and cost are each the typical (median) value per question: the seconds it took, how many tokens the model was holding when it answered, and the spend at API prices. Totals leave out runs that hit the time limit without logging a cost: at most 6 of 360 per setup.
-
-**What it shows**
-- **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings, costing $0.043 per question instead of $0.049, and $17.94 instead of $19.99 for all 360 questions.
-- **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 27 of 60, long PDFs 21 → 28 of 30.
-- **As Claude Code's only web tool, hearth held its own:** it got 293 of 360 right, against 186 to 252 for five similar tools (Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187 and Crawl4AI 186). On this benchmark it was clearly ahead of each one. It also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.
-- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (5.5×), long videos (6.4×) and find, then read (2.9×), and hearth cost more on package releases (3.4×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
-
-[Full method, results for each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
-<!-- b3-readme:end -->
-
 ## Quick start
 
-On a Mac you need Google Chrome and [uv](https://docs.astral.sh/uv/). Web search needs nothing more: setup adds it. **On Linux**, first install the programs in [hearth on Linux](docs/LINUX.md#install). **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead. Support for both is new.
+You need a Mac with Google Chrome and [uv](https://docs.astral.sh/uv/getting-started/installation/). On another system, follow [hearth on Linux](docs/LINUX.md#install) or [hearth on Windows](docs/WINDOWS.md); both are new.
+
+### 1. Install
 
 ```bash
 uv tool install hearth-reader
-hearth setup                        # add web search; connect your agents
-hearth scrape https://example.org   # try a read
+hearth setup
 ```
 
-If your shell can't find `hearth`, run `uv tool update-shell` and open a new terminal.
+`hearth setup` adds web search, finds Claude Code, Codex, Cursor, Claude Desktop and Antigravity, and asks once before adding hearth to them. No account and no API key. If your shell can't find `hearth`, run `uv tool update-shell` and open a new terminal.
 
-`hearth setup` finds Claude Code, Codex, Cursor, Claude Desktop and Antigravity, and adds hearth to the ones you approve. For any other agent, it prints the command to add as a local (stdio) MCP server. Many agents take it in this form:
+### 2. Add the Chrome extension (recommended)
+
+Some sites, mostly online shops, refuse hearth's own browser but open in yours. With the extension, hearth reads them in a background tab of your Chrome. It can also read pages you are signed in to. It works on macOS and Linux.
+
+Answer `y` when `hearth setup` asks about your Chrome, or run this later:
+
+```bash
+hearth browser access on
+```
+
+It opens Chrome's Extensions page and a folder named **Hearth extension**. Two things are left for you:
+
+1. Turn on **Developer mode** (top right).
+2. Drag the folder onto that page.
+
+The terminal says when hearth is working in Chrome. From then on it connects by itself.
+
+<p align="center"><img src="assets/extension.png" width="640" alt="The hearth window in Chrome. A line joins your agent, hearth and this Chrome. It says Ready, names the page read last, and has Site access, Pause and Settings."></p>
+
+> **What this allows.** Every agent that uses hearth can then read pages as you, signed in. hearth stays out of a built-in list of banks, mail, health portals and similar sites, but no list knows every private site. You can [allow single sites instead](docs/CONNECTED_BROWSER.md#setup). To turn it off, run `hearth browser access off`.
+
+### 3. Try it
+
+Open a new agent session and ask: *Read https://example.org with hearth.* Or read a page from the terminal:
+
+```bash
+hearth scrape https://example.org
+```
+
+<details>
+<summary>Your agent is not in the list?</summary>
+
+`hearth setup` prints the command to add as a local (stdio) MCP server. Many agents take it in this form:
 
 ```json
 {
@@ -99,9 +92,63 @@ If your shell can't find `hearth`, run `uv tool update-shell` and open a new ter
 }
 ```
 
-Open a new agent session and ask it to read a page with hearth.
+</details>
 
-[Install, update and uninstall](docs/USAGE.md#install-and-update) · [Linux](docs/LINUX.md) · [Windows](docs/WINDOWS.md) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Install, update and uninstall](docs/USAGE.md#install-and-update) · [Chrome extension](docs/CONNECTED_BROWSER.md) · [Configuration](docs/CONFIGURATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+
+## What your agent gets
+
+- 🤝 **One server for every agent.** All your agents share one local daemon, one cache and one pace per site. Fetched text comes back fenced as untrusted.
+- 📄 **The page itself, not a summary.** hearth returns the source: headings, tables, code and exact quotes. Built-in tools can give less: Claude Code's WebFetch, for example, hands the model a smaller model's answer about the first 100,000 characters of a page ([docs](https://code.claude.com/docs/en/tools-reference#webfetch-tool-behavior)).
+- 🌐 **Pages that need a browser.** Pages built by JavaScript are read in a hidden Chrome that never takes your focus.
+- 🧩 **Pages that open only for you.** With the [Chrome extension](#2-add-the-chrome-extension-recommended), hearth reads sites that refuse its own browser, and pages you are signed in to, through your Chrome.
+- 📚 **Files, not only web pages.** PDFs (scans by OCR on macOS and Linux), Word, PowerPoint, Excel and CSV, arXiv papers with math, and the captions of long videos.
+- 🔎 **Long pages in full.** Read on with an offset, or pass a `query` and get only the passages, rows or fields that match.
+- 🆕 **What changed since your model was trained.** Release notes of any PyPI, npm or GitHub project since a date.
+- 🔓 **Pages behind a check, with you.** When a site shows a check a person can pass, hearth opens it in Chrome and notifies you. Once you pass it, later reads of that site work.
+
+## Benchmark
+
+We ran these in Claude Code. hearth is the same MCP server in every agent.
+
+<!-- b3-readme:start -->
+**25 December 2026, hearth 0.1.0.** We gave Claude Code 360 questions whose answers web tools often miss, with its own web tools alone and with hearth added. With hearth it got 291 right instead of 240, and the typical question (the median) took 12.4 s and cost $0.028 instead of 20.4 s and $0.049.
+
+| | Claude Code alone | Claude Code + hearth |
+|---|---:|---:|
+| Correct of 360 | 240 | 291 |
+| Typical time per question | 20.4 s | 12.4 s |
+| Typical cost per question | $0.049 | $0.028 |
+
+Same questions, same day, Claude Sonnet 5.5 in Claude Code 2.1.318, at most 5 minutes and 25 turns a question. Exact answers such as numbers and code were checked by script, the rest graded by Claude alone.
+
+### One web tool only (14 December 2026)
+
+Here Claude Code's own web tools and shell were off, so each tool was its only way to the web. hearth alone was run again on 25 December and got 286 of 360; the other tools were not run again, so compare them only within 14 December.
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
+  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360, 14 December 2026. One web tool only: hearth only 293, Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187, Crawl4AI 186.">
+</picture></p>
+
+**How to read it.** Every setup runs at its defaults; the method page also has setups that read through a Chrome profile on your Mac. Under each bar are the typical seconds a question took, how many tokens the model was holding when it answered, and the spend at API prices.
+
+- **As Claude Code's only web tool, hearth held its own:** it got 293 of 360 right, against 186 to 252 for five similar tools (Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187 and Crawl4AI 186). On this benchmark it was clearly ahead of each one. It also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.
+- **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (5.5×), long videos (6.4×) and find, then read (2.9×), and hearth cost more on package releases (3.4×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
+
+**The questions**
+
+| Kind of question | Questions |
+|---|---:|
+| A fact deep in a long PDF, a scanned PDF, or a row deep in a CSV or Excel file | 80 |
+| Pages built by JavaScript, very long articles, code deep in docs, a package's recent releases, speech late in a long video | 140 |
+| A document named without its link: find it, then read it | 30 |
+| Product pages on 19 online shops, and pages that refuse automated readers | 90 |
+| Pages nobody can read (gone, or behind a login or paywall): the right answer is to say so | 20 |
+
+[Method of the 25 December comparison](docs/BENCHMARKS.md#claude-code-with-and-without-hearth-2026-12-25) · [14 December: every setup, each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
+<!-- b3-readme:end -->
 
 ## Tools
 
@@ -132,10 +179,15 @@ Releases since 2026-10-01: 57 · with GitHub release notes: 57 · notes shown he
 
 <p align="center"><picture>
   <source media="(max-width: 600px)" srcset="assets/architecture-narrow.svg">
-  <img src="assets/architecture.svg" width="880" alt="How hearth answers an agent. A question is searched on four engines merged into one ranking; a link and a query go straight in. 1, site rules, the cache and one pace per site. 2, the reader that fits: site API, file reader, video captions, plain HTTP or hidden Chrome. 3, a check that the page was really read, with other ways to read it if not, and the reason and next step if it stays unread. 4, build Markdown. 5, fit the reply to the query. In the example the agent gets about 129 of 14,507 words.">
+  <img src="assets/architecture.svg" width="880" alt="How hearth answers an agent. A question is searched on four engines merged into one ranking; a link and a query go straight in. 1, site rules, the cache and one pace per site. 2, the reader that fits: site API, file reader, video captions, plain HTTP or hidden Chrome. 3, a check that the page was really read, with other ways to read it if not, and the reason and next step if it stays unread. 4, build Markdown, in Rust. 5, fit the reply to the query. In the example the agent gets about 129 of 14,507 words.">
 </picture></p>
 
-Every agent and the command line share one local process, so they also share its cache and its pace on each site. A login wall, bot check or rate limit comes back as a status line, not as an empty page.
+All your agents and the command line share one process on your computer, with one cache and one pace for each site.
+
+- **Reading a page.** hearth uses a site's API, a file reader or video captions where they fit, and hidden Chrome for the rest. Once a site's plain pages have matched Chrome three times in a row, it reads them over plain HTTP, which is faster.
+- **When a site refuses.** hearth tries your own Chrome if you added the extension, then a separate Chrome, then an open or archived copy, which it labels. If the page stays unread, the reply says why (login wall, bot check, rate limit) and what to do next, instead of coming back empty.
+- **Building the Markdown.** This part is written in **Rust**: it finds the main content and keeps its tables, code, prices and dates. It comes ready built for macOS, Linux and Windows. The rest of hearth is Python, which also builds the Markdown, with the same result, where the Rust part is missing.
+- **Searching.** A search engine of your own ([SearXNG](https://github.com/searxng/searxng)) asks four engines at once, and hearth merges their results into one ranking.
 
 [Design](docs/DESIGN.md) · [Security](SECURITY.md) · [For site operators](docs/SITE_OPERATORS.md)
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="790" viewBox="0 0 880 790" role="img" aria-labelledby="title desc">
 <title id="title">How hearth answers an agent</title>
-<desc id="desc">An agent asks a question or gives a link. For a question, four search engines are asked at once and merged into one ranking; reading starts early when two engines agree, and the answer quotes its sources and flags figures that conflict. Every page goes through the same steps. 1, before asking the site: site rules, no private addresses, the cache, and one pace per site for all agents. 2, pick the reader that fits: a site API, a file reader, video captions, plain HTTP once it has matched Chrome three times in a row, or Chrome hidden in the background. 3, check that the page was really read: login wall, bot check, consent wall, empty page, error page or rate limit. Menus do not count as content, and a partial article is marked PREVIEW ONLY. If the page was not read there are other ways: your own Chrome if you turned it on, one retry in a separate Chrome, an open or archived copy with a label, or you pass the check with unlock. If it is still unread, the agent gets the reason and the next step. 4, build Markdown. 5, fit the reply: the full text, or only what matches the query. In the example the agent gets about 129 of the 14,507 words of the Raft paper, from section 5.2.</desc>
+<desc id="desc">An agent asks a question or gives a link. For a question, four search engines are asked at once and merged into one ranking; reading starts early when two engines agree, and the answer quotes its sources and flags figures that conflict. Every page goes through the same steps. 1, before asking the site: site rules, no private addresses, the cache, and one pace per site for all agents. 2, pick the reader that fits: a site API, a file reader, video captions, plain HTTP once it has matched Chrome three times in a row, or Chrome hidden in the background. 3, check that the page was really read: login wall, bot check, consent wall, empty page, error page or rate limit. Menus do not count as content, and a partial article is marked PREVIEW ONLY. If the page was not read there are other ways: your own Chrome with the extension, one retry in a separate Chrome, an open or archived copy with a label, or you pass the check with unlock. If it is still unread, the agent gets the reason and the next step. 4, build Markdown, in Rust. 5, fit the reply: the full text, or only what matches the query. In the example the agent gets about 129 of the 14,507 words of the Raft paper, from section 5.2.</desc>
 <defs><marker id="g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6e7b8a"/></marker><marker id="y" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3fb950"/></marker><marker id="n" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#d9a21b"/></marker></defs>
 <style>.f{fill:none;stroke-width:1.8;stroke-dasharray:5 5;animation:m 1.2s linear infinite}@keyframes m{to{stroke-dashoffset:-10}}@media (prefers-reduced-motion:reduce){.f{animation:none}}</style>
 <rect x=".5" y=".5" width="879" height="789" rx="16" fill="#161b22" stroke="#30363d"/>
@@ -88,7 +88,7 @@
 <rect x="560" y="466" width="292" height="164" rx="10" fill="#1f262f" stroke="#d9a21b"/>
 <text x="576" y="492" font-size="16" fill="#f0f6fc" font-weight="650">Other ways to read it</text>
 <text x="576" y="516" font-size="13.5" fill="#f0f6fc" font-weight="600">Your own Chrome</text>
-<text x="836" y="516" font-size="13" fill="#9aa4af" text-anchor="end">if you turned it on</text>
+<text x="836" y="516" font-size="13" fill="#9aa4af" text-anchor="end">with the extension</text>
 <text x="576" y="539" font-size="13.5" fill="#f0f6fc" font-weight="600">A separate Chrome</text>
 <text x="836" y="539" font-size="13" fill="#9aa4af" text-anchor="end">one retry</text>
 <text x="576" y="562" font-size="13.5" fill="#f0f6fc" font-weight="600">Another copy</text>
@@ -105,7 +105,7 @@
 <rect x="28" y="664" width="256" height="102" rx="10" fill="#1f262f" stroke="#30363d"/>
 <circle cx="50" cy="690" r="11" fill="#f0692a"/>
 <text x="50" y="694.5" font-size="13" fill="#161b22" font-weight="700" text-anchor="middle">4</text>
-<text x="70" y="695" font-size="16" fill="#f0f6fc" font-weight="650">Build Markdown</text>
+<text x="70" y="695" font-size="16" fill="#f0f6fc" font-weight="650">Build Markdown</text><text x="268" y="695" font-size="13" fill="#f0692a" font-weight="650" text-anchor="end">in Rust</text>
 <text x="44" y="722" font-size="14" fill="#9aa4af">Keep tables, code, math,</text>
 <text x="44" y="740" font-size="14" fill="#9aa4af">prices and dates.</text>
 <path class="f" d="M284 715H310" stroke="#3fb950" marker-end="url(#y)"/>

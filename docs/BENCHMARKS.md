@@ -4,6 +4,35 @@ Each section gives the measurement date, method and comparison. Builds are ident
 date and use version 0.1.0. Figures quoted elsewhere refer to the results here unless they
 name a different build. The [README](../README.md#benchmark) shows the hard reading tasks.
 
+## Claude Code with and without hearth (2026-12-25)
+
+<!-- b3-latest:start -->
+The main comparison of benchmark 3 (below), run again on 25 December 2026 with hearth 0.1.0 on the same 360 questions.
+
+| | Claude Code alone | Claude Code + hearth |
+|---|---:|---:|
+| Correct of 360 | 240 | 291 |
+| Wrong | 17 | 20 |
+| No answer | 103 | 49 |
+| Median time per question | 20.4 s | 12.4 s |
+| Median cost per question | $0.049 | $0.028 |
+| Total cost | $18.92 | $14.92 |
+| Runs without a logged cost | 0 | 1 |
+
+Only the setup with hearth was right on 64 questions, only Claude Code alone on 13 (p < 0.001, exact sign test).
+
+**Method.** Claude Sonnet 5.5 in Claude Code 2.1.318, with benchmark 3's prompt and limits. Both setups ran on the same day, four questions at a time, taking turns. hearth 0.1.0 ran with its default settings (Chrome off), installed from source rather than from PyPI, with its own search settings. The benchmark's code was that of 0.1.0 and the Claude image was rebuilt. Total cost leaves out runs without a logged cost.
+
+**Judge: Claude alone.** Answers a script can check (numbers, codes, dates, code blocks) are checked as before; Claude grades the others, one vote each, with no second grader. Grok, the second grader on 14 December, was dropped because it is not part of what is measured. The 14 December answers graded by Claude alone give 226 and 270.
+
+**hearth as the only web tool, run again.** hearth 0.1.0 got 286 of 360 and the 14 December code, run again the same day, 283. That difference is noise (only the new version right on 15, only the old on 12, p = 0.7). The same answers as 14 December's, graded by Claude alone, gave 292 then. Questions whose runs ended while the computer slept were run again in both versions. No other tool was run again.
+
+### The same comparison on 14 December 2026
+
+- **Adding hearth made Claude Code right more often and cheaper to run:** 224 → 271 correct with hearth's default settings, costing $0.043 per question instead of $0.049, and $17.94 instead of $19.99 for all 360 questions.
+- **The largest gains:** speech late in long videos 10 → 29 of 30, shop pages 14 → 27 of 60, long PDFs 21 → 28 of 30.
+<!-- b3-latest:end -->
+
 ## Hard reading tasks (benchmark 3, 2026-12-14)
 
 **Question.** On reading questions drawn from public lists and kept for fixed page properties,

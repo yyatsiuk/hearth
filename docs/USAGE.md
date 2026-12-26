@@ -174,7 +174,7 @@ During the 0.x series, a minor release may change a CLI command or flag, an MCP 
 
 <p align="center"><picture>
   <source media="(max-width: 600px)" srcset="../assets/architecture-narrow.svg">
-  <img src="../assets/architecture.svg" width="880" alt="How hearth answers an agent. A question is searched on four engines merged into one ranking; a link and a query go straight in. 1, site rules, the cache and one pace per site. 2, the reader that fits: site API, file reader, video captions, plain HTTP or hidden Chrome. 3, a check that the page was really read, with other ways to read it if not, and the reason and next step if it stays unread. 4, build Markdown. 5, fit the reply to the query. In the example the agent gets about 129 of 14,507 words.">
+  <img src="../assets/architecture.svg" width="880" alt="How hearth answers an agent. A question is searched on four engines merged into one ranking; a link and a query go straight in. 1, site rules, the cache and one pace per site. 2, the reader that fits: site API, file reader, video captions, plain HTTP or hidden Chrome. 3, a check that the page was really read, with other ways to read it if not, and the reason and next step if it stays unread. 4, build Markdown, in Rust. 5, fit the reply to the query. In the example the agent gets about 129 of 14,507 words.">
 </picture></p>
 
 - **One daemon for every agent session.** The MCP server and the CLI are thin clients. One

@@ -80,29 +80,23 @@ def colour(theme: Theme, arm: str) -> str:
     return {"alone": theme.alone, "hearth": theme.hearth}.get(ARMS[arm].kind, theme.other)
 
 
-# Defaults only (owner, 2026-12-14): Chrome on reads through a Chrome profile people must set up,
-# so the summary leaves it out; the method page keeps it with every other setup.
-OWN_ORDER = ("cc_default", "cc_hearth_installed")
-HEADLINE_GROUPS = (
-    ("Claude Code with its own web tools", ""),
-    ("One web tool only", "Claude Code's own web tools and shell off"),
-)
+# The chart keeps the one-tool setups: the comparison with Claude Code's own tools was run again
+# later and leads the README as a table. Defaults only (owner, 2026-12-14).
+CHART_DAY = "14 December 2026"
+HEADLINE_GROUPS = (("One web tool only", f"Own web tools and shell off \u00b7 {CHART_DAY}"),)
 
 
 def headline_groups(summary: dict[str, Any]) -> list[tuple[tuple[str, str], list[str]]]:
     arms = summary["arms"]
     done = [a for a, v in arms.items() if v["status"] == "measured"]
-    own = [a for a in OWN_ORDER if a in done]
     playwright = shown_playwright(summary)
     readers = [playwright if a == PLAYWRIGHT else a for a in SHOWN_READERS if a in done]
     readers.sort(key=lambda a: -int(shown(summary, a)["correct"]))
-    return [
-        (head, group) for head, group in zip(HEADLINE_GROUPS, (own, readers), strict=True) if group
-    ]
+    return [(head, readers) for head in HEADLINE_GROUPS if readers]
 
 
 def headline(summary: dict[str, Any], theme: Theme) -> str:
-    """Correct answers out of 360 per measured setup, in two groups, with each setup's medians.
+    """Correct answers out of 360 per measured setup, for each one-tool setup, with its medians.
 
     Sizes are set for the README's 560 px image shown 390 px wide on a phone (about 0.7x).
     """
@@ -143,7 +137,10 @@ def headline(summary: dict[str, Any], theme: Theme) -> str:
     quarter = total // 4
     ticks = [(i / 4, f"{i * quarter}") for i in range(5)]
     items.extend(axis(theme, y + 4, INSET, span, ticks))
-    title = f"Correct answers out of {total}, with median time, context and cost per question"
+    title = (
+        f"Correct answers out of {total} on {CHART_DAY},"
+        " with median time, context and cost per question"
+    )
     return document(title, ". ".join(desc) + ".", int(y + 32), theme.ink, items)
 
 

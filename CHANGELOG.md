@@ -45,6 +45,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - At a terminal, `hearth browser access on` (and a yes in `hearth setup`) opens Chrome, shows the extension folder
   ready to drag, fills the clipboard, prints only the steps left and waits until Chrome has connected. New
   installations keep the extension in a folder named `Hearth extension`.
+- The README leads with the 25 December benchmark of Claude Code with and without hearth 0.1.0.
 
 ### Fixed
 

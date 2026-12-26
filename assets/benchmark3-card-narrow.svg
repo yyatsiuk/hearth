@@ -1,49 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="400" height="658"
-     viewBox="0 0 400 658" role="img" aria-labelledby="title desc">
-  <title id="title">Benchmark: 360 hard web questions</title>
-  <desc id="desc">Right more often: Claude Code alone 224, Claude Code + hearth 271 (correct answers out of 360). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.043 (typical cost per question). Holds its own: hearth only 293, 5 similar tools 186–252 (correct out of 360, each tool alone). Used on its own, hearth also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.</desc>
-  <rect x=".5" y=".5" width="399" height="657" rx="16" fill="#161b22" stroke="#30363d"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="638"
+     viewBox="0 0 400 638" role="img" aria-labelledby="title desc">
+  <title id="title">Benchmark: 360 hard web questions, 25 December 2026 · hearth 0.1.0</title>
+  <desc id="desc">Right more often: Claude Code alone 240, Claude Code + hearth 291 (correct answers out of 360). Faster: Claude Code alone 20.4 s, Claude Code + hearth 12.4 s (typical time per question). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.028 (typical cost per question). The same Claude Code in both setups, on the same questions, the same day.</desc>
+  <rect x=".5" y=".5" width="399" height="637" rx="16" fill="#161b22" stroke="#30363d"/>
   <g font-family="system-ui, sans-serif" fill="#f0f6fc">
     <text x="380" y="42" font-size="15" fill="#4493f8" text-anchor="end">Benchmark ↓</text>
     <text x="20" y="44" font-size="23" font-weight="700">360 hard web questions</text>
-    <text x="20" y="70" font-size="15" fill="#8b949e">the same Claude Code in every setup</text>
+    <text x="20" y="70" font-size="15" fill="#8b949e">25 December 2026 · hearth 0.1.0</text>
     <text x="20" y="130" font-size="19" font-weight="650">Right more often</text>
-    <text x="380" y="132" font-size="36" font-weight="700" text-anchor="end">271</text>
+    <text x="380" y="132" font-size="36" font-weight="700" text-anchor="end">291</text>
     <text x="20" y="164" font-size="15" fill="#8b949e">Claude Code alone</text>
-    <text x="380" y="164" font-size="15" font-weight="650" text-anchor="end">224</text>
+    <text x="380" y="164" font-size="15" font-weight="650" text-anchor="end">240</text>
     <rect x="20.00" y="170" width="360.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="20.00" y="170" width="224.00" height="8" rx="2" fill="#338ced"/>
+    <rect x="20.00" y="170" width="240.00" height="8" rx="2" fill="#338ced"/>
     <text x="20" y="196" font-size="15" fill="#8b949e">Claude Code + hearth</text>
-    <text x="380" y="196" font-size="15" font-weight="650" text-anchor="end">271</text>
+    <text x="380" y="196" font-size="15" font-weight="650" text-anchor="end">291</text>
     <rect x="20.00" y="202" width="360.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="20.00" y="202" width="271.00" height="8" rx="2" fill="#EA580C"/>
+    <rect x="20.00" y="202" width="291.00" height="8" rx="2" fill="#EA580C"/>
     <text x="20" y="232" font-size="15" fill="#8b949e">correct answers out of 360</text>
-    <text x="20" y="290" font-size="19" font-weight="650">Cheaper to run</text>
-    <text x="380" y="292" font-size="36" font-weight="700" text-anchor="end">$0.043</text>
+    <text x="20" y="290" font-size="19" font-weight="650">Faster</text>
+    <text x="380" y="292" font-size="36" font-weight="700" text-anchor="end">12.4 s</text>
     <text x="20" y="324" font-size="15" fill="#8b949e">Claude Code alone</text>
-    <text x="380" y="324" font-size="15" font-weight="650" text-anchor="end">$0.049</text>
+    <text x="380" y="324" font-size="15" font-weight="650" text-anchor="end">20.4 s</text>
     <rect x="20.00" y="330" width="360.00" height="8" rx="2" fill="#272e38"/>
     <rect x="20.00" y="330" width="360.00" height="8" rx="2" fill="#338ced"/>
     <text x="20" y="356" font-size="15" fill="#8b949e">Claude Code + hearth</text>
-    <text x="380" y="356" font-size="15" font-weight="650" text-anchor="end">$0.043</text>
+    <text x="380" y="356" font-size="15" font-weight="650" text-anchor="end">12.4 s</text>
     <rect x="20.00" y="362" width="360.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="20.00" y="362" width="317.99" height="8" rx="2" fill="#EA580C"/>
-    <text x="20" y="392" font-size="15" fill="#8b949e">typical cost per question</text>
+    <rect x="20.00" y="362" width="218.82" height="8" rx="2" fill="#EA580C"/>
+    <text x="20" y="392" font-size="15" fill="#8b949e">typical time per question</text>
     <line x1="20.0" y1="252.0" x2="380.0" y2="252.0" stroke="#30363d"/>
-    <text x="20" y="450" font-size="19" font-weight="650">Holds its own</text>
-    <text x="380" y="452" font-size="36" font-weight="700" text-anchor="end">293</text>
-    <text x="20" y="484" font-size="15" fill="#8b949e">hearth only</text>
-    <text x="380" y="484" font-size="15" font-weight="650" text-anchor="end">293</text>
+    <text x="20" y="450" font-size="19" font-weight="650">Cheaper to run</text>
+    <text x="380" y="452" font-size="36" font-weight="700" text-anchor="end">$0.028</text>
+    <text x="20" y="484" font-size="15" fill="#8b949e">Claude Code alone</text>
+    <text x="380" y="484" font-size="15" font-weight="650" text-anchor="end">$0.049</text>
     <rect x="20.00" y="490" width="360.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="20.00" y="490" width="293.00" height="8" rx="2" fill="#EA580C"/>
-    <text x="20" y="516" font-size="15" fill="#8b949e">5 similar tools</text>
-    <text x="380" y="516" font-size="15" font-weight="650" text-anchor="end">186–252</text>
+    <rect x="20.00" y="490" width="360.00" height="8" rx="2" fill="#338ced"/>
+    <text x="20" y="516" font-size="15" fill="#8b949e">Claude Code + hearth</text>
+    <text x="380" y="516" font-size="15" font-weight="650" text-anchor="end">$0.028</text>
     <rect x="20.00" y="522" width="360.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="206.00" y="522" width="66.00" height="8" rx="2" fill="#00a888"/>
-    <text x="20" y="552" font-size="15" fill="#8b949e">correct out of 360, each tool alone</text>
+    <rect x="20.00" y="522" width="205.93" height="8" rx="2" fill="#EA580C"/>
+    <text x="20" y="552" font-size="15" fill="#8b949e">typical cost per question</text>
     <line x1="20.0" y1="412.0" x2="380.0" y2="412.0" stroke="#30363d"/>
-    <text x="20" y="592" font-size="15" fill="#8b949e">Used on its own, hearth also had the lowest</text>
-    <text x="20" y="612" font-size="15" fill="#8b949e">typical cost ($0.016) and the least context</text>
-    <text x="20" y="632" font-size="15" fill="#8b949e">(8k tokens) of the six web tools tested.</text>
+    <text x="20" y="592" font-size="15" fill="#8b949e">The same Claude Code in both setups, on the</text>
+    <text x="20" y="612" font-size="15" fill="#8b949e">same questions, the same day.</text>
   </g>
 </svg>

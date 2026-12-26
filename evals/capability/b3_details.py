@@ -6,7 +6,7 @@ The README block (b3_report.readme_block) keeps only the headline lines and link
 from typing import Any
 
 from evals.capability import b3_words
-from evals.capability.b3_chart import headline_groups
+from evals.capability.b3_chart import CHART_DAY, headline_groups
 from evals.capability.b3_names import (
     ARMS,
     ONE_READER,
@@ -52,7 +52,7 @@ def headline_alt(summary: dict[str, Any]) -> str:
     for (head, _), arms in headline_groups(summary):
         parts = [f"{setup_name(a)} {shown(summary, a)['correct']}" for a in arms]
         groups.append(f"{head}: " + ", ".join(parts))
-    return f"Correct answers out of {total}. " + ". ".join(groups) + "."
+    return f"Correct answers out of {total}, {CHART_DAY}. " + ". ".join(groups) + "."
 
 
 def _table(summary: dict[str, Any], setups: tuple[str, ...], against: str) -> list[str]:
