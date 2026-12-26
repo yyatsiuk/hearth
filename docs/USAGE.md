@@ -11,13 +11,23 @@ These commands are for macOS and Linux. On Linux, first install the
 [programs hearth uses there](LINUX.md#install). [On Windows](WINDOWS.md#install)
 
 ```bash
-uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth && hearth setup
-uv tool upgrade --compile-bytecode hearth-reader && hearth setup   # later, to apply an update
+uv tool install hearth-reader && hearth setup
+uv tool upgrade hearth-reader && hearth setup   # later, to apply an update
 ```
 
-uv installs the requested Python if needed. If your shell cannot find `hearth`, run
+uv brings Python if you have none; 3.12 to 3.15 work. If your shell cannot find `hearth`, run
 `uv tool update-shell`, open a new terminal and run `hearth setup`. After a package-only upgrade, run `hearth doctor` to see
 whether `hearth setup` is needed to refresh search settings.
+
+The builds for macOS, Linux (glibc 2.17 or newer) and Windows on x86-64 hold a compiled library that
+reads pages faster; `hearth stats` counts the pages it read. Elsewhere hearth reads in Python, with the
+same result. So does the newest unreleased version, installed from Git:
+
+```bash
+uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
+```
+
+An installation from Git keeps updating from Git. `uv tool install --force hearth-reader` moves it to the releases.
 
 Setup installs web search, checks the reader and offers to register
 hearth with the agents it finds. Use `hearth setup --dry-run` to see the files and commands

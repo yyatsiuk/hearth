@@ -57,7 +57,7 @@ If both are installed, hearth uses Google Chrome. `[browser] chrome_app` in
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh     # uv, if you do not have it
-uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
+uv tool install hearth-reader
 hearth setup
 hearth scrape https://example.org
 ```

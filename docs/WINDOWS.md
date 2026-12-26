@@ -12,19 +12,18 @@ background daemon and browser reads. WSL is not needed.
 
 ## Install
 
-You need Windows 11, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
+You need Windows 11 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 Google Chrome is best for pages that need a browser; without it hearth uses Microsoft Edge,
-which is part of Windows. Run these in PowerShell:
+which is part of Windows. Run this in PowerShell:
 
 ```powershell
 winget install --id=astral-sh.uv -e
-winget install --id=Git.Git -e
 ```
 
-Open a new PowerShell window so that it finds both programs, then:
+Open a new PowerShell window so that it finds uv, then:
 
 ```powershell
-uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
+uv tool install hearth-reader
 hearth setup
 hearth scrape https://example.org
 ```
@@ -53,7 +52,7 @@ the daemon first:
 
 ```powershell
 hearth daemon stop
-uv tool upgrade --compile-bytecode hearth-reader
+uv tool upgrade hearth-reader
 hearth setup
 ```
 

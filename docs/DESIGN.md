@@ -2603,7 +2603,7 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth` installs the reader, which then reads in Python. Nothing is on PyPI yet. `rust/release.py` builds and checks what will be there under the name `hearth-reader`: a wheel with the page-read library for each of five systems, one without it, and the source package (`rust/README.md`, "Releasing"). Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
+`uv tool install hearth-reader` installs the reader from PyPI. `rust/release.py` builds and checks what is there: a wheel with the page-read library for each of five systems, one without it, and the source package (`rust/README.md`, "Releasing"). An installation from Git works too and reads in Python. Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
 Setup downloads the SearXNG commit pinned in `setup/searxng_program.py`, checks the SHA-256 of the
 uncompressed archive, installs the hash-locked wheels of `setup/data/searxng/requirements.txt` with uv or
 pip, and moves the finished folder to `$HEARTH_HOME/search/program` in one step; a failure

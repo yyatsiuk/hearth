@@ -79,10 +79,10 @@ We gave Claude Code 360 questions whose answers web tools often miss, and graded
 
 ## Quick start
 
-On a Mac you need Google Chrome, Git and [uv](https://docs.astral.sh/uv/). Web search needs nothing more: setup adds it. **On Linux**, first install the programs in [hearth on Linux](docs/LINUX.md#install). **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead. Support for both is new.
+On a Mac you need Google Chrome and [uv](https://docs.astral.sh/uv/). Web search needs nothing more: setup adds it. **On Linux**, first install the programs in [hearth on Linux](docs/LINUX.md#install). **On Windows 11**, follow [hearth on Windows](docs/WINDOWS.md) instead. Support for both is new.
 
 ```bash
-uv tool install --compile-bytecode --python 3.13 git+https://github.com/yyatsiuk/hearth
+uv tool install hearth-reader
 hearth setup                        # add web search; connect your agents
 hearth scrape https://example.org   # try a read
 ```

@@ -33,7 +33,7 @@ Install the optional native file transport (the `browser-http` extra, which adds
 reinstalling the tool with the extra:
 
 ```bash
-uv tool install --compile-bytecode --python 3.13 --force 'hearth-reader[browser-http] @ git+https://github.com/yyatsiuk/hearth'
+uv tool install --force 'hearth-reader[browser-http]'
 ```
 
 In a checkout, run `uv sync --extra browser-http`.
