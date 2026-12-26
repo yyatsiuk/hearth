@@ -7,6 +7,7 @@ import os
 import shlex
 import sys
 import time
+from argparse import Namespace
 from itertools import pairwise
 from pathlib import Path
 
@@ -480,15 +481,9 @@ def test_selection_is_stable_after_source_reordering_and_preserves_split(tmp_pat
     assert len(dev) + len(holdout) == 10
 
 
-async def test_policy_change_after_selection_stops_later_reader_calls(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _single_reader_args(source: Path, output: Path) -> Namespace:
     runner = importlib.import_module("evals.walls.run")
-    source, output = tmp_path / "cases.jsonl", tmp_path / "run"
-    _write_cases(source, ["example.org"] * 2)
-    gate = _gate()
-    args = runner.parser().parse_args(
+    return runner.parser().parse_args(
         [
             "--cases",
             str(source),
@@ -502,6 +497,17 @@ async def test_policy_change_after_selection_stops_later_reader_calls(
             "a=reader-a {url}",
         ]
     )
+
+
+async def test_policy_change_after_selection_stops_later_reader_calls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = importlib.import_module("evals.walls.run")
+    source, output = tmp_path / "cases.jsonl", tmp_path / "run"
+    _write_cases(source, ["example.org"] * 2)
+    gate = _gate()
+    args = _single_reader_args(source, output)
     calls = []
 
     async def fake_read(command: str, url: str, deadline_s: float) -> dict:
@@ -653,20 +659,7 @@ async def test_interrupted_attempt_is_fsynced_then_resumed_without_redispatch(
     data = importlib.import_module("evals.walls.data")
     source, output = tmp_path / "cases.jsonl", tmp_path / "run"
     _write_cases(source, ["example.org"])
-    args = runner.parser().parse_args(
-        [
-            "--cases",
-            str(source),
-            "--out-dir",
-            str(output),
-            "--split",
-            "all",
-            "--gap",
-            "0",
-            "--reader",
-            "a=reader-a {url}",
-        ]
-    )
+    args = _single_reader_args(source, output)
     entered, never = asyncio.Event(), asyncio.Event()
     calls, synced = [], []
     real_fsync = os.fsync
@@ -723,20 +716,7 @@ async def test_selected_content_mutation_is_rejected_by_resume_and_scoring(
     scorer = importlib.import_module("evals.walls.score")
     source, output = tmp_path / "cases.jsonl", tmp_path / "run"
     _write_cases(source, ["example.org", "example.com"])
-    args = runner.parser().parse_args(
-        [
-            "--cases",
-            str(source),
-            "--out-dir",
-            str(output),
-            "--split",
-            "all",
-            "--gap",
-            "0",
-            "--reader",
-            "a=reader-a {url}",
-        ]
-    )
+    args = _single_reader_args(source, output)
 
     async def fake_read(command: str, url: str, deadline_s: float) -> dict:
         return {"status": "blocked", "markdown": "", "ms": 1}

@@ -257,9 +257,8 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
     assert sorted(engine for _, engine in starts) == sorted(["a", "b", "c"] * len(expected))
 
 
-@pytest.mark.parametrize("requested", ["a,b,c", "c,a,b"])
-async def test_engine_requests_start_in_the_requested_order(requested: str) -> None:
-    # "c,a,b" is neither alphabetical nor reversed alphabetical, so only the request wins.
+async def test_engine_requests_start_in_the_requested_order() -> None:
+    requested = "c,a,b"  # Neither alphabetical nor reversed alphabetical.
     backend = EngineBackend({})
     client = client_for(backend)
     try:

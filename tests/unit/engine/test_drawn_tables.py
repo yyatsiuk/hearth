@@ -8,20 +8,9 @@ from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.engine.snapshot.split_grid import join_split_rows
 from hearth.models import ScrapeOptions
 from hearth.output.document import render_header
+from tests.support.article_snapshot import BOX, el
 
-BOX = Rect(100, 200, 600, 40)
 URL = "https://example.com/records"
-
-
-def el(tag: str, *children: Node | str, **attrs: str) -> Node:
-    return Node(
-        tag,
-        attrs=attrs,
-        rect=BOX,
-        children=tuple(
-            Node("#text", text=c, rect=BOX) if isinstance(c, str) else c for c in children
-        ),
-    )
 
 
 def table(*rows: Node, **attrs: str) -> Node:

@@ -14,20 +14,7 @@ import pytest
 
 from hearth.cache.store import SQLiteCache
 from hearth.fallback.credits import CreditLedger, CreditLedgerError
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = datetime(2026, 11, 15, tzinfo=UTC).timestamp()
-        self.waits: list[float] = []
-
-    def __call__(self) -> float:
-        return self.now
-
-    async def sleep(self, seconds: float) -> None:
-        self.waits.append(seconds)
-        self.now += seconds
-        await asyncio.sleep(0)
+from tests.support.fake_firecrawl import Clock
 
 
 async def test_reservations_and_actual_charges_survive_other_instances_and_cache_clear(

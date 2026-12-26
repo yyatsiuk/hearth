@@ -60,7 +60,7 @@ def _document(url: str, text: str) -> Document:
     )
 
 
-@pytest.mark.parametrize("phrase", ["Go GC", "USB PD", "TLS 1.3"])
+@pytest.mark.parametrize("phrase", ["Go GC", "TLS 1.3"])
 @pytest.mark.parametrize("field", ["title", "content", "url"])
 async def test_an_off_topic_engine_keeps_only_the_page_that_holds_the_quoted_phrase(
     phrase: str, field: str

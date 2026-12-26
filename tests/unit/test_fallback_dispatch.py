@@ -9,20 +9,7 @@ from pathlib import Path
 import pytest
 
 from hearth.fallback.credits import CreditLedger
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = datetime(2026, 11, 15, tzinfo=UTC).timestamp()
-        self.waits: list[float] = []
-
-    def __call__(self) -> float:
-        return self.now
-
-    async def sleep(self, seconds: float) -> None:
-        self.waits.append(seconds)
-        self.now += seconds
-        await asyncio.sleep(0)
+from tests.support.fake_firecrawl import Clock
 
 
 async def test_dispatch_rebinds_month_and_settlement_uses_canonical_reservation(

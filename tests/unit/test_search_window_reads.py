@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime
 
 import httpx
+import pytest
 
 from hearth.config import SearchSettings
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResult
@@ -25,6 +26,7 @@ class GatedEngine:
 
     def __init__(self, texts: Mapping[str, str], gates: Mapping[str, asyncio.Event]) -> None:
         self.texts, self.gates = texts, gates
+        self.entered = {gate: asyncio.Event() for gate in gates.values()}
         self.started: list[str] = []
         self.finished: list[str] = []
         self.cancelled: list[str] = []
@@ -33,6 +35,7 @@ class GatedEngine:
         self.started.append(url)
         if (gate := self.gates.get(url)) is not None:
             try:
+                self.entered[gate].set()
                 await gate.wait()
             except asyncio.CancelledError:
                 self.cancelled.append(url)
@@ -83,85 +86,54 @@ async def test_it_does_not_wait_for_reads_behind_the_rows_it_shows() -> None:
     assert set(engine.started) == set(URLS)
 
 
+async def release_after_waiting(
+    engine: GatedEngine, gate: asyncio.Event, opts: SearchOptions, query: str = "news today"
+) -> list[str]:
+    async with asyncio.TaskGroup() as group:
+        task = group.create_task(search(engine, opts, query))
+        # Start the observation window only once the relevant read is blocked.
+        await asyncio.wait_for(engine.entered[gate].wait(), PATIENCE_S)
+        done, _ = await asyncio.wait({task}, timeout=0.3)
+        gate.set()
+    assert not done, "Search returned before the pending read could affect the result"
+    return task.result()
+
+
 async def test_it_waits_for_a_read_that_could_still_take_a_place_in_the_top() -> None:
     gate = asyncio.Event()
     engine = GatedEngine({}, {URLS[1]: gate, URLS[6]: asyncio.Event()})
-    client = client_for(engine)
-    try:
-        task = asyncio.create_task(client.search("news today", options(max_results=3)))
-        done, _ = await asyncio.wait({task}, timeout=0.3)
-        assert not done  # the second row may still be inside the window, ahead of the others
-        gate.set()
-        reply = await asyncio.wait_for(task, PATIENCE_S)
-    finally:
-        await client.close()
-    assert [r.url for r in reply.results] == URLS[:3]
+    shown = await release_after_waiting(engine, gate, options(max_results=3))
+    assert shown == URLS[:3]
     assert engine.cancelled == [URLS[6]]
 
 
 async def test_a_page_outside_the_window_does_not_count_toward_the_top() -> None:
-    texts = {URLS[0]: f"Published: {OLD}"}
+    # Row 0 was dropped, so row 3 could still be the third.
     gate = asyncio.Event()
-    engine = GatedEngine(texts, {URLS[3]: gate})
-    client = client_for(engine)
-    try:
-        task = asyncio.create_task(client.search("news today", options(max_results=3)))
-        done, _ = await asyncio.wait({task}, timeout=0.3)
-        # Rows 1 and 2 are inside, row 0 was dropped, and row 3 could still be the third.
-        assert not done
-        gate.set()
-        reply = await asyncio.wait_for(task, PATIENCE_S)
-    finally:
-        await client.close()
-    assert [r.url for r in reply.results] == URLS[1:4]
+    engine = GatedEngine({URLS[0]: f"Published: {OLD}"}, {URLS[3]: gate})
+    shown = await release_after_waiting(engine, gate, options(max_results=3))
+    assert shown == URLS[1:4]
 
 
-async def test_a_quoted_phrase_keeps_the_wait_because_it_reorders_after_the_date_check() -> None:
+@pytest.mark.parametrize(
+    ("query", "scrape_top"),
+    [('"news today"', 0), ("news today", 1)],
+    ids=["quoted phrase can reorder", "full read can need backfill"],
+)
+async def test_search_waits_for_candidates_that_can_still_move_up(
+    query: str, scrape_top: int
+) -> None:
     gate = asyncio.Event()
     engine = GatedEngine({}, {URLS[7]: gate})
-    client = client_for(engine)
-    try:
-        task = asyncio.create_task(client.search('"news today"', options(max_results=3)))
-        done, _ = await asyncio.wait({task}, timeout=0.3)
-        assert not done
-        gate.set()
-        await asyncio.wait_for(task, PATIENCE_S)
-    finally:
-        await client.close()
-    assert engine.cancelled == [] and URLS[7] in engine.finished
-
-
-async def test_a_full_read_of_the_top_keeps_every_candidate_for_a_backfill() -> None:
-    gate = asyncio.Event()
-    engine = GatedEngine({}, {URLS[7]: gate})
-    client = client_for(engine)
-    try:
-        task = asyncio.create_task(
-            client.search("news today", options(max_results=3, scrape_top=1))
-        )
-        done, _ = await asyncio.wait({task}, timeout=0.3)
-        assert not done
-        gate.set()
-        await asyncio.wait_for(task, PATIENCE_S)
-    finally:
-        await client.close()
+    await release_after_waiting(engine, gate, options(max_results=3, scrape_top=scrape_top), query)
     assert engine.cancelled == [] and URLS[7] in engine.finished
 
 
 async def test_fewer_confirmed_rows_than_asked_waits_for_every_read() -> None:
-    gates = {u: asyncio.Event() for u in URLS[2:4]}
-    engine = GatedEngine({}, gates)
-    client = client_for(engine)
-    try:
-        task = asyncio.create_task(client.search("news today", options(max_results=5)))
-        done, _ = await asyncio.wait({task}, timeout=0.3)
-        assert not done
-        for gate in gates.values():
-            gate.set()
-        reply = await asyncio.wait_for(task, PATIENCE_S)
-    finally:
-        await client.close()
-    assert [r.url for r in reply.results] == URLS[:5]
+    gate = asyncio.Event()
+    engine = GatedEngine({}, dict.fromkeys(URLS[2:4], gate))
+    shown = await release_after_waiting(engine, gate, options(max_results=5))
+    assert shown == URLS[:5]
     assert engine.cancelled == []
 
 

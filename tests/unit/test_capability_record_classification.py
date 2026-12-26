@@ -18,28 +18,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.capability import network
 from evals.capability.network import Network, PoolError, QuotaError, Reject, Rules
 from evals.capability.pools import LiveSource, checked_file
 from evals.capability.pools_index import Candidate, Index
 
-from tests.unit.test_capability_stop_replies import Handler, Reply, Server
+from tests.unit.test_capability_stop_replies import Handler, Reply, Server, serve
+
+__all__ = ["serve"]
 
 RECORD = "https://registry.example/pypi/tiles/json"
-
-
-@pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], Server]:
-    def install(handler: Handler) -> Server:
-        server = Server(handler)
-        monkeypatch.setattr(network.subprocess, "run", server)
-        monkeypatch.setattr(network.time, "sleep", lambda _s: None)
-        monkeypatch.setattr(
-            network.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("93.184.215.14", 443))]
-        )
-        return server
-
-    return install
 
 
 def _net(root: Path) -> Network:

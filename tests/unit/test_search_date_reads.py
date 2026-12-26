@@ -173,9 +173,16 @@ async def test_refused_or_errored_read_label(outcome: str) -> None:
     assert reply.warnings == ("1 page read failed.",)
 
 
-@pytest.mark.parametrize("line", [READ, UNREAD, FAILED])
 @pytest.mark.parametrize(
-    "extra", [". More text", " More text", " line.", "; unknown suffix.", "\nother words"]
+    ("line", "extra"),
+    [
+        (READ, ". More text"),
+        (UNREAD, " More text"),
+        (FAILED, " line."),
+        (READ, "; unknown suffix."),
+        (UNREAD, "\nother words"),
+        (FAILED, "?"),  # The final period must be literal.
+    ],
 )
 def test_label_lookalike_is_ordinary_text(line: str, extra: str) -> None:
     text = "Source quote\n" + line.removesuffix(".") + extra

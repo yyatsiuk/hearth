@@ -22,7 +22,8 @@ def serve_loopback(handler: type[BaseHTTPRequestHandler]) -> Iterator[int]:
         # `localhost` is ::1 first. Windows takes two seconds to report a refused connection,
         # so every request to it would wait for the other address.
         servers.append(_LoopbackV6(("::1", port), handler))
-    threads = [Thread(target=server.serve_forever, daemon=True) for server in servers]
+    # The default poll can add half a second to every shutdown, even on an idle site.
+    threads = [Thread(target=server.serve_forever, args=(0.01,), daemon=True) for server in servers]
     for thread in threads:
         thread.start()
     try:

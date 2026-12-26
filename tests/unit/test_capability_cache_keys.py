@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.capability import capture, network
+from evals.capability import capture
 from evals.capability.network import Network, Page, Rules
 from evals.capability.pools import data_file
 
-from tests.unit.test_capability_stop_replies import Handler, Server
+from tests.unit.test_capability_stop_replies import Handler, Server, serve
+
+__all__ = ["serve"]
 
 PAGE = "https://pin.example/docs/page"
 API = "https://pin.example/api/records"
@@ -27,20 +29,6 @@ PAGE_KEY = "fe6b13f434dda66edba9011321cef46fb133e0a76ffd4a422e1ce7852e5faa01"
 API_JSON_KEY = "6c9c37f7b2f4b48b20bb44d0c45f363308de1ed553c3fa0c8ec3dccbfcc5dd3c"
 PDF_KEY = "f61762628d833ee9f1f82be0f47d0513db6f11c5c5a89d2063a8751ae53f23af"
 CSV_KEY = "bf558b260859e03816393fbce32c496f483cee77a1f83f053c6254fa5a616121"
-
-
-@pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], Server]:
-    def install(handler: Handler) -> Server:
-        server = Server(handler)
-        monkeypatch.setattr(network.subprocess, "run", server)
-        monkeypatch.setattr(network.time, "sleep", lambda _s: None)
-        monkeypatch.setattr(
-            network.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("93.184.215.14", 443))]
-        )
-        return server
-
-    return install
 
 
 def _reply(url: str, _n: int) -> tuple[int, dict[str, str], bytes]:

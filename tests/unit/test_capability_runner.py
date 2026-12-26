@@ -214,8 +214,9 @@ def test_every_arm_has_the_protocol_wall_turn_and_request_budgets(tmp_path):
 
 
 @posix_only
-@pytest.mark.parametrize("arm", [arm for arm in ARMS if arm != "cc_shell"])
-def test_every_host_arm_is_stopped_at_the_wall_budget(tmp_path, monkeypatch, arm):
+@pytest.mark.parametrize("arm", ["cc_builtin", "cx_hearth"])
+def test_each_host_client_is_stopped_at_the_wall_budget(tmp_path, monkeypatch, arm):
+    # The command here is always sleep. Only the client family changes the launch environment.
     monkeypatch.setattr(runtime, "WALL_SECONDS", 0.5)
     (tmp_path / "work").mkdir()
     s = Session(tmp_path, tmp_path / "work", tmp_path, {"PATH": os.environ["PATH"]})

@@ -6,24 +6,10 @@ import pytest
 
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.page import Node
 from hearth.models import ScrapeOptions
 from hearth.raw_resource import RawResource
-
-BOX = Rect(100, 200, 600, 40)
-URL = "https://social.example/@writer/1"
-BODY = "The harvest was early this year and the whole village helped bring it in."
-
-
-def el(tag: str, *children: Node | str, **attrs: str) -> Node:
-    return Node(
-        tag,
-        attrs=attrs,
-        rect=BOX,
-        children=tuple(
-            Node("#text", text=c, rect=BOX) if isinstance(c, str) else c for c in children
-        ),
-    )
+from tests.support.article_snapshot import BODY, URL, el, read
 
 
 def hidden(node: Node) -> Node:
@@ -38,12 +24,6 @@ def hidden(node: Node) -> Node:
 
 def stamp(text: str, value: str = "2026-11-09T14:12:00Z") -> Node:
     return el("time", text, datetime=value)
-
-
-def read(*extra: Node) -> str:
-    post = el("article", el("p", BODY), *extra)
-    snapshot = PageSnapshot(URL, URL, el("body", el("main", post)), 200)
-    return from_snapshot(snapshot, ScrapeOptions()).markdown
 
 
 def test_time_inside_a_button_is_kept_without_the_buttons_other_words() -> None:
@@ -115,8 +95,8 @@ def test_a_selectable_or_disabled_date_button_is_a_control(attrs: dict[str, str]
 
 
 def test_a_day_number_alone_is_not_a_date() -> None:
-    assert "| 9 |" not in read(el("div", el("button", stamp("9", "2026-11-09"))))
-    assert "9" not in read(el("div", el("button", stamp("9", "2026-11-09")))).replace(BODY, "")
+    text = read(el("div", el("button", stamp("9", "2026-11-09"))))
+    assert "9" not in text.replace(BODY, "")
 
 
 def test_a_button_in_code_stays_out() -> None:

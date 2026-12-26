@@ -15,14 +15,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.capability import network, refresh
+from evals.capability import refresh
 from evals.capability.network import Network, PoolError, Rules
 from evals.capability.overlap import key
 from evals.capability.pools import LiveSource
 from evals.capability.pools_index import Candidate
 from evals.capability.tasks import Task
 
-from tests.unit.test_capability_stop_replies import Handler, Reply, Server
+from tests.unit.test_capability_stop_replies import Handler, Reply, Server, serve
+
+__all__ = ["serve"]
 
 RECORDS = "https://registry.example/pypi/tiles/json"
 RELEASES = "https://api.github.com/repos/tiles/tiles/releases?per_page=100&page="
@@ -32,20 +34,6 @@ FIRST_RELEASE = date(2020, 1, 6)
 
 def _at(day: str) -> Callable[[], datetime]:
     return lambda: datetime.fromisoformat(day + "T12:00:00+00:00")
-
-
-@pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], Server]:
-    def install(handler: Handler) -> Server:
-        server = Server(handler)
-        monkeypatch.setattr(network.subprocess, "run", server)
-        monkeypatch.setattr(network.time, "sleep", lambda _s: None)
-        monkeypatch.setattr(
-            network.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("93.184.215.14", 443))]
-        )
-        return server
-
-    return install
 
 
 def _weekly(n: int) -> str:

@@ -32,7 +32,7 @@ from tests.support.scanned_pdf import scanned
 
 HOME, FAULT = Path(os.environ["HEARTH_HOME"]), os.environ.get("TEST_FAULT", "")
 HELPER = os.environ.get("TEST_HELPER") == "1"
-PAGE_S = 0.05
+PAGE_S = 0.025
 number_of = [None]
 real_raster = PdfSource.raster
 
@@ -44,22 +44,24 @@ def raster(source, number, dpi):
 
 def await_helpers():
     # A busy machine starts a helper late: the parser must not have read the file by then.
+    marker = "initializing" if FAULT == "never ready" else "ready"
     until = time.monotonic() + 20
     while time.monotonic() < until:
         rows = [row[0] for row in log(keep=True)]
-        if rows.count("ready") >= rows.count("start"):
+        if rows.count(marker) >= rows.count("start"):
             return
         time.sleep(0.1)
 
 def recognise(raster, timeout_s, *, strict=False):
     number = number_of[0]
     if number is None:
+        marker = "initializing" if FAULT == "never ready" else "ready"
+        with open(HOME / "log", "a") as log:
+            print(marker, 0, 0, 0, file=log)
         if FAULT == "never ready":
             time.sleep(60)
-        with open(HOME / "log", "a") as log:
-            log.write("ready 0 0 0\\n")
         return () if FAULT == "no engine" else (OcrLine("ready", (0, 0, 1, 1), 1),)
-    if not HELPER and FAULT != "never ready":
+    if not HELPER:
         await_helpers()
     with open(HOME / "log", "a") as log:
         log.write(f"{'helper' if HELPER else 'parser'} {os.getpid()} {number} "
@@ -79,9 +81,11 @@ def recognise(raster, timeout_s, *, strict=False):
         program.wait()
     if HELPER and FAULT == "hangs":
         time.sleep(60)
-    if timeout_s < PAGE_S:
-        return None
-    time.sleep(PAGE_S)
+    # Only concurrent reads need time for the other processes to take pages.
+    if HELPER or hands.HANDS:
+        if timeout_s < PAGE_S:
+            return None
+        time.sleep(PAGE_S)
     text = f"Ledger page {number + 1} lists {number * 37} barrels"
     return (OcrLine(text, (50.0, 60.0 + number, 400.0, 72.0 + number), 0.5 + number / 1000),)
 
@@ -129,8 +133,9 @@ def compare(body, budget_s=30, **how):
     print(json.dumps({
         "same": alone == helped, "status": helped.status, "pages": helped.stats.pages,
         "warnings": helped.diagnostics.warnings, "seconds": seconds,
-        "helper": sorted({int(n) for who, _, n, _ in rows if who == "helper"}),
+        "helper": sorted(int(n) for who, _, n, _ in rows if who == "helper"),
         "started": sum(who == "start" for who, *_ in rows),
+        "initializing": sum(who == "initializing" for who, *_ in rows),
         "threads": {who: sorted({t for w, _, _, t in rows if w == who})
                     for who in ("helper", "parser")},
         "threads after": os.environ.get("OMP_THREAD_LIMIT"),
@@ -182,12 +187,16 @@ def _pages(result: dict[str, object], who: str) -> list[int]:
 
 
 def test_helpers_take_pages_and_the_document_is_the_same(tmp_path: Path) -> None:
-    result = _run(tmp_path, "PAGE_S = 0.15\ncompare(book(60), searching=True)")
+    result = _run(tmp_path, "compare(book(60), searching=True)")
 
     assert result["same"]
     assert result["pages"] == 60
     assert len(_pages(result, "helper")) > 20
     assert sorted([*_pages(result, "helper"), *_pages(result, "parser")]) == list(range(60))
+    assert result["threads"] == {"helper": ["1"], "parser": ["1", "all"]}
+    assert result["threads after"] is None
+    processes = _pages(result, "processes")
+    assert processes and not any(map(_alive, processes))
 
 
 def test_single_scans_in_a_long_text_file_start_no_helper(tmp_path: Path) -> None:
@@ -203,18 +212,11 @@ def test_single_scans_in_a_long_text_file_start_no_helper(tmp_path: Path) -> Non
     assert result["started"] == 0
 
 
-def test_each_recognition_keeps_to_one_thread_while_helpers_run(tmp_path: Path) -> None:
-    result = _run(tmp_path, "PAGE_S = 0.15\ncompare(book(60), searching=True)")
-
-    assert result["threads"] == {"helper": ["1"], "parser": ["1", "all"]}
-    assert result["threads after"] is None
-
-
 def test_a_short_scan_starts_no_helper(tmp_path: Path) -> None:
     result = _run(tmp_path, "compare(book(11), searching=True)")
 
     assert result["same"]
-    assert result["helper"] == []
+    assert result["started"] == 0
 
 
 def test_text_pages_between_scans_keep_their_own_text(tmp_path: Path) -> None:
@@ -227,20 +229,23 @@ def test_text_pages_between_scans_keep_their_own_text(tmp_path: Path) -> None:
 def test_a_reply_that_ends_when_it_is_full_starts_no_helper(tmp_path: Path) -> None:
     result = _run(tmp_path, "compare(book(30), shown=100)")
 
-    assert result["helper"] == []
+    assert result["started"] == 0
 
 
 @pytest.mark.parametrize("fault", ["dies", "refuses", "never ready", "no engine"])
 def test_the_parser_reads_what_a_lost_helper_had(tmp_path: Path, fault: str) -> None:
-    result = _run(tmp_path, "PAGE_S = 0.2\ncompare(book(40), searching=True)", fault)
+    result = _run(tmp_path, "compare(book(40), searching=True)", fault)
 
     assert result["same"]
     assert result["pages"] == 40
+    assert result["started"] == 2
+    if fault == "never ready":
+        assert result["initializing"] == 2
     assert bool(_pages(result, "helper")) == (fault in {"dies", "refuses"})
 
 
 def test_a_blank_page_a_helper_read_is_not_read_again(tmp_path: Path) -> None:
-    result = _run(tmp_path, "PAGE_S = 0.15\ncompare(book(60), searching=True)", "blank")
+    result = _run(tmp_path, "compare(book(60), searching=True)", "blank")
 
     assert result["same"]
     assert any(page % 2 for page in _pages(result, "helper"))
@@ -274,13 +279,6 @@ def test_a_helper_that_hangs_ends_the_read_in_time_with_the_pages_before_it(
     assert _pages(result, "helper")
     assert result["pages"] == _pages(result, "helper")[0]
     assert "pdf_time_limit" in str(result["warnings"])
-
-
-def test_no_helper_is_left_when_the_read_is_done(tmp_path: Path) -> None:
-    result = _run(tmp_path, "compare(book(40), searching=True)")
-
-    assert _pages(result, "processes")
-    assert not [process for process in _pages(result, "processes") if _alive(process)]
 
 
 def test_helpers_end_when_the_parser_is_killed(tmp_path: Path) -> None:
@@ -350,7 +348,7 @@ def test_a_named_page_starts_no_helper_until_the_read_goes_on(tmp_path: Path) ->
     result = _run(tmp_path, f"WANTED = {asdict(wanted)!r}\n" + textwrap.dedent(case))
 
     assert result["same"]
-    assert result["helper"] == []
+    assert result["started"] == 0
 
 
 @pytest.mark.parametrize(("left", "cores", "count"), [(7, 9, 0), (8, 9, 2), (90, 1, 1), (90, 0, 0)])

@@ -49,16 +49,6 @@ def test_every_listed_tool_carries_its_mark(listing: Any) -> None:
     assert {tool["name"]: _marks(tool) for tool in found.tools} == MARKS
 
 
-async def test_the_stdio_listing_sends_the_marks_and_no_default(tmp_path: Path) -> None:
-    env = {**os.environ, "HEARTH_HOME": str(tmp_path / "home"), "HEARTH_MCP__TOOLS": "all"}
-    async with stdio_server(env, tmp_path) as session:
-        await session.initialize()
-        await session.send("notifications/initialized")
-        listed = await session.request("tools/list")
-
-    assert {tool["name"]: tool.get("annotations", {}) for tool in listed["tools"]} == MARKS
-
-
 # Claude Code writes a reply over 50,000 characters or 25,000 tokens to a file instead of
 # showing it, unless the tool declares its own size.
 _LONG_REPLIES = {
@@ -85,13 +75,14 @@ def test_a_tool_with_long_replies_declares_their_size(listing: Any) -> None:
     assert min(sizes.values()) >= BATCH_CHARS + 2_000
 
 
-async def test_the_stdio_listing_sends_the_reply_size(tmp_path: Path) -> None:
+async def test_stdio_lists_explicit_marks_and_reply_sizes(tmp_path: Path) -> None:
     env = {**os.environ, "HEARTH_HOME": str(tmp_path / "home"), "HEARTH_MCP__TOOLS": "all"}
     async with stdio_server(env, tmp_path) as session:
         await session.initialize()
         await session.send("notifications/initialized")
         listed = await session.request("tools/list")
 
+    assert {tool["name"]: tool.get("annotations", {}) for tool in listed["tools"]} == MARKS
     declared = {
         tool["name"]
         for tool in listed["tools"]

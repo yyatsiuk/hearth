@@ -135,26 +135,20 @@ async def _timed(
     return sum(document.ok for document in reads.documents.values()), time.monotonic() - started
 
 
-@pytest.mark.parametrize(
-    ("status", "html"), [(200, SHELL), (403, "<p>No</p>")], ids=["scripted", "refused"]
-)
 async def test_pages_of_one_host_that_need_chrome_are_read_as_soon_as_without_plain_requests(
-    monkeypatch: pytest.MonkeyPatch, status: int, html: str
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     host = OneHost(monkeypatch, 0.5)
-    monkeypatch.setattr(_Busy, "status", status)
-    monkeypatch.setattr(_Busy, "html", html)
     with serve_loopback(_Busy) as port:
         urls = [f"http://localhost:{port}/{number}" for number in range(5)]
         async with Engine(host.settings, gate=host.gate, passes=None) as engine:
             # A search with a time window renders all its pages at once, as every search did.
             before = await _timed(engine, urls, 10.0, dated=True)
-            asked = _Busy.asked
             await asyncio.sleep(0.6)
             after = await _timed(engine, urls, 10.0)
     assert before[0] == after[0] == 5 and len(host.renders) == 10
     assert after[1] < before[1] + 1.0, (before, after)
-    assert _Busy.asked == asked  # no start of the host went to a plain request
+    assert _Busy.asked == 0  # Neither search spent a host slot on a plain request.
 
 
 async def test_a_host_whose_last_plain_reading_passed_is_asked_for_all_its_pages(

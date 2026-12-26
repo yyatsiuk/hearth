@@ -4,7 +4,8 @@ from dataclasses import replace
 
 from hearth.engine.html import html_markdown
 from hearth.engine.snapshot.page import Node
-from tests.unit.engine.test_drawn_tables import BOX, el, read
+from tests.support.article_snapshot import BOX, el
+from tests.unit.engine.test_drawn_tables import read
 
 
 def render(*rows: str) -> list[str]:

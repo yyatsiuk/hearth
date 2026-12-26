@@ -78,9 +78,9 @@ async def test_a_lean_set_lists_its_tools_with_their_full_set_definitions(
     assert len(server.instructions or "") < len(ALL_INSTRUCTIONS)
 
 
-@pytest.mark.parametrize("tool_set", TOOL_SETS)
-async def test_only_the_page_reader_asks_to_be_shown_from_the_start(tool_set: ToolSet) -> None:
-    server.use_tools(tool_set)
+async def test_only_the_page_reader_asks_to_be_shown_from_the_start() -> None:
+    # Lean sets are compared to the complete definitions above, including metadata.
+    server.use_tools("all")
     marked = {t.name for t in await server.list_tools() if (t.meta or {}).get(UPFRONT_MARK)}
     assert marked == {"scrape"}
 
