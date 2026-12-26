@@ -1,6 +1,6 @@
 //! The parts of `engine.extract.distiller` that choose what of the page stays.
 use super::{edge_tables, outside_main, split_address};
-use crate::data::distiller::{HEADING_TAGS, LANDMARKS, NOTICE_MAX, TITLE_BLOCK_MAX};
+use crate::data::distiller::{HEADING_TAGS, LANDMARKS, CELL_HEIGHT, NOTICE_MAX, TITLE_BLOCK_MAX};
 use crate::data::result_cards::CARD_LIST;
 use crate::fail::R;
 use crate::joint::article_body::site_names;
@@ -151,6 +151,14 @@ fn cookie_notice(tree: &Tree, node: Id, shown: i64) -> bool {
         && !tree.walk(node).any(|n| matches!(tree.tag(n), t::H1 | t::MAIN | t::ARTICLE))
         && lower(&tree.text_content(node)).contains("cookie")
 }
+fn frozen_cell(tree: &Tree, node: Id, around: Around) -> bool {
+    let (Some(parent), Some(b)) = (around.parent, tree.rect(node)) else { return false };
+    if tree.style(node, "position") != Some("sticky") || !(b.h > 0.0 && b.h <= CELL_HEIGHT as f64) {
+        return false;
+    }
+    let beside = tree.kids(parent).iter().filter(|c| !tree.name(**c).starts_with('#')).filter_map(|c| tree.rect(*c));
+    beside.filter(|r| (r.y - b.y).abs() <= 1.0 && (r.h - b.h).abs() <= 1.0).count() >= COLUMNS
+}
 fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_rect: Option<Rect>, around: Around) -> R<bool> {
     let role = tree.at(node, "role");
     let tag = tree.tag(node);
@@ -177,6 +185,9 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
     }
     let positioned = matches!(tree.style(node, "position"), Some("fixed" | "sticky"));
     if !positioned && i64::from(shown) * 10 >= around.page * 9 {
+        return Ok(false);
+    }
+    if frozen_cell(tree, node, around) {
         return Ok(false);
     }
     let density = f64::from(counts.anchor_chars) / f64::from(shown);

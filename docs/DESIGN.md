@@ -982,7 +982,7 @@ short body and a request for the full page keep their wait.
 
 Sample text length every 100 ms by default (250 ms during a check). Once loaded or after 2.5 s,
 three samples within 1% suffice for quiet text, or two around a scroll. A rewriting number keeps the read pending. If the counter remains unresolved, the reader marks it and names it in a warning.
-Skeletons, loading placeholders, spinners and an empty live list keep sampling for up to 8 s. So does a page that shows little text and whose own short line asks the reader to wait ("please wait", "wait a few seconds", and the same words in Ukrainian and Russian; `engine/extract/wait_notice.py`) or names what is being loaded ("Loading table data...", but not "Loading comments...", a widget below the text): a law page that draws "the text is being formatted, wait a few seconds" first was read as that notice. An interstitial is
+Skeletons, loading placeholders (the word for "loading" in 13 languages, alone or after the site's name), spinners and an empty live list keep sampling for up to 8 s. So does a page that shows little text and whose own short line asks the reader to wait ("please wait", "wait a few seconds", and the same words in Ukrainian and Russian; `engine/extract/wait_notice.py`) or names what is being loaded ("Loading table data...", but not "Loading comments...", a widget below the text): a law page that draws "the text is being formatted, wait a few seconds" first was read as that notice. An interstitial is
 waited for up to 15 s unless it is a certain refusal. A proof-of-work check page (Anubis, Cerberus) counts as one: a short page carrying a product's markers (`detect/check_page.py`) with no field, button or canvas to act on clears by itself, and the read waits as a person's browser does. One that asks for a click is not waited for. Then one scroll pass: at most 12 steps
 and 4 s, two frames a step. Growth or a data request can add a 600 ms quiet wait. A POST without a body to another site (a tracker's) holds nothing. The reply warns when the last step added readable content, the step or time cap stopped the pass short of a growing page’s end, or a list is still loading. It counts observed items when possible. A glance (deep search, `evidence`)
 cuts the waits to 2 s, skips the scroll and is not cached. Skipping the scroll on static-looking
@@ -994,7 +994,8 @@ request for its text is open: one page came back empty in four of ten reads, its
 shops whose first document has no text and replaces itself were left at the end of the 2.5 s grace.
 While the main frame has a data, script or document request open, or one was answered in the last
 1.5 s, the reader waits for other text, then settles and captures again. The wait ends after 4 s in
-all (`settle.max_s` once a new document is on its way) and before the deadline's reserve. hearth
+all (`settle.max_s` once a new document is on its way) and before the deadline's reserve. A reading
+of fewer than 50 words waits once, as long, for data the page has asked its own site for. hearth
 requests nothing itself, so a refusal is not repeated. The page's own first document does not count
 as an answer, so an empty page that asked for nothing is returned as before. One whose script or
 data was just answered is held up to 1.5 s longer, and one whose request never ends about 4 s.
@@ -1206,7 +1207,8 @@ names the proxy settings, never a publisher's refusal.
 
 A wall's body is empty. `waf_generic` also covers a page that is only a visitor check: a short page with
 a product's markers and wording (Anubis, Cerberus), or one with a check sentence as title or heading,
-almost no text and a wait or reload (`detect/check_page.py`). A marker alone never decides, so a site
+almost no text and a wait or reload (`detect/check_page.py`), or one that asks for a ticked box to prevent
+automated visits under the site's own name. A marker alone never decides, so a site
 that loads a check script and serves its content stays `ok`. A rendered page whose only sentences say it
 needs JavaScript or a supported browser is `error` (`not_rendered`, `detect/script_required.py`). A 401 page with no sign-in form or scheme is `blocked` (`http_401`).
 An error screen drawn by scripts over a 2xx page is answered from the served HTML
@@ -1251,6 +1253,8 @@ redirect. Google marks exports `no-store`, so they are not written to the disk c
 | Preprints | arXiv Atom record, LaTeXML HTML or requested PDF, OpenAlex citations and journal editions. bioRxiv and medRxiv landing pages and the publisher's revision and publication records. | Version and publication details, abstract, and for arXiv, citing works and full text with equations and references |
 | Reddit threads | OAuth API with an application-only token from `[adapters.reddit]` | Post and comment tree |
 | Research records | OpenAlex, arXiv search, European Patent Office, SEC submissions and ownership filings, Open Library | Dated records naming the index, edition or filing |
+| PubChem records | PUG View; PUG REST turns a compound's name into its CID | The record's sections with values, units and sources; a table whose rows PUG View leaves out is named |
+| NCBI gene, ClinVar, SNP, nucleotide and protein records | E-utilities: document summary, or the GenBank or GenPept flat file | The record's fields, or the flat file by parts |
 | Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS, Federal Register, Nasdaq, openFDA, USGS, ECB, the Fed | A dated, identified record with selected fields and the publisher's data URL |
 
 **Endpoint failure.** When an endpoint fails for a reason about the endpoint rather than the

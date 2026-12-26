@@ -295,6 +295,8 @@ def read_html(raw: RawResource, options: ScrapeOptions) -> Document | None:  # n
         rendered=not page.requires_browser,
         requested_url=raw.url,
     )
+    if verdict.block is not None and verdict.block.kind == "not_rendered":
+        return None  # The page says it is still loading: a browser draws what follows.
     if verdict.status != "ok":
         return _failure(raw, verdict, title)
     if (

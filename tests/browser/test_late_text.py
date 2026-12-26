@@ -21,6 +21,8 @@ STORY = f"<h1>Ferry times</h1><p>{ARTICLE}</p><p>Bicycles travel free on the low
 MENUS = """<title>Ferry times</title><body><div class="header"><button>Try it</button>
 <button>Download</button></div><div id="root"></div><div class="footer"><button>Terms</button>
 </div>"""
+THIN = """<title>Ferry times</title><body><main><h1>Harbour notes</h1><ul>
+<li><a href="/about">About the harbour</a></li><li><a href="/source">Source</a></li></ul></main>"""
 PAGES = {
     # The load event has fired and the menus are still while the article is on its way.
     "/menus": MENUS
@@ -34,6 +36,10 @@ PAGES = {
     "/blank": "<title>Ferry times</title><body></body>",
     "/polls": "<title>Ferry times</title><body><script>setInterval(() => fetch('/poll'), 300);"
     "</script>",
+    # A documentation page: its title and links are read, its text is its own data on the way.
+    "/thin": THIN + "<script>fetch('/article').then(r => r.text()).then(text => {"
+    " document.querySelector('main').insertAdjacentHTML('beforeend', text); });</script>",
+    "/thin-hangs": THIN + "<script>fetch('/never');</script>",
     "/hangs": "<title>Ferry times</title><body><script>fetch('/never');</script>",
 }
 SECONDS = {"/article": 1.5, "/work": 1.0, "/never": 20.0}
@@ -71,7 +77,7 @@ async def read(url: str) -> tuple[Document, float]:
     return document, time.monotonic() - start
 
 
-@pytest.mark.parametrize("path", ["/menus", "/replaced"])
+@pytest.mark.parametrize("path", ["/menus", "/replaced", "/thin"])
 async def test_text_that_comes_after_an_empty_reading_is_read(
     site: tuple[str, Counter[str]], path: str
 ) -> None:
@@ -99,3 +105,12 @@ async def test_an_empty_page_that_stays_busy_is_given_up(
     document, seconds = await read(root + path)
     assert document.block is not None and document.block.kind == "not_rendered"
     assert asked[path] == 1 and seconds < 8.5
+
+
+async def test_a_short_page_whose_data_never_comes_is_given_as_it_is(
+    site: tuple[str, Counter[str]],
+) -> None:
+    root, asked = site
+    document, seconds = await read(root + "/thin-hangs")
+    assert document.ok and "About the harbour" in document.markdown
+    assert asked["/thin-hangs"] == 1 and seconds < 8.5

@@ -272,3 +272,25 @@ def test_text_behind_a_consent_window_is_returned(behind: str) -> None:
 def test_a_consent_window_with_nothing_behind_it_stays_a_wall() -> None:
     doc = read("<header><h1>Orchard</h1></header><div id='app'></div>" + DIALOG)
     assert doc.status == "consent_wall"
+
+
+FERRY = "<h1>Ferry times</h1><p>The harbour ferry leaves the north pier every forty minutes.</p>"
+SHOWS = "document.getElementsByTagName('body')[0].style.display='';"
+
+
+def hidden_body(script: str) -> Document:
+    url = "https://example.org/ferry"
+    page = f'<html><body style="color: red; display:none"><script>{script}</script>{FERRY}'
+    raw = RawResource(url, url, 200, {}, page.encode(), datetime.now(UTC))
+    return read_plain(raw, ScrapeOptions())
+
+
+@pytest.mark.parametrize("test", ["self==top", "window.top === window.self", "top == self"])
+def test_a_page_hidden_until_it_is_not_in_a_frame_is_read(test: str) -> None:
+    doc = hidden_body(f"if({test}){{{SHOWS}}}else{{top.location=self.location;}}")
+    assert doc.status == "ok" and "every forty minutes" in doc.markdown
+
+
+@pytest.mark.parametrize("script", ["", f"if(paid){{{SHOWS}}}", "if(self==top){track();}"])
+def test_a_page_hidden_for_another_reason_is_not_read(script: str) -> None:
+    assert "every forty minutes" not in hidden_body(script).markdown

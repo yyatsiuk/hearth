@@ -54,6 +54,10 @@ _WAITING = re.compile(
     r"|reloads? by itself|\benable javascript\b|\bwhile we (?:check|verify)\b",
     re.I,
 )
+# A form that stands before the whole site says what it is for; a check beside a contact form
+# only shows its box.
+_TICK = re.compile(r"\b(?:tick|check|click)(?: on)? the (?:check)?box\b", re.I)
+_GUARD = re.compile(r"\bprevent (?:automated|spam)|\bautomated (?:spam|bots?|requests)\b", re.I)
 # A script or reload that belongs to a check: a path that names one, or a meta refresh.
 _CHECK_MECHANISM = re.compile(
     r"challenge|proof-?of-?work|\bpow[-_.]|/captcha|\brefresh\s+\d+\s*;\s*url=", re.I
@@ -80,6 +84,11 @@ def _says_check(heading: str, content: str) -> bool:
     first = next((line for line in content.splitlines() if line.strip()), "")
     names = (_first_part(heading.strip()), first.strip().lstrip("# "))
     return any(_CHECK_SENTENCE.fullmatch(name) for name in names)
+
+
+def _asks_for_a_tick(text: str) -> bool:
+    """A forum put the check under its own name, as the page of every address (2026-12-26)."""
+    return bool("human verification" in text and _TICK.search(text) and _GUARD.search(text))
 
 
 def _waits(text: str, dom: str, headers: Mapping[str, str]) -> bool:
@@ -113,4 +122,6 @@ def check_page(
         # no other text, and a wait, a reload or a challenge script. The sentence alone is
         # not enough: a short essay can have that title.
         return "Visitor-check page with withheld content"
+    if units < HOLDING_UNITS and "captcha" in dom and _asks_for_a_tick(text):
+        return "Human verification challenge with withheld content"
     return None

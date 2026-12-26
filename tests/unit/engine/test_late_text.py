@@ -83,6 +83,10 @@ def far() -> float:
     return time.monotonic() + 30
 
 
+def reader_of(activity: PageActivity) -> SimpleNamespace:
+    return SimpleNamespace(activity=activity, own_data=lambda since: "none")
+
+
 @pytest.fixture
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(late_text, "QUIET_S", 0.2)
@@ -105,7 +109,7 @@ async def test_behind_a_window_the_read_waits_until_the_page_is_quiet(page, quic
         session.ended("data")
 
     task = asyncio.create_task(answer())
-    late = LateText(None, activity, 8.0)  # type: ignore[arg-type]
+    late = LateText(None, activity, lambda since: "none", 8.0)  # type: ignore[arg-type]
     assert await late.quieted(captured, far)
     assert not activity.busy
     await task
@@ -113,7 +117,7 @@ async def test_behind_a_window_the_read_waits_until_the_page_is_quiet(page, quic
 
 async def test_a_window_on_a_quiet_page_is_not_waited_for(page, quick) -> None:
     _, activity = page
-    late = LateText(None, activity, 8.0)  # type: ignore[arg-type]
+    late = LateText(None, activity, lambda since: "none", 8.0)  # type: ignore[arg-type]
     assert not await late.quieted(time.monotonic(), far)
 
 
@@ -123,7 +127,7 @@ async def test_a_page_that_never_goes_quiet_is_read_once_more_and_no_longer(page
     session.sent("data", "XHR")
     session.ended("data")
     session.sent("endless", "Fetch")
-    late = LateText(None, activity, 8.0)  # type: ignore[arg-type]
+    late = LateText(None, activity, lambda since: "none", 8.0)  # type: ignore[arg-type]
     assert await late.quieted(captured, far)
     session.sent("more", "XHR")
     session.ended("more")
@@ -137,7 +141,7 @@ async def test_the_open_page_is_read_again_when_its_text_came_behind_the_window(
     captured = time.monotonic()
     session.sent("data", "XHR")
     session.ended("data")
-    opened = SimpleNamespace(page=None, reader=SimpleNamespace(activity=activity), deadline=far())
+    opened = SimpleNamespace(page=None, reader=reader_of(activity), deadline=far())
     first = page_read._Reading(reading("consent_required"), None, captured)  # type: ignore[arg-type]
 
     async def read_again() -> page_read._Reading:
@@ -164,7 +168,7 @@ class Growing(LateText):
     """A page whose shown length follows a list, one entry a look."""
 
     def __init__(self, activity: PageActivity, lengths: list[int]) -> None:
-        super().__init__(None, activity, 1.5)  # type: ignore[arg-type]
+        super().__init__(None, activity, lambda since: "none", 1.5)  # type: ignore[arg-type]
         self.lengths = lengths
 
     async def _sample(self) -> list[float] | None:
@@ -198,7 +202,7 @@ async def test_a_frame_stays_the_answer_when_a_wall_comes_after_it(
 ) -> None:
     session, activity = page
     session.sent("data", "XHR")
-    opened = SimpleNamespace(page=None, reader=SimpleNamespace(activity=activity), deadline=far())
+    opened = SimpleNamespace(page=None, reader=reader_of(activity), deadline=far())
     first = page_read._Reading(
         frame("thin_content", "distill_low_confidence"),
         None,  # type: ignore[arg-type]
@@ -211,3 +215,19 @@ async def test_a_frame_stays_the_answer_when_a_wall_comes_after_it(
 
     result = await page_read._with_late_text(opened, first, 0.0, 8.0, read_again)  # type: ignore[arg-type]
     assert result is first
+
+
+@pytest.mark.parametrize(("ends", "read_again"), [("came", True), ("open", False)])
+async def test_a_short_page_waits_once_for_its_own_data(page, quick, ends, read_again) -> None:
+    _, activity = page
+    looks = iter(["open", "open"])
+    late = LateText(None, activity, lambda since: next(looks, ends), 8.0)  # type: ignore[arg-type]
+    assert await late.data_came(time.monotonic(), far) is read_again
+    assert not await late.data_came(time.monotonic(), far)
+
+
+async def test_a_short_page_with_no_request_open_is_not_waited_for(page, quick) -> None:
+    _, activity = page
+    late = LateText(None, activity, lambda since: "none", 8.0)  # type: ignore[arg-type]
+    start = time.monotonic()
+    assert not await late.data_came(start, far) and time.monotonic() - start < 0.05

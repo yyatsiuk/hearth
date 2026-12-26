@@ -175,6 +175,11 @@ def _markers(node: ContentNode, items: list[ContentNode]) -> list[tuple[str, int
 _FENCE = re.compile(r"^[\s>]*(`{3,}|~{3,})")
 
 
+def _shows_nothing(item: str) -> bool:
+    """An item of icons, or of a checkbox whose label is hidden: a filter nobody opened."""
+    return not item.replace("[ ]", "").replace("[x]", "").strip(" -\n")
+
+
 def _tidy(text: str) -> str:
     result: list[str] = []
     in_fence = ""
@@ -273,6 +278,8 @@ class _Emitter:
             block = sections or entry.tag != "li"
             if not block:
                 prefix, indent = next(markers)
+                if listing.tag == "ul" and _shows_nothing(content):
+                    continue
                 first, *later = content.splitlines() or [""]
                 lines = (prefix + first, *(" " * indent + line if line else "" for line in later))
                 content = "\n".join(lines)

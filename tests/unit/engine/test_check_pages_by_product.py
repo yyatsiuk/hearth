@@ -227,3 +227,43 @@ def test_a_short_page_about_javascript_or_a_choice_is_not_the_notice(
     doc = read(f"<title>{title}</title>", f"<main><h1>{title}</h1><p>{sentence}</p></main>")
     assert doc.ok, doc.block
     assert sentence in doc.markdown
+
+
+_BOX = '<div class="h-captcha"></div>'
+_ASKED = (
+    "<h1>Pebble Forum</h1><p>Your provider is on a list. Contact it to avoid extra checks.</p>"
+    "<strong>Human Verification</strong><p>Please tick the checkbox that you see below. This "
+    f"process is used to prevent automated spam bots.</p>{_BOX}"
+)
+
+
+def test_a_check_that_asks_for_a_ticked_box_under_the_name_of_the_site_is_reported() -> None:
+    doc = read("<title>Pebble Forum</title>", _ASKED)
+    assert doc.status == "blocked" and doc.block is not None and doc.block.kind == "waf_generic"
+
+
+def test_a_page_with_a_check_beside_its_own_text_is_read() -> None:
+    contact = (
+        "<h1>Pebble Forum</h1><p>Write to the harbour office, Pier 4, or call 555 0100.</p>"
+        f"<strong>Human Verification</strong>{_BOX}"
+    )
+    assert read("<title>Contact</title>", contact).status == "ok"
+    assert read("<title>Pebble Forum</title>", _ASKED + f"<p>{LOREM * 8}</p>").status == "ok"
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "\u8f7d\u5165\u4e2d ...",
+        "Cargando\u2026",
+        "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430...",
+        "Pebble Loading ...",
+    ],
+)
+def test_a_page_that_only_says_it_is_loading_in_any_language_has_no_content(words: str) -> None:
+    doc = read("<title>Pebble</title>", f"<div>Pebble</div><div>{words}</div>")
+    assert doc.status == "error" and doc.block is not None and doc.block.kind == "not_rendered"
+
+
+def test_a_short_page_that_mentions_loading_is_read() -> None:
+    assert read("<title>Pier</title>", "<p>Loading dock closed until Monday</p>").status == "ok"

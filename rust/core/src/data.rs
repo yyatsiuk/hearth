@@ -98,7 +98,7 @@ pub mod detect_verdict {
     pub const HUMAN: &str = "This site requires a human-operated browser. Do not retry; open it in your own browser.";
     pub const LISTING_WARNING: &str = "Redirected to a general page. The requested detail page was not returned.";
     pub const NOT_RENDERED_STEP: &str = "Retry once later; if it fails again, read the data the page loads (an API reference's OpenAPI file) or open it in your own browser.";
-    pub const NOT_RENDERED_UNITS: i64 = 3;
+    pub const NOT_RENDERED_UNITS: i64 = 10;
     pub static ADDRESS_STOPWORDS: &[&str] = &["and", "default", "for", "from", "home", "index", "page", "pages", "the", "with", "www"];
 }
 /// hearth.engine.detect.verification_widget
@@ -233,6 +233,7 @@ pub mod data_dumps {
 /// hearth.engine.extract.distiller
 pub mod distiller {
     use super::Tags;
+    pub const CELL_HEIGHT: i64 = 100;
     pub const DIAGRAM_LABELS: i64 = 3;
     pub const NOTICE_MAX: i64 = 2000;
     pub const TITLE_BLOCK_MAX: i64 = 400;

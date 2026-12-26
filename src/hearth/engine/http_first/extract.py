@@ -247,6 +247,23 @@ def _close_head(document: lxml.html.HtmlElement) -> None:
         body.insert(index, child)
 
 
+# The usual guard against being framed: the body starts hidden and a script shows it when the
+# page is the top window, as it is for whoever opens the address (5,180 words, 2026-12-26).
+_TOP_WINDOW = re.compile(
+    r"\b(?:self|top)\s*={2,3}\s*(?:window\.)?(?:self|top)\b[^}]*\.style\.display\s*="
+)
+_NO_DISPLAY = re.compile(r"\bdisplay\s*:\s*none\b", re.IGNORECASE)
+
+
+def _show_unframed(document: lxml.html.HtmlElement) -> None:
+    body = document.find("body")
+    style = "" if body is None else body.get("style", "")
+    if _NO_DISPLAY.search(style) and any(
+        _TOP_WINDOW.search(script.text or "") for script in document.iter("script")
+    ):
+        body.set("style", _NO_DISPLAY.sub("", style))
+
+
 def _document(raw: RawResource) -> tuple[lxml.html.HtmlElement, str]:
     """The parsed page and its title; raises ValueError if unparsable."""
     # libxml2 drops everything below depth 256 by default; Chrome keeps such pages, and
@@ -259,6 +276,7 @@ def _document(raw: RawResource) -> tuple[lxml.html.HtmlElement, str]:
     except (lxml.etree.ParserError, lxml.etree.XMLSyntaxError) as exc:
         raise ValueError(f"Unparsable HTML: {exc}") from exc
     _close_head(document)
+    _show_unframed(document)
     # Some servers flush the component stream after </html>. Chrome keeps those scripts
     # in the page; libxml creates a second html root. Keep only inert tab data from it.
     if document.getnext() is not None and document.xpath('.//*[@role="tablist"]'):

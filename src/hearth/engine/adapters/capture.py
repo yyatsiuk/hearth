@@ -19,9 +19,11 @@ from hearth.engine.adapters import (
     github,
     hackernews,
     huggingface,
+    ncbi,
     official,
     official_output,
     official_register,
+    pubchem,
     reddit,
     registries,
     rxiv,
@@ -213,6 +215,8 @@ class AdapterCapture:
             "arxiv": arxiv.parse,
             "rxiv": rxiv.parse,
             "huggingface": huggingface.parse,
+            "ncbi": ncbi.parse,
+            "pubchem": pubchem.parse,
         }
         if parser := parsers.get(self.name):
             return parser(self.url, self.resources, options)

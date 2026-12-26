@@ -144,3 +144,19 @@ def test_two_operations_in_bare_wrappers_keep_the_same_summary() -> None:
 def test_a_wrapped_twin_of_the_same_operation_is_still_a_copy() -> None:
     rows = [n("span", "", operation("/gate", **{"class": "operation"})) for _ in range(2)]
     assert page(n("p", SENTENCE), n("div", "", *rows)).count("Opens every gate") == 1
+
+
+def test_a_later_copy_that_lost_some_of_its_links_is_dropped() -> None:
+    """A comment folded to plain text keeps the author's link and not those of its text."""
+    who = lambda: n("a", "Dana", href="/people/dana")  # noqa: E731
+    comment = n("div", "", who(), n("p", SENTENCE, n("a", "Robin", href="/people/robin")))
+    folded = n("div", "", who(), n("p", f"{SENTENCE}Robin"))
+    output = page(comment, folded)
+    assert output.count("harbour bridge") == 1 and "/people/robin" in output
+
+
+def test_a_copy_with_another_link_and_a_line_without_links_stay() -> None:
+    teaser = n("p", "", n("a", SENTENCE, href="/news/bridge"))
+    assert page(teaser, n("p", SENTENCE)).count("harbour bridge") == 2
+    first, second = (n("p", SENTENCE, n("a", "Read", href=f"/{x}")) for x in ("one", "two"))
+    assert page(first, second).count("harbour bridge") == 2

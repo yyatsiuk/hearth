@@ -22,6 +22,7 @@ from hearth.engine.browser.late_text import (
     LateText,
     behind_window,
     only_a_frame,
+    thin,
     without_text,
 )
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
@@ -120,9 +121,13 @@ async def read_page(
         if refusal is None:
             raise
         return ScrapeResult(refusal.observed(opened.reader, navigation_ms), refusal.snapshot)
-    if without_text(reading.document) and not glancing.get():
+    if _may_fill(reading.document) and not glancing.get():
         reading = await _with_late_text(opened, reading, reserve, settle_settings.max_s, read_once)
     return await _finish_page(opened, ordinary, reading.snapshot, reading.document)
+
+
+def _may_fill(document: Document) -> bool:
+    return without_text(document) or thin(document)
 
 
 async def _with_late_text(
@@ -133,7 +138,8 @@ async def _with_late_text(
     read_once: Callable[[], Awaitable[_Reading]],
 ) -> _Reading:
     """The page as it is once its own text came, else the empty reading (late_text.py)."""
-    late = LateText(opened.page, opened.reader.activity, max_s)
+    reader = opened.reader
+    late = LateText(opened.page, reader.activity, reader.own_data, max_s)
     reading = empty
 
     def deadline() -> float:
@@ -142,10 +148,12 @@ async def _with_late_text(
     def came(document: Document) -> Callable[[float, Callable[[], float]], Awaitable[bool]]:
         if only_a_frame(document):
             return late.filled
+        if thin(document):
+            return late.data_came
         return late.quieted if behind_window(document) else late.came
 
     try:
-        while without_text(reading.document) and await timed(
+        while _may_fill(reading.document) and await timed(
             "settling", came(reading.document)(reading.captured_at, deadline)
         ):
             log.debug("Text may have come after an empty reading; reading the open page again")

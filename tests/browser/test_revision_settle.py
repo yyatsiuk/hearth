@@ -122,13 +122,16 @@ async def test_scroll_waits_for_inflight_content_within_its_budget(
         PAGES,
         "/network-lazy",
         """<main style="min-height:6000px"><h1>Network field guide</h1>
-        <p>The introduction is already readable and the final chapter follows.</p></main>
+        <p>The introduction is already readable and the final chapter follows.</p>
+        <p>LONG_ENOUGH</p></main>
         <script>addEventListener('scroll', async () => {
           const response = await fetch('/lazy-data?delay=DELAY');
           const paragraph = document.createElement('p');
           paragraph.textContent = await response.text();
           document.querySelector('main').append(paragraph);
-        }, {once:true});</script>""".replace("DELAY", str(delay_ms)),
+        }, {once:true});</script>""".replace("DELAY", str(delay_ms))
+        # A page of fewer than 50 words waits for its own data beyond the scroll (late_text.py).
+        .replace("LONG_ENOUGH", "Each station keeps its own log of the day. " * 6),
     )
     async with Engine(Settings(settle=SettleSettings(scroll_max_s=2.5))) as engine:
         doc = await engine.scrape(fixture_server + "/network-lazy")

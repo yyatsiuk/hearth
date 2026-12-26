@@ -116,6 +116,10 @@ fn fence_step<'a>(line: &'a str, in_fence: &mut &'a str) {
     }
 }
 
+fn shows_nothing(item: &str) -> bool {
+    item.replace("[ ]", "").replace("[x]", "").chars().all(|c| matches!(c, ' ' | '-' | '\n'))
+}
+
 pub fn tidy(text: &str) -> String {
     let mut result: Vec<&str> = vec![];
     let mut in_fence = "";
@@ -251,6 +255,9 @@ impl Emitter {
             let block = sections || tree.tag(entry) != t::LI;
             if !block {
                 let Some((prefix, indent)) = marks.next() else { break };
+                if tree.tag(listing) == t::UL && shows_nothing(&content) {
+                    continue;
+                }
                 let lines = py::lines(&content);
                 let mut out = prefix + lines.first().copied().unwrap_or("");
                 for line in lines.iter().skip(1) {

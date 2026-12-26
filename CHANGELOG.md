@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- PubChem record pages and NCBI gene, ClinVar, SNP, nucleotide and protein pages are read from the sites' free data
+  services instead of ending at their "Checking your browser" page.
 - A page that shows only its frame while its table or text is still loading is waited for and read again.
 - A grid with frozen columns is read as one table, with each value beside its row's name.
 - The lines of a CodeMirror editor on a page are read as one block of code.
@@ -48,6 +50,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - An index page that is only lists of links is read when a cookie notice is pinned over it. Before, the notice passed
   for the article and the lists were dropped.
+- The names in a table column that stays in place while the rest scrolls sideways are read. Before, a league table
+  gave the scores without the teams.
+- List items that show nothing (icon buttons, closed filters) are no longer written as empty `-` and `- [ ]` lines.
+- A comment that a page holds twice, once without the links of its text, is read once.
+- A page that shows only the site's name and "loading", in any of 13 languages, is waited for; one that never fills is an error
+  (`not_rendered`) instead of a page of six words.
+- A page that shows only its title and a few links while its text is still on the way is read again once the text came.
+- A page whose text is hidden until its script has checked that it is not inside another page's frame is read over
+  plain HTTP too.
+- A site's own "Human Verification, please tick the checkbox" page is reported as blocked instead of as content.
 - A page whose whole text sits in one box named like a side panel is read, where the reply was empty.
 - Answers folded under a question are read when the page does not link the two, and when the fold hides them by
   `visibility` or `opacity`. Before, only the questions were in the reply, without a warning.

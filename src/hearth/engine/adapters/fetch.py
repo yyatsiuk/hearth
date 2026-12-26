@@ -22,9 +22,11 @@ from hearth.engine.adapters import (
     google_files,
     hackernews,
     huggingface,
+    ncbi,
     official,
     official_urls,
     package_stats,
+    pubchem,
     reddit,
     registries,
     rxiv,
@@ -465,11 +467,13 @@ def handles(url: str) -> bool:
         or huggingface.target(url)
         or registries.target(url)
         or official_urls.target(url)
+        or ncbi.target(url)
+        or pubchem.target(url)
         or google_files.target(url)
     )
 
 
-async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | None:
+async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | None:  # noqa: PLR0912 - one branch per adapter
     name: str
     if endpoint := hackernews.endpoint(ctx.url):
         await ctx.fetch(endpoint)
@@ -499,6 +503,10 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
         name = "huggingface"
     elif registry := registries.target(ctx.url):
         name = await _registry(ctx, registry, options)
+    elif not options.screenshots and (entry := ncbi.target(ctx.url)):
+        name = await ncbi.read(ctx, entry)
+    elif not options.screenshots and (compound := pubchem.target(ctx.url)):
+        name = await pubchem.read(ctx, compound)
     elif (
         not options.screenshots
         and (record := official_urls.target(ctx.url))

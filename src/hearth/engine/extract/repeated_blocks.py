@@ -74,6 +74,7 @@ class _First:
 @dataclass(slots=True)
 class _Seen:
     first: dict[str, _First] = field(default_factory=dict)
+    linked: dict[str, str] = field(default_factory=dict)  # a text: its first key with links
     section: int = 0
     dropped_words: int = 0
     series_words: int = 0
@@ -173,10 +174,33 @@ def _leaf(node: Node) -> bool:
     return len(parts) == 1 and _leaf(parts[0])
 
 
+def _earlier(key: str, seen: _Seen) -> _First | None:
+    """The first copy of a block: the same words with the same links, or with more of them.
+
+    Jira repeats each comment as plain text that keeps its author's link and loses the links
+    of the people it mentions. A copy without any link can be an article's own line under a
+    teaser that leads to it, so it is no such copy.
+    """
+    if key in seen.first:
+        return seen.first[key]
+    text, *targets = key.split("\0")
+    longer = seen.linked.get(text) if targets else None
+    if longer is None or not set(targets) <= set(longer.split("\0")[1:]):
+        return None
+    return seen.first[longer]
+
+
+def _remember(key: str, first: _First, seen: _Seen) -> None:
+    seen.first.setdefault(key, first)
+    text, _, targets = key.partition("\0")
+    if targets:
+        seen.linked.setdefault(text, key)
+
+
 def _is_copy(node: Node, key: str, seen: _Seen, where: _Where) -> bool:
-    if key not in seen.first:
+    first = _earlier(key, seen)
+    if first is None:
         return False
-    first = seen.first[key]
     # One line or list under two headings is data (an ingredient, a plan's features). A whole
     # container that repeats is a copy wherever it sits (a mobile twin of a desktop block).
     if not where.quote and _leaf(node) and first.section != seen.section:
@@ -217,7 +241,7 @@ def _read(
         return None, 1
     if not node.children:  # a leaf holds no copies: it is only remembered
         if key is not None:
-            seen.first.setdefault(key, _first(seen, where, place))
+            _remember(key, _first(seen, where, place), seen)
         return node, 0
     inner = _Where(
         node if place.grouped else where.record,
@@ -246,7 +270,7 @@ def _read(
         if kept is not None:
             children.append(kept)
     if key is not None:
-        seen.first.setdefault(key, _first(seen, where, place))
+        _remember(key, _first(seen, where, place), seen)
     return with_children(node, tuple(children)), removed
 
 

@@ -1,6 +1,6 @@
 //! `engine.detect.check_page`
 use crate::data::detect_check_page::{HOLDING_UNITS, PRODUCT_HEADERS, SHORT_UNITS};
-use crate::patterns::detect_check_page::{CHECK_MECHANISM, CHECK_SENTENCE, FIRST_PART_1, POW_TEXT, WAITING};
+use crate::patterns::detect_check_page::{CHECK_MECHANISM, CHECK_SENTENCE, FIRST_PART_1, GUARD, POW_TEXT, TICK, WAITING};
 use crate::py::{lines, lower, strip};
 
 /// `PRODUCTS`: nested tuples, which `data.rs` does not carry.
@@ -31,6 +31,9 @@ fn says_check(heading: &str, content: &str) -> bool {
 fn waits(text: &str, dom: &str, headers: &[(&str, &str)]) -> bool {
     WAITING.is(text) || CHECK_MECHANISM.is(dom) || headers.iter().any(|h| h.0 == "refresh")
 }
+fn asks_for_a_tick(text: &str) -> bool {
+    text.contains("human verification") && TICK.is(text) && GUARD.is(text)
+}
 pub fn check_page(heading: &str, text: &str, dom: &str, content: &str, units: i64, headers: &[(&str, &str)]) -> Option<String> {
     if let Some(product) = product(dom, headers)
         && units < SHORT_UNITS
@@ -40,6 +43,9 @@ pub fn check_page(heading: &str, text: &str, dom: &str, content: &str, units: i6
     }
     if units < HOLDING_UNITS && says_check(heading, content) && waits(text, dom, headers) {
         return Some("Visitor-check page with withheld content".into());
+    }
+    if units < HOLDING_UNITS && dom.contains("captcha") && asks_for_a_tick(text) {
+        return Some("Human verification challenge with withheld content".into());
     }
     None
 }

@@ -18,7 +18,7 @@ from hearth.engine.browser.unrevealed import reveal_rest
 from hearth.engine.browser.visibility import RevealTracker
 from hearth.engine.detect.check_page import CHECK_SELECTOR
 from hearth.engine.detect.facts import SECURITY_TITLE
-from hearth.engine.detect.verdict import LOADING_TEXT
+from hearth.engine.detect.verdict import LOADING_PAGE
 from hearth.engine.extract.page_completeness import EMPTY_RESULT, MARGIN, PENDING_MAIN
 from hearth.engine.extract.wait_notice import NOTICE_MAX_CHARS, WAIT_TEXT
 from hearth.engine.snapshot.articles import ArticleHistory
@@ -227,7 +227,7 @@ _SAMPLE = """(mode) => {
 
 _SAMPLE = (
     _SAMPLE.replace("__WATCH_NUMBERS__", WATCH_NUMBERS)
-    .replace("__LOADING__", json.dumps(LOADING_TEXT))
+    .replace("__LOADING__", json.dumps(LOADING_PAGE))
     .replace("__WAIT_LINE__", str(NOTICE_MAX_CHARS))
     .replace("__WAIT__", json.dumps(WAIT_TEXT))
     .replace("__SECURITY_TITLE__", json.dumps(SECURITY_TITLE))

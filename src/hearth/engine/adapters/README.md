@@ -28,6 +28,16 @@ quota or rate limit holds, a GitHub issue page whose HTML holds the whole thread
 plain HTTP (`plain_pages.py`).
 The Reddit token request goes straight to the token endpoint and is not covered.
 
+- PubChem record pages (`/compound/<CID or name>`, `/substance/`, `/gene/`, `/protein/`,
+  `/bioassay/`): the PUG View record as headed sections with values, units and sources; a name
+  is first turned into its CID by PUG REST. Pictures are left out, depositor synonym lists stop
+  at 40, and a table whose rows the record does not hold is said to be on the page.
+  Five requests a second at most. [PUG View](https://pubchem.ncbi.nlm.nih.gov/docs/pug-view).
+- NCBI `/gene/<id>`, `/clinvar/variation/<id>`, `/snp/rs<id>`, `/nuccore/<accession>` and
+  `/protein/<accession>`: E-utilities document summaries, or the GenBank and GenPept flat file
+  for a sequence record. An address with a query, a search or another database is read in the
+  browser. Three requests a second at most, sent with `tool=hearth` and no email.
+  [E-utilities](https://www.ncbi.nlm.nih.gov/books/NBK25499/).
 - Reddit: application-only OAuth with optional `[adapters.reddit]` `client_id` and
   `client_secret`, then serial `/api/morechildren` requests in batches of at most 100 IDs.
   The token is reused in memory until its reported expiry, with a small renewal margin.

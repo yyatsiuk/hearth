@@ -26,7 +26,7 @@ from hearth.engine.browser.ad_hosts import AdBlock
 from hearth.engine.browser.attachments import PendingAttachments
 from hearth.engine.browser.cdp_targets import Session, TargetGuard
 from hearth.engine.browser.driver import _bounded_close
-from hearth.engine.browser.late_text import PageActivity
+from hearth.engine.browser.late_text import OwnData, PageActivity
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import (
     PDF_CAP,
@@ -134,6 +134,7 @@ class _Paused(BaseModel):
 
 
 class BrowserFetch:
+    _own_data_at: float | None = None  # when the page's own site last answered a data request
     # For a PDF that does not arrive in time (engine/direct/unfinished.py): the part of one this
     # navigation asks for, and how long before the deadline a download must be whole.
     piece: Piece | None = None
@@ -374,12 +375,21 @@ class BrowserFetch:
 
     def _data_finished(self, event: dict[str, Any]) -> None:
         if event["requestId"] in self._data_requests:
-            del self._data_requests[event["requestId"]]
+            own = self._data_requests.pop(event["requestId"])
             self._data_finished_at = time.monotonic()
+            if own:
+                self._own_data_at = self._data_finished_at
 
     def only_external_data(self) -> bool:
         """An outstanding third-party request could be unrelated to the empty result."""
         return bool(self._data_requests) and not any(self._data_requests.values())
+
+    def own_data(self, since: float) -> OwnData:
+        """The page's requests to its own site for data: one open, or one answered since then."""
+        if any(self._data_requests.values()):
+            return "open"
+        came = self._own_data_at is not None and self._own_data_at >= since
+        return "came" if came else "none"
 
     def data_pending(self) -> bool:
         # A completed response may still be in the page's render callback.

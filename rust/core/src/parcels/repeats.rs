@@ -162,6 +162,7 @@ pub mod repeated_blocks {
     #[derive(Default)]
     struct Seen {
         first: HashMap<String, First>,
+        linked: HashMap<String, String>,
         section: usize,
         dropped_words: usize,
         series_words: usize,
@@ -249,6 +250,23 @@ pub mod repeated_blocks {
         let mut parts = tree.kids(n).iter().filter(|k| tree.stats(**k).stripped() > 0);
         matches!((parts.next(), parts.next()), (Some(only), None) if leaf(tree, *only))
     }
+    fn earlier(key: &str, seen: &Seen) -> Option<First> {
+        if let Some(first) = seen.first.get(key) {
+            return Some(*first);
+        }
+        let (text, targets) = key.split_once('\0')?;
+        let longer = seen.linked.get(text)?;
+        let held: HashSet<&str> = longer.split('\0').skip(1).collect();
+        if targets.split('\0').all(|x| held.contains(x)) { seen.first.get(longer).copied() } else { None }
+    }
+    fn remember(key: String, first: First, seen: &mut Seen) {
+        if let Some((text, _)) = key.split_once('\0') {
+            if !seen.linked.contains_key(text) {
+                seen.linked.insert(text.to_string(), key.clone());
+            }
+        }
+        seen.first.entry(key).or_insert(first);
+    }
     fn is_copy(tree: &Tree, n: Id, first: First, seen: &Seen, here: Where) -> bool {
         if !here.quote && first.section != seen.section && leaf(tree, n) {
             return false;
@@ -275,11 +293,13 @@ pub mod repeated_blocks {
         if KEPT.has(tree.tag(n)) || framed(tree, n) {
             return Some(n);
         }
-        if let Some(first) = key_of.as_ref().and_then(|k| seen.first.get(k)).copied() {
-            if place.series {
+        if let Some(key) = key_of.as_ref() {
+            if place.series && seen.first.contains_key(key) {
                 seen.series_words += units(&tree.text_content(n));
                 return Some(n);
             }
+        }
+        if let Some(first) = key_of.as_ref().filter(|_| !place.series).and_then(|k| earlier(k, seen)) {
             if is_copy(tree, n, first, seen, here) {
                 seen.dropped_words += units(&tree.text_content(n));
                 seen.removed += 1;
@@ -314,7 +334,7 @@ pub mod repeated_blocks {
         }
         if let Some(key) = key_of {
             let first = First { record: here.record, whole: place.alone, section: seen.section, wrapped: here.wrapped };
-            seen.first.entry(key).or_insert(first);
+            remember(key, first, seen);
         }
         Some(tree.with_kids(n, &kept))
     }

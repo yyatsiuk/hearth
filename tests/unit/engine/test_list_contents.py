@@ -12,6 +12,7 @@ from hearth.engine.direct.client import RawResource
 from hearth.engine.extract.distiller import distill
 from hearth.engine.extract.markdown import to_markdown
 from hearth.engine.http_first.extract import layout_free_snapshot
+from hearth.engine.snapshot.page import Node
 from tests.unit.engine.test_extraction import md, n
 
 
@@ -90,3 +91,17 @@ def test_a_list_of_bare_links_keeps_each_link() -> None:
 def test_space_between_items_adds_nothing() -> None:
     space = n("#text", "\n  ")
     assert md(n("ul", "", space, n("li", "Red"), space, n("li", "Grey"))) == "- Red\n- Grey"
+
+
+def test_a_bullet_that_shows_nothing_is_not_written() -> None:
+    def box() -> Node:
+        return n("input", "", type="checkbox")
+
+    done = n("input", "", type="checkbox", checked="")
+    inner = n("ul", "", n("li", "", box()), n("li"))
+    items = (n("li"), n("li", "", box()), n("li", "", done, n("b", "Paint")), n("li", "", inner))
+    assert md(n("ul", "", *items, n("li", "Paint the pier"))).split("\n") == [
+        "- [x] **Paint**",
+        "- Paint the pier",
+    ]
+    assert "2. Paint the pier" in md(n("ol", "", n("li"), n("li", "Paint the pier")))

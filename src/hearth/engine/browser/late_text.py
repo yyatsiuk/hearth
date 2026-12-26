@@ -14,7 +14,7 @@ never loaded again by the reader.
 import asyncio
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from playwright.async_api import CDPSession, Error, Page
 
@@ -36,6 +36,7 @@ _READ_S = 1.0
 _FRAME = frozenset({"thin_content", "distill_low_confidence"})
 # A frame's own texts (a menu, a notice, one more button) change by less than this.
 _FILLED_CHARS = 500
+type OwnData = Literal["open", "came", "none"]
 _SHOWN = "() => [performance.timeOrigin, (document.body?.innerText || '').trim().length]"
 
 
@@ -92,6 +93,11 @@ def only_a_frame(document: Document) -> bool:
     return document.ok and (warnings >= _FRAME or hidden_text.WARNING in warnings)
 
 
+def thin(document: Document) -> bool:
+    """A few words were read: all there is, or the title and links around data on its way."""
+    return document.ok and "thin_content" in document.diagnostics.warnings
+
+
 def without_text(document: Document) -> bool:
     return (
         behind_window(document)
@@ -103,13 +109,21 @@ def without_text(document: Document) -> bool:
 class LateText:
     """The time one read may wait for text after it had none, over all its waits."""
 
-    def __init__(self, page: Page, activity: PageActivity, max_s: float) -> None:
+    def __init__(
+        self,
+        page: Page,
+        activity: PageActivity,
+        own_data: Callable[[float], OwnData],
+        max_s: float,
+    ) -> None:
         self._page = page
         self._activity = activity
         self._start = time.monotonic()
         self._max_s = max_s
         self._longest = min(MAX_WAIT_S, max_s)
         self._replaced = False
+        self._own_data = own_data
+        self._data_waited = False
 
     def _time_left(self, deadline: Callable[[], float]) -> bool:
         now = time.monotonic()
@@ -170,6 +184,21 @@ class LateText:
             elif shown[0] != before[0] or shown[1] - before[1] >= _FILLED_CHARS:
                 return True
         return False
+
+    async def data_came(self, captured_at: float, deadline: Callable[[], float]) -> bool:
+        """Wait for the data a page of few words asked its own site for; whether it came.
+
+        A page of documentation showed its title and three links while its text was on the way
+        (10 of 1,426 words, 2026-12-26). Once a read: a short page that polls is short.
+        """
+        if self._data_waited:
+            return False
+        self._data_waited = True
+        while self._time_left(deadline):
+            if self._own_data(captured_at) != "open":
+                break
+            await asyncio.sleep(_SAMPLE_S)
+        return self._own_data(captured_at) == "came" and time.monotonic() + _READ_S < deadline()
 
     async def _sample(self) -> list[float] | None:
         """The document's own start and its text length; None while it is being replaced."""

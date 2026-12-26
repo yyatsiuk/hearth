@@ -322,6 +322,23 @@ def _cookie_notice(node: Node, shown: int) -> bool:
     )
 
 
+_CELL_HEIGHT = 100
+
+
+def _frozen_cell(node: Node, around: _Around) -> bool:
+    """One of three or more equally high boxes of a low row: a column kept in sight.
+
+    A league table keeps its clubs in place while the scores scroll; without this the clubs
+    were dropped as a menu, and the scores stood there without a name.
+    """
+    box = node.rect if node.styles.get("position") == "sticky" else None
+    if around.parent is None or box is None or not 0 < box.height <= _CELL_HEIGHT:
+        return False
+    beside = [c.rect for c in around.parent.children if c.rect and c.tag[0] != "#"]
+    alike = [r for r in beside if abs(r.y - box.y) <= 1 and abs(r.height - box.height) <= 1]
+    return len(alike) >= _COLUMNS
+
+
 def _boilerplate(
     node: Node,
     snapshot: PageSnapshot,
@@ -359,7 +376,8 @@ def _boilerplate(
     positioned = node.styles.get("position") in {"fixed", "sticky"}
     # A box with nearly all of the page's text is the page, whatever its name and place: a map
     # site keeps its text in a panel called "sidebar", and dropping that left an empty reading.
-    if not shown or (not positioned and shown * 10 >= around.page * 9):
+    whole = not positioned and shown * 10 >= around.page * 9
+    if not shown or whole or _frozen_cell(node, around):
         return False
     density = counts.anchor_chars / shown
     # A standalone download link is content, even near an edge (paper-usenix-raft).

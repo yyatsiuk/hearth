@@ -72,6 +72,7 @@ def frame_race_server() -> Iterator[tuple[str, Event]]:
             else:
                 body = f"""<main><h1>Frame owner race</h1>
                 <p>The parent article was ready before the extra frames appeared.</p>
+                <p>{"Each station keeps its own log of the day. " * 6}</p>
                 <iframe src="http://localhost:{port}/visible-child"></iframe></main>
                 <script>fetch('/release-late').then(async () => {{
                   for (let i = 0; i < 18; i++) {{

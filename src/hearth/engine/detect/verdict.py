@@ -59,8 +59,9 @@ _GONE_TITLE = re.compile(
 _ADDRESS_STOPWORDS = frozenset(
     {"the", "and", "for", "with", "from", "page", "pages", "index", "default", "home", "www"}
 )
-# Content units a loading placeholder can hold ("please wait" is two).
-_NOT_RENDERED_UNITS = 3
+# Content units a loading placeholder can hold: the site's name and "please wait". A Chinese
+# or Japanese character is a unit.
+_NOT_RENDERED_UNITS = 10
 _NOT_FOUND_TEXT = re.compile(
     r"\b(?:page|post|story|article|file|document)\s+(?:was\s+|could\s+)?not\s+(?:be\s+)?found\b"
     r"|\b404\s+not\s+found\b|\berror\s+404\b|\b404\s+error\b"
@@ -90,8 +91,17 @@ _REQUEST_NOTICE = re.compile(
 # A script-drawn page's placeholder: "Loading ...", "Loading…", "Please wait." Redoc API
 # references show "Loading ..." until their OpenAPI file is parsed (docs.docker.com).
 # Shared with the settle sampler, which keeps waiting while this is all the page shows.
-LOADING_TEXT = r"^(?:loading|please wait)(?:\s*[.\u2026])*$"
-_LOADING = re.compile(LOADING_TEXT, re.IGNORECASE)
+_LOADING_WORDS = (
+    r"(?:loading|please wait|cargando|carregando|chargement(?: en cours)?|caricamento(?: in corso)?"
+    r"|wird geladen|\u0142adowanie|y\u00fckleniyor|\u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430"
+    r"|\u0437\u0430\u0432\u0430\u043d\u0442\u0430\u0436\u0435\u043d\u043d\u044f|(?:\u6b63\u5728)?(?:\u52a0\u8f7d|\u8f7d\u5165)\u4e2d?"
+    r"|\u8aad\u307f\u8fbc\u307f\u4e2d|\ub85c\ub529 ?\uc911)(?:\s*[.\u2026])*$"
+)
+LOADING_TEXT = "^" + _LOADING_WORDS
+# The whole page: up to two words, the site's name, may stand before it. A film site shows its
+# name and "loading" for three seconds, then goes on to the page (2026-12-26).
+LOADING_PAGE = r"^(?:\S{1,20} ){0,2}" + _LOADING_WORDS
+_LOADING = re.compile(LOADING_PAGE, re.IGNORECASE)
 _TITLE_PARTS = re.compile(r"\s+[-|\u00b7\u2022\u2013\u2014]\s+|\s*[|\u00b7\u2022\u2013\u2014]\s*")
 _VERIFICATION_TEXT = re.compile(
     r"\bhuman(?:ity)?\b|captcha|security\s+(?:check|verification)"
