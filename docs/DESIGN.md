@@ -452,6 +452,17 @@ running leaves the work to it. When a paragraph does not come back it logs the c
 more. On macOS a scan that times out says the Mac may be preparing text recognition. Pages
 turned 90 degrees and ruled tables are not covered. `hearth doctor` has a `PDF OCR` line.
 
+**A page as a picture** (2026-12-25). OCR loses a round stamp, a cover's lettering or the lines of a table, and
+the reply was text only. `scrape` with `screenshots` therefore draws the asked page of any PDF: the one at `first_page`,
+or with `offset` or `section` the one the text starts on; with a `query` the pages the query names and those of the
+passages, scanned ones first. At most two, in colour, 1,568 px on the long side, JPEG under 1 MB
+(`engine/pdf/picture.py`, a process of its own with 10 s or what is left of the call; a page that cannot be drawn costs
+the reply only its picture). Over MCP they are image content after the text; the CLI writes files under
+`~/.hearth/shots/`, but none for a `no-store` file. Nothing is sent unasked: a `scrape` or `batch_scrape` reply that
+shows scanned pages names them and gives the call that shows the first (`output/document/scan_pages.py`), with
+`max_chars=8000`, because Claude Code counts a reply that holds a picture against its output limit. `evidence` does not offer it yet.
+The call downloads the file again; recognised pages are reused.
+
 **Helpers for a long scan.** Threads did not speed recognition up, processes did (2026-12-24, 36 pages,
 the same text: two took 43% fewer seconds a page, three 55%). A read that goes through a scan to its end starts up to
 two helper processes (`engine/pdf/hands.py`) once four pages in a row needed recognition and at least 8 more
@@ -510,6 +521,16 @@ A 401, 403 or 429 whose headers (`cf-mitigated: challenge`, `x-datadome`) or mar
 vendor is captured at once, without settling, and is the answer when the detector names the
 refusal. No stored read showed the ordinary reader, which announces automation, clearing such
 a challenge by waiting (`engine/ladder/refusal_exit.py`).
+
+#### A refusal sent with HTTP 200
+
+Some firewalls send their refusal as an ordinary page. A read answered with 200, 202 or no status is
+`blocked` (`refusal_page`), and rescued as a 403 is, when it holds under 50 words, its title or first
+line names a refusal, and it says nothing else: each sentence speaks to this visitor about the refusal,
+says whom to tell, or is a reference number or a server's name (`engine/detect/refusal.py`). A manual
+page about 403 errors, a dictionary entry and a forum question with that title say something else
+and stay `ok`. A refusal worded another way, or with a menu or footer of its own around it, stays `ok`
+too.
 
 #### Check windows
 
@@ -700,7 +721,7 @@ its own browser and 44 through a person's Chrome (benchmark 3), and a new user n
 `hearth browser access on`. A single scrape, a batch and named `evidence` pages therefore end with one
 line for the person (`connected_browser/offer.py`, `output/document/own_chrome.py`) when all of this holds:
 
-- `after_check.refused_here`: `http_403`, `akamai`, HTTP 418, a check a person can pass, `not_rendered`, or
+- `after_check.refused_here`: `http_403`, `refusal_page`, `akamai`, HTTP 418, a check a person can pass, `not_rendered`, or
   an almost empty `ok` page (`engine/detect/held_back.py`: under 50 words, and titled as a refusal, without
   its loaded content, or with none of the three or more words its address names). Not a missing page, an
   outage, a rate limit, a login wall or a page that says why it is short.
@@ -731,6 +752,28 @@ in the reader tab with the usual grant, admission and pacing checks, still withi
 the original deadline. The extension never captures the person's tab. A second check
 ends the read as blocked. Sites the user lists for a login or check fallback are tried with
 the profile before the recovery browser, because the public readers fail there.
+
+A Chrome Web Store package of the extension (`connected_browser/package.py`, not in the store yet)
+is one file for every computer: the fixed native host `com.hearth.reader`, the store's ID
+beside the folder install's (`protocol.STORE_EXTENSION_ID`), no
+build number and so no self-update, and all-sites access asked at run time from its window.
+Any-site reads still need hearth's own setting too.
+
+The worker tells the extension's window its situation (`extension/situation.js`); the window only
+draws it. `connecting` is true from opening a native port until hearth's session message, so the
+window does not say ready before hearth answered. `problem` is `missing` when Chrome started no
+host (none registered under the name, or the registration does not list this extension), `silent`
+when a host ran and ended without hearth's answer, `update_hearth`, `update_extension`, `idle`, or
+`stuck` when a read's tab could not be closed. The window's `look` message connects at once unless
+the person paused or an attempt or reconnect is under way, and answers when the host has, or after
+3 s. Each finished read leaves `lastAttempt` (host, time, outcome) in `storage.session`. An outcome
+`not_allowed` also keeps the refused `origin` (never a path), which after a redirect is not the one
+asked for (then `asked` holds that one's host), when the worker knows it; `blocked` means hearth's
+own protected list. A site that was never allowed is refused by the daemon before any tab opens. For
+a read an agent or person asked for, the daemon then sends `not_allowed` with the origin, so the
+window can name the site and offer to allow it. The badge
+`!` means only that a check waits for the person. The store copy opens `popup.html?welcome` in a
+tab after its first install.
 
 Chrome reconnects by itself after a start of the daemon, but not at once. A page refused within
 10 s of the start therefore waits for it (`connected_browser/arrival.py`), only while Chrome runs
@@ -1065,7 +1108,7 @@ jobs than were read says so (`board_list_not_read`).
 
 | Status | Kinds | Told |
 |---|---|---|
-| `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `verification_widget`, `region_restricted`, `http_401`, `http_403`, `http_429` | Needs a human-operated browser (`region_restricted`: the site refuses the region; use another source) |
+| `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `verification_widget`, `region_restricted`, `refusal_page`, `http_401`, `http_403`, `http_429` | Needs a human-operated browser (`region_restricted`: the site refuses the region; use another source) |
 | `login_wall` | — | Needs an account |
 | `consent_wall` | — | Needs a consent choice |
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
@@ -1378,7 +1421,7 @@ left alone, because it is a file name and a registrable domain at once.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows, from the text after `offset` when one is given; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh`, `fallback`, `browser_recovery`, `browser_http`, `browser="auto"`, `timeout_s`, `section`, `query`, `images`, `screenshots`, `first_page=1` | Bounded header (URL, title, status, provenance, dates, warnings), then Markdown, records or an XML preview (Structured reads). `query` selects passages (4,600 characters initially), values or rows, from the text after `offset` when one is given; `section` one section; `browser="public"` disables the configured fallbacks, `"connected"` selects the user's browser. `screenshots` adds up to two pages of a PDF as image content after the text; for a web page it saves files and lists their paths |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |

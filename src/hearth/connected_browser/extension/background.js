@@ -1,5 +1,7 @@
 import * as activation from './activation.js';
 import * as reconnect from './reconnect.js';
+import * as situation from './situation.js';
+import {webHosts} from './situation.js';
 import {permissionFor, permissionsFor, webOrigin} from './origins.js';
 import {closeJournaledTab, OwnedTab} from './owned-tab.js';
 
@@ -17,13 +19,16 @@ function takeOverLegacyRegistration() {
 const runningBuild = 'HEARTH_STAGED_BUILD';
 const manifestBuild = chrome.runtime.getManifest().version_name;
 const loaded = build => build === runningBuild && build === manifestBuild;
+// Staging writes a build number into the folder copy. The Chrome Web Store copy has none:
+// the store updates it, and it asks for all sites at run time.
+const storeCopy = !/^[0-9a-f]{64}$/.test(runningBuild);
 let attemptedBuild;
 let reportedPort;
 let updateNotice = '';
 let port = null;
+let answered = false; // hearth has sent its session message on this port.
 let paused = false;
 let kept = false;
-const webHosts = ['http://*/*', 'https://*/*'];
 const stagedAnySite = webHosts.every(pattern =>
   chrome.runtime.getManifest().host_permissions?.includes(pattern));
 let protectedRules = null;
@@ -43,6 +48,7 @@ const startup = (async () => {
   await takeOverLegacyRegistration();
   await closeJournaledTab();
   await chrome.action.setBadgeText({text: ''});
+  await situation.load();
   ownerChecks = (await chrome.storage.local.get('ownerChecks')).ownerChecks === true;
   const {origins: saved = [], connectOnStartup: preference, ownerPaused} =
     await chrome.storage.local.get(['origins', 'connectOnStartup', 'ownerPaused']);
@@ -57,13 +63,17 @@ const startup = (async () => {
 const state = () => ({
   ownerChecks, check: read?.check?.state() ?? null,
   connected: port !== null && !resuming && !activation.isWaiting(),
+  connecting: port !== null && !answered,
   resuming: resuming || activation.isWaiting(), origins, suggestedSites: port ? suggestedSites : [],
   connectOnStartup, connectionError, runningBuild, updateNotice, kept, protectedRules, allHosts, stagedAnySite,
+  storeCopy,
+  ...situation.fields({paused, resuming: resuming || activation.isWaiting(), protectedRules,
+    reading: read?.url, stuck: cleanupFailed}),
 });
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
 async function reportSiteAccess() {
   if (!port || protectedRules === null) return;
-  allHosts = stagedAnySite && await chrome.permissions.contains({origins: webHosts});
+  allHosts = (stagedAnySite || storeCopy) && await chrome.permissions.contains({origins: webHosts});
   if (siteAccessReported !== allHosts) {
     port.postMessage({type: 'site_access', all_hosts: allHosts});
     siteAccessReported = allHosts;
@@ -142,7 +152,8 @@ async function updateOrigins(values) {
   const removed = origins.filter(origin => !values.includes(origin));
   await chrome.storage.local.set({origins: values});
   origins = values;
-  if (removed.some(origin => read?.used.has(origin))) read.cancel('origin_not_granted');
+  const used = removed.find(origin => read?.used.has(origin));
+  if (used) read.cancel('origin_not_granted', used);
   announce();
 }
 
@@ -208,6 +219,8 @@ async function receive(source, message) {
   if (source !== port) return;
   if (message?.type === 'session' && /^[0-9a-f]{32}$/.test(message.resume)
       && Number.isSafeInteger(message.expires)) {
+    answered = true;
+    situation.set('');
     resuming = false;
     await activation.end();
     await reconnect.accepted(message);
@@ -253,25 +266,39 @@ async function receive(source, message) {
     refreshPopup();
     return;
   }
+  if (message?.type === 'not_allowed' && exactOrigin(message.origin)) {
+    situation.refused(message.origin);
+    refreshPopup();
+    return;
+  }
   if (message?.type === 'disconnect') {
     if (message.reason === 'transport') {
+      situation.set('silent');
       source.disconnect();
       await lost(source);
       return;
     }
     if (!message.reason || message.reason === 'owner') { await pause(false); return; }
     connectionError = message.reason === 'idle' ? 'Disconnected after the idle limit without a read.' : '';
+    situation.set(message.reason === 'idle' ? 'idle' : '');
     await disconnect(false);
     return;
   }
   if (message?.type === 'update_required') {
+    situation.set(message.update === 'extension' ? 'update_extension' : 'update_hearth');
+    if (storeCopy) {
+      connectionError = message.update === 'extension'
+        ? 'Update the Hearth extension: it is older than hearth on this computer.'
+        : 'Update hearth on this computer: it is older than this extension.';
+    }
     if (keepaliveAttempt) { await disconnect(false); return; }
-    connectionError = 'Browser protocol mismatch. Run hearth browser install and reload the extension.';
+    if (!storeCopy) connectionError = 'Browser protocol mismatch. Run hearth browser install and reload the extension.';
     await disconnect(false);
     return;
   }
   if (typeof message?.id !== 'string') return;
   if (message.type === 'capture_review' && read?.id === message.id) {
+    read.checkShown = message.wait === true;
     read.reviewed?.(message.wait === true ? message : false);
   }
   if (message.type === 'decision' && read?.id === message.id) {
@@ -281,7 +308,9 @@ async function receive(source, message) {
   if (message.type === 'cancel' && read?.id === message.id) read.cancel('cancelled');
   if (message.type !== 'read') return;
   if (!message.resource_policy) {
-    connectionError = 'Update the Hearth daemon, run hearth browser install and reload the extension.';
+    situation.set('update_hearth');
+    connectionError = storeCopy ? 'Update hearth on this computer: it is older than this extension.'
+      : 'Update the Hearth daemon, run hearth browser install and reload the extension.';
     refreshPopup();
     source.postMessage({type: 'error', id: message.id, reason: 'policy_denied'});
     return;
@@ -302,6 +331,7 @@ async function receive(source, message) {
   current.ownerChecks = ownerChecks && message.owner_check === true;
   current.anySite = anySite;
   read = current;
+  refreshPopup();
   void (async () => {
     let result;
     try {
@@ -317,6 +347,8 @@ async function receive(source, message) {
     } finally {
       read = null;
     }
+    situation.attempted(current, result, paused);
+    refreshPopup();
     if (source === port) source.postMessage(result);
   })();
 }
@@ -331,6 +363,7 @@ async function connect(resume, automatic = false) {
   if (port) return;
   const source = await activation.nativePort();
   port = source;
+  answered = false;
   keepaliveAttempt = automatic;
   supportsKeepalive = kept = allHosts = false;
   protectedRules = null;
@@ -340,8 +373,11 @@ async function connect(resume, automatic = false) {
   source.onMessage.addListener(message => { void serial(() => receive(source, message)); });
   source.onDisconnect.addListener(() => {
     // Chrome exposes the native messaging error as lastError only inside this callback.
-    void chrome.runtime.lastError;
-    void serial(() => lost(source));
+    const error = chrome.runtime.lastError?.message;
+    void serial(() => {
+      if (port === source) situation.failed(error);
+      return lost(source);
+    });
   });
   resuming = Boolean(resume || automatic);
   const hello = {type: 'hello', version: 1, connected: true, origins, ...(resume && {resume})};
@@ -356,6 +392,16 @@ function serial(action) {
   return next;
 }
 
+// The window asks on opening and while setup is unfinished: connect now, unless the person
+// paused or an attempt or a reconnect is already under way.
+async function look() {
+  if (paused || port || resuming || activation.isWaiting() || activation.isProbing() ||
+      await reconnect.pending()) return;
+  await activation.end();
+  await reconnect.ended();
+  await connect();
+}
+
 async function fromPopup({type, origin, enabled, sites = [origin], configured = false, id}) {
   await startup;
   if (type === 'connect') {
@@ -365,6 +411,7 @@ async function fromPopup({type, origin, enabled, sites = [origin], configured = 
     await reconnect.ended();
     await connect();
   } else if (type === 'disconnect') await pause(true);
+  else if (type === 'look') await look();
   else if (type === 'ownerPreference' && typeof enabled === 'boolean') {
     await chrome.storage.local.set({ownerChecks: enabled});
     ownerChecks = enabled;
@@ -408,7 +455,8 @@ async function fromPopup({type, origin, enabled, sites = [origin], configured = 
       await chrome.permissions.remove({origins: [pattern]});
     }
   } else throw Error('Unknown popup command.');
-  return state();
+  const allSites = await chrome.permissions.contains({origins: webHosts});
+  return {...state(), allSites};
 }
 
 reconnect.onRetry(retry);
@@ -422,6 +470,7 @@ function setUpdateNotice(staged = attemptedBuild) {
 function checkStartup() {
   if (!port) return activation.check({
     preference: () => connectOnStartup, paused: () => paused, serial, changed: refreshPopup,
+    ended: situation.failed, answered: () => situation.set(''),
     connect: async () => {
       paused = false;
       await chrome.storage.local.remove('ownerPaused');
@@ -467,20 +516,28 @@ chrome.runtime.onStartup.addListener(() => { void serial(async () => {
     await checkStartup();
   }
 }); });
-chrome.runtime.onInstalled.addListener(() => {});
+chrome.runtime.onInstalled.addListener(details => situation.welcome(details, storeCopy));
 void serial(activate).catch(error => {
   connectionError = error.message;
   refreshPopup();
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
-  serial(() => fromPopup(msg)).then(reply, error => reply({error: error.message}));
+  const windows = ['popup.html', 'popup.html?welcome'].map(path => chrome.runtime.getURL(path));
+  if (sender.id !== chrome.runtime.id || !windows.includes(sender.url)) return;
+  let answer = serial(() => fromPopup(msg));
+  // Outside the queue: the host's answer is handled on it.
+  if (msg.type === 'look') {
+    answer = answer.then(() => situation.settled(() => port !== null && !answered && !resuming))
+      .then(() => serial(() => fromPopup({type: 'status'})));
+  }
+  answer.then(reply, error => reply({error: error.message}));
   return true;
 });
 async function permissionsChanged() {
   await reportSiteAccess();
   await reconcileGrants();
+  refreshPopup();
 }
 chrome.permissions.onAdded.addListener(() => { void serial(permissionsChanged); });
 chrome.permissions.onRemoved.addListener(() => { void serial(permissionsChanged); });

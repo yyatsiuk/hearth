@@ -1,141 +1,258 @@
-import {permissionsFor, webOrigin} from './origins.js';
+import {ago, outcome, settled, situation, suggests, wanted, words} from './situations.js';
+import {allow, drawAccess, wireAccess} from './access.js';
+import {copied, drawSetup, startSetup} from './setup.js';
 
 const element = id => document.getElementById(id);
-const message = (type, origin) => chrome.runtime.sendMessage({type, origin});
+const send = (type, more) => chrome.runtime.sendMessage({type, ...more});
+const welcome = new URLSearchParams(location.search).has('welcome');
 let updating = false;
+let state;
 let countdown;
+let poll;
+let shown = '';
+let heldSince = 0;
+let does = '';
+let opener;
+let asked = 0;
+let answered = 0;
 
-function showCheck(check) {
+// Writing the same words again would make a screen reader repeat them.
+function say(node, text = '') {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function show(view, focus) {
+  if (view !== 'main' && document.body.dataset.view === 'main') opener = document.activeElement;
+  document.body.dataset.view = view;
+  if (view !== 'access') element('picker').classList.remove('adding');
+  scrollTo(0, 0);
+  (focus ?? element(view)?.querySelector('.back'))?.focus();
+}
+
+function drawCheck(check) {
   clearInterval(countdown);
   element('check').hidden = !check;
-  element('check-url').textContent = check?.url ?? '';
+  say(element('check-url'), check?.url);
   if (!check) return;
-  const send = type => act(() => chrome.runtime.sendMessage({type, id: check.id}));
+  element('check-url').title = check.url;
   element('open-check').hidden = check.opened;
-  element('open-check').onclick = () => send('openCheck');
-  element('skip-check').onclick = () => send('skipCheck');
+  element('open-check').onclick = () => act(() => send('openCheck', {id: check.id}), element('check'));
+  element('skip-check').onclick = () => act(() => send('skipCheck', {id: check.id}), element('check'));
   const tick = () => {
     const left = Math.max(0, Math.ceil((check.until - Date.now()) / 1000));
-    element('check-time').textContent = left + ' seconds left to finish and retry.';
+    say(element('check-time'), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`);
     element('open-check').disabled = !left;
   };
   tick();
   countdown = setInterval(tick, 1000);
 }
 
-async function draw(type = 'status') {
-  const state = await message(type);
-  showCheck(state.check);
-  element('owner-checks').checked = state.ownerChecks;
-  element('owner-checks').disabled = false;
+function drawLatest(base) {
+  // While hearth comes back the card stays where it was.
+  const quiet = !['ready', 'chosen'].includes(base);
+  const attempt = state.lastAttempt;
+  const latest = element('latest');
+  latest.hidden = !attempt || (quiet && !['waiting', 'connecting'].includes(base));
+  const example = base === 'chosen' ? state.origins[0] : 'https://example.org';
+  // With sites still to allow, the window has something better to say.
+  element('try').hidden = quiet || Boolean(attempt) || (!welcome && suggests(state));
+  say(element('try').querySelector('code'), `Read ${example} through my Chrome.`);
+  if (!attempt) return;
+  const {what, hint, button, does: next, good} = outcome(attempt, state);
+  latest.classList.toggle('failed', !good);
+  say(latest.querySelector('.what'), what);
+  latest.querySelector('.what').title = what;
+  say(latest.querySelector('.hint'), hint ?? (welcome ? 'It works. You can close this page.' : ago(attempt.at)));
+  const fix = latest.querySelector('button');
+  fix.hidden = !button;
+  say(fix, button);
+  fix.onclick = () => {
+    if (next === 'checks') void act(() => send('ownerPreference', {enabled: true}), latest);
+    // Chrome asks only inside the click.
+    else if (attempt.origin) void act(() => allow([attempt.origin]), latest);
+    else { element('origin').value = 'https://' + attempt.host; choose(); }
+  };
+}
+
+function back() {
+  show('main', opener?.id && !opener.hidden ? opener : element('open-settings'));
+  if (document.activeElement === document.body) element('open-settings').focus();
+}
+
+function choose() {
+  element('origin').value ||= wanted(state) ?? '';
+  element('picker').classList.add('adding');
+  if (!welcome) show('access', element('origin'));
+  element('origin').focus();
+  if (welcome) element('site-form').scrollIntoView({block: 'center'});
+}
+
+function placeConnect(name, label) {
+  const button = element('connect');
+  const slot = element(label ? 'actions' : 'settings-slot');
+  if (button.parentElement !== slot) slot.append(button);
+  button.className = label && slot.id !== 'settings-slot' ? 'primary' : 'soft';
+  say(button, label ?? 'Try again');
+  button.hidden = state.connected || state.resuming || Boolean(state.connecting);
+  element('disconnect').hidden = !button.hidden;
+}
+
+function paint() {
+  let name = situation(state);
+  // Reading changes the picture and the words, never the layout.
+  const base = situation({...state, reading: null});
+  // Looking again every 2 seconds must not make the window blink.
+  if (name === 'connecting' && ['missing', 'silent'].includes(shown) && !updating) {
+    heldSince ||= Date.now();
+    if (Date.now() - heldSince < 5000) name = shown;
+  } else heldSince = 0;
+  const {picture, title, text, command, button, does: next, connect} = words(name, state);
+  document.body.dataset.picture = picture;
+  document.body.dataset.name = name === 'reading' ? base : name;
+  say(element('status'), title);
+  element('status').title = name === 'reading' ? title : '';
+  say(element('explain'), text);
+  element('explain').hidden = !text;
+  element('command').hidden = !command;
+  say(element('command').querySelector('code'), command);
+  does = next;
+  if (name !== 'update_extension') say(element('update-answer'));
+  if (shown !== name) say(element('primary'), button);
+  element('primary').hidden = !button;
+  placeConnect(name, connect);
+  drawCheck(state.check);
+  drawAccess(state, act);
+  drawLatest(name === 'reading' ? base : name);
+  // The main window holds about five rows, fewer beside the latest page.
+  const rows = new Set([...state.origins, ...state.suggestedSites]).size;
   const count = state.origins.length;
-  let status;
-  if (state.resuming) {
-    status = 'Waiting for Hearth to reconnect. Click Disconnect to stop.';
-  } else if (state.connected) {
-    status = count ? `Connected. ${count} ${count === 1 ? 'site' : 'sites'} allowed.`
-      : 'Connected. No site allowed yet. Allow or add a site below.';
-  } else {
-    status = count ? 'Disconnected. Click Connect to read your allowed sites.'
-      : 'Disconnected. Click Connect to see configured sites, or add a site below.';
-  }
-  const anySite = state.protectedRules !== null && state.protectedRules !== undefined;
-  element('site-controls').hidden = anySite || (!state.connected && state.stagedAnySite);
-  if (state.connected && anySite) {
-    status = state.allHosts ? `Connected, reading any site except those covered by ${state.protectedRules} protected-site rules.`
-      : state.stagedAnySite ? 'In Chrome extension details, set Hearth site access to On all sites.'
-        : 'Run hearth browser install to load the any-site extension.';
-  } else if (!state.connected && state.stagedAnySite && !state.resuming) {
-    status = 'Disconnected. Click Connect to resume.';
-  }
-  element('status').textContent = status;
-  element('update-notice').textContent = state.updateNotice;
+  const many = count > 4 || rows > (state.lastAttempt ? 3 : 5);
+  document.body.classList.toggle('many', many);
+  element('manage').hidden = !(base === 'ready' || (base === 'chosen' && many) ||
+    (['paused', 'silent', 'idle', 'waiting', 'connecting'].includes(name) && (state.allSites || count)));
+  say(element('manage').querySelector('b'), base !== 'chosen' && state.allSites ? 'All sites'
+    : count === 1 ? '1 site' : `${count} sites`);
+  element('owner-checks').checked = state.ownerChecks;
   element('auto-connect').checked = state.connectOnStartup;
-  element('auto-connect').disabled = false;
-  if (state.connectionError) element('notice').textContent = state.connectionError;
-  element('connect').hidden = state.connected || state.resuming;
-  element('disconnect').hidden = !state.connected && !state.resuming;
-  element('sites').replaceChildren(...state.origins.map(origin => siteButton(origin, 'Remove', 'revoke')));
-  const suggestions = state.suggestedSites.filter(origin => !state.origins.includes(origin));
-  element('configured').hidden = !suggestions.length;
-  element('allow-all').onclick = () => act(() => {
-    if (count + suggestions.length > 100) throw Error('Choose individual sites (100 maximum).');
-    return allow(suggestions, true);
-  });
-  element('suggestions').replaceChildren(...suggestions.map(origin => siteButton(origin, 'Allow', 'grant')));
+  element('owner-checks').disabled = element('auto-connect').disabled = false;
+  element('auto-row').hidden = state.anySite;
+  say(element('update-notice'), state.updateNotice);
+  say(element('version'), `Hearth connected reader ${state.version ?? chrome.runtime.getManifest().version}`);
+  if (welcome) drawSetup(name, state);
+  shown = name;
+  clearTimeout(poll);
+  if (!settled(name)) poll = setTimeout(() => void refresh('look'), 2000);
+  // Movement starts only after the first picture is up.
+  requestAnimationFrame(() => document.body.classList.add('live'));
 }
 
-function siteButton(origin, label, command) {
-  const row = document.createElement('li');
-  row.textContent = origin;
-  const button = document.createElement('button');
-  button.textContent = label;
-  button.setAttribute('aria-label', label + ' ' + origin);
-  button.onclick = () => act(() => command === 'grant' ? allow([origin]) : message(command, origin));
-  row.append(button);
-  return row;
-}
-
-// Start both operations in the click. Chrome's prompt may destroy this popup.
-async function allow(sites, configured = false) {
-  const send = type => chrome.runtime.sendMessage({type, sites, configured});
-  const journaled = send('pending');
-  let approved;
+async function refresh(type = 'status') {
+  const turn = ++asked;
   try {
-    approved = await chrome.permissions.request(permissionsFor(sites));
+    const next = await send(type);
+    // A slow answer must not paint over a newer one.
+    if (turn < answered) return;
+    answered = turn;
+    if (next?.error) throw Error(next.error);
+    state = next;
+    paint();
   } catch (error) {
-    await send('declined');
-    throw error;
+    complain(error, element('say'));
+    clearTimeout(poll);
+    poll = setTimeout(() => void refresh('look'), 2000);
   }
-  const noted = await journaled;
-  if (noted?.error) throw Error(noted.error);
-  if (!approved) {
-    await send('declined');
-    throw Error('Site access declined.');
-  }
-  return send('grant');
 }
 
-async function act(action) {
+// An error stands beside the control it belongs to.
+function complain(error, at) {
+  const inside = at.matches('section, form, li, .detail');
+  if (inside) at.append(element('notice')); else at.after(element('notice'));
+  say(element('notice'), error.message);
+}
+
+async function act(action, at) {
   if (updating) return;
   updating = true;
-  element('notice').textContent = '';
+  const used = document.activeElement;
+  say(element('notice'));
   try {
-    const state = await action();
-    if (state?.error) throw Error(state.error);
-    await draw();
+    const result = await action();
+    if (result?.error) throw Error(result.error);
+    await refresh();
+    // A button that did its job may be gone. The focus goes to what took its place.
+    if (used !== document.body && !used.checkVisibility()) {
+      ['connect', 'primary', 'disconnect', 'open-settings'].map(element).find(node => node.checkVisibility())?.focus();
+    }
   } catch (error) {
-    element('notice').textContent = error.message;
+    complain(error, at);
   } finally {
     updating = false;
   }
 }
 
-element('owner-checks').onchange = event => {
-  const enabled = event.target.checked;
-  void act(() => chrome.runtime.sendMessage({type: 'ownerPreference', enabled}));
+async function copy(button, text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+  } catch {
+    getSelection().selectAllChildren((button.closest('.command') ?? element('command')).querySelector('code'));
+    button.textContent = 'Press Cmd or Ctrl+C';
+  }
+}
+
+// Chrome updates the store copy. This only asks it to look now.
+async function update(button) {
+  button.disabled = true;
+  try {
+    const {status} = await chrome.runtime.requestUpdateCheck();
+    if (status === 'update_available') { chrome.runtime.reload(); return; }
+    say(element('update-answer'), 'Chrome has no update yet. It installs one by itself, usually within a day.');
+  } catch (error) {
+    complain(error, element('say'));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+element('primary').onclick = event => {
+  const go = url => chrome.tabs.create({url});
+  if (does === 'copy') void copy(event.target, element('command').textContent);
+  if (does === 'setup') void go(chrome.runtime.getURL('popup.html') + '?welcome');
+  if (does === 'update') void update(event.target);
+  if (does === 'details') void go('chrome://extensions/?id=' + chrome.runtime.id);
 };
-element('auto-connect').onchange = event => {
-  const enabled = event.target.checked;
-  void act(() => chrome.runtime.sendMessage({type: 'startupPreference', enabled}));
-};
-element('connect').onclick = () => act(() => message('connect'));
-element('disconnect').onclick = () => act(() => message('disconnect'));
-element('site-form').onsubmit = event => {
-  event.preventDefault();
-  void act(async () => {
-    const input = element('origin');
-    const origin = webOrigin(input.value);
-    if (!origin || new URL(input.value).href !== origin + '/') {
-      throw Error('Enter a site origin with its scheme and optional port.');
-    }
-    const result = await allow([origin]);
-    if (!result.error) input.value = '';
-    return result;
-  });
-};
-// A native host can exit while the popup is open.
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.onclick = () => {
+    void copy(button, button.previousElementSibling.textContent);
+    copied(button);
+  };
+}
+element('copy-request').onclick = event => copy(event.target, event.target.previousElementSibling.textContent);
+element('connect').onclick = event => act(() => send('connect'), event.target);
+element('disconnect').onclick = () => act(() => send('disconnect'), element('say'));
+element('choose-sites').onclick = choose;
+element('more-sites').onclick = choose;
+element('manage').onclick = () => show('access');
+element('all-instead').onclick = () => show('access');
+element('open-settings').onclick = () => show('settings');
+element('settings').querySelector('.back').onclick = back;
+element('access').querySelector('.back').onclick = back;
+element('owner-checks').onchange = ({target}) =>
+  act(() => send('ownerPreference', {enabled: target.checked}), target.closest('label'));
+element('auto-connect').onchange = ({target}) =>
+  act(() => send('startupPreference', {enabled: target.checked}), target.closest('label'));
+wireAccess(act);
+if (welcome) startSetup();
+// A native host can exit while the window is open.
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg.type === 'changed' && sender.id === chrome.runtime.id) void draw();
+  if (msg.type === 'changed' && sender.id === chrome.runtime.id) void refresh();
 });
-void draw('opened').catch(error => { element('notice').textContent = error.message; });
+// "2 min ago" keeps moving while the window stays open.
+setInterval(() => { if (state) drawLatest(document.body.dataset.name); }, 30000);
+// Chrome slows the timers of a hidden tab, so coming back looks at once.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state) void refresh('look');
+});
+// Opening retires a request the person dismissed; looking connects if that is possible.
+void refresh('opened').then(() => refresh('look'));

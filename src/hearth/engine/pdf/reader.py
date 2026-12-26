@@ -53,6 +53,7 @@ from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.raw_resource import RawResource
 from hearth.reading import pdf_named
 from hearth.reading.focus import PDF_REPLY_FULL, PDF_SEARCH, current_focus
+from hearth.reading.page_pictures import asked_pictures
 from hearth.worker_process import scratch_directory
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
@@ -642,6 +643,8 @@ def read_pdf(
     response; the reading says so, for a later view made from its bytes alone.
     """
     keep = keep and raw.storable
+    if (pictures := asked_pictures.get()) is not None:
+        pictures.raw = raw
     if deadline is None:
         from hearth.reading.request_budget import request_deadline  # noqa: PLC0415 - adapter reads
 

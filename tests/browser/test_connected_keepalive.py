@@ -179,7 +179,8 @@ def _native_host(pid: int, socket: Path, *, connected: bool = False) -> psutil.P
         if proc.status() == psutil.STATUS_ZOMBIE:
             return None
         native = ["-m", "hearth.connected_browser.native", "--socket", socket_name]
-        if proc.cmdline()[-5:-1] != native:
+        args = proc.cmdline()  # The store copy's ID may follow the socket.
+        if not any(args[start : start + 4] == native for start in range(len(args))):
             return None
         # The startup probe uses the same command line but never connects to the daemon.
         if connected and not _reaches(proc, socket):

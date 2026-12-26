@@ -10,6 +10,10 @@ from hearth.origin import normalize_connected_url, normalize_origin
 
 MAX_WIRE_BYTES = 16 * 1024 * 1024
 EXTENSION_ID = "lohdnmdblhefccmhplgieblkhpcegohe"
+# The Chrome Web Store gave its copy this ID at the first upload.
+STORE_EXTENSION_ID = "mgpffobhheklacjcpcpbbopniofojkmb"
+# The store package is one file for every computer, so its native host name is fixed.
+STORE_HOST_NAME = "com.hearth.reader"
 logger = logging.getLogger(__name__)
 
 

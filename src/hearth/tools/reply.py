@@ -21,6 +21,8 @@ class ReplyCall(Frozen):
     public_only: bool = Field(default=False, exclude_if=lambda value: not value)
     no_fallback: bool = Field(default=False, exclude_if=lambda value: not value)
     allow_local: bool = Field(default=False, exclude_if=lambda value: not value)
+    # The client passes pictures on. Sent only with a call that asks for them.
+    takes_images: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @field_validator("cwd")
     @classmethod
@@ -38,12 +40,19 @@ class ReplyCall(Frozen):
         return self
 
 
+class ReplyImage(Frozen):
+    data: str = Field(repr=False)  # Base64.
+    media_type: Literal["image/jpeg"] = "image/jpeg"
+
+
 class Reply(Frozen):
     text: str
     # Preserve the CLI exit status without sending the underlying Document or report.
     failed: bool = False
     tool_error: bool = False
     catalog: str = ""
+    # Left out when empty, so that a client without the field still reads every other reply.
+    images: tuple[ReplyImage, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class ToolCatalog(Frozen):

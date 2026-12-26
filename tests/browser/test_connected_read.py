@@ -121,6 +121,11 @@ class Handler(BaseHTTPRequestHandler):
                 b'"price":"14.50","priceCurrency":"CAD"},"unused":"PRIVATE_JSON_FIELD"}'
                 b"</script><main><h1>Lamp</h1>" + DATA + b"</main>"
             )
+        elif path == "/elsewhere":
+            self.send_response(302)
+            port = self.server.server_port
+            self.send_header("Location", f"http://localhost:{port}/frames?from=private")
+            body = b""
         elif path == "/dp/B000000001":
             self.send_response(302)
             self.send_header("Location", "/orders")
@@ -324,7 +329,9 @@ class Driver:
 
 
 @contextlib.asynccontextmanager
-async def browser_driver(extension: Path, profile: Path, origin: str) -> AsyncIterator[Driver]:
+async def browser_driver(
+    extension: Path, profile: Path, origin: str, *, extension_id: str = ""
+) -> AsyncIterator[Driver]:
     process = await asyncio.create_subprocess_exec(
         "node",
         "tests/support/connected_browser.mjs",
@@ -332,6 +339,7 @@ async def browser_driver(extension: Path, profile: Path, origin: str) -> AsyncIt
         str(profile),
         origin,
         sys.executable,
+        *([extension_id] if extension_id else []),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
     )
@@ -418,10 +426,10 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 public_hits = Handler.hits.count("/protected")
                 await driver.command("connect")
                 await wait_connected()
-                await driver.command("setupLine", text="Connected. No site allowed")
+                await driver.command("setupLine", text="Which sites may your agent read?")
                 await driver.command("lostPopup")
                 await driver.command("lostBatchPopup")
-                await driver.command("setupLine", text="1 site allowed")
+                await driver.command("setupLine", text="Ready on 1 site")
                 tabs = await driver.command("tabs")
                 after = await cli_read(signed_in_site + "/protected", connected=True)
                 assert after.ok, after.model_dump()
@@ -539,7 +547,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 started = time.monotonic()
                 await stop_daemon()
                 assert time.monotonic() - started < 4
-                await driver.command("setupLine", text="Waiting for Hearth")
+                await driver.command("setupLine", text="Waiting for hearth")
                 await driver.command("disconnect")  # Cancel a pending resume while Hearth is down.
                 await ensure_running()
                 await wait_connected(False)

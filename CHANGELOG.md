@@ -5,6 +5,35 @@ All notable changes to hearth are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- A Chrome Web Store package of the extension can be built (`python -m hearth.connected_browser.package`), with icons
+  and a button that allows all sites. hearth accepts the store copy; it is not in the store yet.
+- The extension has a new window: one status and one action, pause and resume, the latest page and how it went, and
+  the sites agents may read. It connects when it opens, without a Connect click, and the store copy opens a welcome
+  tab after it is installed.
+- `hearth setup --from-store` and `hearth browser access on --from-store` set up the Chrome Web Store copy (not in the
+  store yet).
+- A site an agent asks for and you have not allowed shows in the extension's window with a button that allows it.
+- `screenshots` on a PDF shows the page itself, as an image beside the text over MCP and as a file from the command line, so
+  that a stamp or a character OCR got wrong can be checked. A `scrape` reply made from a scan names the page and the call.
+
+### Changed
+
+- `hearth setup` asks once for all the agents it finds, with the files it would change; `c` shows each exact entry
+  and asks one by one.
+- At a terminal, `hearth browser access on` (and a yes in `hearth setup`) opens Chrome, shows the extension folder
+  ready to drag, fills the clipboard, prints only the steps left and waits until Chrome has connected. New
+  installations keep the extension in a folder named `Hearth extension`.
+
+### Fixed
+
+- A refusal page sent as if it were the page asked for (HTTP 200, "Access Denied" and a reference number) is reported
+  as `blocked` instead of `ok`, so hearth looks for a copy or asks your Chrome as after a 403.
+- The first read through your Chrome after any-site access is switched on is no longer refused as "not allowed".
+
 ## 0.1.0 - 2026-12-25
 
 First version. hearth is alpha: the CLI, the MCP tools and `config.toml` may change in a

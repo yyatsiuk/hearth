@@ -69,12 +69,14 @@ async def test_explicit_connected_read_obeys_veto_without_public_dns() -> None:
 async def test_connected_read_requires_grant_and_closes_on_revocation() -> None:
     browser = ConnectedBrowser(PolicyGate(Settings()))
     before = await browser.scrape("https://example-forum.com/a", ScrapeOptions())
-    assert before.status == "error" and "Connect" in (before.error or "")
+    assert before.status == "error" and "Open Hearth" in (before.error or "")
     session = browser.connect(
         Hello(version=1, connected=True, origins=("https://example-forum.com",))
     )
     denied = await browser.scrape("https://ungranted.example/a", ScrapeOptions())
     assert denied.status == "blocked"
+    # The window learns which site was asked for.
+    assert (await browser.next_command(session))["type"] == "not_allowed"
     task = asyncio.create_task(browser.scrape("https://example-forum.com/a", ScrapeOptions()))
     command = await browser.next_command(session)
     assert command["type"] == "read"

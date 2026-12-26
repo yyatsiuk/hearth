@@ -91,7 +91,7 @@ async def test_stale_extension_gets_named_update_before_daemon_connection(tmp_pa
     body = json.dumps({"type": "hello", "version": 0, "connected": True}).encode()
     stdout, _ = await asyncio.wait_for(process.communicate(struct.pack("=I", len(body)) + body), 5)
     assert struct.unpack("=I", stdout[:4])[0] == len(stdout[4:])
-    assert json.loads(stdout[4:]) == {"type": "update_required"}
+    assert json.loads(stdout[4:]) == {"type": "update_required", "update": "extension"}
 
 
 async def test_invalid_capture_fails_only_read_not_connected_session(

@@ -67,6 +67,10 @@ pub mod detect_login_teaser {
     pub static ASIDE_ROLES: &[&str] = &["banner", "complementary", "contentinfo", "navigation"];
     pub static ASIDE_TAGS: Tags = Tags { names: &["aside", "blockquote", "code", "footer", "header", "nav", "noscript", "pre", "q", "script", "style", "template"], bits: [0x0080_1000_0080_4080, 0x0814_0180_0000_0000, 0x0000_0000_0000_8040, 0x0000_0000_0000_0000] };
 }
+/// hearth.engine.detect.refusal
+pub mod detect_refusal {
+    pub const ALMOST_EMPTY: i64 = 50;
+}
 /// hearth.engine.detect.region_restricted
 pub mod detect_region_restricted {
     pub const MAX_UNITS: i64 = 100;

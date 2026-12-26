@@ -193,12 +193,11 @@ def test_setup_asks_once_and_takes_no_answer_as_no(
         asked.append(prompt)
         return answer
 
-    def turn_on() -> str:
+    def turn_on(emit: object) -> None:
         done.append("on")
-        return "steps"
 
     monkeypatch.setattr("builtins.input", reply)
-    monkeypatch.setattr(own_chrome, "turn_on", turn_on)
+    monkeypatch.setattr(own_chrome, "turn_on_guided", turn_on)
     monkeypatch.setattr(own_chrome, "chrome_directories", lambda: [tmp_path])
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)

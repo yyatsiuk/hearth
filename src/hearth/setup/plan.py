@@ -25,7 +25,7 @@ from hearth.setup.files import (
     settings_stamp,
     setup_lock,
 )
-from hearth.setup.own_chrome import ask_own_chrome, should_ask
+from hearth.setup.own_chrome import ask_own_chrome, connect_store_copy, should_ask
 from hearth.setup.searxng_install import install
 from hearth.setup.searxng_program import (
     DEFAULT_URL,
@@ -291,6 +291,7 @@ def run_setup(
     emit: Callable[[str], None],
     register: bool = False,
     no_search: bool = False,
+    from_store: bool = False,
 ) -> int:
     if register:
         _offer(emit, dry_run=dry_run)
@@ -301,6 +302,8 @@ def run_setup(
     if dry_run:
         _preview(emit, doctor, no_search=no_search)
         _offer(emit, dry_run=True)
+        if from_store:
+            emit("Turn on reads through your Chrome and wait for its Hearth extension.")
         return 0
     problem, failed = None, False
     if no_search:
@@ -312,7 +315,7 @@ def run_setup(
     report = asyncio.run(diagnose(quick=quick, optional_search=problem, skip_search=no_search))
     emit(render_doctor(report, compact=True))
     _prepare_scans(emit)  # after the checks, whose sample line may have prepared it already
-    ask = should_ask(emit, ready=report.reader_ok)
+    ask = not from_store and should_ask(emit, ready=report.reader_ok)
     if report.reader_ok:
         # An agent can read pages now; it gets search from the same entry once that works.
         _offer(emit, dry_run=False)
@@ -321,6 +324,8 @@ def run_setup(
             f"{'Page reading works. ' if report.read_ok else ''}Web search does not work yet: "
             f"{report.search_problem.rstrip('.')}. To try it again, run hearth setup."
         )
-    if ask:
+    if from_store:
+        connect_store_copy(emit)
+    elif ask:
         ask_own_chrome(emit)
     return report.exit_code or int(failed)

@@ -83,6 +83,7 @@ Production modules may import their own layer and lower layers.
 | `engine/detect/landing.py` | Detects a DOI address that ended on a front page naming no DOI |
 | `engine/detect/constants.py` | Teaser length threshold shared by detectors |
 | `engine/pdf/`, `engine/office/`, `engine/video/` | Readers for files and video |
+| `engine/pdf/picture.py`, `reading/page_pictures.py`, `output/document/scan_pages.py`, `daemon/page_pictures.py` | A PDF page as a picture: drawing it, what one call asked for, which pages a reply shows and the line that offers them, and adding them to the reply |
 | `engine/table/` | Table detection, storage, query, export and scan workers |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `engine/adapters/errors.py` | Endpoint failure shared by adapter readers and their dispatcher |

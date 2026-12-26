@@ -14,6 +14,7 @@ from hearth.engine.detect.constants import TEASER_UNITS
 from hearth.engine.detect.facts import SUBSTANTIAL_UNITS, Facts
 from hearth.engine.detect.landing import lost_document
 from hearth.engine.detect.login_teaser import login_preview
+from hearth.engine.detect.refusal import only_refuses
 from hearth.engine.detect.region_restricted import region_restriction
 from hearth.engine.detect.script_required import script_required
 from hearth.engine.detect.subscription import subscription_preview
@@ -654,6 +655,20 @@ def _forbidden(page: Facts) -> Verdict | None:
     return None
 
 
+def _refusal_page(page: Facts) -> Verdict | None:
+    # A refusal served as an ordinary page: three shop pages answered 200 with "Access
+    # Denied" and 12 words (2026-12-24).
+    if page.http_status not in {None, 200, 202}:
+        return None
+    title = page.title.strip()
+    named = only_refuses(title, _TITLE_PARTS.split(title), page.visible_text)
+    if named is None:
+        return None
+    served = f"HTTP {page.http_status}" if page.http_status else "no HTTP status"
+    said = f'The page says "{" ".join(named.split())}" and nothing else ({served})'
+    return _blocked("refusal_page", said)
+
+
 def _home_redirect(page: Facts) -> Verdict | None:
     if not page.requested_url:
         return None
@@ -756,6 +771,7 @@ _BLOCKING: tuple[Rule, ...] = (
     _login_wall,
     _consent_wall,
     _forbidden,
+    _refusal_page,
     _home_redirect,
     # A redirect that ends in a server error keeps the error below.
     _error_redirect,

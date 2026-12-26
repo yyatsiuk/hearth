@@ -103,6 +103,8 @@ pub mod detect_facts;
 pub mod detect_landing;
 #[path = "login_teaser.rs"]
 pub mod detect_login_teaser;
+#[path = "refusal.rs"]
+pub mod detect_refusal;
 #[path = "region_restricted.rs"]
 pub mod detect_region_restricted;
 #[path = "script_required.rs"]

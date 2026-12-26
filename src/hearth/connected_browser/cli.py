@@ -38,16 +38,25 @@ ChromeDirectory = Annotated[
 
 
 @app.command()
-def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
+def access(
+    state: Access,
+    chrome_user_data_dir: ChromeDirectory = None,
+    from_store: Annotated[
+        bool,
+        typer.Option("--from-store", help="Chrome has the extension from the Chrome Web Store."),
+    ] = False,
+) -> None:
     """Turn on signed-in access to unprotected sites in Chrome, or turn it off."""
-    from hearth.setup.chrome_access import turn_off, turn_on  # noqa: PLC0415
+    from hearth.setup.chrome_access import turn_off, turn_on_guided  # noqa: PLC0415
     from hearth.tools.service_errors import DaemonUnavailable, ServiceError  # noqa: PLC0415
 
-    if state is Access.OFF and chrome_user_data_dir is not None:
-        raise typer.BadParameter("Supply the Chrome directory with access on.")
+    if state is Access.OFF and (chrome_user_data_dir is not None or from_store):
+        raise typer.BadParameter("--chrome-user-data-dir and --from-store go with access on.")
     try:
         if state is Access.ON:
-            typer.echo(turn_on(chrome_user_data_dir, start=_start_if_absent))
+            turn_on_guided(
+                typer.echo, chrome_user_data_dir, start=_start_if_absent, from_store=from_store
+            )
             return
         turn_off(disconnect=_disconnect_if_running)
     except (OSError, ValueError, ServiceError, DaemonUnavailable) as exc:
@@ -56,6 +65,19 @@ def access(state: Access, chrome_user_data_dir: ChromeDirectory = None) -> None:
         "Chrome access is off, and replies no longer suggest it. "
         "Remove Hearth in chrome://extensions to clean up."
     )
+
+
+def _guided(extension: Path) -> bool:
+    """Show a person at a terminal the way in any-site mode, as `access on` does."""
+    from hearth.config.daemon_paths import paths  # noqa: PLC0415
+    from hearth.connected_browser.install import registered_directory, stage_path  # noqa: PLC0415
+    from hearth.setup.extension_load import at_terminal, guide  # noqa: PLC0415
+
+    directory = registered_directory(stage_path(paths()))
+    if not at_terminal() or directory is None:
+        return False
+    guide(extension, directory, emit=typer.echo)
+    return True
 
 
 @app.command("install")
@@ -71,6 +93,8 @@ def install_browser(chrome_user_data_dir: ChromeDirectory = None) -> None:
         asyncio.run(_start_if_absent())
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from None
+    if Settings().connected_any_site.enabled and _guided(extension):
+        return
     steps = (
         "Any-site mode is enabled. Once loaded, Hearth connects automatically. "
         "Check hearth browser status."

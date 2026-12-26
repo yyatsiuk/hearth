@@ -137,7 +137,7 @@ async def test_connected_without_a_grant_names_same_action_in_status_and_refused
     browser.connect(Hello(version=1, connected=True))
     state = details(settings, browser.status())
     refused = await browser.scrape(SITE + "/page", ScrapeOptions())
-    assert "click Allow" in state["next_step"] and "Add site" in state["next_step"]
+    assert "allow the site there" in state["next_step"]
     assert state["next_step"] in refused.error and SITE in refused.error
 
 
@@ -163,7 +163,7 @@ def test_keepalive_status_uses_current_browser_evidence(
     (stage_path(layout) / "before-keepalive").touch()
     assert "predates keepalive" in line() and "Restart Chrome once" in line()
     presence.record("install_startup")
-    assert "Enable Connect when Chrome starts" in line()
+    assert "enable Connect when Chrome starts" in line()
     presence.record("paused")
     assert "owner disconnected" in line()
     monkeypatch.setattr(presence, "chrome_instance", lambda stage: "new-instance")
@@ -246,7 +246,7 @@ def test_access_toggle_preserves_other_settings_and_fingerprint(
     assert Settings().connected_any_site.enabled
     assert Settings().policy_hash == original_hash
     assert installation_state(paths()) == "staged"
-    assert "host_permissions" in (stage_path(paths()) / "extension/manifest.json").read_text(
+    assert "host_permissions" in (stage_path(paths()) / "Hearth extension/manifest.json").read_text(
         encoding="utf-8"
     )
 

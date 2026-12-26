@@ -117,7 +117,7 @@ def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:
     if (
         verdict.status != "blocked"
         or not verdict.block
-        or verdict.block.kind in {"http_403", "http_429"}
+        or verdict.block.kind in {"http_403", "http_429", "refusal_page"}
     ):
         return None
     return Document(

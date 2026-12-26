@@ -194,6 +194,16 @@ def _links_note(links: PageLinks | None, used: Shortened) -> list[str]:
     return []
 
 
+def _picture_lines(
+    doc: Document, body: tuple[str, ...], start: int, query: str | None
+) -> list[str]:
+    if doc.content_type != "pdf" and "<!-- page " not in doc.markdown:
+        return []
+    from hearth.output.document.scan_pages import picture_lines  # noqa: PLC0415 - PDFs only
+
+    return picture_lines(doc, body, start, query)
+
+
 @one_reply()
 def render_document(  # noqa: PLR0913 - one keyword for each way the reply is shaped
     doc: Document,
@@ -211,13 +221,20 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
     max_chars = max_chars if max_chars is not None else default_max_chars
     original = doc
     section_lines: list[str] = []
+    start = offset or 0  # Where the reply's text begins in the whole document.
 
     links = _page_links(original, shorten_links)
 
     def framed(*body: str, count_words: bool = True, used: Shortened = UNCHANGED) -> str:
         note = _links_note(links, used)
         return "\n".join(
-            [*_head(original, query, count_words=count_words), *section_lines, *note, *body]
+            [
+                *_head(original, query, count_words=count_words),
+                *_picture_lines(original, body, start, query),
+                *section_lines,
+                *note,
+                *body,
+            ]
         )
 
     if not doc.ok:
@@ -228,6 +245,7 @@ def render_document(  # noqa: PLR0913 - one keyword for each way the reply is sh
     if section is not None:
         try:
             outline, part = locate(doc.markdown, section)
+            start += part.start
             doc, where = section_view(doc, outline, part)
             if query is not None and not saved_path:
                 # Passage locations refer to the whole page even when only one section

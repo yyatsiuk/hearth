@@ -18,6 +18,7 @@ from hearth.connected_browser.install import (
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import DaemonBusy, ensure_running, probe_health
 from hearth.setup.config import ConfigFile
+from hearth.setup.extension_load import OPEN_WINDOW, at_terminal, guide
 from hearth.setup.files import setup_lock
 
 
@@ -56,17 +57,11 @@ def _folder_step() -> str:
     return "   (It is a hidden folder: press Ctrl+L in the dialog and paste it.)"
 
 
-def turn_on(
-    chrome_user_data_dir: Path | None = None,
-    *,
-    start: Callable[[], Coroutine[None, None, None]] | None = None,
-) -> str:
-    """Let hearth read unprotected sites through the person's Chrome; the clicks still to do.
-
-    Only a person's command or answer calls this: `hearth browser access on` and the question
-    of `hearth setup`. No tool of an agent does.
-    """
-
+def _enable(
+    chrome_user_data_dir: Path | None,
+    start: Callable[[], Coroutine[None, None, None]] | None,
+) -> tuple[Path, Path, str]:
+    """Stage and switch on; the extension folder, Chrome's data folder, and who may use it."""
     _refuse_override()
     layout = paths()
     with setup_lock(layout.home.resolve()):
@@ -80,7 +75,36 @@ def turn_on(
         config.write(updated)
         lease.set_cli_pause(False)
         asyncio.run((start or start_if_absent)())
-    scope = ", including from local agents" if agents else ""
+    directory = registered_directory(stage_path(layout))
+    assert directory is not None  # install has just recorded it
+    return extension, directory, ", including from local agents" if agents else ""
+
+
+def _set_up_for(directory: Path) -> str:
+    return (
+        f"Set up for the Chrome whose data is in {directory}. "
+        "For another one, add --chrome-user-data-dir."
+    )
+
+
+def turn_on(
+    chrome_user_data_dir: Path | None = None,
+    *,
+    start: Callable[[], Coroutine[None, None, None]] | None = None,
+    from_store: bool = False,
+) -> str:
+    """Let hearth read unprotected sites through the person's Chrome; the clicks still to do.
+
+    Only a person's command or answer calls this, or `turn_on_guided`: `hearth browser access on`
+    and the question of `hearth setup`. No tool of an agent does.
+    """
+    extension, directory, scope = _enable(chrome_user_data_dir, start)
+    if from_store:
+        return (
+            f"Hearth can read the sites you allow in Chrome as you{scope}.\n{OPEN_WINDOW}\n"
+            f"{_set_up_for(directory)}\n"
+            "To check, run hearth browser status. To undo, run hearth browser access off."
+        )
     return (
         f"Hearth can read unprotected sites as you{scope}, once its extension is in Chrome:\n"
         "1. In your Chrome, open chrome://extensions and turn on Developer mode (top right).\n"
@@ -88,9 +112,34 @@ def turn_on(
         f"   {extension}\n"
         f"{_folder_step()}\n"
         "Is there a Hearth card already? Click its reload arrow instead.\n"
-        f"Set up for the Chrome whose data is in {registered_directory(stage_path(layout))}. "
-        "For another one, add --chrome-user-data-dir.\n"
+        f"{_set_up_for(directory)}\n"
         "To check, run hearth browser status. To undo, run hearth browser access off."
+    )
+
+
+def turn_on_guided(
+    emit: Callable[[str], None],
+    chrome_user_data_dir: Path | None = None,
+    *,
+    start: Callable[[], Coroutine[None, None, None]] | None = None,
+    from_store: bool = False,
+) -> None:
+    """`turn_on` for the command: a person at a terminal is shown the way and waited for.
+
+    `from_store`: Chrome has the Chrome Web Store copy, so no folder is to be loaded.
+    """
+    if not at_terminal():
+        emit(turn_on(chrome_user_data_dir, start=start, from_store=from_store))
+        return
+    extension, directory, scope = _enable(chrome_user_data_dir, start)
+    what = "the sites you allow in Chrome as you" if from_store else "unprotected sites as you"
+    guide(
+        extension,
+        directory,
+        emit=emit,
+        headline=f"Hearth can read {what}{scope}, through its Chrome extension.",
+        about=f"{_set_up_for(directory)} To undo, run hearth browser access off.",
+        from_store=from_store,
     )
 
 

@@ -129,19 +129,13 @@ def _servers(doc: MutableMapping[str, object], key: str) -> MutableMapping[str, 
     return servers
 
 
-def _save_registration(
-    config: ConfigFile,
-    agent: Agent,
-    emit: Callable[[str], None],
-    answer: Callable[[str], str] | None,
-) -> None:
-    doc, key = _read(config, agent)
-    servers = _servers(doc, key)
-    if "hearth" in servers:
-        emit(f"{agent.name} already has a Hearth entry in {agent.path}.")
-        return
-    entry = _entry(agent)
-    preview = {key: {"hearth": entry}}
+def _yes(answer: Callable[[str], str], question: str) -> bool:
+    return answer(question).strip().lower() in {"y", "yes"}
+
+
+def _show_entry(agent: Agent, emit: Callable[[str], None]) -> None:
+    _, key = _read(ConfigFile.read(agent.path), agent)
+    preview = {key: {"hearth": _entry(agent)}}
     emit(f"Add this Hearth entry for {agent.name}?")
     emit(
         (
@@ -149,17 +143,60 @@ def _save_registration(
         ).rstrip()
     )
     emit(str(agent.path))
-    if answer is not None and answer("Save this change? [y/N] ").strip().lower() in {"y", "yes"}:
-        if key not in doc:
-            doc[key] = {}
-        _servers(doc, key)["hearth"] = entry
-        output = (
-            tomlkit.dumps(doc)
-            if agent.name == "Codex"
-            else json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+
+
+def _save_registration(agent: Agent) -> None:
+    config = ConfigFile.read(agent.path)
+    doc, key = _read(config, agent)
+    if key not in doc:
+        doc[key] = {}
+    _servers(doc, key)["hearth"] = _entry(agent)
+    output = (
+        tomlkit.dumps(doc)
+        if agent.name == "Codex"
+        else json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    )
+    config.write(output.encode())
+
+
+def _without_entry(root: Path, emit: Callable[[str], None]) -> list[Agent]:
+    """The agents found here that could get an entry."""
+    waiting = []
+    for agent in _clients(root):
+        if not agent.detected:
+            continue
+        try:
+            doc, key = _read(ConfigFile.read(agent.path), agent)
+            if "hearth" in _servers(doc, key):
+                emit(f"{agent.name} already has a Hearth entry in {agent.path}.")
+            else:
+                waiting.append(agent)
+        except (OSError, ValueError) as exc:
+            emit(f"{agent.name} registration skipped. {exc}")
+    return waiting
+
+
+def _chosen(
+    agents: list[Agent], emit: Callable[[str], None], answer: Callable[[str], str]
+) -> list[Agent]:
+    """One question for all of them; the exact entries only for one agent or on request."""
+    if len(agents) > 1:
+        emit("Hearth can be added to these agents:")
+        width = max(len(agent.name) for agent in agents)
+        for agent in agents:
+            emit(f"  {agent.name:<{width}}  {agent.path}")
+        emit(
+            f"Each file gets one entry, hearth, that runs: {command_line([str(launcher()), 'mcp'])}"
         )
-        config.write(output.encode())
-        emit(f"Registered Hearth for {agent.name}. Open a new agent session.")
+        said = answer("Add it to all of them? [y = yes, n = no, c = choose one by one] ")
+        if said.strip().lower() not in {"c", "choose"}:
+            return agents if said.strip().lower() in {"y", "yes"} else []
+    chosen = []
+    for agent in agents:
+        _show_entry(agent, emit)
+        if _yes(answer, "Save this change? [y/N] "):
+            chosen.append(agent)
+    return chosen
 
 
 def _registered_set(entry: object, default: MCPSettings) -> str:
@@ -235,14 +272,20 @@ def describe_other_agents(emit: Callable[[str], None]) -> None:
 
 
 def offer_registration(
-    root: Path, emit: Callable[[str], None], answer: Callable[[str], str] | None
+    root: Path, emit: Callable[[str], None], answer: Callable[[str], str]
 ) -> None:
-    found = [agent for agent in _clients(root) if agent.detected]
-    for agent in found:
+    waiting = _without_entry(root, emit)
+    try:
+        chosen = _chosen(waiting, emit, answer) if waiting else []
+    except EOFError:
+        return
+    added = []
+    for agent in chosen:
         try:
-            _save_registration(ConfigFile.read(agent.path), agent, emit, answer)
-        except EOFError:
-            return
+            _save_registration(agent)
+            added.append(agent.name)
         except (OSError, ValueError) as exc:
             emit(f"{agent.name} registration skipped. {exc}")
+    if added:
+        emit(f"Added Hearth to {', '.join(added)}. Open a new session there to use it.")
     describe_other_agents(emit)

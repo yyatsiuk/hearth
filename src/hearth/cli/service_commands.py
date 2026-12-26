@@ -79,6 +79,10 @@ def setup(
     register: Annotated[
         bool, typer.Option(help="Only offer to register installed agent clients.")
     ] = False,
+    from_store: Annotated[
+        bool,
+        typer.Option("--from-store", help="Then connect the extension from the Chrome Web Store."),
+    ] = False,
 ) -> None:
     """Set up the reader and optional web search, then offer to connect agents."""
     from hearth.setup.plan import run_setup  # noqa: PLC0415
@@ -90,6 +94,7 @@ def setup(
                 quick=quick,
                 register=register,
                 no_search=no_search,
+                from_store=from_store,
                 emit=typer.echo,
             )
         except OSError as exc:

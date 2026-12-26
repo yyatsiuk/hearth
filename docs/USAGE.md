@@ -112,8 +112,9 @@ rm -r ~/.hearth    # settings, cache, SearXNG, saved site passes and the docs li
 ## Connect an agent
 
 `hearth setup` and `hearth setup --register` find Claude Code, Codex, Cursor, Claude Desktop
-and Antigravity, show the exact entry each would get and the file it goes in, and save it only
-when you answer yes. Existing entries are left in place. `hearth setup --dry-run` prints the
+and Antigravity, list the file each would change and ask once for all of them. Answer `c` to see
+each exact entry and choose one by one. Nothing is saved without your yes, and existing entries are
+left in place. `hearth setup --dry-run` prints the
 manual registration commands instead. `hearth doctor` shows the tool set of each user-level
 registration.
 
@@ -213,7 +214,7 @@ it sees. Page content in every result sits between delimiters that mark it as un
 
 | Tool | What it does |
 |---|---|
-| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read (with `query`, passages come from the text after it). `screenshots` saves the page top and its figures as PNG files. |
+| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read (with `query`, passages come from the text after it). `screenshots` saves the page top and its figures as PNG files; for a PDF it shows the page at `first_page` as a picture. |
 | `offers` | Finds and compares priced offers behind search forms: flights and fare calendars, hotels, holiday rentals, airport rental cars, a London–Paris train, US cars for sale and their public price and history, US homes for rent or sale, one product's offers across stores, and job postings. It lists the sources and gaps. Listed only in the `all` set. [Travel options](#travel-availability) · [Car options](#us-cars-for-sale) · `hearth offers --help` lists every kind |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
@@ -321,7 +322,8 @@ can use 8,500 when the answer spans sections. Follow the printed offset or PDF p
 `--query` to read the passage in context. On a miss, the default shows up to 1,500 characters
 of headings or opening text. An explicit `--max-chars`, a batch read, or a page attached to a
 search result uses its supplied page budget, including on a miss. `--screenshots` saves the page top
-and its charts and figures as PNG files under `~/.hearth/shots/` and lists their paths. A
+and its charts and figures as PNG files under `~/.hearth/shots/` and lists their paths; for a PDF it
+saves the page at `--first-page` as a JPEG, to check what text recognition read. A
 long PDF is read a window of pages at a time; `--first-page N` reads the window that starts
 at page N. `--images` lists the content images as Markdown links, and `--full` keeps the
 content around the main text; both are `images=true` and `mode="full"` for the MCP tool.
@@ -662,7 +664,7 @@ location where available. Public stock-bearing reads have a 60-second cache ceil
 Run
 `hearth browser install`, load the extension in your profile and choose **Allow** beside
 one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
-or click **Connect** for a session. With startup enabled, adding
+or open the extension's window to connect for a session. With startup enabled, adding
 `[connected_keepalive] enabled = true` keeps the granted profile available while Chrome runs,
 including reconnecting automatically after a Hearth restart. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](CONNECTED_BROWSER.md#set-up-a-shop)
@@ -673,9 +675,12 @@ connected, the reply has one line that starts with `For the user:` and names the
 It appears once for each site in an agent's session (on the command line, once in half an hour).
 Hearth never turns this on by itself, and the line tells the agent to leave it to you.
 `hearth browser access off` records a no: the line and the question in `hearth setup` stop.
+The extension is not in the Chrome Web Store yet. Once it is, install it there and run
+`hearth setup --from-store` (or `hearth browser access on --from-store`) instead.
 
-Run `hearth browser access on` to use your own Chrome without per-site grants. Follow
-the two printed steps to load the extension once. Any local agent that can call Hearth
+Run `hearth browser access on` to use your own Chrome without per-site grants. At a terminal it
+opens what you need, prints the steps left to load the extension once, and waits until Chrome has
+connected ([details](CONNECTED_BROWSER.md#read-any-site-in-your-profile)). Any local agent that can call Hearth
 can then read an unprotected page as you while Chrome runs. `hearth browser access off`
 disconnects Chrome and removes the bridge. Built-in protections include common private
 workspaces, chat histories and employee portals. Catalog product and search pages use the same

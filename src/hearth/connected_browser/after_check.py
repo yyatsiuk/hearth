@@ -6,7 +6,7 @@ For an origin listed with a connected read limit or product rule, with a profile
 connected and the site granted, an ordinary single scrape whose public result is such a
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
 In any-site mode, callers' batch and named evidence pages use the same hook. It runs
-for every unprotected origin, and for a plain HTTP 403,
+for every unprotected origin, and for a plain HTTP 403, a page that only refuses,
 a bare HTTP 503, a vendor's check served with status 429, an HTTP/2 stream the site ended,
 a page the public reader got only as a loading shell and a page that drew no text there.
 """
@@ -44,7 +44,7 @@ MET_LOGIN = "connected_check_fallback_met_login"
 # What a connected Chrome is asked for in any-site mode. Akamai's refusal page is a 403
 # with the vendor's marks; three shop pages refused in its wording were read through a person's
 # Chrome (benchmark 3).
-_REFUSALS = PASSABLE_KINDS | {"http_403", "akamai"}
+_REFUSALS = PASSABLE_KINDS | {"http_403", "refusal_page", "akamai"}
 # Leave enough time to open a tab and start rendering, as after a login wall (fallback.py).
 _MIN_READ_S = 3.0
 # Kept back so the public result can still be returned inside the request's deadline.
@@ -345,7 +345,7 @@ class AutomaticRead(AfterCheck):
             and self.browser.gate.settings.connected_any_site.enabled
             and public.status == "blocked"
             and public.block
-            and public.block.kind in PASSABLE_KINDS | {"http_403"}
+            and public.block.kind in PASSABLE_KINDS | {"http_403", "refusal_page"}
         ):
             origin = _origin(url)
             if _complete(outcome.document, origin):

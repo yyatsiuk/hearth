@@ -25,6 +25,8 @@ from mcp.shared.message import ServerMessageMetadata, SessionMessage
 from mcp.types import (
     INTERNAL_ERROR,
     CallToolResult,
+    ContentBlock,
+    ImageContent,
     JSONRPCError,
     JSONRPCRequest,
     JSONRPCResponse,
@@ -285,9 +287,13 @@ class _Server(MCPServer[None]):
             from hearth.daemon.one_shot import reply_once  # noqa: PLC0415
             from hearth.tools.reply import ReplyCall  # noqa: PLC0415
 
-            reply = await reply_once(
-                name, ReplyCall(cwd=str(Path.cwd()), arguments=arguments, tool_set=self._tool_set)
+            body = ReplyCall(
+                cwd=str(Path.cwd()),
+                arguments=arguments,
+                tool_set=self._tool_set,
+                takes_images=bool(arguments.get("screenshots")),
             )
+            reply = await reply_once(name, body)
         except (DaemonUnavailable, ServiceError, ValidationError, ValueError, OSError) as exc:
             from hearth.tools.errors import could_not_complete  # noqa: PLC0415
 
@@ -295,7 +301,12 @@ class _Server(MCPServer[None]):
         notice = await self._catalog_notice(reply.catalog)
         if reply.tool_error:
             raise ToolError(f"{reply.text}\n{notice}" if notice else reply.text)
-        content = [TextContent(type="text", text=reply.text)]
+        # The text leads and stands alone: a client that shows no pictures loses only those.
+        content: list[ContentBlock] = [TextContent(type="text", text=reply.text)]
+        content += [
+            ImageContent(type="image", data=image.data, mime_type=image.media_type)
+            for image in reply.images
+        ]
         if notice:
             content.append(TextContent(type="text", text=notice))
         return CallToolResult(content=content)

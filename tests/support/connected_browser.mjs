@@ -11,13 +11,14 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {chromeTrace} from './connected_chrome_trace.mjs';
 
-const [extensionDir, profileDir, initialOrigin, python = 'python3'] = process.argv.slice(2);
+// A store copy has no `key`, so Chrome derives its ID from the folder and the test passes it.
+const [extensionDir, profileDir, initialOrigin, python = 'python3',
+  id = 'lohdnmdblhefccmhplgieblkhpcegohe'] = process.argv.slice(2);
 const extension = path.resolve(extensionDir);
 const profile = path.resolve(profileDir);
 const origin = new URL(initialOrigin);
 assert.equal(origin.hostname, '127.0.0.1');
 const linux = process.platform === 'linux';
-const id = 'lohdnmdblhefccmhplgieblkhpcegohe';
 const popupUrl = 'chrome-extension://' + id + '/popup.html';
 let tabSample = 0; // One sequence across this driver's Chrome restarts.
 
@@ -70,6 +71,32 @@ async function waitFor(check, label) {
     await sleep(40);
   }
   throw Error('Timed out waiting for ' + label);
+}
+
+// What a person can do in the window: see a control and click it. A hidden one is not there.
+const shows = (page, selector) => page.evaluate(
+  `document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`);
+async function press(page, selector) {
+  const node = `document.querySelector(${JSON.stringify(selector)})`;
+  await waitFor(() => page.evaluate(`Boolean(${node}?.checkVisibility() && !${node}.disabled)`), selector);
+  await page.evaluate(`${node}.click()`);
+}
+// Back from Settings or the sites view.
+async function mainView(page) {
+  const view = await page.evaluate('document.body.dataset.view');
+  if (view !== 'main') await press(page, '#' + view + ' .back');
+}
+// The site field: in the main view until a site is chosen, then behind "Add a site".
+async function revealSiteField(page) {
+  await mainView(page);
+  await waitFor(async () => {
+    for (const way of ['#origin', '#choose-sites', '#more-sites', '#manage']) {
+      if (!await shows(page, way)) continue;
+      if (way === '#origin') return true;
+      await press(page, way);
+      return shows(page, '#origin');
+    }
+  }, 'a way to add a site');
 }
 
 async function chromeApp() {
@@ -259,6 +286,41 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     } finally { await closeTarget(settings); }
   }
 
+  // Chrome's own settings page adds or takes away all sites, as the person would.
+  async function setAllSites(method) {
+    const settings = await target('chrome://extensions/', 'extension-settings');
+    try {
+      for (const pattern of ['http://*/*', 'https://*/*']) {
+        await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.${method}(
+          ${JSON.stringify(id)}, ${JSON.stringify(pattern)},
+          ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
+      }
+    } finally { await closeTarget(settings); }
+  }
+  async function pressAllSites() {
+    await mainView(popup);
+    await waitFor(async () => {
+      if (await shows(popup, '#allow-all-sites')) return true;
+      for (const way of ['#all-instead', '#manage']) {
+        if (await shows(popup, way)) { await press(popup, way); break; }
+      }
+    }, 'all sites button');
+    // What the person can read beside the button before Chrome asks.
+    assert(await shows(popup, '#points'), 'the consent text is not shown');
+    const sentence = await popup.evaluate("document.querySelector('#points').textContent");
+    // Chrome's prompt is native and cannot be clicked from here. A permission Chrome's settings
+    // page has recorded is granted to the button's own request without a prompt.
+    await setAllSites('addHostPermission');
+    assert.equal(await popup.evaluate("chrome.permissions.contains({origins:['http://*/*']})"), false);
+    await popup.evaluate(`const ask = chrome.permissions.request.bind(chrome.permissions);
+      chrome.permissions.request = value => { window.asked = value; return ask(value); };`);
+    await press(popup, '#allow-all-sites');
+    await waitFor(() => popup.evaluate("document.getElementById('all-sites').hidden"), 'button gone');
+    const asked = await popup.evaluate('window.asked');
+    await mainView(popup);
+    return {asked, sentence};
+  }
+
   async function lostPopup() {
     const transient = await target(popupUrl, 'transient-popup');
     try {
@@ -266,11 +328,12 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       // The order of the owner's first grant: the popup asks, Chrome's prompt takes focus,
       // the popup's context is destroyed with its request unanswered, and only then does
       // the person approve. The stub stands for the prompt that never answers this popup.
+      await revealSiteField(transient);
       await transient.evaluate(`
         chrome.permissions.request = () => new Promise(() => {});
         document.querySelector('#origin').value = ${JSON.stringify(origin.origin)};
-        document.querySelector('#grant').click();
       `);
+      await press(transient, '#grant');
       await waitFor(() => popup.evaluate(`chrome.storage.local.get('pendingOrigins').then(
         s => s.pendingOrigins?.includes(${JSON.stringify(origin.origin)}))`), 'worker to note the requested site');
     } finally { await closeTarget(transient); }
@@ -294,12 +357,13 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     const transient = await target(popupUrl, 'transient-popup');
     try {
       await waitFor(() => transient.evaluate("document.querySelectorAll('#suggestions li').length === 2"), 'two configured sites');
-      const calls = await transient.evaluate(`
-        const requests = [];
+      await transient.evaluate(`
+        window.requests = [];
         chrome.permissions.request = spec => { requests.push(spec); return new Promise(() => {}); };
-        document.querySelector('#allow-all').click();
-        requests
       `);
+      if (!await shows(transient, '#allow-all')) await press(transient, '#manage');
+      await press(transient, '#allow-all');
+      const calls = await transient.evaluate('window.requests');
       assert.deepEqual(calls, [{origins: patterns}]);
       await waitFor(() => popup.evaluate(`chrome.storage.local.get('pendingOrigins').then(
         s => s.pendingOrigins?.length === 2)`), 'both exact origins journaled');
@@ -319,9 +383,11 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   async function grant(value) {
     const site = new URL(value ?? origin.origin);
     await allowChromeHost(site);
-    await popup.evaluate(`document.getElementById('origin').value=${JSON.stringify(site.origin)};
-      document.getElementById('grant').click()`);
+    await revealSiteField(popup);
+    await popup.evaluate(`document.getElementById('origin').value=${JSON.stringify(site.origin)}`);
+    await press(popup, '#grant');
     await waitFor(() => popup.evaluate(`Array.from(document.querySelectorAll('#sites li')).some(row => row.firstChild.textContent === ${JSON.stringify(site.origin)})`), 'exact grant');
+    await mainView(popup);
     return status();
   }
   async function restart(interruptedGrant, waitForAlarm = false) {
@@ -372,6 +438,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         const pending = 'http://127.0.0.2:18081';
         return popup.evaluate(`chrome.runtime.sendMessage({type:'pending', sites:[${JSON.stringify(pending)}]})`);
       }
+      case 'pressAllSites': return pressAllSites();
+      case 'removeAllSites': await setAllSites('removeHostPermission'); return true;
       case 'lostPopup': return lostPopup();
       case 'lostBatchPopup': return lostBatchPopup();
       case 'allowSuggested': {
@@ -383,14 +451,35 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         // Old installs can already have Chrome's broad permission but no Hearth intent.
         assert(await popup.evaluate("chrome.permissions.request({origins:['http://127.0.0.1/*']})"));
         assert.deepEqual((await status()).origins, []);
+        await mainView(popup);
+        const seen = `(${button})?.checkVisibility() === true`;
+        if (!await popup.evaluate(seen)) await press(popup, '#manage');
+        await waitFor(() => popup.evaluate(seen), 'visible configured site button');
         await popup.evaluate(`(${button}).click()`);
         await waitFor(async () => (await status()).origins.includes(origin.origin), 'suggested grant');
+        await mainView(popup);
         return status();
       }
       case 'connect':
       case 'disconnect': {
         const expected = request.cmd === 'connect';
-        await popup.evaluate(`document.getElementById(${JSON.stringify(request.cmd)}).click()`);
+        await mainView(popup);
+        if (!expected) await press(popup, '#disconnect');
+        else {
+          // Opening the window already connects, so there may be nothing to press.
+          let connected = false;
+          await waitFor(async () => {
+            const state = await status();
+            connected = state.connected && !state.resuming;
+            return connected || popup.evaluate("!document.querySelector('#connect').hidden");
+          }, 'a way to connect');
+          if (!connected) {
+            // Settings holds the button when connecting is not the main action.
+            if (!await shows(popup, '#connect')) await press(popup, '#open-settings');
+            await press(popup, '#connect');
+            await mainView(popup);
+          }
+        }
         await waitFor(async () => {
           const state = await status();
           return !state.resuming && state.connected === expected;
@@ -400,14 +489,18 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       case 'revoke': return popup.evaluate(`chrome.runtime.sendMessage({type:'revoke',origin:${JSON.stringify(request.origin ?? origin.origin)}})`);
       case 'enableOwnerCheck':
         assert.equal((await status()).ownerChecks, false);
-        await popup.evaluate("document.querySelector('#owner-checks').click()");
-        return waitFor(async () => (await status()).ownerChecks, 'owner check preference');
+        await mainView(popup);
+        await press(popup, '#open-settings');
+        await press(popup, '#owner-checks');
+        await waitFor(async () => (await status()).ownerChecks, 'owner check preference');
+        await mainView(popup);
+        return true;
       case 'openOwnerCheck': {
         assert.equal(new URL(request.url).origin, origin.origin);
         assert.equal(await popup.evaluate("chrome.action.getBadgeText({})"), '!');
         const existing = new Set((await tabs()).map(t => t.id));
-        await waitFor(() => popup.evaluate("!document.querySelector('#check').hidden"), 'check offer');
-        await popup.evaluate("document.querySelector('#open-check').click()");
+        await mainView(popup);
+        await press(popup, '#open-check');
         const tab = await waitFor(async () => (await tabs()).find(t => !existing.has(t.id)), 'ordinary tab');
         await waitFor(() => popup.evaluate(`chrome.tabs.get(${tab.id}).then(t =>
           t.url === ${JSON.stringify(request.url)} && t.status === 'complete')`), 'original address');
@@ -416,7 +509,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         return tab.id;
       }
       case 'skip':
-        return popup.evaluate("document.querySelector('#skip-check').click()");
+        await mainView(popup);
+        return press(popup, '#skip-check');
       case 'closeOwnerCheck':
         assert(Number.isInteger(request.tab));
         return popup.evaluate(`chrome.tabs.remove(${request.tab})`);
@@ -443,14 +537,20 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
           .then(s => s.activated === true && s.startupAttempts === undefined)`), 'completed startup check');
       case 'startupPreference': {
         const enabled = Boolean(request.enabled);
-        await popup.evaluate(`{
-          const box = document.querySelector('#auto-connect');
-          if (!box) throw Error('Startup preference missing');
-          if (box.checked !== ${enabled}) box.click();
-        }`);
-        return waitFor(async () => (await status()).connectOnStartup === enabled, 'saved startup preference');
+        await mainView(popup);
+        await press(popup, '#open-settings');
+        await waitFor(() => popup.evaluate("!document.querySelector('#auto-connect').disabled"), 'startup preference');
+        if (await popup.evaluate("document.querySelector('#auto-connect').checked") !== enabled) {
+          await press(popup, '#auto-connect');
+        }
+        await waitFor(async () => (await status()).connectOnStartup === enabled, 'saved startup preference');
+        await mainView(popup);
+        return true;
       }
-      case 'setupLine': return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent.includes(${JSON.stringify(request.text)})`), 'setup instruction');
+      case 'setupLine':
+        await mainView(popup);
+        return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent === ${JSON.stringify(request.text)} &&
+          document.querySelector('#status').checkVisibility()`), 'setup instruction ' + request.text);
       case 'worker': {
         const info = (await targets()).find(t => t.type === 'service_worker' &&
           t.url.startsWith('chrome-extension://' + id + '/'));
@@ -502,6 +602,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
           await waitFor(() => fresh.evaluate("document.readyState === 'complete'"), 'fresh popup');
           // The popup draws its notice after an asynchronous message from the worker.
           if (request.notice) {
+            await press(fresh, '#open-settings');
             await waitFor(() => fresh.evaluate(
               `document.querySelector('#update-notice').textContent.includes(${JSON.stringify(request.notice)})`
             ), 'rendered extension update notice');
@@ -534,6 +635,11 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         return alarm ? Math.round((alarm.scheduledTime - Date.now()) / 1000) : null;
       }
       case 'state': return status();
+      // What the window sends and what the person sees on the toolbar.
+      case 'message': return popup.evaluate(`chrome.runtime.sendMessage(${JSON.stringify(request.message)})`);
+      case 'badge': return popup.evaluate('chrome.action.getBadgeText({})');
+      case 'stored': return popup.evaluate(
+        'Promise.all([chrome.storage.local.get(null), chrome.storage.session.get(null)])');
       case 'restart': return restart(request.interruptedGrant, request.waitForAlarm);
       case 'close': return true;
       default: throw Error('Unknown fixture command');

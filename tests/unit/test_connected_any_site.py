@@ -11,7 +11,7 @@ from hearth.connected_browser import quota
 from hearth.connected_browser.after_check import AfterCheck, _outcome
 from hearth.connected_browser.protocol import Authorize, Capture, Hello, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.connected_browser.status import details, render
+from hearth.connected_browser.status import ALLOW, details, render
 from hearth.engine.ladder.signed_in import MET_CHECK
 from hearth.models import BlockInfo, DocStats, Document, ScrapeOptions
 from hearth.output.document import render_header
@@ -118,6 +118,67 @@ def test_builtin_rules_cover_private_services_without_blocking_public_domains() 
 
 
 @needs_connected_browser
+@pytest.mark.parametrize("any_site", [True, False])
+async def test_the_window_is_told_which_site_waits_for_the_persons_yes(
+    any_site: bool, registry: None
+) -> None:
+    settings = Settings(connected_any_site={"enabled": any_site})
+    browser = ConnectedBrowser(PolicyGate(settings))
+    browser.connect(Hello(version=1, connected=True, origins=("https://chosen.example",)))
+    refused = await browser.scrape(OTHER + "/private/page?token=1", ScrapeOptions())
+    assert refused.error == f"{OTHER} is not allowed. {ALLOW}"
+    assert browser._commands.get_nowait() == {"type": "not_allowed", "origin": OTHER}
+    # A read hearth starts by itself is no question to the person, and neither is a
+    # protected site: no yes would open it.
+    await browser.scrape(OTHER + "/page", ScrapeOptions(), automatic=True, after="check")
+    if any_site:
+        await browser.scrape(SITE + "/page", ScrapeOptions())
+    assert browser._commands.empty()
+    if any_site:
+        said = render(details(settings, browser.status()))
+        assert "the 1 site allowed in Hearth's window: https://chosen.example" in said
+        assert "unconfirmed" not in said
+
+
+@needs_connected_browser
+async def test_a_refused_site_is_told_after_a_read_and_never_fills_the_queue(
+    registry: None,
+) -> None:
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    browser.connect(Hello(version=1, connected=True))
+    browser._send({"type": "cancel", "id": "0" * 32})  # Every finished read leaves one behind.
+    for _ in range(20):
+        await browser.scrape(OTHER + "/page", ScrapeOptions())
+    kinds = [browser._commands.get_nowait()["type"] for _ in range(browser._commands.qsize())]
+    assert kinds[:2] == ["cancel", "not_allowed"]
+    assert len(kinds) <= 4 and browser.status()["connected"]
+
+
+@needs_connected_browser
+async def test_chrome_hears_of_a_changed_setting_before_the_next_read(
+    registry: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A poll that was waiting when the setting changed must not hand over the read first:
+    the extension would refuse it as a site nobody allowed."""
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": False})))
+    session = browser.connect(Hello(version=1, connected=True), resumable=True)
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    first = await browser.next_command(session)
+    assert first["type"] == "session" and first["protected_rules"] is None
+    waiting = asyncio.create_task(browser.next_command(session))
+    await asyncio.sleep(0)
+    browser.gate = PolicyGate(Settings(connected_any_site={"enabled": True}))
+    read = asyncio.create_task(browser.scrape(OTHER + "/page", ScrapeOptions(timeout_s=2)))
+    said = [(await waiting)["type"]]
+    async with asyncio.timeout(2):
+        while said[-1] != "read":
+            said.append((await browser.next_command(session))["type"])
+    read.cancel()
+    assert "session" in said, said
+
+
+@needs_connected_browser
 @pytest.mark.parametrize(
     "fields", [{"allow_protected": ["service.example"]}, {"protect_builtin": False}]
 )
@@ -135,7 +196,8 @@ async def test_protection_overrides_allow_one_read_but_never_override_machine_po
     session = browser.connect(Hello(version=1, connected=True))
     url = SITE + "/page"
     old = await browser.scrape(url, ScrapeOptions())
-    assert not old.ok and browser._commands.empty()
+    assert not old.ok and browser._commands.get_nowait()["type"] == "not_allowed"
+    assert browser._commands.empty()
     await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
     denied = await browser.scrape("https://example-forum.com/page", ScrapeOptions())
     assert not denied.ok and browser._commands.empty()
@@ -281,6 +343,8 @@ async def test_rate_limits_and_reader_errors_do_not_use_the_any_site_profile(
         # Refusals a reply names the person's Chrome for (offer.py): it must then be asked.
         ("error", 418, "http_error"),
         ("blocked", 403, "akamai"),
+        # A page that only refuses, served as if it were the page asked for.
+        ("blocked", 200, "refusal_page"),
     ],
 )
 async def test_a_check_or_a_403_on_an_unlisted_site_is_read_once_through_the_profile(

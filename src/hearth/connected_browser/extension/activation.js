@@ -7,6 +7,7 @@ let timer;
 let waiting = false;
 
 export const isWaiting = () => waiting;
+export const isProbing = () => Boolean(probe);
 
 async function hostName() {
   const {host} = await (await fetch(chrome.runtime.getURL('binding.json'))).json();
@@ -49,7 +50,7 @@ export function onRetry(handler) {
   chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === ALARM) handler(); });
 }
 
-export async function check({preference, paused, serial, connect, changed}) {
+export async function check({preference, paused, serial, connect, changed, ended, answered}) {
   const {startupAttempts} = await chrome.storage.session.get('startupAttempts');
   if (probe || !Number.isInteger(startupAttempts)) return;
   if (startupAttempts >= MAX_ATTEMPTS) { await end(); return; }
@@ -60,6 +61,7 @@ export async function check({preference, paused, serial, connect, changed}) {
   probe = source;
   source.onMessage.addListener(message => { void serial(async () => {
     if (probe !== source) return;
+    answered();
     if (message?.type === 'startup_waiting') {
       waiting = true;
     } else {
@@ -78,10 +80,11 @@ export async function check({preference, paused, serial, connect, changed}) {
     changed();
   }); });
   source.onDisconnect.addListener(() => {
-    void chrome.runtime.lastError;
+    const error = chrome.runtime.lastError?.message;
     void serial(async () => {
       if (probe !== source) return;
       probe = null;
+      ended(error);
       await end();
       changed();
     });

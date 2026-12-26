@@ -1,0 +1,206 @@
+:root {
+  color-scheme: light dark;
+  --orange: #EA580C; --amber: #FBBF24; --espresso: #2B1406;
+  --stage: #2B1406; --paper: #FFF4E8;
+  --ground: #FFFFFF; --ink: #2B1406; --soft-ink: #75594A; --line: #F0E4DA;
+  --well: #FBF3EC; --tint: #FFE6CF; --tint-ink: #2B1406; --focus: #B43F04; --bad: #B3261E;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --stage: #35190A; --ground: #1A110C; --ink: #FFF1E4; --soft-ink: #C9AC97; --line: #38271D;
+    --well: #281A12; --tint: #4B2A15; --tint-ink: #FFE6CF; --focus: #FBBF24; --bad: #FFB4A6;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--ground); }
+body { font: 0.875rem/1.25rem system-ui, sans-serif; margin: 0; width: 360px; max-width: 100%; color: var(--ink); overflow-wrap: anywhere; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; overflow-wrap: normal; }
+button:disabled { opacity: .5; cursor: default; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+#stage { background: var(--stage); padding: 22px 22px 14px; }
+main, #access, #settings { padding: 20px 20px 0; }
+body:not([data-view=main]) :is(#stage, #main, #foot),
+body:not([data-view=settings]) #settings, [data-view=settings] #access,
+body:not([data-view=main][data-name=first]) #all-instead, .welcome #all-instead { display: none; }
+
+#status { font-size: 1.25rem; line-height: 1.625rem; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
+#explain { margin-top: 6px; color: var(--soft-ink); text-wrap: pretty; }
+
+.primary, .soft { min-height: 36px; padding: 7px 16px; border-radius: 10px; font-weight: 600; }
+.primary { background: var(--orange); color: #2B1406; }
+.primary:hover:enabled { background: #F56A1E; }
+.soft { background: var(--tint); color: var(--tint-ink); }
+.soft:hover { filter: brightness(.96); }
+.quiet { min-height: 32px; padding: 6px 10px; margin: 0 -10px; border-radius: 8px; color: var(--soft-ink); font-weight: 500; }
+.quiet:hover { background: var(--well); color: var(--ink); }
+.actions { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
+.actions:not(:has(> :not([hidden]))) { display: none; }
+.actions > :is(.primary, .soft) { min-height: 44px; border-radius: 12px; }
+.actions .quiet { margin: 0; }
+.actions.equal { flex-direction: row; gap: 10px; }
+.actions.equal > * { flex: 1; padding-inline: 8px; }
+
+.command { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 6px 6px 6px 14px; min-height: 48px; background: var(--well); border-radius: 12px; }
+.command code { flex: 1 1 60%; min-width: 0; font: 0.78125rem/1.125rem ui-monospace, Menlo, monospace; user-select: all; }
+.small { font-size: 0.75rem; line-height: 1.0625rem; color: var(--soft-ink); }
+
+#check-url { margin-top: 10px; font-size: 0.75rem; line-height: 1rem; color: var(--soft-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#check-time { margin-top: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#open-check[hidden] + #skip-check { background: var(--tint); color: var(--tint-ink); min-height: 44px; border-radius: 12px; font-weight: 600; }
+#check .actions { margin-top: 10px; }
+
+#latest { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: center; margin-top: 18px; padding: 11px 14px; background: var(--well); border-radius: 12px; }
+#latest .what { font-weight: 600; }
+.fix { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; }
+.fix .hint { font-size: 0.8125rem; line-height: 1.125rem; color: var(--soft-ink); }
+.fix button { min-height: 32px; padding: 5px 12px; margin-top: 4px; }
+.mark { width: 24px; height: 24px; border-radius: 50%; background: var(--orange); display: grid; place-items: center; }
+.mark::before { content: ''; width: 9px; height: 5px; margin-top: -3px; border: solid #2B1406; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); }
+.failed .mark { background: var(--amber); }
+.failed .mark::before { content: '!'; width: auto; height: auto; margin: 0; border: 0; transform: none; color: #2B1406; font-size: 14px; line-height: 1; font-weight: 800; }
+#try { margin-top: 10px; }
+#try .command { margin-top: 0; }
+body:not(.welcome) .ask { display: none; }
+.welcome #try .command { margin-top: 8px; }
+#try .small { margin-top: 10px; }
+
+.row { display: flex; width: calc(100% + 16px); margin: auto -8px 0; padding: 10px 8px; border-radius: 10px; align-items: center; text-align: left; }
+.row:hover { background: var(--well); }
+.row span { flex: 1; color: var(--soft-ink); }
+.row b { font-weight: 600; }
+.row::after { content: ''; width: 7px; height: 7px; margin-left: 10px; border: solid var(--soft-ink); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+
+#foot { display: flex; justify-content: space-between; margin-top: auto; padding: 7px 20px 8px; border-top: 1px solid var(--line); }
+#open-settings { margin-left: auto; }
+/* One height for every common situation: the footer stays where it is. */
+body:not(.welcome, [data-name=windows]) { display: flex; flex-direction: column; min-height: 460px; }
+body[data-view=main]:not(.welcome) main { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 12px; }
+body[data-view=main]:not(.welcome):is([data-name=chosen]:not(.many), [data-name=first], [data-name=allow]) main { flex: none; padding-bottom: 0; }
+[data-view=main]:not(.welcome) #access { padding-bottom: 14px; }
+#manage { flex: none; }
+[data-picture=waiting] #explain { min-height: 2.5rem; }
+/* A long address stays on one line, unless the person reads with larger text. */
+@media (min-width: 20.01rem) { [data-picture=reading] #status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #picker.suggesting + #all-instead { margin-top: -32px; align-self: flex-end; } }
+/* Nothing to pause: Chrome has to be quit. */
+[data-name=stuck] #disconnect, [data-name=windows] #foot { display: none; }
+[data-name=windows] main { padding-bottom: 24px; }
+
+/* Sites. In the main window the same block shows only what that situation needs. */
+#sites li, #suggestions li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+#configured { margin-top: 14px; }
+h3 { font-size: 0.8125rem; line-height: 1.125rem; font-weight: 600; color: var(--soft-ink); }
+#allow-all { width: 100%; margin-top: 12px; min-height: 44px; border-radius: 12px; }
+#more-sites, #all-instead { margin-top: 8px; }
+#site-form { margin-top: 14px; }
+#site-form label { font-weight: 600; }
+.field { display: flex; gap: 8px; margin-top: 6px; }
+input[type=url] { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #A98C7A; border-radius: 12px; background: var(--ground); }
+input[type=url]::placeholder { color: var(--soft-ink); opacity: 1; }
+#grant { min-height: 44px; border-radius: 12px; }
+#points { margin-top: 12px; }
+#points li { color: var(--soft-ink); font-size: .8125rem; line-height: 1.125rem; }
+#points li + li { margin-top: 10px; }
+#points b { color: var(--ink); font-weight: 650; }
+.equal small { display: block; max-width: 6.25rem; margin: 1px auto 0; text-wrap: balance; font-size: 0.75rem; line-height: 1rem; font-weight: 400; }
+#everything button { margin-top: 10px; }
+#everything + #picker:not([hidden]) { margin-top: 0; }
+
+[data-view=main] #access { padding-top: 0; }
+#access { display: flex; flex-direction: column; }
+#access > .quiet { align-self: flex-start; }
+[data-view=main] #access :is(.bar, #everything) { display: none; }
+[data-view=main]:not([data-name=chosen], [data-name=first], [data-name=allow]) #access,
+[data-view=main][data-name=chosen].many #access,
+[data-view=main][data-name=chosen]:not(.welcome) :is(#site-form, #points),
+[data-view=main][data-name=allow]:not(.welcome) #picker,
+[data-view=main]:not([data-name=allow], .welcome) #all-sites,
+[data-view=main][data-name=first] #picker.suggesting #site-form,
+[data-view=main][data-name=first] #picker:not(.suggesting) #more-sites,
+[data-view=access] #more-sites { display: none; }
+[data-view=main][data-name=first] #points { order: -1; }
+[data-view=main] #sites { margin-top: 10px; }
+[data-view=access] #points { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+[data-view=access] #choose-sites { display: none; }
+[data-view=access] #access, [data-view=settings] #settings { padding-bottom: 24px; }
+
+.bar { display: flex; align-items: center; gap: 6px; margin: -6px 0 14px -10px; }
+.bar h2 { font-size: 1.0625rem; line-height: 1.5rem; font-weight: 650; }
+.back { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; }
+.back:hover { background: var(--well); }
+.back::before { content: ''; width: 9px; height: 9px; margin-left: 4px; border: solid; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+
+.switch { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.switch span { flex: 1; font-weight: 500; }
+.switch small { display: block; font-size: 0.75rem; line-height: 1.0625rem; font-weight: 400; color: var(--soft-ink); }
+.switch input { appearance: none; flex: none; width: 40px; height: 24px; margin: 0; border-radius: 12px; background: #94786A; cursor: pointer; position: relative; transition: background .15s; }
+.switch input::after { content: ''; position: absolute; inset: 3px auto auto 3px; width: 18px; height: 18px; border-radius: 50%; background: #FFF; transition: transform .15s; }
+.switch input:checked { background: var(--orange); }
+.switch input:checked::after { transform: translateX(16px); }
+#settings-slot button { margin-top: 16px; }
+#settings nav { display: flex; gap: 20px; margin: 18px 0 8px; }
+#update-answer:not(:empty) { margin-top: 12px; color: var(--soft-ink); }
+#update-notice:not(:empty) { margin-top: 14px; }
+#notice#notice { color: var(--bad); font-weight: 500; }
+#notice:not(:empty) { margin-top: 10px; }
+
+body > #notice:not(:empty) { margin: 10px 20px 0; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* The welcome page: the same picture, larger, and the steps that complete it. */
+.welcome { width: auto; font-size: 1rem; line-height: 1.5rem; padding-bottom: 48px; }
+.welcome #stage { padding: 40px 32px 28px; }
+.welcome #stage > *, .welcome main { width: 100%; max-width: 640px; margin-inline: auto; }
+.welcome #hello { color: #FFF4E8; }
+.welcome h1 { font-size: 2.25rem; line-height: 2.625rem; font-weight: 700; letter-spacing: -.022em; text-wrap: balance; }
+.welcome #hello p { margin-top: 12px; color: #E9D3BF; }
+.welcome #picture { max-width: 520px; margin: 24px auto 0; }
+.welcome .names { font-size: 0.9375rem; line-height: 1.25rem; margin-top: 12px; }
+.welcome main { padding: 16px 0 0; }
+/* The steps say it in full. The status is still read out. */
+.welcome:not(.stepping) main { padding-top: 32px; }
+.welcome.stepping #say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.welcome.stepping :is(#explain, #actions, #command) { display: none; }
+.welcome :is(#foot, #manage, #more-sites, #access) { display: none; }
+.welcome #steps ~ * { margin-top: 0; }
+#steps > li { position: relative; padding: 0 0 0 52px; counter-increment: step; border-bottom: 1px solid var(--line); }
+#steps > li:last-child { border: 0; }
+#steps h2 { font-size: 1.125rem; line-height: 1.625rem; font-weight: 600; }
+#steps h2 button { width: 100%; padding: 15px 0; text-align: left; color: var(--soft-ink); font-weight: 600; border-radius: 8px; }
+#steps h2 button::before { content: counter(step); position: absolute; left: 0; top: 12px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 0.9375rem; background: var(--well); }
+#steps :is(.open, .done) h2 button { color: var(--ink); }
+#steps .current h2 button::before { background: var(--amber); color: #2B1406; }
+#steps .done h2 button::before { content: ''; background: var(--orange); }
+#steps .done h2 button::after { content: ''; position: absolute; left: 10px; top: 23px; width: 12px; height: 7px; border: solid #2B1406; border-width: 0 0 3px 3px; transform: rotate(-45deg); }
+.detail { display: none; padding-bottom: 22px; }
+.open .detail { display: block; }
+.detail > p { color: var(--soft-ink); text-wrap: pretty; }
+.welcome .command code { font-size: .8125rem; line-height: 1.25rem; }
+.welcome details { margin-top: 10px; color: var(--soft-ink); }
+summary { cursor: pointer; width: fit-content; border-radius: 4px; }
+.welcome details p { margin-top: 6px; }
+.welcome #step-try > * { margin-top: 0; }
+.welcome #latest + #try { margin-top: 0; }
+.welcome #step-slot button { margin-top: 12px; }
+.welcome .small { font-size: 0.875rem; line-height: 1.25rem; }
+.welcome #points { margin-top: 0; }
+.welcome #points li { font-size: 1rem; line-height: 1.5rem; }
+.welcome #hello #source { margin-top: 8px; font-size: .9375rem; }
+#source a { color: #FFF4E8; }
+#source a:focus-visible { outline-color: var(--amber); }
+.welcome #step-try #pin-tip { margin-top: 12px; font-size: .875rem; }
+.welcome #everything:not([hidden]) { margin-bottom: 18px; }
+#watching:not(:empty) { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-weight: 600; color: var(--ink); }
+#watching:not(:empty)::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--orange); }
+@media (prefers-reduced-motion: no-preference) { #watching::before { animation: breathe 1.6s ease-in-out infinite alternate; } }
+@keyframes breathe { from { transform: scale(.6); opacity: .45; } to { transform: scale(1); opacity: 1; } }
+.welcome #all-sites:has(+ .adding) #choose-sites, .welcome:is([data-name=allow], [data-name=first]) #picker:not(.adding, .suggesting) { display: none; }
+@media (max-width: 560px) { .welcome #stage { padding: 28px 20px 24px; } .welcome main { padding-inline: 20px; } .welcome h1 { font-size: 1.6875rem; line-height: 2.0625rem; } }
+.welcome .equal small, [data-view=access] .equal small { max-width: none; }
+.welcome .equal small { font-size: 0.875rem; line-height: 1.25rem; }

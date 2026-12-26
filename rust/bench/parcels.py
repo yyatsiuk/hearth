@@ -169,6 +169,7 @@ PARCELS: dict[str, tuple[str, tuple[str, ...]]] = {
             "policy.host_pause",
             E + "detect.check_page",
             E + "detect.login_teaser",
+            E + "detect.refusal",
         ),
     ),
     "signs": (

@@ -118,7 +118,10 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     section: Annotated[str | None, typer.Option(help="Number or title from `outline`")] = None,
     images: Annotated[bool, typer.Option(help="List content images as Markdown links")] = False,
     screenshots: Annotated[
-        bool, typer.Option(help="Save the page top and its visuals as PNG files")
+        bool,
+        typer.Option(
+            help="Save pictures and name the files: the page top and its visuals, or a PDF's page"
+        ),
     ] = False,
     fallback: Fallback = None,
     first_page: FirstPage = 1,

@@ -1,0 +1,66 @@
+/* The path of a page: agent, hearth, Chrome, and the line between them.
+   body[data-picture] says which part of the line is whole, cut or faint. */
+#picture svg { display: block; width: 100%; overflow: visible; }
+#picture path, #picture rect { stroke-linecap: round; stroke-linejoin: round; }
+.agent .body, .chrome .body { fill: var(--paper); }
+.agent .eyes { stroke: var(--espresso); stroke-width: 5; fill: none; }
+.hearth .body { fill: var(--orange); }
+.hearth .ghost { display: none; fill: none; stroke: #B98B68; stroke-width: 2; stroke-dasharray: 4 4.5; }
+.hearth .firebox { fill: var(--stage); }
+.flame { fill: var(--amber); transform-origin: 32px 57px; }
+.chrome .bar { fill: #E3C9AF; }
+.chrome .dots { stroke: var(--espresso); stroke-width: 3.5; opacity: .55; }
+.chrome .text { stroke: #A97F5C; stroke-width: 3.5; fill: none; }
+.chrome .lock, .chrome .person, .chrome .cross { fill: none; stroke: var(--espresso); stroke-width: 3; display: none; }
+.wire path { fill: none; stroke: var(--orange); stroke-width: 4; display: none; }
+.wire .faint { stroke: #92694D; stroke-dasharray: .1 9; }
+.page { visibility: hidden; transform: translateX(222px); }
+.page rect { fill: var(--amber); }
+.page path { stroke: var(--espresso); stroke-width: 2; fill: none; }
+
+/* Each name is centred under its shape, whatever the width. */
+.names { position: relative; display: flex; justify-content: center; margin-top: 8px; font-size: min(.75rem, 16px); line-height: 1.35; color: #E9D3BF; }
+.names span { white-space: nowrap; }
+.names span:not(:nth-child(2)) { position: absolute; left: 11.25%; transform: translateX(-50%); }
+.names span:last-child { left: 88.125%; }
+
+/* The agent's half is whole whenever hearth is there. */
+body:not([data-picture=absent]) #wire-agent .whole,
+[data-picture=whole] #wire-chrome .whole, [data-picture=reading] #wire-chrome .whole,
+[data-picture=waiting] #wire-chrome .faint, [data-picture=absent] .wire .faint,
+[data-picture=silent] #wire-chrome .cut-middle, [data-picture=old-hearth] #wire-chrome .cut-hearth,
+[data-picture=switch] #wire-chrome .cut-hearth,
+[data-picture=closed] #wire-chrome .cut-chrome, [data-picture=old-chrome] #wire-chrome .cut-chrome,
+[data-picture=stuck] #wire-chrome .cut-chrome, [data-picture=check] #wire-chrome .cut-chrome,
+[data-picture=paused] #wire-chrome :is(.cut-pause, .bars) { display: inline; }
+
+/* hearth is not there: an outline waiting to be filled. */
+[data-picture=absent] .hearth .body { display: none; }
+[data-picture=absent] .hearth .ghost { display: inline; }
+[data-picture=absent] .flame, [data-picture=silent] .flame { visibility: hidden; }
+[data-picture=silent] .hearth .body { fill: #96613F; }
+[data-picture=silent] .wire path { stroke: #96613F; }
+[data-picture=waiting] #wire-chrome .faint { stroke: var(--amber); }
+
+/* Chrome's own part: closed, needs a person, stuck. */
+:is([data-picture=closed], [data-picture=check], [data-picture=stuck]) .chrome .text { display: none; }
+[data-picture=closed] .chrome .lock, [data-picture=check] .chrome .person, [data-picture=stuck] .chrome .cross { display: inline; }
+[data-picture=check] .chrome .body { fill: var(--amber); }
+[data-picture=check] .chrome .bar { fill: #D99A12; }
+
+/* Paused: all of it rests. */
+[data-picture=paused] .wire path { stroke: #96613F; }
+[data-picture=paused] .wire .bars { stroke: var(--amber); }
+[data-picture=paused] .flame { fill: #96613F; }
+
+[data-picture=reading] .page { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-picture=reading] .page { animation: carry 2.8s cubic-bezier(.45, .05, .55, .95) -.55s infinite; }
+  [data-picture=reading] .flame { animation: burn .7s ease-in-out infinite alternate; }
+  [data-picture=waiting] #wire-chrome .faint { animation: crawl .9s linear infinite; }
+  .live[data-picture=whole] #wire-chrome .whole { stroke-dasharray: 80; animation: join .5s ease-out; }
+}
+@keyframes carry { from { transform: translateX(282px); } to { transform: translateX(36px); } }
+@keyframes burn { from { transform: scale(1); } to { transform: scale(.94, 1.1); } }
+@keyframes crawl { to { stroke-dashoffset: -9.1; } }
+@keyframes join { from { stroke-dashoffset: 80; } to { stroke-dashoffset: 0; } }

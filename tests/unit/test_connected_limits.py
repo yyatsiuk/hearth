@@ -151,7 +151,7 @@ async def test_expired_connection_cannot_dispatch_while_native_poll_is_waiting()
     browser._last_read -= 901
     try:
         result = await browser.scrape(URL, ScrapeOptions(timeout_s=0.05), automatic=True)
-        assert "Click Connect in the Hearth extension" in (result.error or "")
+        assert "Open Hearth from Chrome's extensions menu" in (result.error or "")
         assert not poll.done()
     finally:
         await browser.close()

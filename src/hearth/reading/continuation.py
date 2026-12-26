@@ -78,13 +78,14 @@ def next_read(
     first_page: int | None = None,
     max_chars: int | None = None,
     without_query: bool = False,
+    whole_page_picture: bool = False,
 ) -> str | None:
     """A complete invocation for a single-page caller; aggregates use their compact hints."""
     original = _request.get()
     if original is None:
         return None
     args = dict(original)
-    if without_query:
+    if without_query or whole_page_picture:
         args.pop("query", None)
     if max_chars is not None:
         args["max_chars"] = max_chars
@@ -94,6 +95,8 @@ def next_read(
         args["first_page"] = first_page
     elif offset is not None:
         args["offset"] = offset
+    if whole_page_picture:
+        args["screenshots"] = True
     tool = command()
     cli = ["hearth", tool, str(args["url"])]
     for key, value in args.items():

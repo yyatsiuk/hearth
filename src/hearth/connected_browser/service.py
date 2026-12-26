@@ -252,8 +252,7 @@ class ConnectedBrowser:
         self._last_poll = time.monotonic()
         if self._resume:
             expiry = int((self._activity_epoch + self._idle_s()) * 1000)
-            mode = self.gate.settings.connected_any_site
-            protected = mode.rule_count() if mode.enabled else None
+            protected = self._protected_rules()
             if (expiry, kept, protected) != self._announced:
                 self._announced = (expiry, kept, protected)
                 return {
@@ -304,6 +303,10 @@ class ConnectedBrowser:
                 self._read.invalidated = True
             if not self._read.result.done():
                 self._read.result.set_result(result)
+
+    def _protected_rules(self) -> int | None:
+        mode = self.gate.settings.connected_any_site
+        return mode.rule_count() if mode.enabled else None
 
     def _any_site(self) -> bool:
         return self._all_hosts and self.gate.settings.connected_any_site.enabled
@@ -576,11 +579,13 @@ class ConnectedBrowser:
             return _failure(url, "Protected host excluded from connected reads", "blocked")
         if self._granted(url):
             return None
-        if self.gate.settings.connected_any_site.enabled:
-            return _failure(
-                url, "Any-site access unconfirmed. Check hearth browser status.", "blocked"
-            )
         return _failure(url, f"{normalize_origin(url)} is not allowed. {ALLOW}", "blocked")
+
+    def _ask_the_person(self, url: str) -> None:
+        """The window shows the site an agent asked for, with a button that allows it. Older
+        workers ignore the message. An agent that keeps asking must not fill the queue."""
+        if self._commands.qsize() < self._commands.maxsize // 2:
+            self._send({"type": "not_allowed", "origin": normalize_origin(url)})
 
     async def _preflight(
         self, url: str, options: ScrapeOptions, automatic: bool, after: After
@@ -594,6 +599,8 @@ class ConnectedBrowser:
         if not self._available():
             return _failure(url, connect_step())
         if refused := self._access_error(url):
+            if not automatic and (refused.error or "").endswith(ALLOW):
+                self._ask_the_person(url)
             return refused
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
@@ -723,6 +730,10 @@ class ConnectedBrowser:
         return await self._capture(read, timeout_ms)
 
     async def _capture(self, read: _Read, timeout_ms: int) -> Document:
+        if self._announced and self._announced[2] != self._protected_rules():
+            # A poll that waits since before the setting changed would hand over the read
+            # first, and Chrome would refuse it. Woken, the next poll tells Chrome the change.
+            self._send({"type": "idle"})
         self._send(
             {
                 "type": "read",

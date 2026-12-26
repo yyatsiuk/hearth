@@ -75,6 +75,68 @@ def test_doctor_names_a_set_the_home_pins_only_when_it_is_not_the_default(
     )
 
 
+def _three_agents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    monkeypatch.setattr(setup_agents.Agent, "detected", property(lambda agent: agent.path.exists()))
+    monkeypatch.delenv("HEARTH_HOME", raising=False)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    files = {
+        "Claude Code": tmp_path / ".claude.json",
+        "Cursor": tmp_path / ".cursor/mcp.json",
+        "Codex": tmp_path / ".codex/config.toml",
+    }
+    for path in files.values():
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
+    return files
+
+
+def test_several_agents_are_one_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    files = _three_agents(tmp_path, monkeypatch)
+    lines: list[str] = []
+    asked: list[str] = []
+
+    def answer(prompt: str) -> str:
+        asked.append("\n".join(lines))
+        return "y"
+
+    setup_agents.offer_registration(tmp_path, lines.append, answer)
+    assert len(asked) == 1
+    # Who gets it, in which file and what is run are on screen before the question.
+    assert all(name in asked[0] and str(path) in asked[0] for name, path in files.items())
+    assert str(setup_agents.launcher()) in asked[0]
+    assert all("hearth" in path.read_text(encoding="utf-8") for path in files.values())
+
+
+def test_a_person_can_still_choose_agent_by_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    files = _three_agents(tmp_path, monkeypatch)
+    lines: list[str] = []
+    answers = iter(["c", "", "y", "n"])
+    setup_agents.offer_registration(tmp_path, lines.append, lambda _: next(answers))
+    written = [name for name, path in files.items() if path.read_text(encoding="utf-8")]
+    assert written == ["Cursor"]
+    assert '"mcpServers"' in "\n".join(lines)  # The exact entry is shown on this way.
+
+
+@pytest.mark.parametrize("answer", ["", "n", "what"])
+def test_no_agent_file_is_touched_without_a_yes(
+    answer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth.setup import agents as setup_agents  # noqa: PLC0415
+
+    files = _three_agents(tmp_path, monkeypatch)
+    setup_agents.offer_registration(tmp_path, lambda _: None, lambda _: answer)
+    assert not any(path.read_text(encoding="utf-8") for path in files.values())
+
+
 def _symlinked_home(tmp_path: Path) -> Path:
     real = tmp_path / "real-parent"
     (real / "hearth").mkdir(parents=True)

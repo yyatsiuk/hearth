@@ -12,7 +12,8 @@ from pathlib import Path
 
 from hearth.config import Settings
 from hearth.config.daemon_paths import DaemonPaths
-from hearth.connected_browser.protocol import EXTENSION_ID
+from hearth.connected_browser import protocol
+from hearth.connected_browser.protocol import EXTENSION_ID, STORE_HOST_NAME
 from hearth.system.files import owned_by_user, replace, writable_by_others
 from hearth.system.locks import directory_lock
 
@@ -48,6 +49,13 @@ def stage_path(paths: DaemonPaths) -> Path:
     return paths.home / "browser" / _digest(str(paths.install_socket).encode())[:12]
 
 
+def extension_dir(stage: Path) -> Path:
+    """The folder Chrome loads. A person drags it, so its name says whose it is."""
+    # Chrome keeps the path it loaded: an installation made with the first name stays there.
+    older = stage / "extension"
+    return older if older.is_dir() else stage / "Hearth extension"
+
+
 def installation_state(paths: DaemonPaths) -> str:
     """Report the staged bridge. Only a live native connection proves Chrome loaded it."""
     stage = stage_path(paths)
@@ -58,7 +66,7 @@ def installation_state(paths: DaemonPaths) -> str:
         files = json.loads(record.read_text(encoding="utf-8"))
         if (
             isinstance(files, dict)
-            and str(stage / "extension" / "manifest.json") in files
+            and str(extension_dir(stage) / "manifest.json") in files
             and str(stage / "native-host") in files
             and any(Path(p).name == f"com.hearth.reader_{stage.name}.json" for p in files)
             and all(Path(p).is_file() for p in files)
@@ -167,11 +175,65 @@ def _locked_stage(stage: Path) -> Iterator[None]:
         yield
 
 
+def _store_host(native_dir: Path) -> str:
+    """The launcher the store copy's native host names in this Chrome; empty if none."""
+    manifest = native_dir / f"{STORE_HOST_NAME}.json"
+    if not manifest.exists() and not manifest.is_symlink():
+        return ""
+    _safe(manifest)
+    try:
+        value = json.loads(manifest.read_bytes())
+    except ValueError:
+        return ""
+    path = value.get("path") if isinstance(value, dict) else None
+    return path if isinstance(path, str) else ""
+
+
+def _remove_store_host(native_dir: Path, launcher: Path) -> None:
+    if _store_host(native_dir) == str(launcher):
+        (native_dir / f"{STORE_HOST_NAME}.json").unlink(missing_ok=True)
+
+
+def _register_store_host(native_dir: Path, launcher: Path, store_id: str) -> None:
+    """One name for every Hearth home on this computer, so the last install wins. It is
+    kept out of the installation journal, which refuses a file another home rewrote."""
+    if not store_id:
+        _remove_store_host(native_dir, launcher)
+        return
+    manifest = native_dir / f"{STORE_HOST_NAME}.json"
+    if manifest.exists() or manifest.is_symlink():
+        _safe(manifest)
+    _write(manifest, _host_manifest(STORE_HOST_NAME, launcher, store_id))
+
+
+def _host_manifest(host: str, launcher: Path, extension_id: str) -> bytes:
+    return json.dumps(
+        {
+            "name": host,
+            "description": "Hearth connected browser relay",
+            "path": str(launcher),
+            "type": "stdio",
+            "allowed_origins": [f"chrome-extension://{extension_id}/"],
+        }
+    ).encode()
+
+
+def other_store_host(paths: DaemonPaths) -> str:
+    """The launcher of another Hearth home that the store copy reaches instead of this one."""
+    stage = stage_path(paths)
+    directory = registered_directory(stage)
+    if directory is None:
+        return ""
+    launcher = _store_host(directory / "NativeMessagingHosts")
+    return "" if launcher == str(stage / "native-host") else launcher
+
+
 def install(
     paths: DaemonPaths,
     chrome_user_data_dir: Path | None = None,
     *,
     any_site: bool | None = None,
+    store_id: str | None = None,
 ) -> Path:
     if sys.platform not in {"darwin", "linux"}:
         raise ValueError("The connected browser needs macOS or Linux; Windows is not supported.")
@@ -180,17 +242,29 @@ def install(
     with _locked_stage(stage):
         if any_site is None:
             any_site = Settings().connected_any_site.enabled
-        return _stage(paths, stage, chrome_user_data_dir, any_site=any_site)
+        if store_id is None:
+            store_id = protocol.STORE_EXTENSION_ID
+        previous = registered_directory(stage)
+        extension = _stage(paths, stage, chrome_user_data_dir, any_site=any_site, store_id=store_id)
+        current = registered_directory(stage)
+        if previous and previous != current:
+            _remove_store_host(previous / "NativeMessagingHosts", stage / "native-host")
+        return extension
 
 
 def _stage(
-    paths: DaemonPaths, stage: Path, chrome_user_data_dir: Path | None, *, any_site: bool
+    paths: DaemonPaths,
+    stage: Path,
+    chrome_user_data_dir: Path | None,
+    *,
+    any_site: bool,
+    store_id: str,
 ) -> Path:
     if chrome_user_data_dir is None:
         chrome_user_data_dir = _chrome_directory(stage)
     chrome_user_data_dir = chrome_user_data_dir.expanduser().absolute()
     _safe(chrome_user_data_dir, directory=True)
-    extension = stage / "extension"
+    extension = extension_dir(stage)
     native_dir = chrome_user_data_dir / "NativeMessagingHosts"
     for directory in (extension, native_dir):
         directory.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -211,6 +285,7 @@ def _stage(
         "hearth.connected_browser.native",
         "--socket",
         str(paths.socket),
+        *(["--store-id", store_id] if store_id else []),
     ]
     assets[launcher] = (
         f"#!/bin/sh\nexport HEARTH_HOME={shlex.quote(str(paths.home))}\n"
@@ -219,16 +294,9 @@ def _stage(
         + shlex.join(command)
         + ' "$@"\n'
     ).encode()
-    assets[manifest_path] = json.dumps(
-        {
-            "name": host,
-            "description": "Hearth connected browser relay",
-            "path": str(launcher),
-            "type": "stdio",
-            "allowed_origins": [f"chrome-extension://{EXTENSION_ID}/"],
-        }
-    ).encode()
+    assets[manifest_path] = _host_manifest(host, launcher, EXTENSION_ID)
     _publish(assets, extension, launcher, record_path, previous, build)
+    _register_store_host(native_dir, launcher, store_id)
     return extension
 
 
@@ -295,6 +363,8 @@ def _uninstall(stage: Path) -> None:
             _safe(path)
             if _digest(path.read_bytes()) not in hashes:
                 raise ValueError("An installation file was modified; refusing to remove it")
+    if directory := registered_directory(stage):
+        _remove_store_host(directory / "NativeMessagingHosts", stage / "native-host")
     for name in record:
         Path(name).unlink(missing_ok=True)
     (stage / "reload-requested").unlink(missing_ok=True)

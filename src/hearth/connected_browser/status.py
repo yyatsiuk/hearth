@@ -3,12 +3,19 @@
 import logging
 import sqlite3
 import sys
+from typing import Any
 
 from hearth.config import Settings
 from hearth.config.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
-from hearth.config.daemon_paths import paths
+from hearth.config.daemon_paths import DaemonPaths, paths
 from hearth.connected_browser import lease, presence, quota
-from hearth.connected_browser.install import installation_state, predates_keepalive, stage_path
+from hearth.connected_browser.install import (
+    extension_dir,
+    installation_state,
+    other_store_host,
+    predates_keepalive,
+    stage_path,
+)
 from hearth.connected_browser.updates import FILTER_UPDATE, UNCONFIRMED, unconfirmed
 
 logger = logging.getLogger(__name__)
@@ -18,11 +25,9 @@ MODES = (
 )
 INSTALL = "Run hearth browser install."
 LOAD = "In chrome://extensions, enable Developer mode and Load unpacked from the printed directory."
-CONNECT = "Click Connect in the Hearth extension."
-ALLOW = (
-    "In the Hearth extension, click Allow beside the site or enter its origin and click Add site."
-)
-
+# The window connects when it opens. When it cannot, it says why and shows what to click.
+CONNECT = "Open Hearth from Chrome's extensions menu. It connects or shows what to do."
+ALLOW = "Open Hearth from Chrome's extensions menu and allow the site there."
 
 UNSUPPORTED = "Reads through your own Chrome are not available on Windows."
 
@@ -61,7 +66,7 @@ def decided(settings: Settings) -> bool:
 
 
 KEPT = "Kept connected by [connected_keepalive] while Chrome runs."
-OPT_IN = "Enable Connect when Chrome starts in the Hearth popup."
+OPT_IN = "In Hearth's window in Chrome, open Settings and enable Connect when Chrome starts."
 OLD_BUILD = (
     "The previous extension build predates keepalive. "
     "Restart Chrome once to load the staged update."
@@ -75,7 +80,7 @@ def keepalive_detail(settings: Settings, state: dict[str, object], stage: str) -
         return KEPT
     if stage != "staged":
         return "Keepalive needs the browser bridge. " + INSTALL
-    if predates_keepalive(stage_path(paths()) / "extension" / "manifest.json"):
+    if predates_keepalive(extension_dir(stage_path(paths())) / "manifest.json"):
         return "The installed extension predates keepalive. " + INSTALL
     if state["connected"]:
         return (
@@ -112,8 +117,18 @@ def _disconnected_detail(settings: Settings) -> str:
         )
     return (
         f"{mode} is on. The extension has not checked in. "
-        f"In chrome://extensions, enable Hearth or load {directory / 'extension'}."
+        f"In chrome://extensions, enable Hearth or load {extension_dir(directory)}."
     )
+
+
+def _chosen_sites(origins: object) -> str:
+    """Any-site mode with a Chrome that has not allowed every site: a choice, not a fault."""
+    more = "Open Hearth from Chrome's extensions menu to allow a site or all sites."
+    if not isinstance(origins, tuple) or not origins:
+        return f"Connected. No site is allowed yet. {more}"
+    count = "1 site" if len(origins) == 1 else f"{len(origins)} sites"
+    names = ", ".join(origins)
+    return f"Connected, reading the {count} allowed in Hearth's window: {names}. {more}"
 
 
 def _any_site_details(
@@ -129,13 +144,10 @@ def _any_site_details(
             f"Connected, reading any site except those covered by {mode.rule_count()} "
             "protected-site rules."
         )
+    elif connected:
+        detail = _chosen_sites(state["origins"])
     elif stage != "staged":
         detail = "Run hearth browser access on to stage the Chrome extension."
-    elif connected:
-        detail = (
-            "Any-site access unconfirmed. Run hearth browser install, then check "
-            "that Chrome grants Hearth site access on all sites."
-        )
     else:
         detail = _disconnected_detail(settings)
     try:
@@ -156,10 +168,25 @@ def _any_site_details(
     }
 
 
+def store_notice(layout: DaemonPaths) -> str:
+    try:
+        other = other_store_host(layout)
+    except (OSError, ValueError) as exc:
+        logger.warning("Cannot inspect the store extension's host: %s", type(exc).__name__)
+        return ""
+    if not other:
+        return ""
+    return (
+        f"The Chrome Web Store copy of the extension talks to another hearth: {other}. "
+        "Run hearth browser access on to use it with this one."
+    )
+
+
 def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     result = _details(settings, state)
     if sys.platform != "win32":
-        return result
+        notice = store_notice(paths())
+        return result | {"store_notice": notice} if notice else result
     # A config.toml copied from a Mac can enable it; its steps (install, load, connect) cannot work.
     if result.get("any_site_detail"):
         return result | {"any_site_detail": UNSUPPORTED, "keepalive_detail": UNSUPPORTED}
@@ -238,6 +265,11 @@ def _details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
 def render(state: object) -> str:
     if not isinstance(state, dict) or "installation" not in state:
         return str(state)  # An older daemon returns only connection, origins and busy.
+    notice = state.get("store_notice")
+    return _render(state) + (f"\n{notice}" if notice else "")
+
+
+def _render(state: dict[str, Any]) -> str:
     connected = state["connected"]
     labels = {"missing": "not installed", "incomplete": "incomplete", "staged": "installed"}
     extension = "loaded in Chrome" if state["extension_loaded"] else "load status unconfirmed"

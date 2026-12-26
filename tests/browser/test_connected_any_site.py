@@ -87,7 +87,7 @@ async def test_update_reads_previously_ungranted_host(profile: Path, signed_in_s
             assert {"http://*/*", "https://*/*"}.issubset(registration["hostAccess"])
             assert registration["origins"] == [other]
             await driver.command("openPopup")
-            await driver.command("setupLine", text="Connected, reading any site")
+            await driver.command("setupLine", text="Ready")
             config.write_text("[connected_any_site]\nenabled = false\n", encoding="utf-8")
             async with ServiceClient() as client:
                 state = await client.request("GET", "/v1/browser/status")

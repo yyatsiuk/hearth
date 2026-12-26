@@ -6,7 +6,7 @@ from collections.abc import Callable
 from hearth.config import Settings
 from hearth.connected_browser.install import chrome_directories
 from hearth.connected_browser.status import decided
-from hearth.setup.chrome_access import turn_on
+from hearth.setup.chrome_access import turn_on_guided
 from hearth.tools.service_errors import DaemonUnavailable, ServiceError
 
 _LATER = "Optional: hearth browser access on enables signed-in reads through your Chrome."
@@ -42,8 +42,17 @@ def ask_own_chrome(emit: Callable[[str], None]) -> None:
     if answer.strip().lower() not in {"y", "yes"}:
         emit("Left off. To turn it on later, run hearth browser access on.")
         return
+    _turn_on(lambda: turn_on_guided(emit), emit)
+
+
+def connect_store_copy(emit: Callable[[str], None]) -> None:
+    """The setup page of the Chrome Web Store copy asked for this run: no question is left."""
+    _turn_on(lambda: turn_on_guided(emit, from_store=True), emit)
+
+
+def _turn_on(run: Callable[[], None], emit: Callable[[str], None]) -> None:
     try:
-        emit(turn_on())
+        run()
     except (OSError, ValueError, ServiceError, DaemonUnavailable) as exc:
         # The rest of the setup stands.
         emit(f"Not turned on. {exc}")

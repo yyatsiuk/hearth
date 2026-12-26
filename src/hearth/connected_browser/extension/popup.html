@@ -2,49 +2,161 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
   <title>Hearth connected reader</title>
-  <style>
-    :root { color-scheme: light dark; font: 14px system-ui; }
-    body { width: 300px; margin: 16px; }
-    h1 { font-size: 18px; } h2 { font-size: 15px; margin: 18px 0 6px; }
-    button, input { font: inherit; } input[type=url] { width: 190px; }
-    ul { padding: 0; list-style: none; } li { margin: 5px 0; overflow-wrap: anywhere; }
-    li button { margin-inline-start: 8px; } #notice { margin: 8px 0; }
-    #check { border: 1px solid; border-radius: 6px; padding: 10px; margin-bottom: 12px; }
-    #check h2 { margin-top: 0; } #check-url { overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
-  </style>
+  <link rel="icon" href="hearth-icon-16.svg">
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="picture.css">
   <script type="module" src="popup.js"></script>
 </head>
-<body>
-  <h1>Hearth connected reader</h1>
-  <p id="status" role="status"></p>
-  <section id="check" hidden>
-    <h2>Cloudflare needs your help</h2>
-    <p id="check-url"></p>
-    <p>Complete the check in a normal tab, then close that tab. Hearth will retry the original address once.</p>
-    <p id="check-time" role="status"></p>
-    <button id="open-check">Open in normal tab</button>
-    <button id="skip-check">Stop waiting</button>
-  </section>
-  <button id="connect" hidden>Connect</button><button id="disconnect" hidden>Disconnect</button>
-  <p><label><input id="owner-checks" type="checkbox" disabled> Wait for me on Cloudflare checks during explicit connected reads</label></p>
-  <section id="site-controls">
-    <p><label><input id="auto-connect" type="checkbox" disabled> Connect when Chrome starts</label></p>
-    <h2>Allowed sites</h2>
-    <p>Hearth can read these sites using this Chrome profile while connected.</p>
-    <ul id="sites"></ul>
-    <section id="configured" hidden>
-      <h2>Configured sites</h2>
-      <ul id="suggestions"></ul>
-      <button id="allow-all">Allow all configured sites</button>
+<body data-view="main">
+  <header id="stage">
+    <div id="hello" hidden>
+      <h1>Let your AI agent read pages through your Chrome.</h1>
+      <p>Needs the free hearth program on this computer. You ask for pages in your AI agent.</p>
+      <p id="source">Open source. <a href="https://github.com/yyatsiuk/hearth" target="_blank" rel="noopener">See the code</a> · <a href="https://github.com/yyatsiuk/hearth/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener">Privacy</a></p>
+    </div>
+    <!-- The path of a page. The sentence below says the same in words, so readers skip it. -->
+    <div id="picture" aria-hidden="true">
+      <svg viewBox="0 0 320 72" focusable="false">
+        <g class="wire" id="wire-agent">
+          <path class="whole" d="M56 36H136"/>
+          <path class="faint" d="M66 36H134"/>
+        </g>
+        <g class="wire" id="wire-chrome">
+          <path class="whole" d="M184 36H258"/>
+          <path class="faint" d="M188 36H250"/>
+          <path class="cut-hearth" d="M250 36H222q-8 0-12 8"/>
+          <path class="cut-middle" d="M184 36h15q8 0 11 8M254 36h-15q-8 0-11-8"/>
+          <path class="cut-chrome" d="M184 36h38q8 0 12 8"/>
+          <path class="cut-pause" d="M184 36h20M254 36h-20"/>
+          <path class="bars" d="M215 27v18M223 27v18"/>
+        </g>
+        <g class="page"><rect x="-9" y="24" width="18" height="24" rx="3.5"/><path d="M-4.500 31h9M-4.500 36h9M-4.500 41h5"/></g>
+        <g class="agent">
+          <path class="body" d="M22 12h28a12 12 0 0 1 12 12v22a12 12 0 0 1-12 12H34l-10 9q-2 1.500-2-1V58a12 12 0 0 1-12-12V24a12 12 0 0 1 12-12z"/>
+          <path class="eyes" d="M28.500 32v6M43.500 32v6"/>
+        </g>
+        <g class="hearth" transform="translate(128 4)">
+          <path class="firebox" d="M20 60V38a12 12 0 0 1 24 0v22z"/>
+          <path class="body" fill-rule="evenodd" d="M8 60V4h12v13.200A24 24 0 0 1 56 38v22zM20 60V38a12 12 0 0 1 24 0v22z"/>
+          <path class="ghost" d="M20 60H8V4h12v13.200A24 24 0 0 1 56 38v22H44V38a12 12 0 0 0-24 0z"/>
+          <path class="flame" d="M32.600 35.500c4.400 5 7.200 9 7.200 13.800a7.900 7.900 0 0 1-15.800 0c0-3.600 1.600-6.200 3.400-8.400.7 2 1.500 3.300 2.800 3.900-.3-3.600.4-6.800 2.400-9.300z"/>
+        </g>
+        <g class="chrome">
+          <rect class="body" x="252" y="12" width="60" height="48" rx="9"/>
+          <path class="bar" d="M252 26V21a9 9 0 0 1 9-9h42a9 9 0 0 1 9 9v5z"/>
+          <path class="dots" d="M262 19h.01M269 19h.01M276 19h.01"/>
+          <path class="text" d="M262 35.500h40M262 43h40M262 50.500h24"/>
+          <path class="lock" d="M277 42v-3.500a5 5 0 0 1 10 0V42M274.500 42h15v10h-15z"/>
+          <path class="person" d="M264 36.500h13v13h-13zM285 43h15"/>
+          <path class="cross" d="M276 37.500l12 12M288 37.500l-12 12"/>
+        </g>
+      </svg>
+      <div class="names"><span>Your agent</span><span>hearth</span><span>This Chrome</span></div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="say">
+      <p id="status" role="status"></p>
+      <p id="explain"></p>
+      <div id="command" class="command" hidden><code></code></div>
+      <section id="check" hidden>
+        <p id="check-url"></p>
+        <p id="check-time"></p>
+        <div class="actions">
+          <button id="open-check" class="primary">Open the page</button>
+          <button id="skip-check" class="quiet">Skip</button>
+        </div>
+      </section>
+      <div class="actions" id="actions">
+        <button id="primary" class="primary" hidden></button>
+        <button id="connect" class="primary" hidden>Resume</button>
+      </div>
+      <p id="update-answer" role="status"></p>
     </section>
-    <form id="site-form">
-      <label for="origin">Site origin</label><br>
-      <input id="origin" type="url" required placeholder="https://example.com">
-      <button id="grant">Add site</button>
-    </form>
+
+    <ol id="steps" hidden>
+      <li data-step="1"><h2><button aria-expanded="false">Install hearth</button></h2><div class="detail">
+        <p id="step-connect"></p>
+        <div class="command" id="step-command"><code></code><button class="primary" data-copy="1">Copy</button></div>
+        <div id="step-slot"></div>
+        <p id="watching" role="status"></p>
+        <details id="have-hearth"><summary>I already have hearth</summary>
+          <p>Then this is enough.</p>
+          <div class="command"><code>hearth browser access on --from-store</code><button class="soft" data-copy="2">Copy</button></div>
+        </details>
+        <details id="no-uv"><summary>I don't have uv</summary>
+          <p>uv installs hearth. Run this first, then open a new Terminal window.</p>
+          <div class="command"><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code><button class="soft" data-copy="0">Copy</button></div>
+        </details>
+        <details id="no-path"><summary>Terminal can't find hearth</summary>
+          <div class="command"><code>uv tool update-shell</code><button class="soft" data-copy="3">Copy</button></div>
+          <p>Open a new Terminal window and run</p>
+          <div class="command"><code>hearth setup --from-store</code><button class="soft" data-copy="4">Copy</button></div>
+        </details>
+      </div></li>
+      <li data-step="2"><h2><button aria-expanded="false">Choose what your agent may read</button></h2><div class="detail" id="step-sites"></div></li>
+      <li data-step="3"><h2><button aria-expanded="false">Try it</button></h2><div class="detail" id="step-try"><p id="pin-tip">Tip: pin hearth to the toolbar to see it at work.</p></div></li>
+    </ol>
+
+    <section id="latest" hidden>
+      <span class="mark"></span>
+      <div><p class="what"></p><div class="fix"><p class="hint"></p><button class="soft" hidden></button></div></div>
+    </section>
+    <section id="try" hidden>
+      <p class="ask">Open a new session in your agent, then ask:</p>
+      <div class="command"><code></code><button class="soft" id="copy-request">Copy</button></div>
+      <p class="small">Chrome shows a debugging banner while hearth reads in its own tab. You can cancel there.</p>
+    </section>
+    <button id="manage" class="row" hidden><span>Site access</span><b></b></button>
+  </main>
+
+  <section id="access">
+    <header class="bar"><button class="back" aria-label="Back"></button><h2>What your agent may read</h2></header>
+    <section id="everything" hidden>
+      <p><b>All sites</b></p>
+      <button id="remove-all-sites" class="soft">Remove all-site access</button>
+    </section>
+    <div id="picker">
+      <ul id="sites" aria-label="Allowed sites"></ul>
+      <section id="configured" hidden>
+        <h3>Suggested in your hearth settings</h3>
+        <ul id="suggestions"></ul>
+        <button id="allow-all" class="soft">Allow suggested sites</button>
+      </section>
+      <button id="more-sites" class="quiet">Add a site</button>
+      <form id="site-form" novalidate>
+        <label for="origin">Add a site</label>
+        <div class="field"><input id="origin" type="url" autocomplete="off" spellcheck="false" placeholder="https://example.com"><button id="grant" class="soft">Allow</button></div>
+      </form>
+    </div>
+    <button id="all-instead" class="quiet">Allow all sites instead</button>
+    <ul id="points">
+      <li><b>Pages open as you.</b> Any agent on this computer that uses hearth can open pages in this Chrome, signed-in pages included, without asking each time. If a site shows Cloudflare's "I'm human" box, hearth ticks it once.</li>
+      <li><b>The text goes to your agent,</b> which may send it to its AI provider. Visits can appear in your history.</li>
+      <li><b>Blocking has gaps.</b> hearth blocks some sensitive sites, but its list is not complete.</li>
+    </ul>
+    <section id="all-sites" hidden>
+      <div class="actions equal">
+        <button id="choose-sites" class="soft">Choose sites <small>Only the ones you add</small></button>
+        <button id="allow-all-sites" class="soft">Allow all sites <small>Chrome asks you to confirm</small></button>
+      </div>
+    </section>
   </section>
-  <p id="update-notice" role="status"></p>
+
+  <section id="settings">
+    <header class="bar"><button class="back" aria-label="Back"></button><h2>Settings</h2></header>
+    <label class="switch" id="auto-row"><span>Connect when Chrome starts</span><input id="auto-connect" type="checkbox" role="switch" disabled></label>
+    <label class="switch"><span>Let me finish site checks myself<small>When a site asks for a person, hearth waits for you.</small></span><input id="owner-checks" type="checkbox" role="switch" disabled></label>
+    <div id="settings-slot"></div>
+    <p id="update-notice" role="status"></p>
+    <nav><a href="https://github.com/yyatsiuk/hearth#readme" target="_blank" rel="noopener">Help</a><a href="https://github.com/yyatsiuk/hearth/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener">Privacy</a></nav>
+    <p id="version" class="small"></p>
+  </section>
+
   <p id="notice" role="alert"></p>
+  <footer id="foot"><button id="disconnect" class="quiet" hidden>Pause</button><button id="open-settings" class="quiet">Settings</button></footer>
 </body>
 </html>

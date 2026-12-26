@@ -257,7 +257,7 @@ async def test_no_connected_profile_names_how_to_connect() -> None:
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
     assert note is not None and note.document is None and note.warning == UNAVAILABLE
     assert "hearth browser install" in note.step and "Load unpacked" in note.step
-    assert "Connect in the Hearth extension" in note.step and ORIGIN in note.step
+    assert "Open Hearth from Chrome's extensions menu" in note.step and ORIGIN in note.step
     assert browser._commands.empty()
 
 
@@ -274,7 +274,7 @@ async def test_windows_does_not_advise_a_retry_that_cannot_help(
 async def test_a_connected_profile_without_this_site_granted_names_it_too() -> None:
     browser = connected(settings(), OTHER)
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
-    assert note is not None and note.warning == UNAVAILABLE and "click Allow" in note.step
+    assert note is not None and note.warning == UNAVAILABLE and "allow the site there" in note.step
     assert browser._commands.empty()
 
 

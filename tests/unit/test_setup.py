@@ -160,6 +160,29 @@ def test_setup_prepares_scans_after_its_checks(monkeypatch: pytest.MonkeyPatch) 
     assert order[-2:] == ["report", "prepare"]
 
 
+def test_the_store_copy_is_connected_last_and_without_a_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def diagnose(**_: object) -> object:
+        return SimpleNamespace(reader_ok=True, exit_code=0, search_problem=None, read_ok=True)
+
+    order: list[str] = []
+    monkeypatch.setattr(setup, "diagnose", diagnose)
+    monkeypatch.setattr(setup, "render_doctor", lambda report, compact: "report")
+    monkeypatch.setattr(setup, "should_ask", lambda *_, **__: pytest.fail("asked again"))
+    monkeypatch.setattr(setup, "_prepare_scans", lambda emit: None)
+    monkeypatch.setattr(setup, "_offer", lambda emit, dry_run: order.append("agents"))
+    monkeypatch.setattr(setup, "connect_store_copy", lambda emit: order.append("chrome"))
+    assert (
+        setup.run_setup(
+            dry_run=False, quick=True, no_search=True, from_store=True, emit=order.append
+        )
+        == 0
+    )
+    # The extension's page ticks "installed" when Chrome connects, so the questions come first.
+    assert order[-2:] == ["agents", "chrome"]
+
+
 @needs_symlinks
 def test_search_assets_stay_under_home(tmp_path: Path) -> None:
     directory = tmp_path / "search"

@@ -1,5 +1,5 @@
 {
- "interface": 5,
+ "interface": 6,
  "modules": {
   "hearth.config.connected_browser.catalog": "217b165cfd63ba01",
   "hearth.config.connected_browser.identity_markers": "2524df8f88539c88",
@@ -15,11 +15,12 @@
   "hearth.engine.detect.form_checks": "79adb693ffbc9030",
   "hearth.engine.detect.landing": "9f8ddcb698facc53",
   "hearth.engine.detect.login_teaser": "2498b152715bbd26",
+  "hearth.engine.detect.refusal": "20799564c42987a5",
   "hearth.engine.detect.region_restricted": "ebfb8a7f2abfb9c9",
   "hearth.engine.detect.script_required": "debdc5c3aece27c0",
   "hearth.engine.detect.subscription": "3ab6b07ec0359df7",
   "hearth.engine.detect.unauthorized": "975fd1ee1c36cdbd",
-  "hearth.engine.detect.verdict": "f2888d4539b8a983",
+  "hearth.engine.detect.verdict": "bd5c0221558bbf1b",
   "hearth.engine.detect.verification_widget": "8d98fe493cdfb4bb",
   "hearth.engine.document.assemble": "cdcb56db5a42680e",
   "hearth.engine.document.empty_app": "302367f3cb6720f4",

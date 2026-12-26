@@ -79,7 +79,7 @@ def prune(root: Path, now: float | None = None) -> None:
         return
     now = time.time() if now is None else now
     folders = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
-    sizes = {p: sum(f.stat().st_size for f in p.glob("*.png")) for p in folders}
+    sizes = {p: sum(f.stat().st_size for f in p.iterdir()) for p in folders}
     total = sum(sizes.values())
     for folder in folders:
         if now - folder.stat().st_mtime > KEEP_S or total > MAX_BYTES:
@@ -87,15 +87,19 @@ def prune(root: Path, now: float | None = None) -> None:
             shutil.rmtree(folder, ignore_errors=True)
 
 
+def shot_folder(home: Path, url: str) -> Path:
+    """A new private folder for the pictures of one read."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    name = f"{stamp}-{hashlib.sha256(url.encode()).hexdigest()[:10]}"
+    return private_directory(shots_root(home) / name)
+
+
 async def capture_shots(page: Page, url: str, home: Path, budget_s: float) -> list[Shot]:
     """The page's first screen and its visuals; best effort, bounded by the read deadline."""
     if budget_s <= 0.5:
         return []
-    root = shots_root(home)
-    await _prune(root)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    folder = root / f"{stamp}-{hashlib.sha256(url.encode()).hexdigest()[:10]}"
-    private_directory(folder)
+    await _prune(shots_root(home))
+    folder = shot_folder(home, url)
     deadline = time.monotonic() + budget_s
     shots: list[Shot] = []
     try:

@@ -3,6 +3,7 @@ use super::detect_check_page::check_page;
 use super::detect_facts::{Asked, Facts};
 use super::detect_landing::lost_document;
 use super::detect_login_teaser::login_preview;
+use super::detect_refusal::only_refuses;
 use super::detect_region_restricted::region_restriction;
 use super::detect_script_required::script_required;
 use super::detect_unauthorized::{bare_401, refusal};
@@ -370,6 +371,17 @@ fn forbidden(_: &Tree, page: &Facts) -> R<Option<Verdict>> {
         _ => None,
     })
 }
+fn refusal_page(_: &Tree, page: &Facts) -> R<Option<Verdict>> {
+    let status = page.asked.http_status;
+    if !matches!(status, None | Some(200 | 202)) {
+        return Ok(None);
+    }
+    let title = strip(page.asked.title);
+    let names: Vec<&str> = title_parts(title).collect();
+    let Some(named) = only_refuses(title, &names, page.asked.visible_text) else { return Ok(None) };
+    let served = status.map_or_else(|| "no HTTP status".to_string(), |s| format!("HTTP {s}"));
+    Ok(Some(blocked("refusal_page", format!("The page says \"{}\" and nothing else ({served})", squash(named)))))
+}
 fn home_redirect(_: &Tree, page: &Facts) -> R<Option<Verdict>> {
     let (requested, end) = (page.asked.requested_url, page.asked.final_url);
     if requested.is_empty() {
@@ -457,6 +469,7 @@ const BLOCKING: &[Rule] = &[
     login_wall,
     consent_wall,
     forbidden,
+    refusal_page,
     home_redirect,
     error_redirect,
     http_error,

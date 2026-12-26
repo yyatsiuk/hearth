@@ -137,7 +137,8 @@ export class OwnedTab {
     return chrome.debugger.sendCommand({tabId: this.tabId}, method, params);
   }
 
-  cancel(reason) {
+  cancel(reason, refused) {
+    if (!this.reason) this.refused = refused; // The origin a missing grant stopped, when known.
     this.reason ??= reason;
     this.reviewed?.(false);
     this.navigationChanged?.();
@@ -249,7 +250,7 @@ export class OwnedTab {
     const origin = webOrigin(request.url);
     if (!origin || request.url.length > 8192) return this.cancel('policy_denied');
     this.used.add(origin);
-    if (!await this.granted(origin)) return this.cancel('origin_not_granted');
+    if (!await this.granted(origin)) return this.cancel('origin_not_granted', origin);
     if (this.reason) return;
     this.navigation++;
     this.navigationChanged?.();
@@ -270,7 +271,7 @@ export class OwnedTab {
     if (!paused || this.reason || this.closing) return;
     this.pending.delete(message.request);
     if (message.allow_filtered !== true) return this.cancel('policy_denied');
-    if (!await this.granted(paused.origin)) return this.cancel('origin_not_granted');
+    if (!await this.granted(paused.origin)) return this.cancel('origin_not_granted', paused.origin);
     await this.command('Fetch.continueRequest', {requestId: paused.requestId});
   }
 
@@ -369,7 +370,7 @@ export class OwnedTab {
       const finalUrl = snapshot.strings[doc.documentURL];
       const origin = webOrigin(finalUrl);
       if (!origin || finalUrl.length > 8192 || !this.used.has(origin) || !await this.granted(origin)) {
-        return this.cancel('origin_not_granted');
+        return this.cancel('origin_not_granted', origin ?? undefined);
       }
       if (version !== this.navigation || !this.response) continue;
       const headers = {};
@@ -528,7 +529,7 @@ export class OwnedTab {
     let result;
     try {
       const origin = webOrigin(this.url);
-      if (!origin || !await this.granted(origin)) this.cancel('origin_not_granted');
+      if (!origin || !await this.granted(origin)) this.cancel('origin_not_granted', origin ?? undefined);
       if (!this.reason) await this.open();
       if (!this.reason) result = await this.capture();
     } catch (error) {

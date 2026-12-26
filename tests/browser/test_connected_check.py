@@ -214,7 +214,9 @@ async def test_visitor_check_is_read_through_the_connected_browser(
             async with browser_driver(extension, profile, shop) as driver:
                 await driver.command("seed", url=shop + "/seed")
                 await driver.command("grant")
-                await driver.command("setupLine", text="Click Connect to read your allowed sites")
+                # Opening the window connected it, so the person pauses it here.
+                await driver.command("disconnect")
+                await driver.command("setupLine", text="Paused")
                 await _not_connected(shop)
                 await driver.command("connect")
                 await wait_connected()
@@ -362,7 +364,7 @@ async def _not_connected(shop: str) -> None:
     assert result.status == "blocked" and result.block, result.model_dump()
     assert result.block.kind == "waf_generic" and UNAVAILABLE in result.diagnostics.warnings
     assert "hearth unlock" in result.block.suggestion
-    assert "Click Connect in the Hearth extension" in result.block.suggestion
+    assert "Open Hearth from Chrome's extensions menu" in result.block.suggestion
     assert requests("/products/shade") and not any(requests("/products/shade"))
 
 

@@ -24,6 +24,8 @@ from hearth.engine.pdf.shapes import Shape, page_shapes
 from hearth.engine.pdf.structure import TextBlock
 
 if TYPE_CHECKING:
+    from PIL.Image import Image
+
     from hearth.engine.pdf.font_encodings import FontEncodings
 
 logger = logging.getLogger(__name__)
@@ -240,6 +242,20 @@ class PdfSource:
             links = _links(page.raw, self._document.raw)
             scanned = _scanned(page.raw, frame, blocks)
             return PageContent(frame.width, blocks, shapes, links, scanned, frame.height)
+        finally:
+            page.close()
+
+    def image(self, number: int, long_side: int) -> "Image":
+        """The page as displayed, in colour, for a reader that looks at it."""
+        page = self._document[number]
+        try:
+            bitmap = page.render(scale=long_side / max(1.0, *page.get_size()))
+            try:
+                # A copy: the picture must not point into the bitmap's memory once it is closed.
+                image: Image = bitmap.to_pil().convert("RGB").copy()
+                return image
+            finally:
+                bitmap.close()
         finally:
             page.close()
 

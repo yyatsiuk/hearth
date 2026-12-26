@@ -39,6 +39,8 @@ dependencies = [
     # PEP 440 versions and wheel/sdist names for `changes` (Apache-2.0 or BSD-2-Clause);
     # already locked through other packages.
     "packaging>=24",
+    # Pictures of PDF pages (MIT-CMU), already locked through python-pptx.
+    "pillow>=11",
     "playwright>=1.49",
     # OCR for scanned PDF pages through Apple's Vision framework (MIT; macOS only).
     "pyobjc-core>=13.1; sys_platform == 'darwin'",

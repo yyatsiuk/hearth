@@ -20,6 +20,7 @@ from hearth.connected_browser import presence
 from hearth.connected_browser.protocol import (
     EXTENSION_ID,
     MAX_WIRE_BYTES,
+    STORE_EXTENSION_ID,
     Hello,
     KeepaliveProbe,
     Pause,
@@ -173,6 +174,29 @@ async def _connect(
         await asyncio.gather(closed, return_exceptions=True)
 
 
+def outdated_side(greeting: bytes) -> str:
+    """Which side to update after a greeting this host cannot read."""
+    try:
+        data = json.loads(greeting)
+        version = data.get("hello", data).get("version")
+    except (ValueError, AttributeError):
+        return "hearth"
+    # Anything this host does not know comes from a newer extension, except an older version.
+    return "extension" if isinstance(version, int) and version < 1 else "hearth"
+
+
+async def _refuse(greeting: bytes) -> str:
+    side = outdated_side(greeting)
+    reply = json.dumps({"type": "update_required", "update": side}).encode()
+    await asyncio.to_thread(_write_frame, reply)
+    return f"Browser protocol mismatch; update {side}"
+
+
+def allowed_origins(store_id: str) -> set[str]:
+    ids = {EXTENSION_ID, STORE_EXTENSION_ID, store_id} - {""}
+    return {f"chrome-extension://{extension}/" for extension in ids}
+
+
 async def relay(socket: Path) -> None:
     reader = asyncio.StreamReader(limit=MAX_WIRE_BYTES)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
@@ -185,8 +209,7 @@ async def relay(socket: Path) -> None:
         try:
             greeting = _GREETING.validate_json(hello)
         except ValidationError:
-            await asyncio.to_thread(_write_frame, b'{"type":"update_required"}')
-            raise ValueError("Browser protocol mismatch; update the extension") from None
+            raise ValueError(await _refuse(hello)) from None
         if isinstance(greeting, StartupProbe):
             await _startup(reader, socket, greeting.profile)
             return
@@ -248,9 +271,10 @@ async def relay(socket: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Hearth browser native relay")
     parser.add_argument("--socket", type=Path, required=True)
+    parser.add_argument("--store-id", default="")
     parser.add_argument("origin")
     args = parser.parse_args()
-    if args.origin != f"chrome-extension://{EXTENSION_ID}/" or not args.socket.is_absolute():
+    if args.origin not in allowed_origins(args.store_id) or not args.socket.is_absolute():
         parser.error("Unexpected extension or socket")
     try:
         asyncio.run(relay(args.socket))

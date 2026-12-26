@@ -17,6 +17,7 @@ from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, par
 from hearth.config import OutputSettings, Settings
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA
 from hearth.daemon.client import _job_path
+from hearth.daemon.page_pictures import with_pictures
 from hearth.daemon.tool_support import current
 from hearth.models import (
     BrowserChoice,
@@ -46,6 +47,7 @@ from hearth.output.render import (
 )
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing, showing
+from hearth.reading.page_pictures import PagePictures, picturing
 from hearth.search.output import render_search_json
 from hearth.tools import tool
 from hearth.tools.registration import ADDS, READS
@@ -117,7 +119,8 @@ _EVIDENCE_BROWSER = (
         "Use section for a heading, offset for paging or more rows (with query, from the text "
         "after it). "
         "fresh=true bypasses cache. mode='full' includes surrounding page content. "
-        "images=true lists links. fallback=false disables paid Firecrawl. "
+        "images=true lists links. screenshots=true shows a PDF page (first_page) as a picture and "
+        "saves a web page's visuals as files. fallback=false disables paid Firecrawl. "
         "browser_http=false forces HTML rendering. " + _CONNECTED_BROWSER
     ),
     annotations=READS,
@@ -191,15 +194,24 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         previewing(not (query or save_to or section)),
         exporting(export),
         showing(None if whole else (offset or 0) + max_chars),
+        picturing(asked := PagePictures(first_page) if screenshots else None),
     ):
         doc = await call.scrape(request)
     preview = doc.meta.get("table_preview") == "true"
     row_page = query is not None and doc.meta.get("table_lookup") == "true"
     paged = None if preview or row_page or not doc.ok else offset
-    with paginating(
-        url, request.options, section=section, query=query, max_chars=rows_limit, browser=browser
+    with (
+        paginating(
+            url,
+            request.options,
+            section=section,
+            query=query,
+            max_chars=rows_limit,
+            browser=browser,
+        ),
+        picturing(asked),
     ):
-        return await call.model_reply(
+        reply = await call.model_reply(
             doc,
             lambda: render_document(
                 doc,
@@ -212,6 +224,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             ),
             failed=not doc.ok,
         )
+    return await with_pictures(call, asked, doc, reply, timeout_s)
 
 
 @tool(

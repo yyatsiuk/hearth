@@ -3,17 +3,10 @@
 import re
 from urllib.parse import unquote, urlsplit
 
+from hearth.engine.detect.refusal import DENIED
 from hearth.engine.extract.page_completeness import INCOMPLETE
 from hearth.models import Document
 
-# A refusal served as an ordinary page: three shop pages answered 200 with "Access Denied"
-# and 12 words (2026-12-24).
-_DENIED = re.compile(
-    r"(?:error\s*)?(?:403\W*)?(?:access\s+(?:is\s+|has\s+been\s+)?(?:denied|blocked|restricted)"
-    r"|forbidden|request\s+(?:blocked|denied|rejected)"
-    r"|(?:sorry,?\s+)?you\s+have\s+been\s+blocked)\W*",
-    re.I,
-)
 # The page says why it is short: gone, or out of order. The person's Chrome gets the same.
 _SAID_WHY = re.compile(
     r"\b(?:404|410|not\s+(?:be\s+)?found|no\s+longer|unavailable|not\s+available"
@@ -44,7 +37,7 @@ def held_back(document: Document) -> bool:
     text = document.markdown
     lines = (line.strip().lstrip("#").strip() for line in text.splitlines())
     heading = next((line for line in lines if line), "")
-    if any(_DENIED.fullmatch(name.strip()) for name in (document.title or "", heading)):
+    if any(DENIED.fullmatch(name.strip()) for name in (document.title or "", heading)):
         return True
     shown = f"{document.title or ''}\n{text}"
     if _SAID_WHY.search(shown):
