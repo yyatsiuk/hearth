@@ -18,7 +18,7 @@ pub use output::{output_abstract_preview, output_sections, output_withheld_conte
 pub use verification::detect_verification_widget;
 
 pub use detect_subscription::{subscription_preview, surface};
-pub use detect_verification_widget::{timed_check, verification_notice};
+pub use detect_verification_widget::{screen_lines, timed_check, verification_notice};
 
 /// The bench's way in: `None` for a function that is not here yet.
 pub fn call(t: &mut Tree, name: &str, a: &V) -> Option<R<V>> {
@@ -31,6 +31,13 @@ pub fn call(t: &mut Tree, name: &str, a: &V) -> Option<R<V>> {
         "detect_form_checks.visitor_check_prompt" => detect_form_checks::visitor_check_prompt(t, &page(), text("visible")).map(V::from),
         "detect_subscription.subscription_preview" => subscription_preview(t, &page(), a.get("read").int() as usize).map(V::from),
         "detect_subscription.surface" => surface(t, a.get("root").node()).map(V::from),
+        "detect_verification_widget.screen_lines" => {
+            let skip = match a.get("skip") {
+                V::None => None,
+                held => Some(held.node()),
+            };
+            Ok(screen_lines(t, a.get("root").node(), skip).into())
+        }
         "detect_verification_widget.timed_check" => timed_check(t, &page(), text("visible")).map(V::from),
         "detect_verification_widget.verification_notice" => verification_notice(t, &page(), text("visible")).map(V::from),
         "document_empty_app.empty_app" => document_empty_app::empty_app(t, &page(), text("markdown"), a.get("words").int()).map(V::from),

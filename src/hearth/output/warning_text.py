@@ -27,6 +27,7 @@ _NOTES = {
     "arxiv_pdf_only": "The paper's full text was read from its PDF.",
     "pdf_pages_without_text": "Some of the PDF pages read supplied no text.",
     "pdf_time_limit": "PDF parsing stopped at the time limit.",
+    "pdf_unfinished": "The file was still downloading when the time ran out.",
     "pdf_reply_full": "The pages after these were not parsed: the reply was already full.",
     "no_transcript": "The video supplied no transcript.",
     "http_202_no_content": (

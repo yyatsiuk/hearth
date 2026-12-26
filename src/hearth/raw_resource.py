@@ -29,6 +29,7 @@ class _RawMeta(BaseModel):
     status: int
     headers: dict[str, str]
     fetched_at: datetime
+    missing: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +45,10 @@ class RawResource:
     render_reusable: bool = False
     # For a cached workbook, the original and final addresses must cover every hop.
     redirect_count: int | None = None
+    # A PDF that had not all arrived (engine/direct/unfinished.py): the first byte that is not
+    # here and the first that is again. `body` holds zeros between them; no page may use those.
+    missing: tuple[int, int] | None = None
+    resumes: bool = False  # hearth holds this part, and the next call asks for the rest.
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -82,6 +87,7 @@ class RawResource:
                     "status": self.status,
                     "headers": dict(self.headers),
                     "fetched_at": self.fetched_at.isoformat(),
+                    **({"missing": self.missing} if self.missing else {}),
                 },
                 meta,
             )

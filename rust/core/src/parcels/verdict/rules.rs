@@ -3,18 +3,19 @@ use super::detect_check_page::check_page;
 use super::detect_facts::{Asked, Facts};
 use super::detect_landing::lost_document;
 use super::detect_login_teaser::login_preview;
-use super::detect_refusal::only_refuses;
+use super::detect_refusal::{only_asks_proof, only_refuses};
 use super::detect_region_restricted::region_restriction;
 use super::detect_script_required::script_required;
 use super::detect_unauthorized::{bare_401, refusal};
 use super::policy_throttle::retry_after_seconds;
 use super::{Block, Verdict, split_url};
+use crate::data::detect_check_page::SHORT_UNITS;
 use crate::data::detect_constants::TEASER_UNITS;
 use crate::data::detect_facts::SUBSTANTIAL_UNITS;
 use crate::data::detect_verdict as limit;
 use crate::data::policy_host_pause::RATE_LIMIT_STEP;
 use crate::fail::{Fail, R};
-use crate::parcels::signs::{subscription_preview, timed_check, verification_notice as widget_notice};
+use crate::parcels::signs::{screen_lines, subscription_preview, timed_check, verification_notice as widget_notice};
 use crate::patterns::detect_verdict as pat;
 use crate::py::{chars, fold, lines, lower, lstrip, rpartition, squash, strip, units, word};
 use crate::tree::Tree;
@@ -382,6 +383,19 @@ fn refusal_page(_: &Tree, page: &Facts) -> R<Option<Verdict>> {
     let served = status.map_or_else(|| "no HTTP status".to_string(), |s| format!("HTTP {s}"));
     Ok(Some(blocked("refusal_page", format!("The page says \"{}\" and nothing else ({served})", squash(named)))))
 }
+fn proof_page(tree: &Tree, page: &Facts) -> R<Option<Verdict>> {
+    if !matches!(page.asked.http_status, None | Some(200 | 202 | 403)) || page.units() as i64 >= SHORT_UNITS {
+        return Ok(None);
+    }
+    let text = match &page.asked.snapshot {
+        Some(snapshot) => screen_lines(tree, snapshot.root, None).join("\n"),
+        None => page.asked.visible_text.to_string(),
+    };
+    let title = strip(page.asked.title);
+    let names: Vec<&str> = title_parts(title).collect();
+    let Some(named) = only_asks_proof(title, &names, &text) else { return Ok(None) };
+    Ok(Some(blocked("waf_generic", format!("The page asks \"{}\" and only explains the check", squash(named)))))
+}
 fn home_redirect(_: &Tree, page: &Facts) -> R<Option<Verdict>> {
     let (requested, end) = (page.asked.requested_url, page.asked.final_url);
     if requested.is_empty() {
@@ -463,6 +477,7 @@ const BLOCKING: &[Rule] = &[
     timed_verification,
     human_verification,
     verification_notice,
+    proof_page,
     plain_rate_limit,
     region_restricted,
     bare_401_rule,

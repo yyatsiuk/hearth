@@ -180,6 +180,7 @@ _PARTIAL_READ = frozenset(
         "possible_paywall",
         "pdf_partial",
         "pdf_time_limit",
+        "pdf_unfinished",
         "pdf_pages_without_text",
         "incomplete_comments",
         "virtualized_content_limit",

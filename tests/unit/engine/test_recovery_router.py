@@ -285,6 +285,26 @@ async def test_a_gone_page_takes_an_old_copy_and_a_blocked_page_does_not(
     assert blocked.calls == [PAGE] and len(services.requests) == 1
 
 
+def _failing(status: int) -> Document:
+    block = BlockInfo(kind="http_error", evidence=f"HTTP {status}", suggestion="Try later")
+    return _doc(PAGE, "error", block).model_copy(update={"http_status": status})
+
+
+@pytest.mark.parametrize("status", [500, 503, 522])
+async def test_a_page_of_a_site_that_is_down_is_answered_from_a_recent_copy(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    pages = {PAGE: _failing(status), _snapshot(): _doc(_snapshot(), markdown=BODY)}
+    result = await _scrape(monkeypatch, PAGE, Services(captures={PAGE: RECENT}), FakeBrowser(pages))
+    assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
+    assert f"while its server is failing (HTTP {status})" in render_document(result)
+    # The site is expected back, so an old copy is no answer, as for a blocked page.
+    services = Services(captures={PAGE: OLD})
+    result = await _scrape(monkeypatch, PAGE, services, FakeBrowser({PAGE: _failing(status)}))
+    assert result.status == "error" and result.block == _failing(status).block
+    assert len(services.requests) == 1
+
+
 @pytest.mark.parametrize(
     "copy",
     [
@@ -470,9 +490,10 @@ async def test_a_copy_that_cannot_fit_in_the_deadline_is_not_started(
         ),
         _doc(PAGE, "blocked", BlockInfo(kind="rate_limited", evidence="HTTP 429", suggestion="x")),
         _doc(PAGE, "error", BlockInfo(kind="tls", evidence="certificate", suggestion="x")),
+        _failing(400),
         _doc(PAGE, markdown=BODY),
     ],
-    ids=["login_wall", "rate_limited", "tls_error", "ok"],
+    ids=["login_wall", "rate_limited", "tls_error", "request_refused", "ok"],
 )
 async def test_other_outcomes_never_ask_an_archive(
     original: Document, monkeypatch: pytest.MonkeyPatch

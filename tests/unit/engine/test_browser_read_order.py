@@ -19,8 +19,10 @@ from tests.support.engine_defaults import NullCache, SchemeGate
 URL = "https://example.org/guide"
 
 
-@pytest.mark.parametrize("destroyed", [0, 1, 2], ids=["late-hook", "replacement", "retry-limit"])
-async def test_capture_retries_the_whole_observation_once(
+@pytest.mark.parametrize(
+    "destroyed", [0, 1, 2, 3], ids=["late-hook", "replacement", "twice", "retry-limit"]
+)
+async def test_capture_retries_the_whole_observation_at_most_twice(
     monkeypatch: pytest.MonkeyPatch, destroyed: int
 ) -> None:
     events: list[str] = []
@@ -56,11 +58,11 @@ async def test_capture_retries_the_whole_observation_once(
         hooks = registry.PageHooks(before_snapshot=(hook,))
         monkeypatch.setattr(registry, "loaded", lambda: registry.Registry(hooks=hooks))
         read = engine.browser_reader.read(URL, ScrapeOptions(), time.monotonic() + 5)
-        if destroyed == 2:
-            with pytest.raises(Error, match="Execution context was destroyed"):
+        if destroyed == 3:
+            with pytest.raises(Error, match="kept reloading"):
                 await read
         else:
             assert (await read).snapshot is snapshot
 
-    assert events == ["settle", "hook", "capture"] * (2 if destroyed else 1)
-    assert page.wait_for_load_state.await_count == (1 if destroyed else 0)
+    assert events == ["settle", "hook", "capture"] * min(destroyed + 1, 3)
+    assert page.wait_for_load_state.await_count == min(destroyed, 2)

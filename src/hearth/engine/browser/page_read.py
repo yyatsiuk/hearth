@@ -7,6 +7,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
@@ -20,12 +21,14 @@ from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.late_text import LateText, behind_window, without_text
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
 from hearth.engine.browser.open_items import read_closed_items
+from hearth.engine.browser.replaced_page import PageKeptReloading, observe_replaced
 from hearth.engine.browser.settle import SettleResult, settle
 from hearth.engine.browser.shots import capture_shots, render_shots
 from hearth.engine.browser.tables import capture_table_rows
 from hearth.engine.detect.check_window import behind_check
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.served_html import read_served
+from hearth.engine.direct.unfinished import Piece, whole_or_part
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.document.outside_text import with_outside_text
 from hearth.engine.extract.page_completeness import AWAITING_DATA
@@ -34,6 +37,7 @@ from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands,
 from hearth.engine.result import ScrapeResult
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.models import Document, ScrapeOptions
+from hearth.raw_resource import RawResource
 from hearth.reading.request_budget import current_budget, request_deadline
 from hearth.reading.steps import timed
 from hearth.request_context import glancing, original_redirect
@@ -101,7 +105,14 @@ async def read_page(
         )
         return _Reading(document, snapshot, captured_at)
 
-    reading = await read_once()
+    try:
+        reading = await read_once()
+    except PageKeptReloading:
+        # A check or refusal that reloads itself is reported as that, not as a reload.
+        refusal = await read_at_once(opened.page, opened.reader, opened.url, None, opened.options)
+        if refusal is None:
+            raise
+        return ScrapeResult(refusal.observed(opened.reader, navigation_ms), refusal.snapshot)
     if without_text(reading.document) and not glancing.get():
         reading = await _with_late_text(opened, reading, reserve, settle_settings.max_s, read_once)
     return await _finish_page(opened, ordinary, reading.snapshot, reading.document)
@@ -145,22 +156,62 @@ async def _navigate_with_reserve(
     options, deadline = opened.options, opened.deadline
     budget = current_budget.get()
     navigation_start = budget.active_s if budget else time.monotonic()
-    response = None
     # Kept back to capture the page as it stands when its time runs out (still_loading.py).
     reserve = reserve_s(options.budget_s)
+    try:
+        response = await _navigate_for_file(opened, reserve)
+    except Late:
+        return await as_it_stands(page, reader, url, options, deadline, navigation_start)
+    reader.navigation_done()
+    navigation_ms = int(
+        ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
+    )
+    return response, navigation_ms, reserve
+
+
+async def _navigate_for_file(opened: OpenPage, reserve: float) -> Response | PendingCheck | None:
+    """Navigate once; for a PDF that does not arrive in time, again for a part of it."""
+    reader = opened.reader
+    if reader.unfinished is None:
+        return await _navigate_once(opened, reserve)
+    response: Response | PendingCheck | None = None
+    reader.download_latest_s = reserve + 0.05  # The navigation itself is given up at `reserve`.
+
+    async def ask(piece: Piece | None) -> RawResource | None:
+        nonlocal response
+        reader.ask_for(piece)
+        try:
+            # Of a tab that was to bring the end of a file there is nothing to capture.
+            ends = piece is not None and piece.only
+            response = await _navigate_once(opened, 0.0 if ends else reserve)
+        except Late:
+            if piece is not None and piece.only:
+                raise TimeoutError("Read timed out") from None
+            raise
+        if reader.raw is None and reader.response and reader.response[0] == 416:
+            status, headers = reader.response
+            return RawResource(opened.url, opened.url, status, headers, b"", datetime.now(UTC))
+        return reader.raw
+
+    reader.raw = await whole_or_part(reader.unfinished, opened.url, ask)
+    return response
+
+
+async def _navigate_once(opened: OpenPage, reserve: float) -> Response | PendingCheck | None:
+    page, reader, url = opened.page, opened.reader, opened.url
+    options, deadline = opened.options, opened.deadline
+    budget = current_budget.get()
     try:
         timeout_ms = (
             0
             if budget and budget.exclude_queue
             else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
         )
-        response = await in_time(
+        return await in_time(
             navigate(page, reader, url, options, timeout_ms),
             lambda: request_deadline(deadline),
             reserve,
         )
-    except Late:
-        return await as_it_stands(page, reader, url, options, deadline, navigation_start)
     except Error as exc:
         if failure := (
             reader.failure or reader.connection_refusal(exc) or reader.client_block(exc)
@@ -168,11 +219,7 @@ async def _navigate_with_reserve(
             raise failure from exc
         if reader.raw is None:
             raise
-    reader.navigation_done()
-    navigation_ms = int(
-        ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
-    )
-    return response, navigation_ms, reserve
+        return None
 
 
 async def _early_result(
@@ -218,18 +265,12 @@ async def _capture_settled_page(
     observe = partial(
         _observe_once, opened, response, reserve, settle_settings, before_snapshot, public, observed
     )
-    try:
-        return await observe()
-    except Error as exc:
-        # A client-side navigation can replace the DOM during settling (CSDN eval).
-        if "Execution context was destroyed" not in str(exc):
-            raise
-        log.debug("Document navigated while settling; observing the replacement")
-        await opened.page.wait_for_load_state(
-            "domcontentloaded",
-            timeout=max(1, (request_deadline(opened.deadline) - time.monotonic()) * 1000),
-        )
-    return await observe()
+    return await observe_replaced(
+        opened.page,
+        observe,
+        lambda: request_deadline(opened.deadline),
+        lambda: opened.reader.response[0] if opened.reader.response else None,
+    )
 
 
 async def _observe_once(

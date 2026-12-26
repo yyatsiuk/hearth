@@ -81,7 +81,7 @@ async def test_read_with_a_pass_after_a_cached_puzzle(
     async with Engine(cache=cache, gate=gate, passes=store, unlock_available=True) as engine:
         monkeypatch.setattr(engine.browser, "page", lambda *, proxy: nullcontext(page))
         monkeypatch.setattr(
-            "hearth.engine.browser.reader.BrowserFetch", lambda *a, **kw: nullcontext()
+            "hearth.engine.browser.reader.BrowserFetch", lambda *a, **kw: nullcontext(Mock())
         )
         monkeypatch.setattr("hearth.engine.browser.reader.read_page", read_page)
         result = await engine.scrape(URL, options)

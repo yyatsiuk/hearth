@@ -18,6 +18,16 @@ from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.inflate import REFUSED, Inflate, body_encoding
+from hearth.engine.direct.unfinished import (
+    FILE_CAP,
+    Cut,
+    Piece,
+    arrival,
+    cut_in_time,
+    sent_whole,
+    unfinished_files,
+    whole_or_part,
+)
 from hearth.policy.throttle import asks_to_wait
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
@@ -26,9 +36,11 @@ from hearth.reading.request_feedback import RequestFeedback
 from hearth.reading.timing import Download
 from hearth.request_context import checking_page_date, plain_sent
 
-PDF_CAP = 50 * 1024 * 1024
+PDF_CAP = FILE_CAP
 TEXT_CAP = 5 * 1024 * 1024
 JSON_ERROR_CAP = 8 * 1024
+# A file that is whole this long before the deadline can still be parsed in part.
+_LATEST_S = 0.7
 PUBLIC_HTML_ACCEPT = "text/html, application/xhtml+xml"
 PUBLIC_HTML_CAP = 512 * 1024
 _WIRE_HEADERS = frozenset({"content-encoding", "content-length"})
@@ -169,6 +181,24 @@ class DirectClient:
         max_bytes: int | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> RawResource:
+        async def ask(piece: Piece | None) -> RawResource:
+            asked = piece.headers() if piece else headers or {}
+            return await self._follow(url, timeout, max_bytes, asked)
+
+        files = unfinished_files.get()
+        if files is None or self._public_html or self._data_only or headers or max_bytes:
+            return await ask(None)
+        raw = await whole_or_part(files, url, ask)
+        assert raw is not None  # `ask` always gives the answer it got.
+        return raw
+
+    async def _follow(
+        self,
+        url: str,
+        transport_timeout: float,
+        max_bytes: int | None,
+        headers: Mapping[str, str],
+    ) -> RawResource:
         current = url
         visited: set[str] = set()
         for hop in range(11):
@@ -184,10 +214,10 @@ class DirectClient:
                 raise UnusablePublicBody("Date probe left the original origin")
             request_headers = {
                 k: v
-                for k, v in (headers or {}).items()
+                for k, v in headers.items()
                 if same_origin or k.lower() not in {"authorization", "cookie"}
             }
-            raw = await self._request(current, timeout, max_bytes, request_headers)
+            raw = await self._request(current, transport_timeout, max_bytes, request_headers)
             # A redirect with Retry-After is followed after its wait: _transfer paused the
             # address it names, so the next request waits inside its deadline or is refused
             # as a pause that outlasts the read (policy/throttle.py asks_to_wait).
@@ -209,6 +239,7 @@ class DirectClient:
                 raw.fetched_at,
                 render_reusable=raw.render_reusable and hop == 0 and url == raw.final_url,
                 redirect_count=hop,
+                missing=raw.missing,
             )
         raise ValueError("Too many redirects (limit 10)")
 
@@ -281,7 +312,17 @@ class DirectClient:
             self.check_peer(response)
             target = redirect_target(url, response.status_code, response.headers)
             feedback.headers(response.status_code, response.headers, responding_url=target)
-            body = await self._body(response, max_bytes)
+            missing = None
+            try:
+                body = (
+                    b""
+                    if sent_whole(headers, response.status_code)
+                    else await self._body(response, max_bytes)
+                )
+            except Cut as cut:
+                body = cut.body
+                if response.status_code == 200:  # A 206 says itself what it was to bring.
+                    missing = (len(body), int(response.headers["content-length"]))
             return RawResource(
                 url,
                 str(response.url),
@@ -290,6 +331,7 @@ class DirectClient:
                 body,
                 datetime.now(UTC),
                 render_reusable=self._public_html and _may_render_response(response, body),
+                missing=missing,
             )
 
     async def _body(self, response: httpx.Response, max_bytes: int | None) -> bytes:
@@ -312,7 +354,7 @@ class DirectClient:
         elif self._public_html:
             return await _public_body(response, max_bytes, self._html_cap)
         else:
-            return await _read_body(response, max_bytes)
+            return await _read_body(response, max_bytes, may_stop=max_bytes is None)
 
     def check_peer(self, response: httpx.Response) -> None:
         check_response_peer(self.gate, response)
@@ -389,7 +431,11 @@ def decoded_headers(headers: Mapping[str, str]) -> dict[str, str]:
 
 
 async def _read_body(
-    response: httpx.Response, max_bytes: int | None, *, defer_mislabeled_html: bool = False
+    response: httpx.Response,
+    max_bytes: int | None,
+    *,
+    defer_mislabeled_html: bool = False,
+    may_stop: bool = False,
 ) -> bytes:
     chunks = bytearray()
     content_type = response.headers.get("content-type", "")
@@ -398,8 +444,18 @@ async def _read_body(
     budget = current_budget.get()
     declared = response.headers.get("content-length", "")
     total = int(declared) if declared.isdecimal() else None
+    watched = None
+    if may_stop and unfinished_files.get() is not None:
+        watched = arrival(response.status_code, response.headers, budget, _LATEST_S)
+    part = watched is not None and response.status_code == 206  # Of a PDF: nothing else is held.
+    if part:
+        cap = PDF_CAP
+    pdf = part
     # A compressed body may send no more bytes than the largest cap it could get.
-    async with aclosing(decoded(response, max_bytes or PDF_CAP)) as stream:
+    async with (
+        aclosing(decoded(response, max_bytes or PDF_CAP)) as stream,
+        cut_in_time(watched, chunks) as came,
+    ):
         async for chunk in stream:
             if (
                 not chunks
@@ -412,9 +468,16 @@ async def _read_body(
                 cap = PDF_CAP
             if len(chunks) + len(chunk) > cap:
                 raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
-            if not chunks and budget and chunk.startswith(b"%PDF-"):
-                budget.timing.file = Download(chunks, total, time.monotonic())
+            if not chunks and budget and (part or chunk.startswith(b"%PDF-")):
+                pdf = True
+                budget.timing.file = (
+                    watched.download(chunks)
+                    if watched
+                    else Download(chunks, total, time.monotonic())
+                )
             chunks.extend(chunk)
+            if pdf:
+                came()
     if budget:
         budget.timing.file = None  # the whole file is here
     return bytes(chunks)

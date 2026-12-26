@@ -24,21 +24,29 @@ _AFTER_DOWNLOAD_S = 10
 
 @dataclass(frozen=True, slots=True)
 class Download:
-    """A file still arriving: the reader's growing buffer, its declared size and its start."""
+    """A file still arriving: the reader's growing buffer, its declared size and its start.
+
+    `before` counts the bytes an earlier call left. A download that was stopped in time has the
+    moment it `stopped`, and is `kept` when the next call goes on with it.
+    """
 
     body: bytearray
     total: int | None
     started: float
+    before: int = 0
+    stopped: float | None = None
+    kept: bool = False
 
     def arrived(self) -> str:
         of = f" of {self.total / 1e6:.1f}" if self.total else ""
-        return f"{len(self.body) / 1e6:.1f}{of} MB had arrived"
+        return f"{(self.before + len(self.body)) / 1e6:.1f}{of} MB had arrived"
 
     def seconds_needed(self) -> int | None:
         """The whole download at the speed seen so far."""
         if not self.total or not self.body:
             return None
-        return round(self.total * (time.monotonic() - self.started) / len(self.body))
+        took = (self.stopped or time.monotonic()) - self.started
+        return round(self.total * took / len(self.body))
 
 
 class Span:
@@ -264,7 +272,7 @@ def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
         if timing.mostly_host_wait():
             return "Wait for this host's queue to clear or send fewer requests at once." + memory
         if timing.file:
-            return _download_step(timing.file) + memory
+            return _download_step(timing.file) + ("" if timing.file.kept else memory)
         if timing.seen == "no_response":
             return "The site sent no response in time; use another source." + memory
         if timing.seen == "no_text":
@@ -276,6 +284,8 @@ def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
 
 
 def _download_step(file: Download) -> str:
+    if file.kept:
+        return "hearth keeps what has arrived for a few minutes: call again to go on with the rest."
     seconds = file.seconds_needed()
     if seconds is None:
         return f"The file did not arrive in time; use another source, or {_MORE_TIME}."

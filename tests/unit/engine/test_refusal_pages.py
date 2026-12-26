@@ -133,5 +133,5 @@ def test_the_rescue_starts_as_after_a_403() -> None:
         fetched_at=datetime.now(UTC),
     )
     assert refused_here(document) == "refused"  # the person's own Chrome
-    assert routes.refused_for_good(document)  # a labelled copy
+    assert routes.only_a_copy_answers(document)  # a labelled copy
     assert routes.original_state(document) == "is blocked (refusal_page)"

@@ -143,6 +143,8 @@ class BrowserReader:
             # headless read can differ. The local pinning relay on a direct route keeps it here.
             if use_passes and self._passes_fit and not routing_active(self._gate):
                 used = await self._passes.apply(page.context, url)
+                if used:  # A signed-in file is read whole or not at all, and never held.
+                    reader.unfinished = None
             else:
                 used = ()
             observed = (

@@ -29,6 +29,15 @@ from hearth.engine.browser.driver import _bounded_close
 from hearth.engine.browser.late_text import PageActivity
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
+from hearth.engine.direct.unfinished import (
+    Arrival,
+    Cut,
+    Piece,
+    arrival,
+    cut_in_time,
+    sent_whole,
+    unfinished_files,
+)
 from hearth.engine.snapshot.direct_line import lost, open_session, reaches
 from hearth.engine.table.archive import size_text
 from hearth.models import BlockInfo, Document
@@ -116,6 +125,11 @@ class _Paused(BaseModel):
 
 
 class BrowserFetch:
+    # For a PDF that does not arrive in time (engine/direct/unfinished.py): the part of one this
+    # navigation asks for, and how long before the deadline a download must be whole.
+    piece: Piece | None = None
+    download_latest_s = 0.0
+
     def __init__(  # noqa: PLR0913 - keyword-only collaborators of one page read
         self,
         page: Page,
@@ -168,6 +182,7 @@ class BrowserFetch:
         self._browser_session: CDPSession | None = None
         self.raw: RawResource | None = None
         self.downloading: Download | None = None  # a PDF Chrome is still receiving
+        self.unfinished = unfinished_files.get()
         self._failure: Exception | None = None
         self.connected_ip_version: Literal[4, 6] | None = None
         self._upgraded_to = ""  # Chrome's own http -> https upgrade of the main document
@@ -831,7 +846,7 @@ class BrowserFetch:
                 ):
                     await self._download(paused, headers)
                     return
-            await session.send("Fetch.continueRequest", {"requestId": paused.requestId})
+            await session.send("Fetch.continueRequest", self._going_on(paused))
         except (Error, OSError, ValueError) as exc:
             label = browser_error_label(exc)
             log.debug("Chrome request failed: %s", label)
@@ -848,6 +863,58 @@ class BrowserFetch:
                 label = browser_error_label(error)
                 log.debug("Request already ended: %s", label)
 
+    def ask_for(self, piece: Piece | None) -> None:
+        """What the next navigation of this tab is to bring; an earlier answer is let go."""
+        self.piece, self.raw, self.response = piece, None, None
+
+    def _going_on(self, paused: _Paused) -> dict[str, Any]:
+        """The request as Chrome made it, plus the part of a file it is to ask for."""
+        plain = {"requestId": paused.requestId}
+        if (
+            self.piece is None
+            or paused.responseStatusCode is not None
+            or not self._is_main_response(paused)
+        ):
+            return plain
+        headers = {**paused.request.headers, **self.piece.headers()}
+        return {**plain, "headers": [{"name": k, "value": v} for k, v in headers.items()]}
+
+    def _watched(self, status: int, headers: Mapping[str, str]) -> Arrival | None:
+        if self.unfinished is None:
+            return None
+        return arrival(status, headers, self._budget, self.download_latest_s)
+
+    async def _read_stream(
+        self, handle: str, body: bytearray, cap: int, size: int | None, watched: Arrival | None
+    ) -> None:
+        """The response as Chrome receives it, into `body`."""
+        assert self.session is not None
+        pdf = watched is not None and watched.before > 0  # A part: only of PDFs is one asked for.
+        async with cut_in_time(watched, body) as came:
+            while True:
+                chunk = await self.session.send("IO.read", {"handle": handle, "size": 65536})
+                data = (
+                    base64.b64decode(chunk["data"])
+                    if chunk.get("base64Encoded")
+                    else chunk["data"].encode()
+                )
+                if not body and (pdf or data.lstrip().startswith(b"%PDF-")):
+                    cap = PDF_CAP
+                if len(body) + len(data) > cap:
+                    raise _too_large(cap, size)
+                if not body and (pdf or data.startswith(b"%PDF-")):
+                    pdf = True
+                    self.downloading = (
+                        watched.download(body)
+                        if watched
+                        else Download(body, size, time.monotonic())
+                    )
+                body.extend(data)
+                if chunk["eof"]:
+                    return
+                if pdf:
+                    came()
+
     async def _download(self, event: _Paused, headers: dict[str, str]) -> None:
         assert self.session is not None
         await self._check_download_peer(event.networkId, event.request.url)
@@ -856,6 +923,7 @@ class BrowserFetch:
         )
         handle = result["stream"]
         body = bytearray()
+        status, missing = event.responseStatusCode or 200, None
         kind = content_kind(b"", headers.get("content-type", ""))
         cap = PDF_CAP if kind == "pdf" else TEXT_CAP
         if kind == "json" and self._feed_cap:
@@ -867,31 +935,24 @@ class BrowserFetch:
         try:
             if size is not None and size > max(cap, PDF_CAP):
                 raise _too_large(cap, size)
-            while True:
-                chunk = await self.session.send("IO.read", {"handle": handle, "size": 65536})
-                data = (
-                    base64.b64decode(chunk["data"])
-                    if chunk.get("base64Encoded")
-                    else chunk["data"].encode()
-                )
-                if not body and data.lstrip().startswith(b"%PDF-"):
-                    cap = PDF_CAP
-                if len(body) + len(data) > cap:
-                    raise _too_large(cap, size)
-                if not body and data.startswith(b"%PDF-"):
-                    self.downloading = Download(body, size, time.monotonic())
-                body.extend(data)
-                if chunk["eof"]:
-                    break
-            self.downloading = None
+            try:
+                if not (self.piece and sent_whole(self.piece.headers(), status)):
+                    await self._read_stream(handle, body, cap, size, self._watched(status, headers))
+                self.downloading = None
+            except Cut:
+                if self._budget is not None:
+                    self._budget.timing.file = self.downloading
+                if status == 200:  # A 206 says itself what it was to bring.
+                    missing = (len(body), int(headers["content-length"]))
             self.raw = RawResource(
                 self.url,
                 event.request.url,
-                event.responseStatusCode or 200,
+                status,
                 headers,
                 bytes(body),
                 datetime.now(UTC),
                 redirect_count=self._document_requests - 1,
+                missing=missing,
             )
         finally:
             await self.session.send("IO.close", {"handle": handle})

@@ -44,6 +44,10 @@ pub fn call(t: &mut Tree, name: &str, a: &V) -> Option<R<V>> {
         "detect_login_teaser.login_preview" => {
             detect_login_teaser::login_preview(t, &Page::from(a.get("snapshot")), n("read")).map(V::from)
         }
+        "detect_refusal.only_asks_proof" => {
+            Ok(detect_refusal::only_asks_proof(s("title"), &a.get("names").strs(), s("text")).into())
+        }
+        "detect_refusal.only_refuses" => Ok(detect_refusal::only_refuses(s("title"), &a.get("names").strs(), s("text")).into()),
         "detect_region_restricted.region_restriction" => {
             detect_region_restricted::region_restriction(s("requested"), s("final"), n("units")).map(V::from)
         }

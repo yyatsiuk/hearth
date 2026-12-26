@@ -85,9 +85,20 @@ def _blocked(document: Document) -> bool:
     return document.status == "blocked" and kind not in _TRANSIENT
 
 
-def refused_for_good(document: Document) -> bool:
-    """A block that waiting does not lift, so only a copy could still answer."""
-    return _blocked(document)
+def _failing(document: Document) -> bool:
+    """The site's server answered with an error of its own, also when asked once more
+    (engine/ladder/transient_retry.py)."""
+    return (
+        document.status == "error"
+        and 500 <= (document.http_status or 0) < 600
+        and document.block is not None
+        and document.block.kind == "http_error"
+    )
+
+
+def only_a_copy_answers(document: Document) -> bool:
+    """A block, or a failing server, that another request within the call does not lift."""
+    return _blocked(document) or _failing(document)
 
 
 def _gone(document: Document) -> bool:
@@ -99,7 +110,8 @@ def original_state(document: Document) -> str:
     if document.status == "blocked":
         return f"is blocked ({kind})"
     if document.status == "error":
-        return "is gone (the host name does not resolve)"
+        failing = f"cannot be read while its server is failing (HTTP {document.http_status})"
+        return failing if _failing(document) else "is gone (the host name does not resolve)"
     if kind == "home_redirect":
         return "redirects to the site home page"
     if kind == "error_redirect":
@@ -158,8 +170,8 @@ async def _read(read: Read, url: str) -> Document | None:
 
 
 def _too_old(original: Document, captured: datetime, settings: RecoverySettings) -> bool:
-    # A gone page has no newer version; a live page that is only blocked has moved on.
-    if not _blocked(original):
+    # A gone page has no newer version; one that is blocked or whose server fails has moved on.
+    if _gone(original):
         return False
     return original.fetched_at - captured > timedelta(days=settings.archive_max_age_days)
 
@@ -200,7 +212,7 @@ async def _snapshot(url: str, lookup: Lookup) -> wayback.Snapshot | None:
 async def archived_copy(
     url: str, original: Document, lookup: Lookup, read: Read, settings: RecoverySettings
 ) -> Document | None:
-    if not (_blocked(original) or _gone(original)):
+    if not (only_a_copy_answers(original) or _gone(original)):
         return None
     snapshot = await _snapshot(url, lookup)
     if snapshot is None or _too_old(original, snapshot.captured, settings):
@@ -232,7 +244,7 @@ async def archived_copy(
 def eligible(original: Document, settings: RecoverySettings) -> bool:
     return (
         settings.open_copy and _blocked(original) and works.identify(original.url) is not None
-    ) or (settings.archive and (_blocked(original) or _gone(original)))
+    ) or (settings.archive and (only_a_copy_answers(original) or _gone(original)))
 
 
 # The routes were not started: too little of the read's own time was left for them.

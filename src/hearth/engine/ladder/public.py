@@ -26,6 +26,7 @@ from hearth.engine.direct import api_data
 from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.direct.resources import from_raw
+from hearth.engine.direct.unfinished import UnfinishedFiles, keeping
 from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.impersonate.controller import BrowserHTTP
@@ -39,7 +40,7 @@ from hearth.policy.host_pause import HostCooldown
 from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Gatekeeper
 from hearth.reading.early_answer import render_of, until_reply
-from hearth.reading.focus import current_focus
+from hearth.reading.focus import current_focus, table_url
 from hearth.reading.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.reading.steps import step, timed
 from hearth.request_context import copies_allowed, current_job, glancing, standing_in
@@ -106,9 +107,11 @@ class PublicLadder:
         browser_http: BrowserHTTP,
         table_slots: asyncio.Semaphore,
         open_pages: OpenPages,
+        unfinished: UnfinishedFiles | None = None,
     ) -> None:
         self.settings = settings
         self._open_pages = open_pages
+        self._unfinished = unfinished
         self.gate = gate
         self.direct = direct
         self.endpoints = endpoints
@@ -226,6 +229,14 @@ class PublicLadder:
         )
 
     async def tiers(
+        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
+    ) -> ScrapeResult:
+        # A crawl writes the pages it reads to disk, and an eval measures whole readings.
+        whole = current_job.get() in {"crawl", "eval"} or table_url(url)
+        with keeping(None if whole else self._unfinished):
+            return await self._tiers(url, options, deadline, retry_on_block)
+
+    async def _tiers(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         warnings: tuple[str, ...] = ()

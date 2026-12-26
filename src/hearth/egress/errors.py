@@ -78,6 +78,7 @@ def browser_target_gone(message: str) -> bool:
 
 
 BROWSER_CLOSED = "The browser tab or its session closed again during the retry."
+PAGE_RELOADING = "The page kept reloading while it was read"
 SANDBOX_REFUSED = "The system refused Chrome its sandbox"
 DRIVER_FAILED = "Playwright's driver did not start"
 
@@ -116,6 +117,8 @@ def _start_kind(message: str) -> str | None:
 def network_kind(message: str) -> str:
     if kind := _start_kind(message):
         return kind
+    if message.startswith(PAGE_RELOADING):
+        return "page_reloading"
     # Playwright prefixes an exception from evaluated JavaScript with the operation.
     if message.startswith("Reader evaluation: ") or re.match(
         r"^(?:Page|Frame|Locator|JSHandle|ElementHandle)\.evaluate(?:_handle|_all)?: "

@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
 import pypdfium2 as pdfium
@@ -17,6 +18,7 @@ import pypdfium2.raw as pdfium_c
 from hearth.engine.pdf.accents import compose_accents
 from hearth.engine.pdf.font_codes import SUSPECTS
 from hearth.engine.pdf.frame import Frame
+from hearth.engine.pdf.gap import FileWithGap
 from hearth.engine.pdf.glyphs import Styles, page_glyphs
 from hearth.engine.pdf.layout import Glyph, text_blocks
 from hearth.engine.pdf.outline import OutlineEntry
@@ -154,9 +156,10 @@ def _dest_y(dest: Any) -> float | None:
 class PdfSource:
     """An open PDF. Pages are read one at a time and closed after reading."""
 
-    def __init__(self, document: Any, body: bytes) -> None:
+    def __init__(self, document: Any, body: bytes, gap: FileWithGap | None = None) -> None:
         self._document = document
         self._body = body
+        self._gap = gap
         self._encodings: FontEncodings | None = None
         self._font_inspection_failed = False
         self._styles = Styles()
@@ -165,6 +168,11 @@ class PdfSource:
     @property
     def title(self) -> str | None:
         return str(self._document.get_metadata_value("Title")).strip() or None
+
+    @property
+    def missed(self) -> int:
+        """How often a read wanted a part of the file that has not arrived."""
+        return self._gap.missed if self._gap else 0
 
     @property
     def fonts_unreadable(self) -> bool:
@@ -212,9 +220,11 @@ class PdfSource:
         # PDFium has already read this page. Keep its glyphs if the optional inspector
         # fails to load or handle the input, and skip the inspector for the rest of the read.
         try:
-            if self._encodings is None:
-                from hearth.engine.pdf.font_encodings import FontEncodings  # noqa: PLC0415
+            from hearth.engine.pdf.font_encodings import FontEncodings  # noqa: PLC0415
 
+            if self._gap:
+                return FontEncodings(self._alone(number)).recover(0, frame, glyphs)
+            if self._encodings is None:
                 self._encodings = FontEncodings(self._body)
             return self._encodings.recover(number, frame, glyphs)
         except Exception as exc:
@@ -226,6 +236,16 @@ class PdfSource:
                 type(exc).__name__,
             )
             return glyphs
+
+    def _alone(self, number: int) -> bytes:
+        """A file of this page only. pypdf reads the whole page tree first, also what is missing."""
+        copy, out = pdfium.PdfDocument.new(), BytesIO()
+        try:
+            copy.import_pages(self._document, [number])
+            copy.save(out)
+            return out.getvalue()
+        finally:
+            copy.close()
 
     def page(self, number: int) -> PageContent:
         page = self._document[number]
@@ -316,13 +336,14 @@ def _precheck(body: bytes) -> Rejected | None:
 
 
 @contextmanager
-def opened(body: bytes) -> Iterator[PdfSource | Rejected]:
-    """The open document, or why it cannot be read."""
+def opened(body: bytes, missing: tuple[int, int] | None = None) -> Iterator[PdfSource | Rejected]:
+    """The open document, or why it cannot be read; `missing` as in RawResource."""
     if rejected := _precheck(body):
         yield rejected
         return
+    gap = FileWithGap(body, missing) if missing else None
     try:
-        document = pdfium.PdfDocument(body)
+        document = pdfium.PdfDocument(gap or body)
     except pdfium.PdfiumError as exc:
         code = getattr(exc, "err_code", None)
         if code == pdfium_c.FPDF_ERR_PASSWORD:
@@ -333,6 +354,9 @@ def opened(body: bytes) -> Iterator[PdfSource | Rejected]:
             yield Rejected("invalid_pdf", f"Invalid PDF: {exc}")
         return
     try:
-        yield PdfSource(document, body)
+        if gap and gap.missed:  # PDFium would have rebuilt the table of objects from a part.
+            yield Rejected("invalid_pdf", "The part that arrived does not open")
+        else:
+            yield PdfSource(document, body, gap)
     finally:
         document.close()

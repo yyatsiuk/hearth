@@ -104,7 +104,7 @@ class CopyReader:
             return replace(failed, note=NOT_AWAITED)
         # A refused page in `evidence`: about 185 such reads brought 2 copies, both of one page,
         # and no answer held a figure found only in them (2026-12-23). Its reply stays as it is.
-        refused = standing_in.get() is not None and routes.refused_for_good(failed.document)
+        refused = standing_in.get() is not None and routes.only_a_copy_answers(failed.document)
         if (gone or refused) and (wait := copy_wait.get()) is not None:
             left = replace(failed, note=NOT_AWAITED) if gone else failed
             return await self._while_wanted(

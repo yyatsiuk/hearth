@@ -77,7 +77,7 @@ def _body_blocks(node: Node) -> Iterator[Node]:
 def _has_prose(root: Node, region: Node) -> bool:
     if any(
         _label(line) not in _PHRASES and _label(line) and not _furniture(line)
-        for line in _screen_lines(root, skip=region)
+        for line in screen_lines(root, skip=region)
     ):
         return True
     inside = {id(n) for n in walk(region)}
@@ -133,7 +133,7 @@ def _label(text: str) -> str:
 
 # Compare complete lines, keeping inline emphasis inside the surrounding instruction.
 # Every other body line, even a short field value, is evidence of a readable page.
-def _screen_lines(root: Node, skip: Node | None = None) -> Iterator[str]:
+def screen_lines(root: Node, skip: Node | None = None) -> Iterator[str]:
     parts: list[str] = []
 
     def visit(node: Node) -> Iterator[str]:
@@ -208,7 +208,7 @@ def verification_notice(snapshot: PageSnapshot, visible: str) -> bool:
     text = " ".join(visible.casefold().split())
     if not prompted and not any(p in text for p in _PHRASES):
         return False
-    for line in _screen_lines(snapshot.root):
+    for line in screen_lines(snapshot.root):
         label = _label(line)
         if label in _PHRASES:
             prompted = True

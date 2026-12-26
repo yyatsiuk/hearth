@@ -35,7 +35,7 @@ async def test_time_left_when_a_tab_is_granted(
     context.new_page.side_effect = open_tab
     found = PendingCheck(page(URL), PageSnapshot(URL, URL, Node("main", text="Fixture content")))
     monkeypatch.setattr(page_read, "read_at_once", AsyncMock(return_value=found))
-    fetch = Mock(raw=None, failure=None)
+    fetch = Mock(raw=None, failure=None, unfinished=None)
     monkeypatch.setattr(reader, "BrowserFetch", lambda *a, **kw: nullcontext(fetch))
     async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:
         make_context = AsyncMock(return_value=context)

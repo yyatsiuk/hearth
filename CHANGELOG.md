@@ -22,6 +22,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- A PDF that does not download within the call gives the pages that have arrived, says which they are and that the
+  rest had not arrived, and names the next call, which downloads only the rest. Before, such a read ended with
+  nothing and the next one started again. The server must support byte ranges.
 - `hearth setup` asks once for all the agents it finds, with the files it would change; `c` shows each exact entry
   and asks one by one.
 - At a terminal, `hearth browser access on` (and a yes in `hearth setup`) opens Chrome, shows the extension folder
@@ -30,6 +33,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A page whose site is down (HTTP 500-599) is answered from the Internet Archive's copy when there is one of the last
+  two years, labelled as such. Before, hearth looked for a copy only of blocked and missing pages.
+- A page that reloads or navigates twice while it is read is now read, where the reply was a network error. A page that
+  keeps reloading is reported as that.
+- A page that only asks the visitor to prove they are a person, in the site's own words and sent as an ordinary page,
+  is reported as `blocked` instead of `ok`.
 - A refusal page sent as if it were the page asked for (HTTP 200, "Access Denied" and a reference number) is reported
   as `blocked` instead of `ok`, so hearth looks for a copy or asks your Chrome as after a 403.
 - The first read through your Chrome after any-site access is switched on is no longer refused as "not allowed".

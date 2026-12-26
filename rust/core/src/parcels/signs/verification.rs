@@ -112,7 +112,7 @@ pub mod detect_verification_widget {
         }
         Ok(false)
     }
-    fn screen_lines(tree: &Tree, root: Id, skip: Option<Id>) -> Vec<String> {
+    pub fn screen_lines(tree: &Tree, root: Id, skip: Option<Id>) -> Vec<String> {
         let (mut parts, mut out) = (vec![], vec![]);
         visit(tree, root, skip, &mut parts, &mut out);
         if !parts.is_empty() {

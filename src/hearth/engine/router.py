@@ -52,6 +52,7 @@ from hearth.engine.detect.verdict import stale_page_verdict
 from hearth.engine.direct import api_data
 from hearth.engine.direct.client import DirectClient, RawResource
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
+from hearth.engine.direct.unfinished import UnfinishedFiles
 from hearth.engine.http_first.ahead import NOT_ASKED, Ahead
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
@@ -120,6 +121,7 @@ class Engine:
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
         self._owns_cache = cache is None
         self.open_pages = OpenPages(self.settings.cache)
+        self.unfinished = UnfinishedFiles(self.settings.cache.open_page_s)
         self.gate = gate if gate is not None else PolicyGate(self.settings)
         self._checks = (
             recent_checks(self.gate) if isinstance(self.gate, PolicyGate) else RecentChecks()
@@ -179,6 +181,7 @@ class Engine:
             browser_http=self._browser_http,
             table_slots=self._table_slots,
             open_pages=self.open_pages,
+            unfinished=self.unfinished,
         )
 
         copies = CopyReader(
@@ -209,6 +212,7 @@ class Engine:
         # Background comparisons may hold a browser page; stop them before the browser.
         await self.http_first.close()
         await self.open_pages.close()
+        self.unfinished.close()
         try:
             await self._attachments.close()
         finally:
@@ -417,6 +421,8 @@ class Engine:
         # A read that ran out of time before it reached the site says nothing about it.
         if document.block and document.block.kind == "timeout" and not timing.site.started:
             return
+        if not document.ok and timing.file and timing.file.kept:
+            return  # The next call goes on with the download.
         # A page that ran out of time behind its early answer did show its text.
         if reply_left() and not document.ok:
             return

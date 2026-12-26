@@ -127,7 +127,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 16 | Optional Firecrawl handoff after an eligible block | Escalating on every failure | A paid provider can attempt a page the local reader reports as blocked. Status, host policy, public-address checks and a durable budget constrain every call. |
 | 17 | Fixed named routes through an authenticated local relay | A direct fallback or rotating exits | Bulk traffic can leave through a chosen endpoint. The relay handles authenticated SOCKS5, which Chromium cannot authenticate to itself, and applies per-destination pins to subresources. |
 | 18 | Video pages read through yt-dlp: metadata, chapters and a timestamped transcript | Chrome and the page's caption track | YouTube returns empty caption bodies to DevTools-controlled Chrome, even for the player's own token-bearing request. A video page is useless to an agent without its transcript, so this tier is a scoped exception (`AGENTS.md`, rule 2): captions and metadata only, never media. |
-| 19 | A blocked or gone page is answered from an open copy of the same paper (by DOI) or the Internet Archive's copy of the same URL, labelled with what was read and when | Returning the failure; accepting any page that contains the walled page's quoted text | Identity by identifier: matching on quoted text picked the wrong page in most of the cases tried (a conference digest, a proceedings index, the paper a commentary was about). Section 5, Copies. |
+| 19 | A blocked or gone page, or one whose server fails, is answered from an open copy of the same paper (by DOI) or the Internet Archive's copy of the same URL, labelled with what was read and when | Returning the failure; accepting any page that contains the walled page's quoted text | Identity by identifier: matching on quoted text picked the wrong page in most of the cases tried (a conference digest, a proceedings index, the paper a commentary was about). Section 5, Copies. |
 | 20 | Scanned PDF pages read by Apple's Vision framework through PyObjC (MIT) on macOS, and by an installed Tesseract on Linux | Tesseract on macOS, RapidOCR, a compiled Swift helper | On eight synthetic scans (2026-11-18) Vision's accurate level read 99.4–100% of characters at 0.13–0.16 s a page, ahead of Tesseract 5.5 on both counts and far ahead of RapidOCR. It needs no model download, and PyObjC wheels need no compiler. Linux has no such framework, and every distribution packages Tesseract (2026-12-16). |
 | 21 | Refuse requests to a hand-written list of ad and tracker hosts inside the reader's own request interception, on by default | Loading every request; a Chrome resolver flag; a published blocklist | Ad-heavy pages were the largest cause of slow and timed-out reads. Interception already sees every request, works on proxied routes, exempts the page itself and counts what it refused. Section 5, Ad hosts. |
 
@@ -389,10 +389,27 @@ the same under both, so a newer one replaces the other setting's older copy, and
 recovery on uses the other setting's copy when it has none of its own (`cache/recovery.py`).
 Blocks, recovered readings, copies and incomplete reads stay apart.
 
-**A file that did not arrive.** A PDF cut off mid-transfer cannot be opened (PDFium rejects the
-prefix, also of a linearized file), so there are no pages to give. The timeout says the file was
-still downloading, how much of it arrived, how long the whole file needs at that speed, and whether
-the longest limit covers it (`reading/timing.py`, `Download`).
+**A file that did not arrive.** PDFium rejects the beginning of a PDF alone, also of a linearized file,
+but opens it together with the end, where the table of objects is. So a PDF that will not be whole in time
+stops downloading early enough to ask for its end (`Range`, 512 KiB or 1/50 of the file) and to
+parse; a file that will be whole at the speed seen is never stopped (`engine/direct/unfinished.py`).
+Plain HTTP and Chrome each send that request their own way, one after the other, with the admission,
+pacing, route and peer checks of any request. The parser reads through a file object that fails and counts
+each read of a missing byte (`engine/pdf/gap.py`). Reading ends at the first page that wanted one: that
+page is not shown, nor any later one, because PDFium may have kept a font or an object it read short.
+Three real files of 15-51 MB, cut at 20-80%, gave 9-89% of their pages, each with the text of the
+whole file. Bookmarks that lie in the gap are not used, so some headings can be missing.
+
+The reply says which pages were read (or searched, for a query), that the later ones had not arrived, and the
+`first_page` to go on with (`pdf_unfinished`). It is not cached. What arrived stays in
+memory for `cache.open_page_s`, at most 100 MiB together, and the next call asks only for the rest. Two answers are joined
+only with a strong ETag or a settled Last-Modified (`If-Range`), the same size and the same
+path; otherwise the download starts again. A `no-store` file is held for its own session only, and a
+read that used a person's passed check does none of this. Without a validator, a `Content-Length` or ranges, or
+when the part does not open (an encrypted file, a table outside the end), the timeout says the file
+was still downloading, how much arrived, how long the whole file needs at that speed, and whether the longest
+limit covers it (`reading/timing.py`, `Download`). A 20.6 MB file of 189 pages at 0.4 MB/s, 30 s limit (2026-12-26):
+before, a timeout after 30.0 s; now pages 1-83 after 26 s and 84-189 after 28 s more. Crawls and evals read whole files.
 
 **PDF.** Parsed in a subprocess, so the deadline can kill a hung parse. `engine/pdf/layout.py`
 builds lines and blocks from positioned characters. Bookmarks and printed heading series supply the outline. Tables
@@ -408,8 +425,7 @@ Parsing and OCR use the time left in the call. The early-stop estimate uses the 
 (`pdf_time_limit`, not cached). A query's reply ranks all the text read after the parser has stopped
 (0.6-0.9 s per million characters), so such a read also keeps 1.5 µs back for each character it holds:
 with the fixed 0.5 s margin alone, a 148-152 page OCR reading outlasted the call and returned nothing
-(2026-12-21). Files stop at 50 MiB, other direct reads at 5 MiB. Reading a
-large PDF's tail by range was tried and not built: pages in the gap lose words silently.
+(2026-12-21). Files stop at 50 MiB, other direct reads at 5 MiB.
 
 **Several processes for a long file.** Laying a page out needs only that page and its bookmarks, and was 4.6-5.5 s of
 the 5.8-6.0 s that 348 and 413 pages took (2026-12-24). For a file of 40 pages or more that is read whole, up to four
@@ -521,6 +537,13 @@ A 401, 403 or 429 whose headers (`cf-mitigated: challenge`, `x-datadome`) or mar
 vendor is captured at once, without settling, and is the answer when the detector names the
 refusal. No stored read showed the ordinary reader, which announces automation, clearing such
 a challenge by waiting (`engine/ladder/refusal_exit.py`).
+
+#### Pages that replace themselves
+
+A reload or a second navigation ends the world the reader's script runs in. The replacement is
+observed within the same deadline, at most twice (`engine/browser/replaced_page.py`): a check can
+reload itself and then send the browser on (2026-12-26). After that, a certain refusal is
+reported as above, and any other page is an error, `page_reloading`, not a network fault.
 
 #### A refusal sent with HTTP 200
 
@@ -800,11 +823,11 @@ After the connected read and before the paid fallback (`engine/archive/`):
 | Route | Runs when | Identity | Source |
 |---|---|---|---|
 | Open copy | `blocked` on a publisher URL carrying a DOI | The DOI, as OpenAlex records it | OpenAlex's open locations, arXiv first |
-| Archived copy | `blocked`, `not_found`, a host that no longer resolves | The URL: its latest HTTP 200 capture | The Internet Archive |
+| Archived copy | `blocked`, `not_found`, a host that no longer resolves, a server that answers HTTP 5xx | The URL: its latest HTTP 200 capture | The Internet Archive |
 
 Identity is never matched by quoted text: that picked the wrong page in most cases tried. The
 copy is read through the ladder and labelled (`archived_copy` or `open_copy`, a `Read
-instead:` line, the capture date or DOI). A blocked page takes a capture at most 730 days old, except a verification widget or a verification-only screen, which ends the read.
+instead:` line, the capture date or DOI). A blocked page, or one whose server fails, takes a capture at most 730 days old, except a verification widget or a verification-only screen, which ends the read.
 On by default; never in crawls, evals or glances, and not for rate limits, login or consent
 walls. A URL goes to OpenAlex or the archive only under the paid fallback's disclosure rule.
 Common Crawl was evaluated and not built: its index failed or missed on every case tried.

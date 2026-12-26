@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 from hearth.engine.content import content_units
-from hearth.engine.detect.check_page import check_page
+from hearth.engine.detect.check_page import SHORT_UNITS, check_page
 from hearth.engine.detect.constants import TEASER_UNITS
 from hearth.engine.detect.facts import SUBSTANTIAL_UNITS, Facts
 from hearth.engine.detect.landing import lost_document
 from hearth.engine.detect.login_teaser import login_preview
-from hearth.engine.detect.refusal import only_refuses
+from hearth.engine.detect.refusal import only_asks_proof, only_refuses
 from hearth.engine.detect.region_restricted import region_restriction
 from hearth.engine.detect.script_required import script_required
 from hearth.engine.detect.subscription import subscription_preview
@@ -555,6 +555,26 @@ def _human_verification(page: Facts) -> Verdict | None:
     return None
 
 
+def _proof_page(page: Facts) -> Verdict | None:
+    # A check in the site's own words, served as an ordinary page after two reloads and
+    # returned as content (2026-12-26).
+    # The size test comes first, so that the tree of an ordinary page is not walked again.
+    if page.http_status not in {None, 200, 202, 403} or page.units >= SHORT_UNITS:
+        return None
+    text = page.visible_text
+    if page.snapshot:
+        # A rendered read's visible text is one line; the request is one block of the screen.
+        from hearth.engine.detect.verification_widget import screen_lines  # noqa: PLC0415
+
+        text = "\n".join(screen_lines(page.snapshot.root))
+    title = page.title.strip()
+    named = only_asks_proof(title, _TITLE_PARTS.split(title), text)
+    if named is None:
+        return None
+    said = f'The page asks "{" ".join(named.split())}" and only explains the check'
+    return _blocked("waf_generic", said)
+
+
 def _verification_notice(page: Facts) -> Verdict | None:
     from hearth.engine.detect.verification_widget import verification_notice  # noqa: PLC0415
 
@@ -764,6 +784,7 @@ _BLOCKING: tuple[Rule, ...] = (
     _timed_verification,
     _human_verification,
     _verification_notice,
+    _proof_page,
     # A login-looking path does not turn a plain rate limit into a sign-in request.
     _plain_rate_limit,
     _region_restricted,
@@ -895,6 +916,10 @@ REFUSAL_STEPS = {
     "script_error": (
         "A script failed while hearth was reading the page. Open it in your browser "
         "or use another source."
+    ),
+    "page_reloading": (
+        "The page replaced itself each time it was read. Open it in your browser or use "
+        "another source."
     ),
     "browser_refused": (
         "Chrome inside hearth refused this read; it is not the site's answer or a network "

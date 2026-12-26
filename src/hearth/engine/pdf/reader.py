@@ -165,6 +165,7 @@ class _Read:
     numbers: tuple[int, ...] = ()  # The page (0-based) of each entry in `pages`.
     stopped: bool = False  # The time or the reply ran out with pages still to read.
     plan: pdf_named.Plan | None = None  # Set when the pages of a named page came first.
+    unarrived: bool = False  # Reading ended at a page that is not all here (RawResource.missing).
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +174,7 @@ class _Got:
     needs_ocr: bool = False
     recognised: bool = False
     waited: float = 0.0  # Seconds that say nothing about how long the next page takes to parse.
+    unarrived: bool = False
 
 
 @dataclass(slots=True)
@@ -190,6 +192,19 @@ class _Pages:
     scans: int = 0  # Pages in a row that had to be recognised now.
 
     def get(self, number: int, end: float, ocr_end: float, *, first: bool) -> _Got:
+        """The page. One that wanted a byte that has not arrived is not given, whatever was read
+        of it, and neither is a later one: PDFium may have kept a font or an object it read short.
+        """
+        missed = self.pdf.missed
+        try:
+            got = self._get(number, end, ocr_end, first=first)
+        except PdfiumError:
+            if self.pdf.missed == missed:
+                raise
+            return _Got(None, unarrived=True)
+        return got if self.pdf.missed == missed else _Got(None, unarrived=True)
+
+    def _get(self, number: int, end: float, ocr_end: float, *, first: bool) -> _Got:
         started = time.monotonic()
         # Once font inspection failed, one parser stops recovering glyphs. The copies that did
         # not meet the failure go on, so their pages can differ from here on.
@@ -271,6 +286,24 @@ def _window_bookmarks(pdf: PdfSource, window: range) -> dict[int, tuple[Bookmark
     return bookmarks_by_page(pdf.outline(located), pdf.page_count)
 
 
+def _arrived_bookmarks(raw: RawResource, window: range) -> dict[int, tuple[Bookmark, ...]]:
+    """The bookmarks of a file with a gap: placed on their pages, or by title, or none.
+
+    Read in a document of its own, so that nothing read short is left for the pages.
+    """
+    for located in (window, range(0)):
+        with opened(raw.body, raw.missing) as pdf:
+            if isinstance(pdf, Rejected):
+                return {}
+            try:
+                marks = _window_bookmarks(pdf, located)
+            except PdfiumError:
+                continue
+            if not pdf.missed:
+                return marks
+    return {}
+
+
 def _positions(
     source: _Pages, window: range, plan: pdf_named.Plan | None, done: dict[int, str]
 ) -> Iterator[int]:
@@ -302,7 +335,7 @@ def _pages_markdown(
     pages: list[str] = []
     numbers: list[int] = []
     done: dict[int, str] = {}  # Position (from 1) to text, for the plan.
-    stopped = False
+    stopped = unarrived = False
     table_edges: list[PageTables | None] = []
     links: list[str] = []
     ocr: list[int] = []
@@ -326,7 +359,8 @@ def _pages_markdown(
         if got.laid is None:
             # A full reply does without it.
             late = number if got.needs_ocr and full_at == math.inf else None
-            stopped = True
+            unarrived = got.unarrived
+            stopped = not unarrived
             break
         if got.recognised:
             ocr.append(number)
@@ -368,6 +402,7 @@ def _pages_markdown(
         numbers=tuple(numbers),
         stopped=stopped,
         plan=plan,
+        unarrived=unarrived,
     )
 
 
@@ -439,8 +474,10 @@ def _parse_pdf(  # noqa: PLR0913 - the worker's task, part by part
     stop_at = time.monotonic() + budget_s - _STOP_MARGIN_S
     base = _base(raw)
     try:
-        with opened(raw.body) as pdf:
+        with opened(raw.body, raw.missing) as pdf:
             if isinstance(pdf, Rejected):
+                if raw.missing:  # Nothing is known of the file: no copy is saved or advised.
+                    return _failure(base, "timeout", pdf.reason)
                 if pdf.kind == "pdf_encrypted":
                     return _unsupported(base, raw, pdf.kind, pdf.reason)
                 return _failure(base, pdf.kind, pdf.reason)
@@ -450,11 +487,12 @@ def _parse_pdf(  # noqa: PLR0913 - the worker's task, part by part
                 return _failure(base, "pdf_page_range", reason)
             last_page = total if searching else min(total, first_page - 1 + PDF_PAGE_CAP)
             window = range(first_page - 1, last_page)
-            plan = _plan(pdf, named, first_page) if searching else None
+            whole = raw.missing is None
+            plan = _plan(pdf, named, first_page) if searching and whole else None
             shown = None if searching else shown
             source = _Pages(
                 pdf,
-                _window_bookmarks(pdf, window),
+                _window_bookmarks(pdf, window) if whole else _arrived_bookmarks(raw, window),
                 KeptPages(ocr_pages.directory_for(raw.body) if keep else None),
             )
 
@@ -464,10 +502,10 @@ def _parse_pdf(  # noqa: PLR0913 - the worker's task, part by part
                     return None
                 return Hands(saved, line, count, stop_at, source.kept, here)
 
-            if shown is None:  # A full reply ends the read early.
+            if shown is None and whole:  # A full reply ends the read early.
                 source.start_hands = hands
             # A named page or a full reply ends the read early: pages ahead would be wasted.
-            ahead = spread and plan is None and shown is None
+            ahead = spread and plan is None and shown is None and whole
             count = copies(len(window), others) if ahead else 0
             with (
                 closing(source),
@@ -500,6 +538,8 @@ def _parsed_document(
     partial = len(numbers) < total
     gaps = bool(numbers) and last - first_page + 1 != len(numbers)
     if not any(read.pages):
+        if raw.missing:
+            return _failure(base, "timeout", "No page of the part that arrived gave text")
         return _without_text(base, raw, read, f"{first_page}-{last}" if partial else "")
     ocr = set(read.ocr)
     markdown = "\n\n".join(
@@ -515,8 +555,10 @@ def _parsed_document(
         meta["pdf_read_pages"] = pdf_named.spans(numbers)
     if plan:
         meta |= _named_meta(plan)
-    cut = read.stopped if plan or gaps else last < window.stop
-    if searching and ((plan and partial) or cut or len(read.pages) > PDF_PAGE_CAP):
+    cut = not read.unarrived and (read.stopped if plan or gaps else last < window.stop)
+    if searching and (
+        (plan and partial) or cut or read.unarrived or len(read.pages) > PDF_PAGE_CAP
+    ):
         # Only a search that stopped early or went beyond an ordinary window needs its own key.
         meta = {**meta, PDF_SEARCH: "true"}
     if ocr or read.ocr_late is not None:
@@ -642,8 +684,8 @@ def read_pdf(
     signed-in browser made. Its recognised pages are not kept, nor are those of a `no-store`
     response; the reading says so, for a later view made from its bytes alone.
     """
-    keep = keep and raw.storable
-    if (pictures := asked_pictures.get()) is not None:
+    keep = keep and raw.storable and raw.missing is None
+    if (pictures := asked_pictures.get()) is not None and raw.missing is None:
         pictures.raw = raw
     if deadline is None:
         from hearth.reading.request_budget import request_deadline  # noqa: PLC0415 - adapter reads

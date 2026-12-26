@@ -54,6 +54,7 @@ Production modules may import their own layer and lower layers.
 | `src/hearth/engine/router.py` | Engine composition and the cached-or-live read workflow |
 | `engine/result.py` | A scrape’s document, captured inputs and recovery state |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
+| `engine/direct/unfinished.py`, `engine/pdf/gap.py` | A PDF too slow for the call, for both readers: when its download stops, the request for its end, what is held for the next call; and the file object that keeps the parser off the missing bytes |
 | `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
 | `engine/browser/` | Drives Hearth’s Chrome and captures a rendered page |
 | `engine/browser/reader.py` | Owns browser reads, the host queue and HTTP-first comparisons |

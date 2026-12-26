@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.content import content_units
 from hearth.engine.detect.verdict import detect
+from hearth.engine.direct import unfinished
 from hearth.engine.direct.client import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.document.assemble import stats
 from hearth.engine.office.reader import OfficeKind, OfficeTooLarge, office_kind, office_markdown
@@ -164,7 +165,7 @@ def from_raw(  # noqa: PLR0911 - one return for each kind of response
         return None
     if kind == "pdf":
         # A read with a query searches past the page window (pdf.py, PDF_PAGE_CAP).
-        return read_pdf(
+        document = read_pdf(
             raw,
             deadline=deadline,
             first_page=first_page,
@@ -172,6 +173,7 @@ def from_raw(  # noqa: PLR0911 - one return for each kind of response
             shown=reply_chars.get(),
             keep=keep,
         )
+        return document if raw.missing is None else unfinished.reading(raw, document)
     if kind == "binary" and (office := office_kind(raw)):
         return _office_document(raw, office, base)
     if kind == "binary" and (table := _table_text(raw)) is not None:

@@ -15,6 +15,8 @@ def view_input(result: ScrapeResult, doc: Document) -> bytes | None:
     """The bytes a cached reading keeps beside it, for another view of the same download."""
     if not doc.ok or doc.tier in {"fallback", "connected_browser"} or result.replaced is not None:
         return None
+    if result.raw and result.raw.missing:
+        return None  # Its rest is asked for by the next read (engine/direct/unfinished.py).
     # A workbook delivered by a page route needs its bytes for later row queries and saves.
     # Named data files already keep a separately admitted source in TableStore.
     if (

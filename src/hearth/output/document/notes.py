@@ -64,6 +64,8 @@ _WARNING_NOTES = {
     ),
     # A long PDF is read a window of pages at a time; the rest needs another request.
     "pdf_partial": "Partial PDF: only pages {span} of {total:,} were {read}{why}",
+    # The file was still downloading (engine/direct/unfinished.py).
+    "pdf_unfinished": "{unfinished}",
     # The query named a page of a scan (engine/pdf/named.py).
     "pdf_named_page": "{named_note}",
     # Recognised text misreads characters a text layer never would; say which pages it is.
@@ -152,6 +154,7 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
         "hidden_where": _HIDDEN_WHERE.get(meta.get("hidden_text_source", ""), ""),
         "ocr_pages": _ocr_pages(meta),
         "named_note": _named_note(meta),
+        "unfinished": _unfinished_note(meta, longer),
         "read_again": f"Read it again with {fresh}.",
         "document_link": untrusted_url(meta.get("document_link", "")),
         "read_document": words("Read it with scrape(url).", "Read it with hearth scrape URL."),
@@ -183,6 +186,8 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
             why += " OCR returned text for 0 pages."
     elif PDF_REPLY_FULL in doc.diagnostics.warnings:
         why = "; reading stopped once the reply was full."
+    elif "pdf_unfinished" in doc.diagnostics.warnings:
+        why = "; the later pages had not arrived."
     elif "pdf_named" in meta:
         why = "."
     elif last < total:
@@ -209,6 +214,15 @@ def _note_fields(doc: Document, *, outline: bool) -> dict[str, object]:
             )
             why += f" Next: {step}." if embedded else f" Continue with {step}."
     return fields | {"first": first, "last": last, "span": span, "total": total, "why": why}
+
+
+def _unfinished_note(meta: dict[str, str], longer: str) -> str:
+    """How much of the file was here, and whether a next call goes on with it."""
+    note = f"Unfinished download: {_line(meta.get('pdf_arrived', 'a part'))} had arrived when the "
+    note += "time ran out. "
+    if meta.get("pdf_resumes") == "true":
+        return note + "hearth keeps it for a few minutes, and the next call downloads the rest."
+    return note + f"The next call starts the download again; for more pages use {longer}."
 
 
 def _named_note(meta: dict[str, str]) -> str:
