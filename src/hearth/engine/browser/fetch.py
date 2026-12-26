@@ -29,6 +29,7 @@ from hearth.engine.browser.driver import _bounded_close
 from hearth.engine.browser.late_text import OwnData, PageActivity
 from hearth.engine.browser.main_response import MainResponses, take_main_response
 from hearth.engine.detect.verdict import detect
+from hearth.engine.direct.arrival import Arrival, arrival, cut_in_time
 from hearth.engine.direct.client import (
     PDF_CAP,
     TEXT_CAP,
@@ -39,12 +40,10 @@ from hearth.engine.direct.client import (
     data_file,
     size_cap,
 )
+from hearth.engine.direct.second_connection import SecondConnection
 from hearth.engine.direct.unfinished import (
-    Arrival,
     Cut,
     Piece,
-    arrival,
-    cut_in_time,
     sent_whole,
     unfinished_files,
 )
@@ -915,12 +914,19 @@ class BrowserFetch:
         return arrival(status, headers, self._budget, self.download_latest_s)
 
     async def _read_stream(
-        self, handle: str, body: Gathered, cap: int, size: int | None, watched: Arrival | None
+        self,
+        handle: str,
+        body: Gathered,
+        cap: int,
+        size: int | None,
+        watched: Arrival | None,
+        url: str,
     ) -> None:
         """The response as Chrome receives it, into `body`."""
-        assert self.session is not None
+        assert self.session is not None and self.response is not None
         pdf = watched is not None and watched.before > 0  # A part: only of PDFs is one asked for.
-        async with cut_in_time(watched, body) as came:
+        second = SecondConnection(self.gate, url, self.response[1], watched) if watched else None
+        async with cut_in_time(watched, body, second) as came:
             while True:
                 chunk = await self.session.send("IO.read", {"handle": handle, "size": 65536})
                 data = (
@@ -953,7 +959,7 @@ class BrowserFetch:
         )
         handle = result["stream"]
         body = Gathered()
-        status, missing = event.responseStatusCode or 200, None
+        status, missing, begun = event.responseStatusCode or 200, None, b""
         kind = content_kind(b"", headers.get("content-type", ""))
         cap = size_cap(
             headers.get("content-type", ""),
@@ -974,23 +980,25 @@ class BrowserFetch:
                 raise _too_large(cap, size)
             try:
                 if not (self.piece and sent_whole(self.piece.headers(), status)):
-                    await self._read_stream(handle, body, cap, size, self._watched(status, headers))
+                    watched = self._watched(status, headers)
+                    await self._read_stream(handle, body, cap, size, watched, event.request.url)
                 self.downloading = None
             except BodyTooLarge as exc:
                 if not data:
                     raise
                 raise DataFile from exc
-            except Cut:
+            except Cut as cut:
+                begun = cut.body
                 if self._budget is not None:
                     self._budget.timing.file = self.downloading
                 if status == 200:  # A 206 says itself what it was to bring.
-                    missing = (len(body), int(headers["content-length"]))
+                    missing = cut.missing
             self.raw = RawResource(
                 self.url,
                 event.request.url,
                 status,
                 headers,
-                bytes(body),
+                begun or bytes(body),
                 datetime.now(UTC),
                 redirect_count=self._document_requests - 1,
                 missing=missing,

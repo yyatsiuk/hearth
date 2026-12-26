@@ -20,7 +20,9 @@ clicks the checkbox once with a trusted mouse event, and captures the page the c
 to. It is on by default (`[connected_browser] click_checks = true`); set it to `false` to
 leave every check untouched. The click happens only in your own Chrome, never in hearth's
 own browser, and only on a page the public reader already recognized as a check. A check
-that does not clear within 15 seconds ends the read as blocked.
+that does not clear within 15 seconds ends the read as blocked. `hearth browser status` says
+how many checkboxes were clicked in the last 90 days, after how many the page opened, and which
+site was last. The count stays on your computer.
 
 ## Complete a Cloudflare check in your Chrome
 
@@ -640,10 +642,11 @@ Chrome gives this copy access to all sites when it is added, so there is nothing
 afterwards. Any-site reads need hearth's own setting too; both commands above turn it on.
 Two ways limit the extension:
 
-- **Choose sites instead**, on its welcome page or under **Site access** in its window. From
-  then on it reads only the sites you add, and refuses every other address. An extension
-  cannot give back access it got at installation, so this one keeps the choice itself, across
-  restarts and updates. **Allow all sites instead** ends it.
+- **Only sites I choose**, under **Site access** in its window (**Choose sites instead** on its
+  welcome page). From then on it reads only the sites you add, and refuses every other address.
+  An extension cannot give back access it got at installation, so this one keeps the choice
+  itself, across restarts and updates. **All sites** ends it and keeps your list for later. The
+  folder copy has the same choice in any-site mode.
 - Chrome's own setting: **Site access** on the extension's page in `chrome://extensions`. "On
   click" or "On specific sites" ends any-site reads. The window then offers the sites again,
   and Chrome asks you to confirm.

@@ -33,6 +33,12 @@ def short_end(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def one_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These files are to stay unfinished; test_second_connection.py has the help they would get."""
+    monkeypatch.setattr("hearth.engine.direct.second_connection._LOOK_S", 1e9)
+
+
+@pytest.fixture(autouse=True)
 def parser_in_this_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """Starting the parser's own process can take seconds on a busy machine. The gap crosses to
     that process in test_pdf_gap.py."""

@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -18,6 +18,10 @@ from tests.support.connected_trace import (  # noqa: F401 - registered by pytest
 )
 from tests.support.loopback_site import serve_loopback
 from tests.support.pdf_builder import PdfBuilder
+from tests.support.screenless_chrome import screenless_chrome
+
+from hearth.engine.browser import driver
+from hearth.engine.challenge import browser as recovery_browser
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -46,6 +50,22 @@ def isolated_engine_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("HEARTH_POLICY_DEFAULTS__ALLOW_PRIVATE_HOSTS", "true")
     monkeypatch.setenv("HEARTH_POLICY_DEFAULTS__DEFAULT_MIN_INTERVAL_S", "0")
     monkeypatch.setenv("HEARTH_POLICY_DEFAULTS__DEFAULT_JITTER_S", "0")
+
+
+@pytest.fixture(autouse=True)
+def nothing_on_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every Chrome of the tests, a daemon's too, is one that cannot appear on this screen."""
+    app = screenless_chrome()
+    if app is None:
+        return
+    monkeypatch.setenv("HEARTH_BROWSER__CHROME_APP", str(app))
+    for module in (driver, recovery_browser):
+        found = module.discover_chrome
+
+        def discover(chosen: Path | None, bundled: Path | None, found: Any = found) -> Path | None:
+            return found(chosen or app, bundled)
+
+        monkeypatch.setattr(module, "discover_chrome", discover)
 
 
 ARTICLE = """<!doctype html><html lang="en"><head><title>Fixture article</title>
@@ -110,12 +130,12 @@ let p=document.createElement('p');p.id='lazy';p.innerText='Lazy content arrived.
 document.querySelector('main').append(p)}}, {once:true})</script>""",
     "/scroll-reveal": """<title>Scroll reveal</title><main style="height:3500px">
 <h1>Visible story</h1><section id="story" style="margin-top:900px;opacity:0">
-<p>The story becomes visible during scrolling, then hides again when returning to the top.
+<p>The story becomes visible during scrolling, then hides again further down and stays hidden.
 It must remain readable because the browser actually observed it.</p></section>
 <section style="opacity:0"><p>A permanently invisible paragraph should never appear in the
 document even when the browser scrolls through the surrounding article.</p></section></main>
-<script>addEventListener('scroll', () => {document.querySelector('#story').style.opacity =
-scrollY > 500 && scrollY < 2000 ? '1' : '0'})</script>""",
+<script>let gone = false; addEventListener('scroll', () => {gone = gone || scrollY >= 2000;
+document.querySelector('#story').style.opacity = scrollY > 500 && !gone ? '1' : '0'})</script>""",
     "/shadow": """<title>Shadow</title><main><h1>Shadow page</h1><div id="host"></div></main>
 <script>document.querySelector('#host').attachShadow({mode:'open'}).innerHTML=
 '<p>Shadow content survives.</p>'</script>""",

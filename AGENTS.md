@@ -54,7 +54,7 @@ Production modules may import their own layer and lower layers.
 | `src/hearth/engine/router.py` | Engine composition and the cached-or-live read workflow |
 | `engine/result.py` | A scrape’s document, captured inputs and recovery state |
 | `engine/direct/` | Plain HTTP client, response bytes and content routing |
-| `engine/direct/unfinished.py`, `engine/pdf/gap.py` | A PDF too slow for the call, for both readers: when its download stops, the request for its end, what is held for the next call; and the file object that keeps the parser off the missing bytes |
+| `engine/direct/arrival.py`, `unfinished.py`, `second_connection.py`, `engine/pdf/gap.py` | A slow PDF, for both readers: its second connection, when its download stops, the request for its end, what is held for the next call; and the file object that keeps the parser off the missing bytes |
 | `engine/http_first/` | Plain HTTP reads for hosts whose recorded results qualify them |
 | `engine/browser/` | Drives Hearth’s Chrome and captures a rendered page |
 | `engine/browser/reader.py` | Owns browser reads, the host queue and HTTP-first comparisons |
@@ -234,10 +234,16 @@ prohibited packages and imports, and personal paths in tracked files.
   `HEARTH_HOME` and the short socket folder. Hard-coded temp paths make test results depend on files from other runs.
 - **Chrome must never take focus.** Pages open as background targets, and
   `tests/browser/test_focus.py` guards it. Run the browser suite after touching how Chrome
-  is launched or how a page is opened. The one exception is the ordinary Chrome window
+  is launched or how a page is opened. Run scripts in a page through
+  `engine/browser/page_script.py`, never `page.evaluate`: Playwright's calls count as a
+  click and let the page open pop-ups, which come to the front.
+  The one exception is the ordinary Chrome window
   `hearth unlock` and the `unlock` tool open, because the person asked for it or is asked
   to act in it (with a notification); the test that shows it runs only
   with `HEARTH_VISIBLE_TESTS=1`.
+- **Tests show nothing on the developer's screen.** On macOS the browser suite starts Chrome
+  without windows or a Dock icon (`tests/support/screenless_chrome.py`), extension tests
+  too.
 - **Check the shape of API requests.** A fake that accepts any body can pass when the
   real API rejects that body. Make fakes validate requests and check the real shape once.
 - **Pace live benchmarks.** Space queries at least two seconds apart and stop asking

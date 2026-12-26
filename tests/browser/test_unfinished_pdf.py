@@ -16,6 +16,7 @@ async def test_chrome_goes_on_with_a_file_it_could_not_finish(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("hearth.engine.direct.unfinished._END_BYTES", 16_000)
+    monkeypatch.setattr("hearth.engine.direct.second_connection._LOOK_S", 1e9)  # It stays alone.
     settings = Settings(http_first={"enabled": False}, browser={"mode": "headless"})
     with slow_file(padded_pdf(60)) as site:
         site.speed = 150_000  # 20 seconds for 3 MB.
@@ -34,3 +35,16 @@ async def test_chrome_goes_on_with_a_file_it_could_not_finish(
         ranges = [re.fullmatch(r"bytes=(\d+)-(\d+)", asked or "") for asked in site.asked[1:]]
         end, middle = ranges
         assert end and middle and int(middle[2]) + 1 == int(end[1]) and int(middle[1]) > 500_000
+
+
+async def test_chrome_gets_help_from_a_second_connection() -> None:
+    settings = Settings(http_first={"enabled": False}, browser={"mode": "headless"})
+    with slow_file(padded_pdf(60)) as site:
+        site.speed = 150_000  # 20 seconds for 3 MB.
+        async with Engine(settings) as engine:
+            read = await engine.scrape(site.url("/lamps"), ScrapeOptions(timeout_s=60))
+    assert read.ok and read.tier == "browser", read.error
+    assert "pdf_unfinished" not in read.diagnostics.warnings
+    assert [int(n) for n in re.findall(r"Sheet (\d+) lists", read.markdown)] == list(range(1, 61))
+    assert site.asked[0] is None and len(site.asked) == 3 and all(site.asked[1:])
+    assert site.sent[None] < 0.9 * len(site.body)  # Chrome stopped where the part begins.

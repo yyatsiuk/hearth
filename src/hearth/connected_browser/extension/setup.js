@@ -20,7 +20,7 @@ export function startSetup(act) {
   document.body.classList.add('welcome');
   document.title = 'Set up hearth';
   element('hello').hidden = element('steps').hidden = false;
-  element('step-sites').append(...['everything', 'points', 'all-sites', 'picker'].map(element));
+  element('step-sites').append(...['points', 'all-sites', 'picker'].map(element));
   element('step-try').append(element('latest'), element('try'), element('pin-tip'));
   rows().forEach((row, index) => {
     row.querySelector('h2 button').onclick = () => { opened = index + 1; open(); };

@@ -5,6 +5,12 @@ import {siteName} from './situations.js';
 const element = id => document.getElementById(id);
 const everywhere = {origins: ['http://*/*', 'https://*/*']};
 const drawn = {};
+let everySite = false;
+
+function drawExtent() {
+  element('every-site').checked = everySite;
+  element('only-chosen').checked = !everySite;
+}
 
 // Start both operations in the click. Chrome's prompt may destroy this popup.
 export async function allow(sites, configured = false) {
@@ -51,19 +57,23 @@ function list(id, origins, label, action) {
 export function drawAccess(state, act) {
   const count = state.origins.length;
   const all = state.allSites && (state.anySite || state.storeCopy);
-  const {storeCopy, chromeLimits} = state;
+  const {canLimit, chromeLimits} = state;
   const suggestions = state.suggestedSites.filter(origin => !state.origins.includes(origin));
   list('sites', state.origins, 'Remove', (origin, at) =>
     act(() => chrome.runtime.sendMessage({type: 'revoke', origin}), at));
   list('suggestions', suggestions, 'Allow', (origin, at) => act(() => allow([origin]), at));
   element('configured').hidden = !suggestions.length;
   element('configured').parentElement.classList.toggle('suggesting', suggestions.length > 0);
-  element('everything').hidden = !all;
-  element('choose-instead').hidden = !storeCopy;
-  element('all-sites').hidden = !storeCopy || state.allSites;
+  element('extent').hidden = !canLimit;
+  everySite = all;
+  drawExtent();
+  const note = all ? count ? `Your list: ${count === 1 ? '1 site' : `${count} sites`}. Not used now.` : 'You make a list.'
+    : count ? 'hearth refuses every other site.' : 'None yet. Add the first one below.';
+  if (element('chosen-note').textContent !== note) element('chosen-note').textContent = note;
+  element('all-sites').hidden = !canLimit || state.allSites;
   element('all-sites-note').textContent = chromeLimits ? 'Chrome asks you to confirm' : 'Signed-in pages too';
-  // One by one makes no difference while everything is allowed.
-  element('picker').hidden = all && (storeCopy || !count);
+  // A list beside "All sites" would read as the only sites allowed.
+  element('picker').hidden = all;
   element('allow-all').onclick = event => act(() => {
     if (count + suggestions.length > 100) throw Error('Allow them one by one (100 sites at most).');
     return allow(suggestions, true);
@@ -83,7 +93,10 @@ export async function allowAll() {
 
 export function wireAccess(act) {
   element('allow-all-sites').onclick = () => act(allowAll, element('all-sites'));
-  element('choose-instead').onclick = () => act(chooseInstead, element('everything'));
+  for (const [id, change] of [['every-site', allowAll], ['only-chosen', chooseInstead]]) {
+    // A refused change leaves the mark where it was.
+    element(id).onchange = async () => { await act(change, element('extent')); drawExtent(); };
+  }
   element('site-form').onsubmit = event => {
     event.preventDefault();
     void act(async () => {

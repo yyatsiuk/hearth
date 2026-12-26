@@ -180,6 +180,13 @@ class CaptureReady(Message):
     id: str = Field(min_length=1, max_length=64)
 
 
+class CheckClicked(Message):
+    """The extension clicked a check's checkbox. Sent only when the read asked for the report."""
+
+    type: Literal["check_clicked"]
+    id: str = Field(min_length=1, max_length=64)
+
+
 Event = Annotated[
     Hello
     | Profile
@@ -189,7 +196,8 @@ Event = Annotated[
     | Capture
     | Failure
     | CaptureCandidate
-    | CaptureReady,
+    | CaptureReady
+    | CheckClicked,
     Field(discriminator="type"),
 ]
 EVENT = TypeAdapter(Event)

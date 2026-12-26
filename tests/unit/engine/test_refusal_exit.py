@@ -6,6 +6,7 @@ import pytest
 
 from hearth.engine.ladder import refusal_exit
 from hearth.models import BlockInfo, Document
+from tests.support.script_session import answering
 
 
 class MarkupPage:
@@ -14,9 +15,10 @@ class MarkupPage:
     def __init__(self, marked: bool) -> None:
         self.marked = marked
         self.checks = 0
+        self.context = answering(self._check)
 
-    async def evaluate(self, script: str) -> bool:
-        assert script == refusal_exit._MARKERS, script
+    def _check(self, script: str) -> bool:
+        assert refusal_exit._MARKERS in script, script
         self.checks += 1
         return self.marked
 

@@ -109,7 +109,7 @@ function paint() {
   const {picture, title, text, command, button, does: next, connect} = words(name, state);
   document.body.dataset.picture = picture;
   document.body.dataset.name = name === 'reading' ? base : name;
-  document.body.classList.toggle('store', state.storeCopy);
+  document.body.classList.toggle('limits', state.canLimit);
   say(element('status'), title);
   element('status').title = name === 'reading' ? title : '';
   say(element('explain'), text);
@@ -166,7 +166,7 @@ async function refresh(type = 'status') {
 
 // An error stands beside the control it belongs to.
 function complain(error, at) {
-  const inside = at.matches('section, form, li, .detail');
+  const inside = at.matches('section, fieldset, form, li, .detail');
   if (inside) at.append(element('notice')); else at.after(element('notice'));
   say(element('notice'), error.message);
 }
@@ -182,7 +182,7 @@ async function act(action, at) {
     await refresh();
     // A button that did its job may be gone. The focus goes to what took its place.
     if (used !== document.body && !used.checkVisibility()) {
-      ['connect', 'primary', 'disconnect', 'open-settings', 'choose-instead', 'origin'].map(element).find(node => node.checkVisibility())?.focus();
+      ['connect', 'primary', 'disconnect', 'open-settings', 'every-site', 'origin'].map(element).find(node => node.checkVisibility())?.focus();
     }
   } catch (error) {
     complain(error, at);

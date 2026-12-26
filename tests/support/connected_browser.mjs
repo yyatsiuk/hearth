@@ -177,8 +177,10 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
     '--disable-component-update', '--use-mock-keychain', '--hearth-fixture-instance=' + nonce,
     ...challenge];
+  // No window: a developer's own screen must never show or lose focus to a test.
   if (linux) spawn(app, [...args, '--password-store=basic'], {stdio: 'ignore'});
-  else execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args', ...args]);
+  else spawn(path.join(app, 'Contents/MacOS/Google Chrome for Testing'), ['--headless=new', ...args],
+    {stdio: 'ignore'});
   const port = await waitFor(async () => {
     const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return contents.split('\n')[0];
@@ -295,8 +297,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
     } finally { await closeTarget(settings); }
   }
-  // The store copy's own choice, pressed on its Site access page.
-  async function pressAccess(button, gone) {
+  // The person's own choice on the Site access page.
+  async function pressAccess(button, chosen) {
     await mainView(popup);
     await waitFor(async () => {
       if (await shows(popup, button) && await popup.evaluate("document.body.dataset.view") === 'access') return true;
@@ -310,7 +312,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     await popup.evaluate(`const ask = chrome.permissions.request.bind(chrome.permissions);
       window.asked = null; chrome.permissions.request = value => { window.asked = value; return ask(value); };`);
     await press(popup, button);
-    await waitFor(() => popup.evaluate(`document.getElementById('${gone}').hidden`), 'button gone');
+    await waitFor(() => popup.evaluate(`chrome.runtime.sendMessage({type:'status'})
+      .then(s => s.sitesChosen === ${chosen})`), 'choice kept');
     const asked = await popup.evaluate('window.asked');
     await mainView(popup);
     return {asked, sentence};
@@ -436,8 +439,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         const pending = 'http://127.0.0.2:18081';
         return popup.evaluate(`chrome.runtime.sendMessage({type:'pending', sites:[${JSON.stringify(pending)}]})`);
       }
-      case 'allowAllInstead': return pressAccess('#allow-all-sites', 'all-sites');
-      case 'chooseSitesInstead': return pressAccess('#choose-instead', 'everything');
+      case 'allowAllInstead': return pressAccess('#every-site', false);
+      case 'chooseSitesInstead': return pressAccess('#only-chosen', true);
       case 'chromeSiteAccess': await chromeSiteAccess(request.access); return true;
       case 'lostPopup': return lostPopup();
       case 'lostBatchPopup': return lostBatchPopup();

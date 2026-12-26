@@ -4,13 +4,13 @@
 
 <h1 align="center">hearth</h1>
 
-<p align="center">A local web reader and search tool for any AI agent.</p>
+<p align="center"><b>Lets your AI agent read web pages it otherwise can't.</b><br>
+Runs on your computer. No API key, no cloud service, no bill.</p>
 
 <p align="center">
+  <a href="https://pypi.org/project/hearth-reader/"><img alt="Version on PyPI" src="https://img.shields.io/pypi/v/hearth-reader?label=version&color=E65100"></a>
   <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a>
-  <img alt="Python 3.12 to 3.15" src="https://img.shields.io/badge/python-3.12%20to%203.15-3776AB">
   <img alt="Platform: macOS, Linux and Windows 11" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%2011-555555">
-  <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-yellow">
 </p>
 
@@ -18,17 +18,16 @@
   <a href="#quick-start">Quick&nbsp;start</a>&ensp;<a href="#what-your-agent-gets">What your agent gets</a>&ensp;<a href="#benchmark">Benchmark</a>&ensp;<a href="#tools">Tools</a>&ensp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>&ensp;<a href="docs/README.md">Docs</a>
 </p>
 
-Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources.
+```bash
+uvx hearth-reader setup
+```
 
-**It reads from your own computer, through a real Chrome, with no API key.** Add the [Chrome extension](#2-add-the-chrome-extension-recommended) and it can also open shops that refuse other readers, and pages you are signed in to, in your own Chrome.
-
-**Works with any agent that supports MCP**, the standard way to give an agent tools: Claude Code, Codex, Cursor, Claude Desktop, Antigravity, Grok Build or one you built yourself.
+<p align="center"><sub>That installs it and adds it to Claude Code, Codex, Cursor, Claude Desktop and Antigravity. <a href="#quick-start">What you need</a></sub></p>
 
 <p align="center"><picture>
-  <source media="(max-width: 600px)" srcset="assets/demo-raft-narrow.svg">
-  <img src="assets/demo-raft.svg" alt="A terminal runs hearth scrape on the Raft paper (a 14,507-word PDF) with the query &quot;randomized election timeouts&quot;. hearth returns only the passage that answers it: election timeouts are chosen randomly from a fixed interval (e.g., 150–300ms).">
+  <source media="(max-width: 600px)" srcset="assets/demo-narrow.svg">
+  <img src="assets/demo.svg" alt="The same question is put to Claude Code twice: read an Apple developer page and say how long a Live Activity can stay active. Claude Code alone gets only the page&#x27;s title. It says &quot;I couldn&#x27;t read the page itself&quot; and answers from general knowledge: up to 8 hours. Claude Code with hearth gets the page&#x27;s text, with the sentence &quot;A Live Activity can be active for up to eight hours …&quot; highlighted, and answers up to 8 hours from the page. Both answers were right. Only one came from the page.">
 </picture></p>
-<p align="center"><sub>One question to a 14,507-word paper: hearth returns the passage that answers it, word for word.</sub></p>
 
 <!-- b3-card:start -->
 <p align="center"><a href="#benchmark"><picture>
@@ -37,6 +36,12 @@ Give hearth a URL and your agent gets the page as Markdown. Give it a question a
 </picture></a></p>
 <!-- b3-card:end -->
 
+Give hearth a URL and your agent gets the page as Markdown. Give it a question and it searches the web, reads the results and returns the passages that answer it, with links to the sources.
+
+**It reads through a real Chrome on your computer.** Add the [Chrome extension](#2-add-the-chrome-extension-recommended) and it can also open shops that refuse other readers, and pages you are signed in to, in your own Chrome.
+
+**Works with any agent that supports MCP**, the standard way to give an agent tools: Claude Code, Codex, Cursor, Claude Desktop, Antigravity, Grok Build or one you built yourself.
+
 ## Quick start
 
 You need a Mac with Google Chrome and [uv](https://docs.astral.sh/uv/getting-started/installation/). On another system, follow [hearth on Linux](docs/LINUX.md#install) or [hearth on Windows](docs/WINDOWS.md); both are new.
@@ -44,11 +49,10 @@ You need a Mac with Google Chrome and [uv](https://docs.astral.sh/uv/getting-sta
 ### 1. Install
 
 ```bash
-uv tool install hearth-reader
-hearth setup
+uvx hearth-reader setup
 ```
 
-`hearth setup` adds web search, finds Claude Code, Codex, Cursor, Claude Desktop and Antigravity, and asks once before adding hearth to them. No account and no API key. If your shell can't find `hearth`, run `uv tool update-shell` and open a new terminal.
+This installs the `hearth` command, adds web search, finds Claude Code, Codex, Cursor, Claude Desktop and Antigravity, and asks once before adding hearth to them. No account and no API key. If your shell can't find `hearth`, run `uv tool update-shell` and open a new terminal.
 
 ### 2. Add the Chrome extension (recommended)
 
@@ -81,6 +85,8 @@ hearth scrape https://example.org
 
 <details>
 <summary>Your agent is not in the list?</summary>
+
+In Claude Code you can also add it as a plugin: `/plugin install hearth --marketplace yyatsiuk/hearth`. Run `uvx hearth-reader setup` too if you want web search.
 
 `hearth setup` prints the command to add as a local (stdio) MCP server. Many agents take it in this form:
 
@@ -198,5 +204,7 @@ hearth is closed to contributions for now, so pull requests won't be reviewed or
 ## Documentation
 
 [User guide](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) · [Benchmarks](docs/BENCHMARKS.md) · [All documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+<!-- mcp-name: io.github.yyatsiuk/hearth -->
 
 Licensed under [Apache-2.0](LICENSE); keep the licence and [NOTICE](NOTICE) when redistributing. SearXNG (AGPL-3.0) is downloaded by setup and runs unmodified as a separate program that hearth asks over HTTP, and certifi (MPL-2.0) is used unmodified.

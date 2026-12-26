@@ -1,4 +1,4 @@
-"""A person uses the store copy's window: every step is a real click in a real Chrome.
+"""A person uses the extension's window: every step is a real click in a real Chrome.
 
 The toolbar popup cannot be opened by a test, so "the small window" is popup.html in a tab of
 its size. Chrome's permission prompt cannot be clicked either. The store copy holds all sites from
@@ -26,6 +26,7 @@ from tests.support.platform import needs_connected_browser
 
 from hearth.config.daemon_paths import paths
 from hearth.connected_browser.install import install
+from hearth.connected_browser.protocol import EXTENSION_ID
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
 from hearth.mcp import server as mcp_server
@@ -82,10 +83,10 @@ class Window:
 
 
 @asynccontextmanager
-async def chrome(profile: Path) -> AsyncIterator[Window]:
-    folder = store_copy(profile.parent)
-    store_id = unpacked_id(folder)
+async def chrome(profile: Path, *, from_store: bool = True) -> AsyncIterator[Window]:
     (paths().home / "config.toml").write_text(ON, encoding="utf-8")
+    folder = store_copy(profile.parent) if from_store else install(paths(), profile)
+    store_id = unpacked_id(folder) if from_store else EXTENSION_ID
     async with async_playwright() as playwright:
         context = await playwright.chromium.launch_persistent_context(
             profile,
@@ -96,6 +97,9 @@ async def chrome(profile: Path) -> AsyncIterator[Window]:
         )
         context.set_default_timeout(WAIT_MS)
         try:
+            if not from_store:  # That copy opens no welcome page by itself.
+                welcome = await context.new_page()
+                await welcome.goto(f"chrome-extension://{store_id}/popup.html?welcome")
             async with asyncio.timeout(20):
                 while not (found := [p for p in context.pages if p.url.endswith("?welcome")]):  # noqa: ASYNC110
                     await asyncio.sleep(0.1)
@@ -127,7 +131,8 @@ def _listen(window: Window) -> None:
 
 
 async def hearth_is_installed(window: Window) -> None:
-    install(paths(), window.profile, store_id=window.store_id)
+    if window.store_id != EXTENSION_ID:
+        install(paths(), window.profile, store_id=window.store_id)
     await ensure_running()
 
 
@@ -355,30 +360,38 @@ async def test_limiting_before_hearth_is_there_survives_an_update(
         window.check()
 
 
+@pytest.mark.parametrize("from_store", [True, False], ids=["store", "folder"])
 async def test_the_access_page_limits_and_restores_all_sites(
-    profile: Path, signed_in_site: str
+    profile: Path, signed_in_site: str, from_store: bool
 ) -> None:
-    async with chrome(profile) as window:
+    other = signed_in_site.replace("127.0.0.1", "localhost") + "/frames"
+    async with chrome(profile, from_store=from_store) as window:
         await hearth_is_installed(window)
         small = await window.small()
         await shows(small, "#status", "Ready")
         await small.click("#manage")
-        await shows(small, "#choose-instead", "Choose sites instead")
-        await small.click("#choose-instead")
-        await expect(small.locator("#origin")).to_be_focused()
+        await expect(small.locator("#every-site")).to_be_checked()
+        await expect(small.locator("#picker")).to_be_hidden()
+        await small.click("text=Only sites I choose")
+        await expect(small.locator("#only-chosen")).to_be_checked()
+        await shows(small, "#chosen-note", "None yet. Add the first one below.")
         await small.fill("#origin", signed_in_site)
         await small.click("#grant")
         await expect(small.locator("#sites li")).to_have_count(1)
         await small.click("#access .back")
         await shows(small, "#status", "Ready on 1 site")
         await small.click("#all-instead")
-        await expect(small.locator("#allow-all-sites")).to_contain_text("Allow all sites instead")
-        await small.click("#allow-all-sites")
-        await expect(small.locator("#choose-instead")).to_be_visible()
+        await shows(small, "#chosen-note", "hearth refuses every other site.")
+        assert "Session-only sentence" in str(await agent_read(signed_in_site + "/frames"))
+        assert "Session-only sentence" not in str(await agent_read(other))
+        await small.click("text=All sites")
+        await expect(small.locator("#every-site")).to_be_checked()
+        await shows(small, "#chosen-note", "Your list: 1 site. Not used now.")
         # The person's own list makes no difference now. It is kept for the next time.
         await expect(small.locator("#sites")).to_be_hidden()
         await small.click("#access .back")
         await shows(small, "#manage b", "All sites")
+        assert "Session-only sentence" in str(await agent_read(other))
         window.check()
 
 

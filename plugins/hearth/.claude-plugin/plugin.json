@@ -1,0 +1,6 @@
+{
+  "name": "hearth",
+  "description": "Read web pages, PDFs and spreadsheets and search the web on your own computer, with no API key.",
+  "homepage": "https://github.com/yyatsiuk/hearth",
+  "license": "Apache-2.0"
+}

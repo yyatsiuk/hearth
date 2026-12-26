@@ -3,6 +3,7 @@
 import asyncio
 
 import pytest
+from tests.support.screenless_chrome import needs_the_app
 from tests.support.window_state import HIDDEN, needs_hidden_window, window_state
 
 from hearth.config import Settings
@@ -11,7 +12,7 @@ from hearth.engine.browser.driver import ChromeManager
 from hearth.engine.challenge.browser import open_recovery_browser
 from hearth.policy.gate import PolicyGate
 
-pytestmark = [pytest.mark.browser, needs_hidden_window]
+pytestmark = [pytest.mark.browser, needs_hidden_window, needs_the_app]
 
 
 async def test_page_renders_without_activating_chrome_or_showing_a_window() -> None:

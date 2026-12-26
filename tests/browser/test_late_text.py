@@ -21,7 +21,8 @@ STORY = f"<h1>Ferry times</h1><p>{ARTICLE}</p><p>Bicycles travel free on the low
 MENUS = """<title>Ferry times</title><body><div class="header"><button>Try it</button>
 <button>Download</button></div><div id="root"></div><div class="footer"><button>Terms</button>
 </div>"""
-THIN = """<title>Ferry times</title><body><main><h1>Harbour notes</h1><ul>
+# The list stands clear of the top of the window, where links are taken for the site's menu.
+THIN = """<title>Ferry times</title><body><main style="margin-top:60px"><h1>Harbour notes</h1><ul>
 <li><a href="/about">About the harbour</a></li><li><a href="/source">Source</a></li></ul></main>"""
 PAGES = {
     # The load event has fired and the menus are still while the article is on its way.

@@ -14,12 +14,13 @@ from typing import Any
 
 import pytest
 
-from hearth.config import HostPolicy, Settings
-from hearth.connected_browser import service
+from hearth.config import HostPolicy, Settings, hearth_home
+from hearth.connected_browser import clicks, service
 from hearth.connected_browser.protocol import (
     Capture,
     CaptureCandidate,
     CaptureReady,
+    CheckClicked,
     Failure,
     Hello,
     SiteAccess,
@@ -49,7 +50,11 @@ class Extension:
         read = await self.command()
         assert read["type"] == "read" and read["url"] == SITE
         assert read.get("click_check", False) is click
+        assert read.get("click_report", False) is click
         self.id = str(read["id"])
+
+    async def clicked(self) -> None:
+        await self.browser.event(self.session, CheckClicked(type="check_clicked", id=self.id))
 
     async def shows(self, check: bool) -> dict[str, Any]:
         capture = Capture(
@@ -147,3 +152,81 @@ async def test_a_clicked_check_that_never_clears_ends_blocked(
     document = await asyncio.wait_for(read, 2)
     assert document.status == "blocked" and document.block is not None
     assert document.block.kind == "cloudflare_challenge"
+
+
+def _counted() -> clicks.Clicks:
+    return clicks.counted(hearth_home() / clicks.FILE)
+
+
+async def test_a_click_is_counted_with_the_site_and_whether_the_page_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extension, read = await _start(monkeypatch, click=True)
+    await extension.shows(check=True)
+    await extension.clicked()
+    await extension.shows(check=False)
+    await extension.browser.event(
+        extension.session, CaptureReady(type="capture_ready", id=extension.id)
+    )
+    assert (await asyncio.wait_for(read, 2)).ok
+    counted = _counted()
+    assert (counted.total, counted.opened) == (1, 1)
+    assert counted.last is not None and counted.last.site == "example-forum.com"
+
+
+async def test_a_click_that_did_not_open_the_page_is_counted_as_such(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extension, read = await _start(monkeypatch, click=True)
+    await extension.shows(check=True)
+    await extension.clicked()
+    await extension.command(within=BOUND_S + 1.0)
+    await extension.browser.event(extension.session, Failure(id=extension.id, reason="cancelled"))
+    assert (await asyncio.wait_for(read, 2)).status == "blocked"
+    assert (_counted().total, _counted().opened) == (1, 0)
+
+
+async def test_a_check_without_a_checkbox_counts_no_click(monkeypatch: pytest.MonkeyPatch) -> None:
+    extension, read = await _start(monkeypatch, click=True)
+    assert (await extension.shows(check=True))["click"]  # Asked for, but there was none to click.
+    await extension.command(within=BOUND_S + 1.0)
+    await extension.browser.event(extension.session, Failure(id=extension.id, reason="cancelled"))
+    await asyncio.wait_for(read, 2)
+    assert not (hearth_home() / clicks.FILE).exists()
+
+
+async def test_a_count_that_cannot_be_written_does_not_fail_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (hearth_home() / clicks.FILE).mkdir(parents=True)
+    extension, read = await _start(monkeypatch, click=True)
+    await extension.shows(check=True)
+    await extension.clicked()
+    await extension.shows(check=False)
+    await extension.browser.event(
+        extension.session, CaptureReady(type="capture_ready", id=extension.id)
+    )
+    assert (await asyncio.wait_for(read, 2)).ok
+
+
+def test_clicks_older_than_the_kept_time_are_dropped(tmp_path: Path) -> None:
+    path = tmp_path / clicks.FILE
+    clicks.record(path, "old.example.com", opened=True, clock=lambda: 1_000.0)
+    later = 1_000.0 + clicks.KEPT_S + 1
+    assert clicks.counted(path, clock=lambda: later).total == 0
+    clicks.record(path, "new.example.com", opened=False, clock=lambda: later)
+    # Seen from the first click's time, only what is still in the file can count.
+    assert clicks.counted(path, clock=lambda: 1_000.0).total == 1
+
+
+def test_the_status_says_how_often_it_clicked(tmp_path: Path) -> None:
+    path = tmp_path / clicks.FILE
+    assert clicks.line(path, enabled=False) == ""
+    assert clicks.line(path, enabled=True) == (
+        "Cloudflare checkboxes clicked in the last 90 days: none."
+    )
+    clicks.record(path, "one.example.com", opened=True)
+    clicks.record(path, "two.example.com", opened=False)
+    said = clicks.line(path, enabled=True)
+    assert said.startswith("Cloudflare checkboxes clicked in the last 90 days: 2.")
+    assert "The page opened after 1." in said and "two.example.com" in said

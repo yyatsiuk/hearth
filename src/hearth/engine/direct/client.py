@@ -17,13 +17,13 @@ import httpx
 from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect.verdict import detect
+from hearth.engine.direct.arrival import arrival, cut_in_time
 from hearth.engine.direct.inflate import REFUSED, Inflate, body_encoding
+from hearth.engine.direct.second_connection import SecondConnection
 from hearth.engine.direct.unfinished import (
     FILE_CAP,
     Cut,
     Piece,
-    arrival,
-    cut_in_time,
     sent_whole,
     unfinished_files,
     whole_or_part,
@@ -395,7 +395,7 @@ class DirectClient:
             except Cut as cut:
                 body = cut.body
                 if response.status_code == 200:  # A 206 says itself what it was to bring.
-                    missing = (len(body), int(response.headers["content-length"]))
+                    missing = cut.missing
             return RawResource(
                 url,
                 str(response.url),
@@ -436,7 +436,9 @@ class DirectClient:
             except BodyTooLarge as exc:
                 raise DataFile from exc
         else:
-            return await _read_body(response, max_bytes, may_stop=max_bytes is None)
+            return await _read_body(
+                response, max_bytes, helped=self.gate if max_bytes is None else None
+            )
 
     def check_peer(self, response: httpx.Response) -> None:
         check_response_peer(self.gate, response)
@@ -517,8 +519,10 @@ async def _read_body(
     max_bytes: int | None,
     *,
     defer_mislabeled_html: bool = False,
-    may_stop: bool = False,
+    helped: Gatekeeper | None = None,
 ) -> bytes:
+    """The body within its cap. With `helped` a slow PDF may be cut in time to read what came,
+    and get a second connection."""
     chunks = Gathered()
     content_type = response.headers.get("content-type", "")
     kind = content_kind(b"", content_type)
@@ -528,9 +532,11 @@ async def _read_body(
     budget = current_budget.get()
     declared = response.headers.get("content-length", "")
     total = int(declared) if declared.isdecimal() else None
-    watched = None
-    if may_stop and unfinished_files.get() is not None:
+    watched = second = None
+    if helped and unfinished_files.get() is not None:
         watched = arrival(response.status_code, response.headers, budget, _LATEST_S)
+        if watched:
+            second = SecondConnection(helped, str(response.url), response.headers, watched)
     part = watched is not None and response.status_code == 206  # Of a PDF: nothing else is held.
     if part:
         cap = PDF_CAP
@@ -538,7 +544,7 @@ async def _read_body(
     # A compressed body may send no more bytes than the largest cap it could get.
     async with (
         aclosing(decoded(response, max_bytes or PDF_CAP)) as stream,
-        cut_in_time(watched, chunks) as came,
+        cut_in_time(watched, chunks, second) as came,
     ):
         async for chunk in stream:
             if (

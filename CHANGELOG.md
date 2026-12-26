@@ -7,16 +7,27 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- `uvx hearth-reader setup` installs hearth and sets it up in one command.
+- A Claude Code plugin: `/plugin install hearth --marketplace yyatsiuk/hearth`.
+- `hearth browser status` says how many Cloudflare checkboxes were clicked in the last 90 days and after how many the
+  page opened. The count stays on this computer.
+
 ### Changed
 
 - The first read of a Javadoc, rustdoc, Docutils, Sphinx or Wikimedia page is answered from the HTML the site sends to
   Chrome instead of waiting for the page to render.
+- A large PDF that a site sends slowly is downloaded over two connections when that is faster.
 - Video pages are read faster, and a creator's captions listed with a track id are preferred to automatic ones.
 - The Chrome Web Store copy of the extension (1.7.0, not in the store yet) gets all sites in Chrome's install warning, so
-  there is nothing left to allow. "Choose sites instead" limits it to the sites you add.
+  there is nothing left to allow.
+- **Site access** in the extension's window is one choice of two: "All sites" or "Only sites I choose". Sites allowed
+  earlier are no longer listed under "All sites" as if they were the only ones. Both copies of the extension have it.
 
 ### Fixed
 
+- A page that opens a pop-up while hearth reads it can no longer bring hearth's hidden Chrome in front of your windows.
 - Formulas that a page draws with MathJax over hidden MathML, as Wikipedia does, are read.
 - Closed sections of older accordions, whose titles name them by `href` or `data-target` without ARIA attributes,
   are read.

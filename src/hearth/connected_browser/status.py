@@ -1,4 +1,4 @@
-"""Operator diagnostics. No profile inspection, no visits and no quota reservations."""
+"""Operator diagnostics. No profile inspection and no quota reservations."""
 
 import logging
 import sqlite3
@@ -8,7 +8,7 @@ from typing import Any
 from hearth.config import Settings
 from hearth.config.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.config.daemon_paths import DaemonPaths, paths
-from hearth.connected_browser import lease, presence, quota
+from hearth.connected_browser import clicks, lease, presence, quota
 from hearth.connected_browser.install import (
     extension_dir,
     installation_state,
@@ -186,7 +186,14 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     result = _details(settings, state)
     if sys.platform != "win32":
         notice = store_notice(paths())
-        return result | {"store_notice": notice} if notice else result
+        clicked = clicks.line(
+            paths().home / clicks.FILE, enabled=settings.connected_browser.click_checks
+        )
+        return (
+            result
+            | ({"store_notice": notice} if notice else {})
+            | ({"clicks_line": clicked} if clicked else {})
+        )
     # A config.toml copied from a Mac can enable it; its steps (install, load, connect) cannot work.
     if result.get("any_site_detail"):
         return result | {"any_site_detail": UNSUPPORTED, "keepalive_detail": UNSUPPORTED}
@@ -265,8 +272,8 @@ def _details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
 def render(state: object) -> str:
     if not isinstance(state, dict) or "installation" not in state:
         return str(state)  # An older daemon returns only connection, origins and busy.
-    notice = state.get("store_notice")
-    return _render(state) + (f"\n{notice}" if notice else "")
+    extra = (state.get("clicks_line"), state.get("store_notice"))
+    return "\n".join((_render(state), *(text for text in extra if text)))
 
 
 def _render(state: dict[str, Any]) -> str:

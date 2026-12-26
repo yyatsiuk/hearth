@@ -1,6 +1,5 @@
 """Run the reader's layout and scroll functions with Chrome's own DOM bindings."""
 
-import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -8,10 +7,7 @@ from typing import Any
 
 from playwright.async_api import CDPSession, Error, Page
 
-from hearth.egress.browser_errors import browser_error_label
-from hearth.engine.snapshot.direct_line import open_session
-
-log = logging.getLogger(__name__)
+from hearth.engine.browser.page_script import PAGE_LEFT, left, page_session
 
 
 @dataclass(frozen=True)
@@ -34,10 +30,8 @@ class ReaderWorld:
             )
         except Error as exc:
             # A navigation invalidates this world. Keep the existing read's bounded restart.
-            if any(
-                s in str(exc) for s in ("Cannot find context", "Execution context was destroyed")
-            ):
-                raise Error("Page.evaluate: Execution context was destroyed") from exc
+            if left(exc):
+                raise Error(PAGE_LEFT) from exc
             raise
         if details := reply.get("exceptionDetails"):
             message = details.get("exception", {}).get("description") or details["text"]
@@ -47,17 +41,10 @@ class ReaderWorld:
 
 @asynccontextmanager
 async def reader_world(page: Page) -> AsyncIterator[ReaderWorld]:
-    session = await open_session(page)
-    try:
+    async with page_session(page) as session:
         frames = await session.send("Page.getFrameTree")
         world = await session.send(
             "Page.createIsolatedWorld",
             {"frameId": frames["frameTree"]["frame"]["id"], "worldName": "hearth-reader"},
         )
         yield ReaderWorld(page, session, world["executionContextId"])
-    finally:
-        try:
-            await session.detach()
-        except Error as exc:
-            label = browser_error_label(exc)
-            log.debug("Reader session already closed (%s)", label)

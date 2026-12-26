@@ -1,0 +1,14 @@
+{
+  "name": "hearth-reader",
+  "owner": {
+    "name": "hearth"
+  },
+  "description": "hearth for Claude Code",
+  "plugins": [
+    {
+      "name": "hearth",
+      "source": "./plugins/hearth",
+      "description": "Read web pages, PDFs and spreadsheets and search the web on your own computer, with no API key."
+    }
+  ]
+}

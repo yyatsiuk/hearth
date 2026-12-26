@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import Page
 from playwright.async_api import TimeoutError as BrowserTimeout
 
+from hearth.engine.browser.page_script import until, until_present
 from hearth.offers.availability.query import same_search
 from hearth.offers.availability.responses import OfferResponses
 
@@ -73,8 +74,7 @@ async def wait_for_results(
 
 
 async def _wait_dom(page: Page, condition: str) -> None:
-    handle = await page.wait_for_function(condition, polling=300, timeout=0)
-    await handle.dispose()
+    await until(page, condition, every_s=0.3)
 
 
 async def _wait_for_cards(page: Page, url: str, flights: OfferResponses) -> None:
@@ -85,4 +85,4 @@ async def _wait_for_cards(page: Page, url: str, flights: OfferResponses) -> None
         if urlsplit(url).path.endswith("-flexible-3days")
         else '[aria-label^="Result item "] a[href]'
     )
-    await page.locator(selector).first.wait_for(state="visible", timeout=0)
+    await until_present(page, selector, visible=True)

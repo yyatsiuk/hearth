@@ -21,7 +21,7 @@ from hearth.config.connected_browser.catalog import (
     search_target,
 )
 from hearth.config.connected_browser.limits import ConnectedShop, ProductPages
-from hearth.connected_browser import lease, presence, quota
+from hearth.connected_browser import clicks, lease, presence, quota
 from hearth.connected_browser.preferences import Preferences
 from hearth.connected_browser.protocol import (
     Authorize,
@@ -29,6 +29,7 @@ from hearth.connected_browser.protocol import (
     Capture,
     CaptureCandidate,
     CaptureReady,
+    CheckClicked,
     Event,
     Failure,
     Hello,
@@ -95,6 +96,7 @@ class _Read:
     offer_at: float | None = None
     retry_allowed: bool = True
     click: bool = False
+    clicked_on: str = ""  # The site whose checkbox the extension clicked.
 
     async def close_lease(self) -> None:
         async with self.authorization:
@@ -441,6 +443,8 @@ class ConnectedBrowser:
             elif isinstance(event, CaptureReady):
                 if self._read.reviewed and not self._read.result.done():
                     self._read.result.set_result(self._read.reviewed)
+            elif isinstance(event, CheckClicked):
+                self._read.clicked_on = urlsplit(self._read.current_url).hostname or ""
             else:
                 self._finish(event)
 
@@ -683,11 +687,14 @@ class ConnectedBrowser:
         read.used.add(url)
         self._read = read
         session = self._session
+        opened = False
         try:
             if not automatic:
                 self._explicit_activity()
             async with asyncio.timeout(options.budget_s + _CLOSE_GRACE_S):
-                return await self._dispatch(read)
+                document = await self._dispatch(read)
+            opened = document.status not in {"blocked", "error"}
+            return document
         except TimeoutError:
             return _failure(url, "Connected browser timed out; the page was not retried")
         except (ValueError, TypeError, KeyError, IndexError, RecursionError):
@@ -702,6 +709,15 @@ class ConnectedBrowser:
                     self._read = None
                 if not automatic and self._session == session:
                     self._explicit_activity()
+                if read.clicked_on:
+                    await self._count_click(read.clicked_on, opened)
+
+    async def _count_click(self, site: str, opened: bool) -> None:
+        path = hearth_home() / clicks.FILE
+        try:
+            await asyncio.to_thread(clicks.record, path, site, opened=opened)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("A click on a check was not counted: %s", type(exc).__name__)
 
     async def _dispatch(self, read: _Read) -> Document:
         timeout_ms = int(read.options.budget_s * 1000)
@@ -742,7 +758,7 @@ class ConnectedBrowser:
                 # Older extensions ignore this; newer ones send the request record only if asked.
                 "trace": True,
                 **({} if read.automatic else {"owner_check": True}),
-                **({"click_check": True} if self._click_checks() else {}),
+                **({"click_check": True, "click_report": True} if self._click_checks() else {}),
                 "id": read.id,
                 "url": read.url,
                 **({"any_site": True} if read.any_site else {}),

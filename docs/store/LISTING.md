@@ -67,7 +67,7 @@ No. All code is in the package. Scripts it runs in a page are fixed strings in t
 2. Add the extension. Its welcome page moves on by itself once hearth answers.
 3. Run `hearth scrape https://example.org --browser connected`. The page opens in a background tab,
    and the extension's window shows the read.
-4. **Pause** in the window stops reads. **Site access**, **Choose sites instead** limits them to
+4. **Pause** in the window stops reads. **Site access**, **Only sites I choose** limits them to
    sites you add.
 
 ## Data use form

@@ -27,7 +27,7 @@ a { color: inherit; text-underline-offset: 3px; }
 main, #access, #settings { padding: 20px 20px 0; }
 body:not([data-view=main]) :is(#stage, #main, #foot),
 body:not([data-view=settings]) #settings, [data-view=settings] #access,
-body:not([data-view=main]:is([data-name=first], .store[data-name=chosen]:not(.many))) #all-instead, .welcome #all-instead { display: none; }
+body:not([data-view=main].limits:is([data-name=first], [data-name=chosen]:not(.many))) #all-instead, .welcome #all-instead { display: none; }
 
 #status { font-size: 1.25rem; line-height: 1.625rem; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
 #explain { margin-top: 6px; color: var(--soft-ink); text-wrap: pretty; }
@@ -109,13 +109,22 @@ input[type=url]::placeholder { color: var(--soft-ink); opacity: 1; }
 #points li + li { margin-top: 10px; }
 #points b { color: var(--ink); font-weight: 650; }
 .equal small { display: block; max-width: 6.25rem; margin: 1px auto 0; text-wrap: balance; font-size: 0.75rem; line-height: 1rem; font-weight: 400; }
-#everything button { margin-top: 10px; }
-#everything + #picker:not([hidden]) { margin-top: 0; }
+/* One choice of two. The list belongs to the second and shows only with it. */
+#extent { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+#extent legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.choice { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.choice:hover { background: var(--well); }
+.choice:has(:checked) { border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); background: var(--well); }
+.choice:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.choice input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--orange); outline: none; cursor: pointer; }
+.choice b { display: block; font-weight: 600; }
+.choice small { display: block; margin-top: 2px; font-size: 0.8125rem; line-height: 1.125rem; color: var(--soft-ink); }
+#extent:not([hidden]) + #picker { margin: 8px 14px 0; }
 
 [data-view=main] #access { padding-top: 0; }
 #access { display: flex; flex-direction: column; }
 #access > .quiet { align-self: flex-start; }
-[data-view=main] #access :is(.bar, #everything) { display: none; }
+[data-view=main] #access :is(.bar, #extent) { display: none; }
 [data-view=main]:not([data-name=chosen], [data-name=first], [data-name=allow]) #access,
 [data-view=main][data-name=chosen].many #access,
 [data-view=main][data-name=chosen]:not(.welcome) :is(#site-form, #points),
@@ -123,11 +132,10 @@ input[type=url]::placeholder { color: var(--soft-ink); opacity: 1; }
 [data-view=main]:not([data-name=allow], .welcome) #all-sites,
 [data-view=main][data-name=first] #picker.suggesting #site-form,
 [data-view=main][data-name=first] #picker:not(.suggesting) #more-sites,
-[data-view=access] #more-sites { display: none; }
+[data-view=access] :is(#more-sites, #all-sites) { display: none; }
 [data-view=main][data-name=first] #points { order: -1; }
 [data-view=main] #sites { margin-top: 10px; }
 [data-view=access] #points { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-[data-view=access] #choose-sites, body:not([data-view=access]) .instead { display: none; }
 [data-view=access] #access, [data-view=settings] #settings { padding-bottom: 24px; }
 
 .bar { display: flex; align-items: center; gap: 6px; margin: -6px 0 14px -10px; }
@@ -198,7 +206,6 @@ summary { cursor: pointer; width: fit-content; border-radius: 4px; }
 #source a { color: #FFF4E8; }
 #source a:focus-visible { outline-color: var(--amber); }
 .welcome #step-try #pin-tip { margin-top: 12px; font-size: .875rem; }
-.welcome #everything:not([hidden]) { margin-bottom: 18px; }
 #watching:not(:empty) { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-weight: 600; color: var(--ink); }
 #watching:not(:empty)::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--orange); }
 @media (prefers-reduced-motion: no-preference) { #watching::before { animation: breathe 1.6s ease-in-out infinite alternate; } }

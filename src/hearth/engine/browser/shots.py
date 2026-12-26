@@ -18,6 +18,7 @@ from playwright.async_api import Error, Page
 
 from hearth.config.private_files import private_directory
 from hearth.egress.browser_errors import browser_error_label
+from hearth.engine.browser.page_script import SHUT, run
 
 log = logging.getLogger(__name__)
 
@@ -103,11 +104,12 @@ async def capture_shots(page: Page, url: str, home: Path, budget_s: float) -> li
     deadline = time.monotonic() + budget_s
     shots: list[Shot] = []
     try:
+        await run(page, SHUT)
         top = folder / "00-page.png"
         await page.screenshot(path=str(top), timeout=_left(deadline))
         viewport = page.viewport_size or {"width": 0, "height": 0}
         shots.append(Shot(top, "Page top", "page", viewport["width"], viewport["height"]))
-        marked = await page.evaluate(_MARK, _LIMIT)
+        marked = await run(page, _MARK, _LIMIT)
         for item in marked:
             if time.monotonic() >= deadline:
                 break

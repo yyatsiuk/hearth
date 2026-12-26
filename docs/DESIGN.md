@@ -389,10 +389,24 @@ the same under both, so a newer one replaces the other setting's older copy, and
 recovery on uses the other setting's copy when it has none of its own (`cache/recovery.py`).
 Blocks, recovered readings, copies and incomplete reads stay apart.
 
+**A slow file.** Some servers send every connection at the same low speed; others divide one speed among
+them. A PDF that still needs more than 4 s after its first 2 s gets a second connection
+(`engine/direct/second_connection.py`), while the first goes on. It brings the file's end first, which a download
+that is stopped needs anyway (see below), so on a server of the second kind a late file loses no pages. Then it
+asks for the last half of what is still missing (`Range`), unless both together are not clearly faster than
+the first was alone or cannot bring the file before the download must stop. A part that no longer helps is given
+up. When to stop is decided from the first connection alone, never from what the second may still bring.
+Parts are joined when the size and the version headers agree. A file without a validator gets one request,
+for the last half, and is joined when the first 64 KiB of it, which both bring, are the same. Without a
+validator, in a call that goes on with an earlier part, or under a limit too short to ask for the end, there
+is no second request when it could cost a file that is just in time or pages of one that is late. The
+second connection passes the same admission, pacing, route and peer checks, counts toward the two requests a
+host gets at once and gives its place up when another read of that host waits for one.
+
 **A file that did not arrive.** PDFium rejects the beginning of a PDF alone, also of a linearized file,
 but opens it together with the end, where the table of objects is. So a PDF that will not be whole in time
 stops downloading early enough to ask for its end (`Range`, 512 KiB or 1/50 of the file) and to
-parse; a file that will be whole at the speed seen is never stopped (`engine/direct/unfinished.py`).
+parse; a file that will be whole at the speed seen is never stopped (`engine/direct/arrival.py`, `unfinished.py`).
 Plain HTTP and Chrome each send that request their own way, one after the other, with the admission,
 pacing, route and peer checks of any request. The parser reads through a file object that fails and counts
 each read of a missing byte (`engine/pdf/gap.py`). Reading ends at the first page that wanted one: that
@@ -818,7 +832,9 @@ account holder's details withheld before anything reads the page
 (`checks.CHECK_CLEARS_S`), or 15 s after a click (`service.CLICK_CLEARS_S`). With
 `[connected_browser] click_checks` on (the default), a Cloudflare check's checkbox is clicked
 once in that tab with a trusted mouse event: the extension allows the challenges.cloudflare.com
-frame for that read only, and the page the check leads to is captured. For an explicit read, an
+frame for that read only, and the page the check leads to is captured. The extension reports a
+click it made (`check_clicked`) when the read asked for it (`click_report`), so
+`connected_browser/clicks.py` counts clicks, not requests for one. For an explicit read, an
 opt-in in the extension lets the
 person open the original URL in a separate normal tab after a same-origin Cloudflare
 check persists. Only the person operates that tab. Closing it requests one new GET
@@ -832,10 +848,10 @@ is one file for every computer: the fixed native host `com.hearth.reader`, the s
 beside the folder install's (`protocol.STORE_EXTENSION_ID`), no
 build number and so no self-update, and all sites as `host_permissions`, asked in Chrome's
 install warning. The folder copy keeps them optional until any-site mode. Chrome refuses to remove
-such a permission, so "Choose sites instead" is a flag in `chrome.storage.local`
+such a permission, so "Only sites I choose" is a flag in `chrome.storage.local`
 (`sitesChosen`): while it is set the worker reports `all_hosts: false`, cancels a running
-any-site read and admits only the person's own list. Any-site reads still need hearth's own
-setting too.
+any-site read and admits only the person's own list. The folder copy in any-site mode uses the
+same flag and forgets it when that mode ends. Any-site reads still need hearth's own setting too.
 
 The worker tells the extension's window its situation (`extension/situation.js`); the window only
 draws it. `connecting` is true from opening a native port until hearth's session message, so the
@@ -941,7 +957,10 @@ result or error counts; a rate limit or bot check is not asked again.
 
 Chrome is launched hidden (`open -g -j`) with a throwaway profile, `--enable-automation` and its balanced
 HTTPS-first mode off, which otherwise blocked http addresses after upgrading them itself.
-Pages are opened as background targets so Chrome never takes focus. Frames keep the screen's rate:
+Pages are opened as background targets so Chrome never takes focus.
+Playwright marks each script it runs as a person's gesture, after which Chrome lets the page open pop-ups for five
+seconds, and on macOS a pop-up brings Chrome to the front. Readers therefore run their scripts through
+`engine/browser/page_script.py`, which gives no gesture, so Chrome's own pop-up blocker refuses. Frames keep the screen's rate:
 with `--disable-frame-rate-limit`, a page with one small animation drew about 18,000 a second and
 took 3 processor cores for as long as it was open, against 0.2 (2026-12-21). A read that waits for
 two frames after a scroll step also has a timer, for a window that gets no frames.
@@ -2766,7 +2785,8 @@ scripts/check.sh       the gates
 
 ### Installation
 
-`uv tool install hearth-reader` installs the reader from PyPI. `rust/release.py` builds and checks what is there: a wheel with the page-read library for each of five systems, one without it, and the source package (`rust/README.md`, "Releasing"). An installation from Git works too and reads in Python. Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
+`uvx hearth-reader setup` runs from uv's cache, which uv may empty, so it first runs `uv tool install` and continues in
+the installed `hearth` (`setup/from_uvx.py`). `uv tool install hearth-reader` installs the reader from PyPI. `rust/release.py` builds and checks what is there: a wheel with the page-read library for each of five systems, one without it, and the source package (`rust/README.md`, "Releasing"). An installation from Git works too and reads in Python. Run `hearth setup` to add search, or `hearth setup --no-search` to check only the reader.
 Setup downloads the SearXNG commit pinned in `setup/searxng_program.py`, checks the SHA-256 of the
 uncompressed archive, installs the hash-locked wheels of `setup/data/searxng/requirements.txt` with uv or
 pip, and moves the finished folder to `$HEARTH_HOME/search/program` in one step; a failure

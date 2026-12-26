@@ -38,6 +38,7 @@ from hearth.engine.browser.closed_items import (
     unread_note,
 )
 from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.browser.page_script import run
 from hearth.engine.browser.reader_world import reader_world
 from hearth.engine.snapshot.page import PageSnapshot
 
@@ -166,7 +167,7 @@ async def _opened(
 ) -> list[tuple[int, bool, bool]]:
     given = json.dumps([[asdict(place) for place in group] for group in groups])
     async with asyncio.timeout(seconds), reader_world(page) as world:
-        await page.evaluate(_QUIET)
+        await run(page, _QUIET)
         outcomes = await world.evaluate(_OPEN, given, (seconds - 0.2) * 1000, _CLICKS)
     return _OUTCOMES.validate_python(outcomes)
 

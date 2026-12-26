@@ -78,6 +78,8 @@ On your computer, by hearth, in its folder (`~/.hearth` unless you set `HEARTH_H
   size (10 MB, three old files by default);
 - to limit automatic reads: a hash of each site's origin and the time, dropped after an hour
   at the next automatic read;
+- to count clicks on Cloudflare checkboxes (`check-clicks.sqlite3`): the site's host name, the
+  time, and whether the page opened. Dropped after 90 days, at the next click;
 - the connection's own files (`browser/`), and your site lists and choices in `config.toml`.
 
 ## How to remove it

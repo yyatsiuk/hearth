@@ -14,6 +14,7 @@ from hearth.engine.extract.page_completeness import AWAITING_DATA
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import SchemeGate
+from tests.support.script_session import answering
 
 URL = "https://example.org/article"
 
@@ -21,7 +22,7 @@ URL = "https://example.org/article"
 @pytest.fixture
 def opened(monkeypatch: pytest.MonkeyPatch) -> page_read.OpenPage:
     tab = Mock(spec=Page, url=URL)
-    tab.evaluate.return_value = {}
+    tab.context = answering(lambda _: {})
     monkeypatch.setattr(page_read, "navigate", AsyncMock(return_value=None))
     monkeypatch.setattr(page_read, "settle", AsyncMock(return_value=SettleResult(1, frozenset())))
     snapshot = PageSnapshot(URL, URL, Node("main", text="Fixture guide"))

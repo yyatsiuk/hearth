@@ -11,6 +11,7 @@ import logging
 from playwright.async_api import Error, Page
 
 from hearth.egress.browser_errors import browser_error_label
+from hearth.engine.browser.page_script import run
 from hearth.text.links import clean_url
 
 log = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ async def svg_labels(page: Page, base: str, limit_ms: float) -> dict[str, str]:
     if limit_ms <= 0:
         return {}
     try:
-        found: dict[str, str] = await page.evaluate(_LABELS, min(3000.0, limit_ms))
+        found: dict[str, str] = await run(page, _LABELS, min(3000.0, limit_ms))
     except Error as exc:
         label = browser_error_label(exc)
         log.debug("Diagram labels unavailable (%s)", label)

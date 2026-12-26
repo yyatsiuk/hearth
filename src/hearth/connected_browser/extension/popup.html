@@ -120,10 +120,11 @@
 
   <section id="access">
     <header class="bar"><button class="back" aria-label="Back"></button><h2>What your agent may read</h2></header>
-    <section id="everything" hidden>
-      <p><b>All sites</b></p>
-      <button id="choose-instead" class="soft">Choose sites instead</button>
-    </section>
+    <fieldset id="extent" hidden>
+      <legend>Sites your agent may read</legend>
+      <label class="choice"><input type="radio" name="extent" id="every-site"><span><b>All sites</b><small>Every site you can open, signed-in pages too, except sensitive ones that hearth blocks.</small></span></label>
+      <label class="choice"><input type="radio" name="extent" id="only-chosen"><span><b>Only sites I choose</b><small id="chosen-note"></small></span></label>
+    </fieldset>
     <div id="picker">
       <ul id="sites" aria-label="Allowed sites"></ul>
       <section id="configured" hidden>
@@ -146,7 +147,7 @@
     <section id="all-sites" hidden>
       <div class="actions equal">
         <button id="choose-sites" class="soft">Choose sites <small>Only the ones you add</small></button>
-        <button id="allow-all-sites" class="soft">Allow all sites<span class="instead"> instead</span> <small id="all-sites-note"></small></button>
+        <button id="allow-all-sites" class="soft">Allow all sites <small id="all-sites-note"></small></button>
       </div>
     </section>
   </section>

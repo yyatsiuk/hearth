@@ -16,6 +16,7 @@ from playwright.async_api import Error, Page, Response
 
 from hearth.engine.browser.fetch import BrowserFetch
 from hearth.engine.browser.navigation_check import PendingCheck
+from hearth.engine.browser.page_script import run
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import capture
 from hearth.models import Document, ScrapeOptions
@@ -73,7 +74,7 @@ async def shows_refusal(page: Page, response: tuple[int, Mapping[str, str]] | No
     if refusal_headers(*response):
         return True
     try:
-        return bool(await page.evaluate(_MARKERS))
+        return bool(await run(page, _MARKERS))
     except Error:
         return False  # the document changed under the check; the ordinary read decides
 

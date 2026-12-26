@@ -141,7 +141,9 @@ def test_rxiv_publication_omits_record_identifier(caplog: pytest.LogCaptureFixtu
 async def test_playwright_diagnostic_keeps_only_network_code(
     caplog: pytest.LogCaptureFixture, detail: str, label: str
 ) -> None:
-    page = MagicMock(evaluate=AsyncMock(side_effect=Error(detail)))
+    session = MagicMock(send=AsyncMock(side_effect=Error(detail)), detach=AsyncMock())
+    page = MagicMock()
+    page.context.new_cdp_session = AsyncMock(return_value=session)
     with caplog.at_level(logging.DEBUG, logger=diagrams.__name__):
         await diagrams.svg_labels(page, "https://docs.example/", 5)
     assert caplog.records[-1].getMessage() == f"Diagram labels unavailable ({label})"

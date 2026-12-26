@@ -130,6 +130,8 @@ export class OwnedTab {
     // The daemon asked for a Cloudflare checkbox click, and it happens at most once.
     this.clickCheck = message.click_check === true;
     this.clicked = false;
+    // Only a daemon that knows the report asks for it.
+    this.reportClick = message.click_report === true;
   }
 
   command(method, params = {}) {
@@ -457,7 +459,9 @@ export class OwnedTab {
       sawCheck = true;
       if (review.click && this.clickCheck && !this.clicked) {
         this.clicked = true;
-        await this.clickCheckBox();
+        if (await this.clickCheckBox() && this.reportClick) {
+          this.port.postMessage({type: 'check_clicked', id: this.id});
+        }
       }
       if (!await this.nextNavigation(capture.version, review.offer_after_ms)) break;
     }

@@ -15,6 +15,7 @@ from hearth.engine.browser.settle import SettleResult
 from hearth.engine.snapshot.page import Node, PageSnapshot
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate
+from tests.support.script_session import answering
 
 URL = "https://example.org/guide"
 
@@ -27,7 +28,7 @@ async def test_capture_retries_the_whole_observation_at_most_twice(
 ) -> None:
     events: list[str] = []
     page = Mock(spec=Page, url=URL)
-    page.evaluate.return_value = {}
+    page.context = answering(lambda _: {})
     snapshot = PageSnapshot(URL, URL, Node("main", text="Fixture guide"))
     gate = SchemeGate()
     reader = BrowserFetch(page, gate, URL)

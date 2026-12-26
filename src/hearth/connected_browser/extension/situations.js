@@ -21,7 +21,7 @@ export function situation(state) {
   if (!state.connected) return 'silent';
   if (state.reading) return 'reading';
   if (state.anySite && state.allSites) return 'ready';
-  if (state.anySite && !state.storeCopy) return 'folder';
+  if (state.anySite && !state.storeCopy && !state.sitesChosen) return 'folder';
   if (state.allSites && state.storeCopy) return 'switch';
   if (state.origins.length) return 'chosen';
   return state.anySite ? 'allow' : 'first';

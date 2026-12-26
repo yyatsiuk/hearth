@@ -23,6 +23,7 @@ from tests.support.connected_update import stop_fixture_daemon
 from tests.support.platform import need_fixture_chrome, needs_connected_browser
 
 from hearth.config.daemon_paths import paths
+from hearth.connected_browser import clicks
 from hearth.connected_browser.install import install
 from hearth.daemon.lifecycle import ensure_running
 
@@ -140,5 +141,7 @@ async def test_a_cloudflare_checkbox_is_clicked_in_the_persons_chrome(
                 document = await cli_read(site + "/products/owner", connected=True)
                 assert State.clicks == 1, document.model_dump_json()[:800]
                 assert document.ok and "weighted base" in document.markdown
+                counted = clicks.counted(paths().home / clicks.FILE)
+                assert (counted.total, counted.opened) == (1, 1)
         finally:
             await stop_fixture_daemon()

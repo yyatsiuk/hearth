@@ -1,6 +1,7 @@
 """A server that sends one generated PDF slowly, with or without ranges and validators."""
 
 import re
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -42,11 +43,36 @@ def padded_pdf(pages: int, word: str = "harbour", padding: int = 50_000) -> byte
 class SlowFile:
     body: bytes
     speed: float = 400_000  # Bytes a second.
+    shared: bool = False  # All connections together get `speed`, else each of them.
+    # So many seconds after the first request: another speed, and whether all share it.
+    then: tuple[float, float, bool] | None = None
     tag: str = '"one"'
     ranges: bool = True
     headers: dict[str, str] = field(default_factory=dict)
     port: int = 0
     asked: list[str | None] = field(default_factory=list)  # The Range header of each request.
+    sent: dict[str | None, int] = field(default_factory=dict)  # Bytes written for each of them.
+    # How a request for a part is answered, where that differs from the whole file.
+    part_status: int = 206
+    part_speed: float | None = None
+    part_tag: str | None = None
+    part_body: bytes | None = None
+
+    _turn: threading.Lock = field(default_factory=threading.Lock)
+    _free: float = 0.0  # When the shared line can take the next bytes.
+    _began: float = 0.0
+
+    def wait(self, size: int, sent_at: float, speed: float) -> float:
+        """Sleeps for as long as `size` bytes take on a line free at `sent_at`; when it is free."""
+        with self._turn:
+            self._began, shared = self._began or sent_at, self.shared
+            if self.then and time.monotonic() - self._began >= self.then[0]:
+                _, speed, shared = self.then
+            free = max(self._free, sent_at) if shared else sent_at
+            free += size / speed
+            self._free = free
+        time.sleep(max(0.0, free - time.monotonic()))
+        return free
 
     def url(self, path: str = "/lamps.pdf") -> str:
         return f"http://127.0.0.1:{self.port}{path}"
@@ -67,22 +93,28 @@ class _Handler(BaseHTTPRequestHandler):
         part = bool(file.ranges and found and same)
         if part and found:
             start, stop = int(found[1]), int(found[2]) + 1
+            if file.part_status != 206:
+                self.send_error(file.part_status)
+                return
+        body = (file.part_body if part else None) or body
         self.send_response(206 if part else 200)
         self.send_header("Content-Type", "application/pdf")
         self.send_header("Content-Length", str(stop - start))
         if part:
             self.send_header("Content-Range", f"bytes {start}-{stop - 1}/{len(body)}")
-        if file.tag:
-            self.send_header("ETag", file.tag)
+        if tag := (file.part_tag if part else None) or file.tag:
+            self.send_header("ETag", tag)
         for name, value in file.headers.items():
             self.send_header(name, value)
         self.end_headers()
-        began, at = time.monotonic(), start
+        speed = (file.part_speed if part else None) or file.speed
+        free, at = time.monotonic(), start
         try:
             while at < stop:
                 self.wfile.write(body[at : min(stop, at + 16_384)])
                 at += 16_384
-                time.sleep(max(0.0, (at - start) / file.speed - (time.monotonic() - began)))
+                file.sent[asked] = min(stop, at) - start
+                free = file.wait(16_384, free, speed)
         except OSError:
             self.close_connection = True  # The reader has what it wanted.
 

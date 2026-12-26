@@ -11,7 +11,7 @@ These commands are for macOS and Linux. On Linux, first install the
 [programs hearth uses there](LINUX.md#install). [On Windows](WINDOWS.md#install)
 
 ```bash
-uv tool install hearth-reader && hearth setup
+uvx hearth-reader setup                         # installs hearth, then sets it up
 uv tool upgrade hearth-reader && hearth setup   # later, to apply an update
 ```
 
@@ -685,7 +685,7 @@ Hearth never turns this on by itself, and the line tells the agent to leave it t
 `hearth browser access off` records a no: the line and the question in `hearth setup` stop.
 The extension is not in the Chrome Web Store yet. Once it is, install it there and run
 `hearth setup --from-store` (or `hearth browser access on --from-store`) instead. That copy has all
-sites from its installation; **Choose sites instead** in its window limits it.
+sites from its installation; **Site access**, **Only sites I choose** in its window limits it.
 
 Run `hearth browser access on` to use your own Chrome without per-site grants. At a terminal it
 opens what you need, prints the steps left to load the extension once, and waits until Chrome has

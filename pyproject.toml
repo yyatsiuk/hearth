@@ -75,6 +75,8 @@ Changelog = "https://github.com/yyatsiuk/hearth/blob/main/CHANGELOG.md"
 
 [project.scripts]
 hearth = "hearth.launch:main"
+# `uvx hearth-reader setup` runs the command that has the package's name.
+hearth-reader = "hearth.launch:main"
 
 [project.optional-dependencies]
 browser-http = ["curl-cffi==0.17.0"]

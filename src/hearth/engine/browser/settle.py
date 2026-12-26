@@ -11,6 +11,7 @@ from playwright.async_api import Page
 
 from hearth.config import SettleSettings
 from hearth.engine.browser.numeric_settle import WATCH_NUMBERS, finish_numbers
+from hearth.engine.browser.page_script import wait_for_selector
 from hearth.engine.browser.reader_world import ReaderWorld, reader_world
 from hearth.engine.browser.scroll_activity import ScrollActivity
 from hearth.engine.browser.scroll_items import OBSERVE_ITEMS, ScrollGrowth, finish_scroll_count
@@ -393,9 +394,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
 ) -> SettleResult:
     start = time.monotonic()
     if wait_for:
-        await page.wait_for_selector(
-            wait_for, timeout=max(1, (deadline - start) * 1000), state="attached"
-        )
+        await wait_for_selector(page, wait_for, max(0.001, deadline - start))
     async with reader_world(page) as world:
         if glance:
             # What the page shows once it is still: no scroll pass for what loads further down.

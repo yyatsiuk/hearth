@@ -39,6 +39,25 @@ class Gathered:
         self._pieces.append(piece)
         self._size += len(piece)
 
+    def part(self, start: int, stop: int) -> bytes:
+        out, at = bytearray(), 0
+        for piece in self._pieces:
+            if at >= stop:
+                break
+            out += piece[max(0, start - at) : stop - at]
+            at += len(piece)
+        return bytes(out)
+
+    def join(self, at: int, rest: "Gathered") -> None:
+        """Keep the first `at` bytes and go on with `rest`."""
+        while self._size > at:
+            piece = self._pieces.pop()
+            self._size -= len(piece)
+            if self._size < at:
+                self.extend(piece[: at - self._size])
+        for piece in rest._pieces:
+            self.extend(piece)
+
     def __len__(self) -> int:
         return self._size
 

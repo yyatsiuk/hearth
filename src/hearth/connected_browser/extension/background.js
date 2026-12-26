@@ -29,8 +29,8 @@ let port = null;
 let answered = false; // hearth has sent its session message on this port.
 let paused = false;
 let kept = false;
-// Chrome never lets an extension give back what its manifest requires. The store copy limits
-// itself with `sitesChosen` instead.
+// Chrome never lets an extension give back what its manifest requires. A copy that requires all
+// sites limits itself with `sitesChosen` instead.
 const requiresAllSites = webHosts.every(pattern =>
   chrome.runtime.getManifest().host_permissions?.includes(pattern));
 let sitesChosen = false;
@@ -55,7 +55,9 @@ const startup = (async () => {
   ownerChecks = (await chrome.storage.local.get('ownerChecks')).ownerChecks === true;
   const {origins: saved = [], connectOnStartup: preference, ownerPaused, sitesChosen: chosen} =
     await chrome.storage.local.get(['origins', 'connectOnStartup', 'ownerPaused', 'sitesChosen']);
-  sitesChosen = storeCopy && chosen === true;
+  sitesChosen = requiresAllSites && chosen === true;
+  // Turning any-site mode on again later starts with all sites.
+  if (chosen && !requiresAllSites) await chrome.storage.local.remove('sitesChosen');
   paused = ownerPaused === true;
   resuming = Boolean(await reconnect.pending());
   connectOnStartup = preference === true;
@@ -70,7 +72,7 @@ const state = () => ({
   connecting: port !== null && !answered,
   resuming: resuming || activation.isWaiting(), origins, suggestedSites: port ? suggestedSites : [],
   connectOnStartup, connectionError, runningBuild, updateNotice, kept, protectedRules, allHosts,
-  storeCopy, sitesChosen,
+  storeCopy, sitesChosen, canLimit: requiresAllSites,
   ...situation.fields({paused, resuming: resuming || activation.isWaiting(), protectedRules,
     reading: read?.url, stuck: cleanupFailed}),
 });
@@ -431,7 +433,7 @@ async function fromPopup({type, origin, enabled, sites = [origin], configured = 
       read.ownerChecks = false;
       read.check?.finish('disabled');
     }
-  } else if (type === 'chooseSites' && storeCopy && typeof enabled === 'boolean') {
+  } else if (type === 'chooseSites' && requiresAllSites && typeof enabled === 'boolean') {
     await chooseSites(enabled);
   } else if (type === 'openCheck') {
     if (!read?.check) throw Error('This check is no longer available.');
@@ -470,7 +472,7 @@ async function fromPopup({type, origin, enabled, sites = [origin], configured = 
     }
   } else throw Error('Unknown popup command.');
   const held = await chrome.permissions.contains({origins: webHosts});
-  return {...state(), allSites: held && !sitesChosen, chromeLimits: storeCopy && !held};
+  return {...state(), allSites: held && !sitesChosen, chromeLimits: requiresAllSites && !held};
 }
 
 reconnect.onRetry(retry);

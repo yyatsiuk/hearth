@@ -8,6 +8,7 @@ from playwright.async_api import Error, Page, Response
 
 from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.fetch import BrowserFetch
+from hearth.engine.browser.page_script import until
 from hearth.engine.detect.checks import passable
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.snapshot.page import PageSnapshot, capture
@@ -48,8 +49,7 @@ async def _inspect(
     page: Page, reader: BrowserFetch, url: str, options: ScrapeOptions
 ) -> PendingCheck | None:
     try:
-        handle = await page.wait_for_function(_INTERACTIVE, polling=400, timeout=0)
-        await handle.dispose()
+        await until(page, _INTERACTIVE, every_s=0.4)
         if reader.failure or reader.raw or not reader.response:
             return None
         snapshot = await capture(page, url)

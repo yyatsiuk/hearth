@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import sys
 from collections import deque
 from typing import Annotated, Literal, cast
 
@@ -85,10 +86,14 @@ def setup(
     ] = False,
 ) -> None:
     """Set up the reader and optional web search, then offer to connect agents."""
+    from hearth.setup.from_uvx import install_and_continue, runs_from_cache  # noqa: PLC0415
     from hearth.setup.plan import run_setup  # noqa: PLC0415
 
     def run() -> int:
         try:
+            if runs_from_cache() and not dry_run:
+                given = sys.argv[sys.argv.index("setup") + 1 :]
+                return install_and_continue(given, typer.echo)
             return run_setup(
                 dry_run=dry_run,
                 quick=quick,
