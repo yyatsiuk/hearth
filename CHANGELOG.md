@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-26
+
 ### Added
 
 - PubChem record pages and NCBI gene, ClinVar, SNP, nucleotide and protein pages are read from the sites' free data

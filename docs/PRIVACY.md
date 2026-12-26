@@ -44,6 +44,13 @@ messaging. hearth turns it into text and returns it to whatever asked: you on th
 line, or the AI agent you use. That agent may send the text to its own provider; its
 policy applies to that. Choose your agent with this in mind.
 
+If a public page cannot be read, because the site refuses, the page is gone or the site is
+down, hearth may look for a copy of it, also after your Chrome could not read it. For that it
+sends the page's address to the Internet Archive (`archive.org`), or a paper's DOI to
+`api.openalex.org`. It sends nothing you saw on the page, and no address with a sign-in or
+an access key in it. `archive = false` and `open_copy = false` under `[recovery]` in
+`config.toml` turn this off.
+
 If you allow all sites and any-site access is on in hearth, agents on your computer that use
 hearth can read unprotected sites as you without asking each time, and hearth may use your
 Chrome on its own when a site refuses its separate public browser. Sites on hearth's

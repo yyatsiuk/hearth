@@ -193,8 +193,8 @@ During the 0.x series, a minor release may change a CLI command or flag, an MCP 
 - **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
   applies: the cache, the video reader, a site's API, a direct read for files, then the
   browser tier, which asks a host over plain HTTP first once its pages have read the same
-  both ways. A blocked or gone page can be answered from an archived or open-access copy,
-  labelled as such.
+  both ways. A blocked or gone page, or one whose site is down, can be answered from an
+  archived or open-access copy, labelled as such.
 - **Output sized for a context window.** Results are capped, truncation is announced with
   the offset to continue from, and large reads can go straight to a file.
 - **Failures are values.** A detected bot check, login wall, rate limit or empty search is

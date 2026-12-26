@@ -46,8 +46,10 @@
 - id: error-binary-png
   url: https://httpbin.org/image/png
   category: error
-  expect: unsupported
-  notes: An image, not a document.
+  expect: ok
+  needles:
+    - "PNG picture, 100x100 pixels"
+  notes: A picture without text. It was refused as binary until 2026-12-26.
 
 - id: error-binary-zip
   url: https://github.com/pallets/flask/archive/refs/heads/main.zip

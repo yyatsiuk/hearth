@@ -284,8 +284,8 @@ log_backups = 3
 
 [recovery]
 open_copy = true              # a blocked paper is read from an open-access copy (by DOI)
-archive = true                # a blocked or gone page is read from the Internet Archive
-archive_max_age_days = 730    # 1 or more; oldest capture accepted for a page that is only blocked
+archive = true                # a blocked or gone page, or one whose site is down, is read from the Internet Archive
+archive_max_age_days = 730    # 1 or more; oldest capture accepted for a page that is not gone
 min_time_s = 5                # 0 to 60; least time left in the read's deadline to look for a copy
 
 # Optional host policy: the longest matching host wins, including subdomains.
@@ -785,15 +785,16 @@ additional rows only after changing the view.
 
 ## Copies of blocked and gone pages
 
-When a page is `blocked`, `not_found` or its host no longer resolves, hearth looks for the
-same page elsewhere before it returns the failure: an open-access copy of a paper whose URL
-carries a DOI (found through OpenAlex), then the Internet Archive's latest capture of the
-same URL. An error escaping the optional browser retry ends recovery for that read and
-preserves the public reader's block. A copy comes back as `ok` with the warning `open_copy`
-or `archived_copy`, a `Read instead:` line naming the URL that was read, and a note with
-the capture date; it is
-never presented as the live page. A capture of a page that is only blocked may be at most
-`archive_max_age_days` old; a gone page takes a capture of any age.
+When a page is `blocked` or `not_found`, its host no longer resolves or its server keeps
+answering with an error (HTTP 500-599), hearth looks for the same page elsewhere before
+it returns the failure: an open-access copy of a paper whose URL carries a DOI (found
+through OpenAlex), then the Internet Archive's latest capture of the same URL. An error
+escaping the optional browser retry ends recovery for that read and preserves the public
+reader's block. A copy comes back as `ok` with the warning `open_copy` or
+`archived_copy`, a `Read instead:` line naming the URL that was read, and a note with
+the capture date; it is never presented as the live page. A capture of a page that is
+blocked or whose server fails may be at most `archive_max_age_days` old; a gone page
+takes a capture of any age.
 
 To look a copy up, hearth sends the page's URL to `api.openalex.org` (the DOI only) or
 `archive.org`. It does so only for public addresses, never for a URL with user info or a

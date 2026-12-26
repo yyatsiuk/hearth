@@ -2696,7 +2696,7 @@ banners. **Metrics**, per case and by category: `status_ok` (status equals `expe
 | `hearth eval run --live` | The whole ladder against the live web; the paid fallback is always refused, so an eval scores only hearth's own read |
 | `hearth eval baseline --system firecrawl` | Stores and scores Firecrawl's Markdown per case; it spends API credits, so the maintainer runs it |
 | `hearth eval compare` | hearth against a baseline or an earlier run |
-| `hearth eval check` | The latest run against `evals/accepted.json`: names each case that lost content or changed status and exits 1 on a regression; a capture the site refused is listed apart |
+| `hearth eval check` | The latest run against `evals/accepted.json`: names each case that lost content or changed status and exits 1 on a regression; a capture the site refused is listed apart, and a case whose `expect` was changed is judged by the new one |
 
 `evals/accepted.json` is the ratchet: a run is accepted only when no category's recall drops by
 more than two points and no case that passed now fails. On `expect: blocked` cases the target

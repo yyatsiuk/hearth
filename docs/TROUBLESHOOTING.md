@@ -43,7 +43,7 @@ search engine; `hearth doctor --quick` skips the live search queries.
   `browser_recovery=false` or `[browser_recovery] enabled = false` turns the retry off.
   A `browser_recovery_failed` warning means the public reader's
   block still stands. [Browser recovery](BROWSER_RECOVERY.md)
-- **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
+- **The header says `Read instead:`.** The page was blocked or gone or its site was down, and hearth read the
   Internet Archive's copy or an open-access copy of the paper. The note gives an archive
   capture's date; archived prices and availability carry that date. When the live page has a
   check a person can pass, the reply also gives its unlock command.

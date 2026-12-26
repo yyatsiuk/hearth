@@ -136,6 +136,22 @@ def _percent(value: float) -> str:
     return f"{value:.1%}"
 
 
+def _worse(old: CaseScore, new: CaseScore) -> list[str]:
+    """The scores of a case that fell, in words."""
+    worse = [
+        f"{name} {_percent(before)} → {_percent(after)}"
+        for name, before, after, drop in (
+            ("recall", old.recall, new.recall, True),
+            ("structure", old.structure, new.structure, True),
+            ("noise", old.noise, new.noise, False),
+        )
+        if (after < before - 1e-9 if drop else after > before + 1e-9)
+    ]
+    if new.error and not old.error:
+        worse.append(f"error: {new.error}")
+    return worse
+
+
 def verdict(previous: Run, current: Run) -> tuple[str, bool]:
     """What changed against the accepted run, in a few lines, and whether anything regressed.
 
@@ -146,6 +162,7 @@ def verdict(previous: Run, current: Run) -> tuple[str, bool]:
     refused: list[str] = []
     opened: list[str] = []
     improved: list[str] = []
+    changed: list[str] = []
     checked = 0
     for new in current.results:
         old = accepted.get(new.id)
@@ -158,20 +175,12 @@ def verdict(previous: Run, current: Run) -> tuple[str, bool]:
                 refused.append(f"{new.id}{kind}")
             elif old.status in _REFUSED and new.status == "ok":
                 opened.append(new.id)
+            elif old.expect != new.expect and new.passed:
+                changed.append(new.id)
             else:
                 regressed.append(f"{new.id}: status {old.status} → {new.status}{kind}")
             continue
-        worse = [
-            f"{name} {_percent(before)} → {_percent(after)}"
-            for name, before, after, drop in (
-                ("recall", old.recall, new.recall, True),
-                ("structure", old.structure, new.structure, True),
-                ("noise", old.noise, new.noise, False),
-            )
-            if (after < before - 1e-9 if drop else after > before + 1e-9)
-        ]
-        if new.error and not old.error:
-            worse.append(f"error: {new.error}")
+        worse = _worse(old, new)
         if worse:
             lost = [n for n in new.missing_needles if n not in old.missing_needles][:2]
             detail = "; missing: " + " | ".join(f'"{n[:80]}"' for n in lost) if lost else ""
@@ -192,6 +201,11 @@ def verdict(previous: Run, current: Run) -> tuple[str, bool]:
         lines.append(
             f"Now readable ({len(opened)}): " + ", ".join(opened) + ". The site refused the "
             "accepted capture and served this one; the case still expects a refusal."
+        )
+    if changed:
+        lines.append(
+            f"Expectation changed ({len(changed)}): " + ", ".join(changed) + ". The case asks for "
+            "another status than the accepted run did, and this run gives it."
         )
     if improved:
         lines.append(f"Improved ({len(improved)}): " + ", ".join(improved))

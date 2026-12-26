@@ -76,3 +76,19 @@ def test_a_refused_page_that_now_reads_is_reported_but_is_not_a_regression() -> 
     text, ok = verdict(accepted, current)
     assert ok and "Now readable (1): a" in text
     assert text.splitlines()[-1] == "Verdict: OK"
+
+
+def test_a_case_whose_expectation_was_changed_is_judged_by_the_new_one() -> None:
+    accepted = Run(
+        label="accepted",
+        results=(row("a", expect="unsupported", status="unsupported", words=0),),
+    )
+    text, ok = verdict(accepted, Run(label="new", results=(row("a"),)))
+    assert ok and "Expectation changed (1): a" in text
+
+    for missed in (
+        row("a", status="error", status_ok=False, words=0),
+        row("a", recall=0.5, missing_needles=("the picture",)),
+    ):
+        text, ok = verdict(accepted, Run(label="new", results=(missed,)))
+        assert not ok and "- a: status unsupported → " in text

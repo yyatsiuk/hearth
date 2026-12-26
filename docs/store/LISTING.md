@@ -61,7 +61,7 @@ No. All code is in the package. Scripts it runs in a page are fixed strings in t
 ## Test instructions for the reviewer
 
 1. Use macOS or Linux. In Terminal run `uv tool install hearth-reader && hearth setup --from-store`
-   (uv: <https://docs.astral.sh/uv/>). It needs a hearth release with `--from-store`, newer than 0.1.0.
+   (uv: <https://docs.astral.sh/uv/>). It needs hearth 0.1.1 or newer.
 2. Install the extension. A welcome page opens and moves on by itself once hearth answers; there
    is no Connect button to press.
 3. On that page choose **Allow all sites** (Chrome asks to confirm), or **Choose sites** and add one.
