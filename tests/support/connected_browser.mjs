@@ -286,36 +286,31 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     } finally { await closeTarget(settings); }
   }
 
-  // Chrome's own settings page adds or takes away all sites, as the person would.
-  async function setAllSites(method) {
+  // "Site access" on Chrome's own page of the extension, as the person would set it.
+  async function chromeSiteAccess(hostAccess) {
     const settings = await target('chrome://extensions/', 'extension-settings');
     try {
-      for (const pattern of ['http://*/*', 'https://*/*']) {
-        await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.${method}(
-          ${JSON.stringify(id)}, ${JSON.stringify(pattern)},
-          ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
-      }
+      await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.updateExtensionConfiguration(
+        {extensionId: ${JSON.stringify(id)}, hostAccess: ${JSON.stringify(hostAccess)}},
+        ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
     } finally { await closeTarget(settings); }
   }
-  async function pressAllSites() {
+  // The store copy's own choice, pressed on its Site access page.
+  async function pressAccess(button, gone) {
     await mainView(popup);
     await waitFor(async () => {
-      if (await shows(popup, '#allow-all-sites')) return true;
-      for (const way of ['#all-instead', '#manage']) {
+      if (await shows(popup, button) && await popup.evaluate("document.body.dataset.view") === 'access') return true;
+      for (const way of ['#manage', '#all-instead', '#choose-sites']) {
         if (await shows(popup, way)) { await press(popup, way); break; }
       }
-    }, 'all sites button');
-    // What the person can read beside the button before Chrome asks.
+    }, button);
+    // What the person can read beside the button.
     assert(await shows(popup, '#points'), 'the consent text is not shown');
     const sentence = await popup.evaluate("document.querySelector('#points').textContent");
-    // Chrome's prompt is native and cannot be clicked from here. A permission Chrome's settings
-    // page has recorded is granted to the button's own request without a prompt.
-    await setAllSites('addHostPermission');
-    assert.equal(await popup.evaluate("chrome.permissions.contains({origins:['http://*/*']})"), false);
     await popup.evaluate(`const ask = chrome.permissions.request.bind(chrome.permissions);
-      chrome.permissions.request = value => { window.asked = value; return ask(value); };`);
-    await press(popup, '#allow-all-sites');
-    await waitFor(() => popup.evaluate("document.getElementById('all-sites').hidden"), 'button gone');
+      window.asked = null; chrome.permissions.request = value => { window.asked = value; return ask(value); };`);
+    await press(popup, button);
+    await waitFor(() => popup.evaluate(`document.getElementById('${gone}').hidden`), 'button gone');
     const asked = await popup.evaluate('window.asked');
     await mainView(popup);
     return {asked, sentence};
@@ -382,7 +377,10 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   }
   async function grant(value) {
     const site = new URL(value ?? origin.origin);
-    await allowChromeHost(site);
+    // The store copy holds every site from its installation: there is no prompt to answer.
+    if (!await popup.evaluate("chrome.permissions.contains({origins: ['http://*/*', 'https://*/*']})")) {
+      await allowChromeHost(site);
+    }
     await revealSiteField(popup);
     await popup.evaluate(`document.getElementById('origin').value=${JSON.stringify(site.origin)}`);
     await press(popup, '#grant');
@@ -438,8 +436,9 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         const pending = 'http://127.0.0.2:18081';
         return popup.evaluate(`chrome.runtime.sendMessage({type:'pending', sites:[${JSON.stringify(pending)}]})`);
       }
-      case 'pressAllSites': return pressAllSites();
-      case 'removeAllSites': await setAllSites('removeHostPermission'); return true;
+      case 'allowAllInstead': return pressAccess('#allow-all-sites', 'all-sites');
+      case 'chooseSitesInstead': return pressAccess('#choose-instead', 'everything');
+      case 'chromeSiteAccess': await chromeSiteAccess(request.access); return true;
       case 'lostPopup': return lostPopup();
       case 'lostBatchPopup': return lostBatchPopup();
       case 'allowSuggested': {

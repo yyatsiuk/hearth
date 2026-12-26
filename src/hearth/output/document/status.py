@@ -78,6 +78,8 @@ def _source(doc: Document) -> str:
     # stood in for an evidence call's render that was not back; or an archived copy.
     if doc.meta.get("html_source") in {"http_first", "http_rescue", "http_stand_in", "http_copy"}:
         return "plain HTTP"
+    if doc.meta.get("html_source") == "browser_response":
+        return "browser, page not rendered"
     credits = doc.meta.get("credits_used", "")
     if doc.tier == "fallback" and doc.meta.get("provider") == "firecrawl" and credits.isdecimal():
         return f"firecrawl (fallback, {credits} credits)"

@@ -109,6 +109,7 @@ function paint() {
   const {picture, title, text, command, button, does: next, connect} = words(name, state);
   document.body.dataset.picture = picture;
   document.body.dataset.name = name === 'reading' ? base : name;
+  document.body.classList.toggle('store', state.storeCopy);
   say(element('status'), title);
   element('status').title = name === 'reading' ? title : '';
   say(element('explain'), text);
@@ -181,7 +182,7 @@ async function act(action, at) {
     await refresh();
     // A button that did its job may be gone. The focus goes to what took its place.
     if (used !== document.body && !used.checkVisibility()) {
-      ['connect', 'primary', 'disconnect', 'open-settings'].map(element).find(node => node.checkVisibility())?.focus();
+      ['connect', 'primary', 'disconnect', 'open-settings', 'choose-instead', 'origin'].map(element).find(node => node.checkVisibility())?.focus();
     }
   } catch (error) {
     complain(error, at);
@@ -243,7 +244,7 @@ element('owner-checks').onchange = ({target}) =>
 element('auto-connect').onchange = ({target}) =>
   act(() => send('startupPreference', {enabled: target.checked}), target.closest('label'));
 wireAccess(act);
-if (welcome) startSetup();
+if (welcome) startSetup(act);
 // A native host can exit while the window is open.
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg.type === 'changed' && sender.id === chrome.runtime.id) void refresh();

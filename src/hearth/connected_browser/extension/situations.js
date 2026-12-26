@@ -27,6 +27,17 @@ export function situation(state) {
   return state.anySite ? 'allow' : 'first';
 }
 
+// What the welcome page says above its steps: how far reading goes. Nothing while Chrome's own
+// settings decide it.
+export function reach({storeCopy, allSites, sitesChosen}) {
+  if (!storeCopy) return;
+  if (sitesChosen) return {title: 'Agents that use hearth can read only the sites you choose.',
+    text: "Add them in step 2, or later in the extension's window.", button: 'Allow all sites instead'};
+  if (allSites) return {title: 'Agents that use hearth can read any site as you.',
+    text: 'That includes pages you are signed in to. hearth stays out of banks, mail, health portals and similar sites, but its list cannot know every private site.',
+    button: 'Choose sites instead'};
+}
+
 const UNREAD = 'Open a new session in your agent, then ask:';
 export const suggests = state => state.origins.length > 0 &&
   state.suggestedSites.some(site => !state.origins.includes(site));
@@ -81,7 +92,8 @@ export function words(name, state) {
       text: "Chrome allows all sites, hearth doesn't yet. Open Terminal, paste this and press Return."};
     case 'allow':
     case 'first': return {picture: 'closed', title: 'Which sites may your agent read?',
-      text: wanted(state) && `Your agent asked for ${siteName(wanted(state))}.`};
+      text: wanted(state) ? `Your agent asked for ${siteName(wanted(state))}.`
+        : state.chromeLimits ? "Chrome's own settings limit this extension." : undefined};
   }
 }
 

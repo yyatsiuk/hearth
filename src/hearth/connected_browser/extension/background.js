@@ -20,7 +20,7 @@ const runningBuild = 'HEARTH_STAGED_BUILD';
 const manifestBuild = chrome.runtime.getManifest().version_name;
 const loaded = build => build === runningBuild && build === manifestBuild;
 // Staging writes a build number into the folder copy. The Chrome Web Store copy has none:
-// the store updates it, and it asks for all sites at run time.
+// the store updates it, and Chrome gives it all sites when it is installed.
 const storeCopy = !/^[0-9a-f]{64}$/.test(runningBuild);
 let attemptedBuild;
 let reportedPort;
@@ -29,8 +29,11 @@ let port = null;
 let answered = false; // hearth has sent its session message on this port.
 let paused = false;
 let kept = false;
-const stagedAnySite = webHosts.every(pattern =>
+// Chrome never lets an extension give back what its manifest requires. The store copy limits
+// itself with `sitesChosen` instead.
+const requiresAllSites = webHosts.every(pattern =>
   chrome.runtime.getManifest().host_permissions?.includes(pattern));
+let sitesChosen = false;
 let protectedRules = null;
 let allHosts = false;
 let siteAccessReported;
@@ -50,14 +53,15 @@ const startup = (async () => {
   await chrome.action.setBadgeText({text: ''});
   await situation.load();
   ownerChecks = (await chrome.storage.local.get('ownerChecks')).ownerChecks === true;
-  const {origins: saved = [], connectOnStartup: preference, ownerPaused} =
-    await chrome.storage.local.get(['origins', 'connectOnStartup', 'ownerPaused']);
+  const {origins: saved = [], connectOnStartup: preference, ownerPaused, sitesChosen: chosen} =
+    await chrome.storage.local.get(['origins', 'connectOnStartup', 'ownerPaused', 'sitesChosen']);
+  sitesChosen = storeCopy && chosen === true;
   paused = ownerPaused === true;
   resuming = Boolean(await reconnect.pending());
   connectOnStartup = preference === true;
   origins = saved.filter(exactOrigin);
   // A new manifest-wide permission cannot complete an unanswered per-site request.
-  if (stagedAnySite) await chrome.storage.local.remove(journalKeys);
+  if (requiresAllSites && !storeCopy) await chrome.storage.local.remove(journalKeys);
   await reconcileGrants();
 })();
 const state = () => ({
@@ -65,15 +69,15 @@ const state = () => ({
   connected: port !== null && !resuming && !activation.isWaiting(),
   connecting: port !== null && !answered,
   resuming: resuming || activation.isWaiting(), origins, suggestedSites: port ? suggestedSites : [],
-  connectOnStartup, connectionError, runningBuild, updateNotice, kept, protectedRules, allHosts, stagedAnySite,
-  storeCopy,
+  connectOnStartup, connectionError, runningBuild, updateNotice, kept, protectedRules, allHosts,
+  storeCopy, sitesChosen,
   ...situation.fields({paused, resuming: resuming || activation.isWaiting(), protectedRules,
     reading: read?.url, stuck: cleanupFailed}),
 });
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
 async function reportSiteAccess() {
   if (!port || protectedRules === null) return;
-  allHosts = (stagedAnySite || storeCopy) && await chrome.permissions.contains({origins: webHosts});
+  allHosts = requiresAllSites && !sitesChosen && await chrome.permissions.contains({origins: webHosts});
   if (siteAccessReported !== allHosts) {
     port.postMessage({type: 'site_access', all_hosts: allHosts});
     siteAccessReported = allHosts;
@@ -155,6 +159,14 @@ async function updateOrigins(values) {
   const used = removed.find(origin => read?.used.has(origin));
   if (used) read.cancel('origin_not_granted', used);
   announce();
+}
+
+async function chooseSites(chosen) {
+  // Refuse at once. All sites come back only after the change is saved.
+  if (chosen) sitesChosen = true;
+  await chrome.storage.local.set({sitesChosen: chosen});
+  sitesChosen = chosen;
+  await reportSiteAccess();
 }
 
 async function pause(report) {
@@ -419,6 +431,8 @@ async function fromPopup({type, origin, enabled, sites = [origin], configured = 
       read.ownerChecks = false;
       read.check?.finish('disabled');
     }
+  } else if (type === 'chooseSites' && storeCopy && typeof enabled === 'boolean') {
+    await chooseSites(enabled);
   } else if (type === 'openCheck') {
     if (!read?.check) throw Error('This check is no longer available.');
     await read.check.open(id);
@@ -451,12 +465,12 @@ async function fromPopup({type, origin, enabled, sites = [origin], configured = 
     await updateOrigins(origins.filter(value => value !== origin));
     // Other explicitly granted ports may share Chrome's broader host permission.
     const pattern = permissionFor(origin).origins[0];
-    if (!origins.some(value => permissionFor(value).origins[0] === pattern)) {
+    if (!requiresAllSites && !origins.some(value => permissionFor(value).origins[0] === pattern)) {
       await chrome.permissions.remove({origins: [pattern]});
     }
   } else throw Error('Unknown popup command.');
-  const allSites = await chrome.permissions.contains({origins: webHosts});
-  return {...state(), allSites};
+  const held = await chrome.permissions.contains({origins: webHosts});
+  return {...state(), allSites: held && !sitesChosen, chromeLimits: storeCopy && !held};
 }
 
 reconnect.onRetry(retry);

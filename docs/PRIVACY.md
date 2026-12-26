@@ -34,7 +34,7 @@ as a pre-filled field or a security token; hearth removes form fields, editable 
 token tags before it produces the text. hearth also tries to remove your name and saved
 addresses that a page shows. This removal is best effort: check what you share.
 
-The extension also tells hearth which sites you allowed, whether you allowed all sites, and
+The extension also tells hearth which sites you allowed, whether it may read all sites, and
 your "Connect when Chrome starts" choice.
 
 ## Where it goes
@@ -51,19 +51,22 @@ sends the page's address to the Internet Archive (`archive.org`), or a paper's D
 an access key in it. `archive = false` and `open_copy = false` under `[recovery]` in
 `config.toml` turn this off.
 
-If you allow all sites and any-site access is on in hearth, agents on your computer that use
-hearth can read unprotected sites as you without asking each time, and hearth may use your
+The Chrome Web Store copy may read all sites from its installation, until you press "Choose
+sites instead". The copy loaded from a folder may do so only if you turned any-site access on.
+While all sites are allowed and any-site access is on in hearth, agents on your computer that
+use hearth can read unprotected sites as you without asking each time, and hearth may use your
 Chrome on its own when a site refuses its separate public browser. Sites on hearth's
 protected list are refused unless you made an exception for them.
 
 ## What is stored, and for how long
 
 In Chrome, by the extension, until you remove it: the sites you allowed or asked to allow,
-your settings and whether you pressed Pause. For the current Chrome session: the number
-of the tab it opened, reconnection state, why it last could not connect, and the latest read
-for its window to show: the site's host name (not the full address), the time, and whether it
-worked and if not why. For a site you had not allowed, including one an agent only asked for,
-it also keeps the scheme and port. These end with the Chrome session.
+your settings, whether you chose single sites instead of all, and whether you pressed Pause.
+For the current Chrome session: the number of the tab it opened, reconnection state, why it
+last could not connect, and the latest read for its window to show: the site's host name
+(not the full address), the time, and whether it worked and if not why. For a site you had
+not allowed, including one an agent only asked for, it also keeps the scheme and port. These
+end with the Chrome session.
 
 On your computer, by hearth, in its folder (`~/.hearth` unless you set `HEARTH_HOME`):
 

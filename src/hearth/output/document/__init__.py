@@ -133,7 +133,7 @@ def _head(
         ):
             parts.append(note)
         lines.append(" · ".join(parts))
-    if doc.meta.get("html_source") == "http_first":
+    if doc.meta.get("html_source") in {"http_first", "browser_response"}:
         lines.append(_plain_note(doc, outline))
     if still_loading(doc):
         lines.append("Read while the page was still loading; anything it added later is not here.")

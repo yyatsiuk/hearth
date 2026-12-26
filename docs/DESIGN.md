@@ -759,6 +759,19 @@ pages compared with their browser readings, those agreeing at 0.95 or more went 
 (no page lost text it had);
 comparisons by a daemon on 24 pages scored 0.968 or more.
 
+#### Read from the first response
+
+A first read of an untrusted host may still end early. When the response Chrome received for the page
+(`browser/main_response.py`; no request of hearth's own) names a system that sends its whole text at once
+(Javadoc, rustdoc, Docutils, Sphinx, or MediaWiki in Wikimedia's own `wmf` build) and holds no timeline,
+chart, linked drawing or frame of its own (`http_first/whole_systems.py`), it is read like a plain response,
+under the same checks. The reading is the reply and the tab is given up (`first_response.py`,
+`meta.html_source="browser_response"`); any other page renders on, never held back. The comparison follows as
+always, so the host can earn trust. The declaration is the markup's, never the address's: another wiki's own
+scripts can fill values in. A page of these systems, or of any wiki, that does hold such a drawing or frame
+is rendered on a trusted host too. Text that scripts fold away can be in the reading. Glances, `evidence` pages, crawls
+and reads that need rendering do not take this path.
+
 #### Rescue
 
 `[http_rescue] after_s` (8; 0 off) answers a page Chrome cannot finish in time with its plain
@@ -817,8 +830,12 @@ the profile before the recovery browser, because the public readers fail there.
 A Chrome Web Store package of the extension (`connected_browser/package.py`, not in the store yet)
 is one file for every computer: the fixed native host `com.hearth.reader`, the store's ID
 beside the folder install's (`protocol.STORE_EXTENSION_ID`), no
-build number and so no self-update, and all-sites access asked at run time from its window.
-Any-site reads still need hearth's own setting too.
+build number and so no self-update, and all sites as `host_permissions`, asked in Chrome's
+install warning. The folder copy keeps them optional until any-site mode. Chrome refuses to remove
+such a permission, so "Choose sites instead" is a flag in `chrome.storage.local`
+(`sitesChosen`): while it is set the worker reports `all_hosts: false`, cancels a running
+any-site read and admits only the person's own list. Any-site reads still need hearth's own
+setting too.
 
 The worker tells the extension's window its situation (`extension/situation.js`); the window only
 draws it. `connecting` is true from opening a native port until hearth's session message, so the
@@ -914,6 +931,11 @@ One admitted request per video; yt-dlp reads metadata and one caption track, nev
 preferring the creator's captions over automatic ones. Output: title, a facts line, the
 description, chapters as sections, and transcript paragraphs that start with a linked
 timestamp, with a `[mm:ss]` at least every 10 s. No captions is `ok` with `no_transcript`.
+yt-dlp runs in a child process that imports only the standard library, the transcript parser and
+yt-dlp (`video/worker.py`). Its first attempt has no JavaScript runtime and skips YouTube's HLS
+and DASH manifests, which serve media addresses. An error, or a YouTube video with no track (some
+captions are listed in those manifests alone), is asked once more with the full settings, whose
+result or error counts; a rate limit or bot check is not asked again.
 
 ### Browser tier
 
@@ -1087,7 +1109,7 @@ What a control holds now outranks the markup that set its default. Where the rep
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Keep the visible `<time>` elements of a button, or a button whose whole text is one full date, outside date pickers and calendars (`engine/extract/button_dates.py`): a post's timestamp is often a button. A `<button>` that holds an entry of a list is read as a block (`engine/extract/content_buttons.py`): its shown text makes a heading and a further line, or three lines of 60 characters together (a button that shows a state or is one choice of several, such as a filter, a tab or a plan, needs the three lines), it opens no panel or menu (`aria-expanded`, `aria-haspopup`), and it stands outside code, pickers, feedback forms, navigation, menus, dialogs and consent panels. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
-   A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them. A folded panel is also taken from the box right after a control with `aria-expanded="false"` that names none (`collapsed_panels.py`): it has no box, or no height and text that is hidden or faded out. A list of links there is a menu and stays out.
+   A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them. A folded panel is also taken from the box right after a control with `aria-expanded="false"` that names none (`collapsed_panels.py`): it has no box, or no height and text that is hidden or faded out. A list of links there is a menu and stays out. A heading's link or button with `data-toggle="collapse"` (or `data-bs-toggle`) and no ARIA state names its panel by `data-target` or `href`; the panel is read when that names exactly one closed element that is not a navigation bar.
 3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar; one right under the title of the main region that lists the versions a thing runs on is a part of the page, and any other there can be a promotion or a cookie banner. A box inside a heading is never placed at an edge, and the bottom of the page is the lowest edge of what holds the box: a page that scrolls inside a container is only as tall as the window by its own account. A table of links at the edge of the page is a side menu only when the page draws text beside it, and one whose first row names two or more columns is never a top or bottom bar (`engine/extract/edge_tables.py`): on a page without a stylesheet every table is as narrow as its text, and a catalogue of 220 linked rows was read as 11 words. A box in the page's flow that holds at least nine tenths of its text is the page, whatever its name says. Three or more equal columns side by side that run past the right edge, one of them at least half a screen high, are a board, and its columns at the edges are not side matter.
 4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`; not on archive pages, nor lists twelve times longer than the text beside them, nor priced items or names shorter than a headline, nor a table whose first row names two or more columns, nor the block around it, nor a list between two paragraphs of seven words or more without links, the first ending in a colon, when fewer than three of its links have five words); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
@@ -1110,7 +1132,9 @@ An `<ol>` counts from `start` (from its item count, downward, with `reversed`), 
 A formula a page leaves as raw TeX (`\(..\)`, `\[..\]`, `$$..$$`, a `\begin{..}` equation, or `$..$` whose inside is
 clearly TeX) is written as `$..$` or a `$$` block with the inside untouched (`engine/extract/markdown_tex.py`); a price
 stays text. MathML without TeX of its own is written as TeX (`engine/extract/mathml_tex.py`), and one element it does
-not know keeps the plain reading of the whole formula.
+not know keeps the plain reading of the whole formula. A formula drawn with no text or
+MathML of its own (an `mjx-container`) is read from the hidden `<math>` beside it, at the drawing's place
+(`engine/extract/drawn_math.py`).
 
 A JSON document or markup source of 2,000 characters or more in one visible text node, outside code, is one line that
 says what it was, its length and that mode full keeps it (`engine/extract/data_dumps.py`). A page that is only that

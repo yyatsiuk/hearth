@@ -1,6 +1,7 @@
 //! `engine.extract.distiller`, the visibility walk. `_VisibleContext` is `Context`.
 use super::button_dates::{dated_button, is_picker};
 use super::content_buttons::content_button;
+use super::drawn_math::drawn_formulas;
 use super::drawn_tables::{cell_button, empty_table, filtered_checkbox_row, normalize_div_table, normalize_grid};
 use super::odometer::reel_value;
 use super::place_open_times::{as_lists, open_time_groups, time_items};
@@ -227,6 +228,7 @@ pub fn visible_tree(tree: &mut Tree, mut n: Id, ctx: Context) -> R<(Option<Id>, 
     }
     let feedback_form = ctx.in_feedback_form || (tag == t::FORM && tree.walk(n).any(|c| tree.tag(c) == t::TEXTAREA));
     let subject = if ctx.product && !(skip_options || feedback_form || hidden) { options::with_option_groups(tree, n, ctx.include_images)? } else { n };
+    let (subject, moved) = drawn_formulas(tree, subject);
     let none = HashMap::new();
     let (children, removed) = if only_text(tree, subject, ctx.panels.map_or(&none, |p| &p.bodies)) {
         let children = shown_texts(tree, subject, reveal || semantic, deferred_layout);
@@ -234,7 +236,8 @@ pub fn visible_tree(tree: &mut Tree, mut n: Id, ctx: Context) -> R<(Option<Id>, 
         (children, removed)
     } else {
         let inner = child_context(tree, n, &ctx, reveal || semantic, furniture, deferred_layout, heading, code_editable, feedback_form)?;
-        visible_children(tree, subject, inner, ctx.in_link)?
+        let (children, removed) = visible_children(tree, subject, inner, ctx.in_link)?;
+        (children, removed + moved)
     };
     if !tree.boxed(n) && children.is_empty() && !reveal && !semantic && !deferred_layout {
         return Ok((None, removed + 1));

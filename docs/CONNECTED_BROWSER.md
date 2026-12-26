@@ -634,9 +634,21 @@ The store package is the same file for everybody. It talks to the fixed native h
 the store's extension ID. With several hearth homes on one computer the
 last of those commands wins, and `hearth browser status` in the others says so. The store
 updates the extension; hearth does not reload it, and on a protocol mismatch its window says
-which side to update. It asks for no site at install: click **Allow all sites** in its window
-for any-site mode, which needs hearth's own setting too. Taking that access away in Chrome
-ends any-site reads. Build it with `python -m hearth.connected_browser.package`; the store
+which side to update.
+
+Chrome gives this copy access to all sites when it is added, so there is nothing to allow
+afterwards. Any-site reads need hearth's own setting too; both commands above turn it on.
+Two ways limit the extension:
+
+- **Choose sites instead**, on its welcome page or under **Site access** in its window. From
+  then on it reads only the sites you add, and refuses every other address. An extension
+  cannot give back access it got at installation, so this one keeps the choice itself, across
+  restarts and updates. **Allow all sites instead** ends it.
+- Chrome's own setting: **Site access** on the extension's page in `chrome://extensions`. "On
+  click" or "On specific sites" ends any-site reads. The window then offers the sites again,
+  and Chrome asks you to confirm.
+
+Build the package with `python -m hearth.connected_browser.package`; the store
 texts are in [store/LISTING.md](store/LISTING.md), the policy in [PRIVACY.md](PRIVACY.md).
 
 ## What the read can do

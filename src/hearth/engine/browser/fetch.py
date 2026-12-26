@@ -27,6 +27,7 @@ from hearth.engine.browser.attachments import PendingAttachments
 from hearth.engine.browser.cdp_targets import Session, TargetGuard
 from hearth.engine.browser.driver import _bounded_close
 from hearth.engine.browser.late_text import OwnData, PageActivity
+from hearth.engine.browser.main_response import MainResponses, take_main_response
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import (
     PDF_CAP,
@@ -263,6 +264,16 @@ class BrowserFetch:
         self.session.on("Network.loadingFinished", self._data_finished)
         self.session.on("Network.loadingFailed", self._data_finished)
         self.activity.watch(self.session, self._main_frame)
+        if (take := take_main_response.get()) is not None and self._prefetched is None:
+            MainResponses(
+                self.session,
+                self._main_frame,
+                self.url,
+                take,
+                sound=lambda: self.failure is None and self.raw is None,
+                observe=self.observe,
+                tasks=self._tasks,
+            )
         self.session.on("Network.requestWillBeSentExtraInfo", self._request_extra)
         self.session.on("Network.responseReceivedExtraInfo", self._response_extra)
         await self.session.send("Network.enable")

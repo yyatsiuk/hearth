@@ -1,8 +1,9 @@
 """Build the Chrome Web Store package: `python -m hearth.connected_browser.package [DIR]`.
 
 The folder install is made for one computer (install.py). The store package is the same file
-for everybody: a fixed native host name, no `key` (the store gives the item its ID) and no
-build number (the store updates it). The icons are renders of assets/hearth-icon*.svg.
+for everybody: a fixed native host name, no `key` (the store gives the item its ID), no build
+number (the store updates it), and access to all sites from the installation, which Chrome's own
+warning names. The icons are renders of assets/hearth-icon*.svg.
 """
 
 import argparse
@@ -42,6 +43,7 @@ FILES = frozenset(
         "situations.js",
     }
 )
+_ALL_SITES = ["http://*/*", "https://*/*"]
 _BINDING = MappingProxyType({"host": STORE_HOST_NAME})
 _FIXED_DATE = (1980, 1, 1, 0, 0, 0)
 
@@ -50,6 +52,8 @@ def files(source: Path = EXTENSION_ASSETS) -> dict[str, bytes]:
     assets = {item.name: item.read_bytes() for item in source.iterdir() if item.is_file()}
     manifest = json.loads(assets["manifest.json"])
     manifest.pop("key", None)
+    if "optional_host_permissions" in manifest:
+        manifest["host_permissions"] = manifest.pop("optional_host_permissions")
     assets["manifest.json"] = json.dumps(manifest, indent=2).encode() + b"\n"
     assets.setdefault("binding.json", json.dumps(dict(_BINDING)).encode())
     return assets
@@ -63,8 +67,10 @@ def verify(assets: dict[str, bytes]) -> None:
     manifest = json.loads(assets["manifest.json"])
     if "key" in manifest:
         raise ValueError("The store refuses a manifest with a key.")
-    if "host_permissions" in manifest or "version_name" in manifest:
+    if "version_name" in manifest:
         raise ValueError("This manifest was staged for one computer.")
+    if manifest.get("host_permissions") != _ALL_SITES or "optional_host_permissions" in manifest:
+        raise ValueError("The store copy asks for all sites at install, and for nothing later.")
     if json.loads(assets["binding.json"]) != dict(_BINDING):
         raise ValueError(f"binding.json must name {STORE_HOST_NAME} and nothing else.")
 

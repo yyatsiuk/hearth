@@ -25,6 +25,7 @@ from hearth.engine.extract.code.fields import (
 from hearth.engine.extract.code.lines import code_lines
 from hearth.engine.extract.collapsed_panels import Panels, is_furniture, reading_panels
 from hearth.engine.extract.content_buttons import content_button
+from hearth.engine.extract.drawn_math import drawn_formulas
 from hearth.engine.extract.drawn_tables import (
     cell_button,
     citation_summary,
@@ -666,6 +667,7 @@ def _visible_tree(  # noqa: PLR0911, PLR0912 - ordered visibility and inherited 
         if ctx.product and not (skip_options or feedback_form or hidden)
         else node
     )
+    subject, moved = drawn_formulas(subject)
     if only_text(subject, ctx.panels.bodies if ctx.panels else {}):
         # Half of all elements: nothing to inherit, group or label (text_leaf.py).
         children = shown_texts(subject, reveal=reveal or semantic, deferred_layout=deferred_layout)
@@ -682,6 +684,7 @@ def _visible_tree(  # noqa: PLR0911, PLR0912 - ordered visibility and inherited 
             feedback_form=feedback_form,
         )
         children, removed = _visible_children(subject, inner, in_link=ctx.in_link)
+        removed += moved
     if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
         return None, removed + 1
     result = with_children(node, children)

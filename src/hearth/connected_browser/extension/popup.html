@@ -77,6 +77,11 @@
       <p id="update-answer" role="status"></p>
     </section>
 
+    <section id="reach" hidden>
+      <b></b>
+      <p class="about"></p>
+      <button class="quiet"></button>
+    </section>
     <ol id="steps" hidden>
       <li data-step="1"><h2><button aria-expanded="false">Install hearth</button></h2><div class="detail">
         <p id="step-connect"></p>
@@ -117,7 +122,7 @@
     <header class="bar"><button class="back" aria-label="Back"></button><h2>What your agent may read</h2></header>
     <section id="everything" hidden>
       <p><b>All sites</b></p>
-      <button id="remove-all-sites" class="soft">Remove all-site access</button>
+      <button id="choose-instead" class="soft">Choose sites instead</button>
     </section>
     <div id="picker">
       <ul id="sites" aria-label="Allowed sites"></ul>
@@ -141,7 +146,7 @@
     <section id="all-sites" hidden>
       <div class="actions equal">
         <button id="choose-sites" class="soft">Choose sites <small>Only the ones you add</small></button>
-        <button id="allow-all-sites" class="soft">Allow all sites <small>Chrome asks you to confirm</small></button>
+        <button id="allow-all-sites" class="soft">Allow all sites<span class="instead"> instead</span> <small id="all-sites-note"></small></button>
       </div>
     </section>
   </section>

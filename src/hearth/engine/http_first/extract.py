@@ -29,6 +29,7 @@ from hearth.engine import core
 from hearth.engine.direct.client import RawResource
 from hearth.engine.document.assemble import read_in_python
 from hearth.engine.http_first.cell_variants import MAX_SHEET_CHARS, CellStyles
+from hearth.engine.http_first.hidden_email import show_addresses
 from hearth.engine.snapshot.dom import flatten_dom
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect, served_headers
 from hearth.models import Document, ScrapeOptions
@@ -356,6 +357,8 @@ def stylesheet_links(raw: RawResource, limit: int = MAX_SHEETS) -> tuple[str, ..
 def read_plain(raw: RawResource, options: ScrapeOptions, linked: tuple[str, ...] = ()) -> Document:
     """Extract like the browser tier does; the caller decides whether to trust the result."""
     document, title = _document(raw)
+    if b"/cdn-cgi/l/email-protection" in raw.body or b"data-cfemail" in raw.body:
+        show_addresses(document)  # before either reader sees the tree
     return replace_meta(
         core.either(
             lambda: _in_rust(raw, document, title, options, linked),

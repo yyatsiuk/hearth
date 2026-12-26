@@ -51,6 +51,7 @@ function list(id, origins, label, action) {
 export function drawAccess(state, act) {
   const count = state.origins.length;
   const all = state.allSites && (state.anySite || state.storeCopy);
+  const {storeCopy, chromeLimits} = state;
   const suggestions = state.suggestedSites.filter(origin => !state.origins.includes(origin));
   list('sites', state.origins, 'Remove', (origin, at) =>
     act(() => chrome.runtime.sendMessage({type: 'revoke', origin}), at));
@@ -58,26 +59,31 @@ export function drawAccess(state, act) {
   element('configured').hidden = !suggestions.length;
   element('configured').parentElement.classList.toggle('suggesting', suggestions.length > 0);
   element('everything').hidden = !all;
-  element('remove-all-sites').hidden = !state.storeCopy;
-  element('all-sites').hidden = !state.storeCopy || state.allSites;
+  element('choose-instead').hidden = !storeCopy;
+  element('all-sites').hidden = !storeCopy || state.allSites;
+  element('all-sites-note').textContent = chromeLimits ? 'Chrome asks you to confirm' : 'Signed-in pages too';
   // One by one makes no difference while everything is allowed.
-  element('picker').hidden = all && !count;
+  element('picker').hidden = all && (storeCopy || !count);
   element('allow-all').onclick = event => act(() => {
     if (count + suggestions.length > 100) throw Error('Allow them one by one (100 sites at most).');
     return allow(suggestions, true);
   }, event.target);
 }
 
+const choose = enabled => chrome.runtime.sendMessage({type: 'chooseSites', enabled});
+export const chooseInstead = () => choose(true);
+
+// Chrome asks only inside the click, and only if its own settings limit the extension.
+export async function allowAll() {
+  if (!await chrome.permissions.request(everywhere)) {
+    throw Error("Chrome didn't allow it. You can choose single sites instead.");
+  }
+  return choose(false);
+}
+
 export function wireAccess(act) {
-  // Chrome asks only inside the click. The worker hears the grant and tells hearth.
-  element('allow-all-sites').onclick = () => act(async () => {
-    if (!await chrome.permissions.request(everywhere)) {
-      throw Error("Chrome didn't allow it. You can choose single sites instead.");
-    }
-  }, element('all-sites'));
-  element('remove-all-sites').onclick = () => act(async () => {
-    if (!await chrome.permissions.remove(everywhere)) throw Error("Chrome didn't remove it.");
-  }, element('everything'));
+  element('allow-all-sites').onclick = () => act(allowAll, element('all-sites'));
+  element('choose-instead').onclick = () => act(chooseInstead, element('everything'));
   element('site-form').onsubmit = event => {
     event.preventDefault();
     void act(async () => {

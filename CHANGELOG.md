@@ -7,8 +7,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- The first read of a Javadoc, rustdoc, Docutils, Sphinx or Wikimedia page is answered from the HTML the site sends to
+  Chrome instead of waiting for the page to render.
+- Video pages are read faster, and a creator's captions listed with a track id are preferred to automatic ones.
+- The Chrome Web Store copy of the extension (1.7.0, not in the store yet) gets all sites in Chrome's install warning, so
+  there is nothing left to allow. "Choose sites instead" limits it to the sites you add.
+
 ### Fixed
 
+- Formulas that a page draws with MathJax over hidden MathML, as Wikipedia does, are read.
+- Closed sections of older accordions, whose titles name them by `href` or `data-target` without ARIA attributes,
+  are read.
+- An e-mail address that Cloudflare hides reads as the address over plain HTTP too, not as "[email protected]".
 - A name on a button inside a line of text is read with the line: PubMed Central papers name their journal, and a
   list of authors names all of them.
 - A question answered beside the main text no longer gets "the text read does not contain" at the top of the reply. A

@@ -1,5 +1,6 @@
-// The three steps on the welcome page. They tick by themselves.
-import {COMMANDS} from './situations.js';
+// The steps on the welcome page. They tick by themselves.
+import {allowAll, chooseInstead} from './access.js';
+import {COMMANDS, reach} from './situations.js';
 
 const element = id => document.getElementById(id);
 const rows = () => [...element('steps').children];
@@ -15,7 +16,7 @@ const install = {
   switch: "Chrome allows all sites, hearth doesn't yet. Open Terminal, paste this and press Return.",
 };
 
-export function startSetup() {
+export function startSetup(act) {
   document.body.classList.add('welcome');
   document.title = 'Set up hearth';
   element('hello').hidden = element('steps').hidden = false;
@@ -24,6 +25,9 @@ export function startSetup() {
   rows().forEach((row, index) => {
     row.querySelector('h2 button').onclick = () => { opened = index + 1; open(); };
   });
+  const notice = element('reach');
+  notice.querySelector('button').onclick = () =>
+    act(notice.dataset.chosen === 'true' ? allowAll : chooseInstead, notice);
 }
 
 // The page says that it is watching, right under the command that was copied.
@@ -47,8 +51,28 @@ function open() {
   });
 }
 
+function drawReach(name, state) {
+  const notice = element('reach');
+  const said = name !== 'windows' && reach(state);
+  notice.hidden = !said;
+  if (!said) return;
+  notice.dataset.chosen = state.sitesChosen;
+  for (const [part, text] of [['b', said.title], ['.about', said.text], ['button', said.button]]) {
+    const node = notice.querySelector(part);
+    if (node.textContent !== text) node.textContent = text;
+  }
+}
+
 export function drawSetup(name, state) {
   const known = name in steps;
+  drawReach(name, state);
+  // All sites came with the installation, so there is nothing to choose.
+  element('steps').querySelector('[data-step="2"]').hidden = state.storeCopy && state.allSites;
+  if (state.sitesChosen) {
+    // The notice above already offers all sites.
+    element('all-sites').hidden = true;
+    element('picker').classList.add('adding');
+  }
   element('steps').hidden = !known;
   document.body.classList.toggle('stepping', known);
   if (!known) return;

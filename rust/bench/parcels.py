@@ -42,6 +42,7 @@ PARCELS: dict[str, tuple[str, tuple[str, ...]]] = {
     "visible": (
         "what is shown: hidden parts, controls, drawn tables",
         (
+            X + "drawn_math",
             X + "drawn_tables",
             X + "button_dates",
             X + "content_buttons",

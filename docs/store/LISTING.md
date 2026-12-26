@@ -24,9 +24,11 @@ it cannot open either. Sites may still ask you to sign in or to prove you are hu
 
 What you should know before installing:
 
-- Allowing all sites means agents on this computer that use hearth can read pages as you,
-  including account pages. It works only while any-site access is also on in hearth. You can
-  instead allow single sites, and take any of them back.
+- Chrome gives the extension access to all sites when you add it. Agents on this computer that
+  use hearth can then read any site as you, including pages you are signed in to. It works only
+  while any-site access is also on in hearth. hearth stays out of banks, mail, health portals
+  and similar sites, but its list cannot know every private site. At any time, "Choose sites
+  instead" in the extension limits it to the sites you add.
 - On a page that shows a Cloudflare "verify you are human" checkbox, the extension clicks it
   once in the tab it opened. You can turn this off in hearth's settings.
 - Chrome shows its "is debugging this browser" banner during a read. You can cancel there.
@@ -50,24 +52,23 @@ for, by opening it in a background tab of your Chrome with the access you alread
   being read, to block its pop-ups, downloads, frames and embedded objects.
 - `storage`: remembers the sites you allowed, your choices and the tab to clean up.
 - `alarms`: wakes the extension to reconnect to hearth after Chrome suspends it.
-- Optional host permissions `http://*/*` and `https://*/*`: not granted at install. You grant
-  one site at a time, or all sites with the "Allow all sites" button, because hearth reads
-  whatever address you or your agent name.
+- Host permissions `http://*/*` and `https://*/*`, asked at install: hearth opens whatever
+  address you or your agent name, so the sites cannot be listed in advance. "Choose sites
+  instead" limits reading to the sites you add; the extension then refuses every other address.
 
 ## Remote code
 
 No. All code is in the package. Scripts it runs in a page are fixed strings in the package.
 
-## Test instructions for the reviewer
+## Test instructions for the reviewer (at most 500 characters)
 
-1. Use macOS or Linux. In Terminal run `uv tool install hearth-reader && hearth setup --from-store`
-   (uv: <https://docs.astral.sh/uv/>). It needs hearth 0.1.1 or newer.
-2. Install the extension. A welcome page opens and moves on by itself once hearth answers; there
-   is no Connect button to press.
-3. On that page choose **Allow all sites** (Chrome asks to confirm), or **Choose sites** and add one.
-4. In a new session of your AI agent ask it to read `https://example.org` through your Chrome, or
-   run `hearth scrape https://example.org --browser connected`. The page and the extension's window
-   show that read. **Pause** in the window stops all reads until **Resume**.
+1. On macOS or Linux run `uv tool install hearth-reader && hearth setup --from-store` in Terminal
+   (uv: docs.astral.sh/uv).
+2. Add the extension. Its welcome page moves on by itself once hearth answers.
+3. Run `hearth scrape https://example.org --browser connected`. The page opens in a background tab,
+   and the extension's window shows the read.
+4. **Pause** in the window stops reads. **Site access**, **Choose sites instead** limits them to
+   sites you add.
 
 ## Data use form
 

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 pub mod button_dates;
 pub mod content_buttons;
 pub mod distiller;
+pub mod drawn_math;
 pub mod drawn_tables;
 pub mod odometer;
 pub mod place_open_times;

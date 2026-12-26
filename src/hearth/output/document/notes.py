@@ -270,19 +270,21 @@ _PLAIN_HTTP_NOTE = (
     "Read over plain HTTP, not rendered in Chrome: earlier pages on this site read the same "
     "both ways."
 )
+# Chrome asked for the page and hearth read the answer before the page had loaded.
+_FIRST_RESPONSE_NOTE = (
+    "Read from the HTML the site sent to Chrome, not rendered: pages of this kind carry their "
+    "text there. What a script adds is not included."
+)
 
 
 def _plain_note(doc: Document, outline: bool) -> str:
+    first = doc.meta.get("html_source") == "browser_response"
+    note = _FIRST_RESPONSE_NOTE if first else _PLAIN_HTTP_NOTE
     if outline and doc.cached:
-        return _PLAIN_HTTP_NOTE + f" Refresh with {_fresh(outline=True)}."
+        return note + f" Refresh with {_fresh(outline=True)}."
     if not outline and command() == "scrape":
-        return (
-            _PLAIN_HTTP_NOTE
-            + " Pass "
-            + words("browser_http=false", "--no-browser-http")
-            + " to render it."
-        )
-    return _PLAIN_HTTP_NOTE
+        return note + " Pass " + words("browser_http=false", "--no-browser-http") + " to render it."
+    return note
 
 
 def _searched_pages(doc: Document) -> str:

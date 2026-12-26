@@ -73,13 +73,11 @@ async def test_the_window_is_told_each_situation_and_connects_by_itself(
 
             await ensure_running()
             state = await until(driver, "look", connected=True)
-            assert state["problem"] == "" and state["anySite"] and not state["allSites"], state
+            assert state["problem"] == "" and state["anySite"], state
             assert await driver.command("badge") == "" and not state["connecting"]
-            show(3, state)
-
-            await driver.command("pressAllSites")
+            # All sites came with the installation: nothing is left to choose.
+            assert state["allSites"] and not state["sitesChosen"], state
             await wait_any_site(True)
-            state = await until(driver, allSites=True)
             assert state["reading"] is None and state["lastAttempt"] is None
             assert await driver.command("badge") == ""
             show(4, state)
@@ -152,7 +150,7 @@ async def test_only_the_store_copy_opens_its_welcome_tab_once(profile: Path, cop
 async def test_an_agent_reads_a_single_allowed_site_and_no_other(
     profile: Path, signed_in_site: str
 ) -> None:
-    """What `hearth browser access on` writes, with one site allowed and no allow_mcp."""
+    """What `hearth browser access on` writes, with one site chosen and no allow_mcp."""
     folder = store_copy(profile.parent)
     store_id = unpacked_id(folder)
     (paths().home / "config.toml").write_text(ON, encoding="utf-8")
@@ -168,6 +166,7 @@ async def test_an_agent_reads_a_single_allowed_site_and_no_other(
         await ensure_running()
         async with browser_driver(folder, profile, signed_in_site, extension_id=store_id) as driver:
             await until(driver, "look", connected=True, connecting=False)
+            await driver.command("chooseSitesInstead")
             await driver.command("grant")
             read = await agent_read(signed_in_site + "/frames")
             assert not read.is_error and "Session-only sentence" in read.content[0].text, read

@@ -22,7 +22,15 @@ MIN_WORDS = 50
 # The reading of an archive's stored copy over plain HTTP (engine/archive/reader.py).
 COPY_SOURCE = "http_copy"
 _PLAIN_SOURCES = frozenset(
-    {"http", "http_first", "http_rescue", "http_stand_in", COPY_SOURCE, "served_html"}
+    {
+        "http",
+        "http_first",
+        "http_rescue",
+        "http_stand_in",
+        COPY_SOURCE,
+        "served_html",
+        "browser_response",
+    }
 )
 # Why a plain reading that is an empty result beside a script goes to the browser.
 EMPTY_SHELL = "scripted_empty"

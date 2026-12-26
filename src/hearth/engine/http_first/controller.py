@@ -12,6 +12,9 @@ background; one reading that differs makes the host untrusted again.
 A browser read of an untrusted host's page still running `[http_rescue] after_s` after it
 began asks the page over plain HTTP beside it (rescue.py). That one request is the read's
 comparison; when Chrome runs out of time and the plain reading passed, it is the reply.
+
+The browser read of a page whose own markup names a system that sends its whole text at once ends
+with the response Chrome received (first_response.py); the comparison follows it as any other.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import time
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Protocol
 
 import httpx
@@ -54,6 +58,8 @@ from hearth.engine.http_first.checks import (
 )
 from hearth.engine.http_first.client import plain_client
 from hearth.engine.http_first.extract import read_plain
+from hearth.engine.http_first.first_response import SOURCE as FIRST_RESPONSE
+from hearth.engine.http_first.first_response import first_reading
 from hearth.engine.http_first.record import HostRecords, host_of, same_site_host
 from hearth.engine.http_first.refusals import PlainRefusals, refusal
 from hearth.engine.http_first.rescue import (
@@ -71,6 +77,7 @@ from hearth.engine.http_first.sheets import LinkedSheets
 from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.stand_in import held_back, race, stood_in
 from hearth.engine.http_first.turns import plain_turns
+from hearth.engine.http_first.whole_systems import keeps_text_elsewhere
 from hearth.engine.impersonate.controller import BrowserHTTP
 from hearth.engine.ladder.signed_in import after_check
 from hearth.engine.ladder.still_loading import still_loading
@@ -157,11 +164,11 @@ def _empty_in_both(plain: PlainRead, browser: Document) -> bool:
 
 
 def comparable(document: Document, url: str) -> bool:
-    """A browser reading worth comparing with: the live page itself, read in full."""
+    """A reading worth comparing with: the live page itself, read in full from Chrome."""
     warnings = set(document.diagnostics.warnings)
     return (
         document.ok
-        and document.tier == "browser"
+        and (document.tier == "browser" or document.meta.get("html_source") == FIRST_RESPONSE)
         and document.content_type == "html"
         and not document.meta.get("pending_page_data")
         and document.stats.words >= MIN_WORDS
@@ -258,7 +265,7 @@ class HTTPFirst:
 
     async def can_reuse(self, document: Document, options: ScrapeOptions) -> bool:
         source = document.meta.get("html_source")
-        if options.wait_for is not None and source in ("http_first", SOURCE):
+        if options.wait_for is not None and source in ("http_first", SOURCE, FIRST_RESPONSE):
             return False
         # Entries written before the value and template checks can still be inside their
         # cache lifetime.
@@ -271,6 +278,8 @@ class HTTPFirst:
         if source == SOURCE:
             # A rescue says nothing about the host; it stands while rescues are on.
             return self.config.enabled and self.rescue_after_s > 0 and options.browser_http is None
+        if source == FIRST_RESPONSE:
+            return self.config.enabled and options.browser_http is None
         if source != "http_first":
             return True
         return (
@@ -303,9 +312,14 @@ class HTTPFirst:
             return await self._trusted_read(url, options, deadline, browser, served)
         if (slot := standing_in.get()) is not None:
             return await self._standing_in(url, options, deadline, browser, served, slot)
+
+        async def first() -> R:
+            extract = partial(self._first_response, url, options, deadline)
+            return await first_reading(browser, extract, served, self._abandon)
+
         if self.rescue_after_s > 0:
-            return await self._rescuing(url, options, deadline, browser, served)
-        result = await browser()
+            return await self._rescuing(url, options, deadline, first, served)
+        result = await asyncio.create_task(first())
         self._follow(url, options, result.document, None)
         return result
 
@@ -370,6 +384,10 @@ class HTTPFirst:
     ) -> R:
         plain = await timed("plain", self._plain(url, options, deadline))
         if plain.document is not None:
+            body = plain.raw.body if plain.raw is not None else b""
+            if await asyncio.to_thread(keeps_text_elsewhere, body):
+                _declined()
+                return await browser()  # about this page, not about how the host's pages read
             await self._served(url, options, plain.document)
             return served(plain.document, plain.raw)
         _declined()
@@ -764,7 +782,7 @@ class HTTPFirst:
         self._note(url, plain)
         return plain
 
-    async def _asked(  # noqa: PLR0911 - each way a reading ends names its reason
+    async def _asked(
         self,
         url: str,
         options: ScrapeOptions,
@@ -790,6 +808,41 @@ class HTTPFirst:
             return PlainRead(fetched, None, reason)
         if only is not None and not await asyncio.to_thread(only, fetched.body):
             return PlainRead(fetched, None, "not_whole")
+        keeps_record = copy or checking_page_date.get()
+        return await self._extracted(
+            url,
+            options,
+            deadline,
+            fetched,
+            started,
+            fetch_sheets=fetch_sheets,
+            record=not keeps_record,
+        )
+
+    async def _first_response(
+        self, url: str, options: ScrapeOptions, deadline: float, raw: RawResource
+    ) -> Document | None:
+        """The page read from the response Chrome received, under the checks of a plain one."""
+        if plain_verdict(raw) or not await self._landed_here(raw.final_url, url, options):
+            return None
+        read = await self._extracted(
+            url, options, deadline, raw, time.monotonic(), fetch_sheets=False, record=False
+        )
+        return read.document
+
+    async def _extracted(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        fetched: RawResource,
+        started: float,
+        *,
+        fetch_sheets: bool,
+        record: bool,
+    ) -> PlainRead:
+        """A response that may stand for the page, read and checked. `record` lets a template
+        served for the page count against its host."""
         extracting = time.monotonic()
         linked = await self._linked_sheets(fetched, deadline, fetch=fetch_sheets)
         try:
@@ -797,7 +850,7 @@ class HTTPFirst:
         except (ValueError, RecursionError) as exc:
             return PlainRead(fetched, None, f"extract_{type(exc).__name__}")
         if reason := document_verdict(document):
-            if reason == SHELL and not copy and not checking_page_date.get():
+            if reason == SHELL and record:
                 await self._distrust(url)
             return PlainRead(fetched, None, reason)
         if scripted_empty(fetched, document):

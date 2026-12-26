@@ -18,8 +18,10 @@ import pytest
 import yt_dlp
 
 from hearth.engine.video import reader as video
-from hearth.engine.video.reader import choose_track, failure, handles
+from hearth.engine.video import worker
+from hearth.engine.video.reader import failure, handles
 from hearth.engine.video.transcript import Chapter, Cue, VideoMeta, from_json3, from_vtt, render
+from hearth.engine.video.worker import choose_track
 from hearth.worker_process import worker_output
 from tests.support.engine_defaults import SchemeGate
 from tests.support.platform import posix_processes, unix_sockets
@@ -54,7 +56,7 @@ def test_an_error_carries_no_terminal_colours(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("TERM", "xterm")
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setattr(sys, "stderr", Terminal())
-    with yt_dlp.YoutubeDL(video._params(1)) as ydl, pytest.raises(yt_dlp.DownloadError) as error:
+    with yt_dlp.YoutubeDL(worker._params(1)) as ydl, pytest.raises(yt_dlp.DownloadError) as error:
         ydl.report_error("Sign in to confirm you are not a bot")
     assert str(error.value) == "ERROR: Sign in to confirm you are not a bot"
 
@@ -116,19 +118,15 @@ Late line
     )
 
 
-def test_caption_byte_limit_is_shared_by_playlist_and_segments(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_caption_byte_limit_is_shared_by_playlist_and_segments() -> None:
     playlist = b"#EXTM3U\na\nb"
     bodies = {"track": playlist, "a": b"first", "b": b"second"}
     reader = SimpleNamespace(urlopen=lambda url: io.BytesIO(bodies[url.rsplit("/", 1)[-1]]))
-    track = video.Track("en", "manual", "https://example.test/track", "vtt")
+    track = worker.Track("en", "manual", "https://example.test/track", "vtt")
     size = sum(map(len, bodies.values()))
-    monkeypatch.setattr(video, "TEXT_CAP", size, raising=False)
-    assert video._read_captions(reader, track) == "first\n\nsecond"
-    monkeypatch.setattr(video, "TEXT_CAP", size - 1, raising=False)
+    assert worker._read_captions(reader, track, size) == "first\n\nsecond"
     with pytest.raises(ValueError, match="size limit"):
-        video._read_captions(reader, track)
+        worker._read_captions(reader, track, size - 1)
 
 
 @posix_processes
@@ -284,7 +282,13 @@ async def test_unfinished_extractor_stops_before_video_read_returns(
                 assert result.ok and result.title == "Fixture"
             elif finish == "socket_timeout":
                 await loop.sock_sendall(peer, b"t")
-                assert (await read).error == "Video read timed out"
+                async with asyncio.timeout(10):
+                    again, _ = await loop.sock_accept(server)
+                with again:
+                    again.setblocking(False)
+                    await loop.sock_sendall(again, b"t")
+                    assert (await read).error == "Video read timed out"
+                    assert _closed(again), "the second attempt kept its connection open"
             elif finish == "cancel":
                 read.cancel()
                 with pytest.raises(asyncio.CancelledError):
@@ -371,7 +375,7 @@ async def test_engine_reads_video_pages_through_admission_and_cache(
     async def extract(url: str, _timeout: float) -> Any:
         calls.append(url)
         return video.document(
-            url, meta, (Cue(0, "Hello."),), video.Track("en", "manual", "u", "json3")
+            url, meta, (Cue(0, "Hello."),), worker.Track("en", "manual", "u", "json3")
         )
 
     monkeypatch.setattr(video, "_extract_document", extract)

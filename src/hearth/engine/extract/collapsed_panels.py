@@ -338,6 +338,41 @@ class _Control:
         return _label(self.caption, limit=None) or _label(self.node, limit=None)
 
 
+# A selector for exactly one element: a class selector or a list of selectors is not one panel.
+_ONE_ID = re.compile(r"#[^\s#,]+")
+
+
+def _collapse_target(node: Node, heading: Node | None) -> str:
+    """The id of the panel that a disclosure heading without ARIA state opens (Bootstrap 3)."""
+    attrs = node.attrs
+    if (
+        not any(attrs.get(key) == "collapse" for key in ("data-toggle", "data-bs-toggle"))
+        or attrs.get("aria-expanded", "false") != "false"
+        or attrs.get("aria-haspopup", "false") != "false"
+        or not (node.tag in {"a", "button"} or attrs.get("role") == "button")
+        or not visible(node)
+        or (heading is None and not any(c.tag in _HEADINGS for c in walk(node)))
+    ):
+        return ""
+    named = attrs.get("data-bs-target") or attrs.get("data-target") or attrs.get("href", "")
+    return named[1:] if _ONE_ID.fullmatch(named) else ""
+
+
+def _linked(
+    named: Mapping[str, _Control],
+    controls: Mapping[str, _Control],
+    targets: Mapping[str, tuple[Node, int] | None],
+) -> dict[str, _Control]:
+    """The named panels that exist once and that no ARIA control has: never a navigation bar."""
+    return {
+        ident: ctl
+        for ident, ctl in named.items()
+        if ident not in controls
+        and (target := targets.get(ident))
+        and "navbar-collapse" not in target[0].attrs.get("class", "").split()
+    }
+
+
 def _gallery_tab(tab: Node, target: Node) -> bool:
     # An illustration or video already occupies the panel. The tab can be a slide
     # number with only an accessible name, with no textual caption to move.
@@ -578,7 +613,7 @@ def _reported_missing(
     return remaining
 
 
-def reading_panels(  # noqa: PLR0915 - one walk gathers every list
+def reading_panels(  # noqa: PLR0912, PLR0915 - one walk gathers every list
     root: Node,
     *,
     base: str = "",
@@ -588,6 +623,7 @@ def reading_panels(  # noqa: PLR0915 - one walk gathers every list
 ) -> Panels:
     bodies: dict[int, Node | None] = {}
     controls: dict[str, _Control] = {}
+    named: dict[str, _Control] = {}
     empty: list[_Control] = []
     parents: dict[int, Node] = {}
     targets: dict[str, tuple[Node, int] | None] = {}
@@ -629,8 +665,11 @@ def reading_panels(  # noqa: PLR0915 - one walk gathers every list
         if _toggle(node, heading is not None):
             for target_id in node.attrs["aria-controls"].split():
                 controls[target_id] = _Control(node, heading or node, order)
-        elif _names_no_panel(node, heading):
-            unlinked.append(_Control(node, heading or node, order))
+        else:
+            if ident := _collapse_target(node, heading):
+                named[ident] = _Control(node, heading or node, order)
+            if _names_no_panel(node, heading):
+                unlinked.append(_Control(node, heading or node, order))
         if product and (pair := collapsed_product_table(node)):
             slot, table = pair
             bodies[id(slot)] = table
@@ -648,12 +687,18 @@ def reading_panels(  # noqa: PLR0915 - one walk gathers every list
     for group in tab_groups:
         _tab_group(group, bodies, missing, scripts)
     _missing_targets(root, controls, targets, parents, missing, empty, product)
+    linked = _linked(named, controls, targets)
+    controls = {**linked, **controls}
+    bound = {id(ctl.node) for ctl in linked.values()}
+    unlinked = [ctl for ctl in unlinked if id(ctl.node) not in bound]
     _bound_bodies(controls, targets, bodies, missing, empty, include_images=include_images)
     _unlinked_bodies(unlinked, parents, bodies, missing, empty, include_images=include_images)
     recovered = served_tabs(root, parents, {k for k in missing if isinstance(k, int)})
     bodies.update(recovered)
     _caption_selected(selected_tabs, targets, bodies)
     _drop_empty_controls(empty, parents, bodies, missing)
+    for key in bound:  # an empty named panel is already listed under the panel itself
+        missing.pop(key, None)
     remaining = _reported_missing(missing, recovered, controls, targets)
     names, warnings = tab_warnings(tablists, parents, targets, remaining, base, page)
     return Panels(bodies, names, warnings)

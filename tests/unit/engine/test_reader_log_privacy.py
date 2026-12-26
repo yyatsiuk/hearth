@@ -1,5 +1,6 @@
 """Exercise the log inputs whose provenance an AST check cannot determine."""
 
+import json
 import logging
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from hearth.engine.browser import chrome, diagrams
 from hearth.engine.pdf import ocr
 from hearth.engine.pdf.source import Raster
 from hearth.engine.video import reader as video
+from hearth.engine.video import worker as video_worker
 from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_arxiv import _raw
@@ -64,8 +66,8 @@ async def test_package_statistics_omits_search_text(caplog: pytest.LogCaptureFix
 
 
 def test_downloader_console_keeps_levels_and_counts(caplog: pytest.LogCaptureFixture) -> None:
-    console = video._Log()
-    with caplog.at_level(logging.DEBUG, logger=video.__name__):
+    console = video_worker._Log()
+    with caplog.at_level(logging.DEBUG, logger=video_worker.__name__):
         for emit in (console.debug, console.info, console.warning, console.error):
             emit("private title\nprivate filename")
     assert [(r.levelname, r.getMessage(), r.args) for r in caplog.records] == [
@@ -150,18 +152,20 @@ async def test_video_worker_reports_classified_failure_or_exit(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, exit_status: int, kind: str
 ) -> None:
     url = "https://video.example/private-id"
-    doc = video.failure(url, "ERROR: 429 at private address")
+    message = "ERROR: 429 at private address"
+    doc = video.failure(url, message)
     monkeypatch.setattr(
         video,
         "worker_output",
-        AsyncMock(return_value=(exit_status, doc.model_dump_json().encode())),
+        AsyncMock(return_value=(exit_status, json.dumps({"error": message}).encode())),
     )
     with caplog.at_level(logging.INFO, logger=video.__name__):
         if exit_status:
             with pytest.raises(TimeoutError if exit_status == 124 else ValueError):
                 await video._extract_document(url, 1)
         else:
-            assert await video._extract_document(url, 1) == doc
+            result = await video._extract_document(url, 1)
+            assert result.model_copy(update={"fetched_at": doc.fetched_at}) == doc
     assert [r.getMessage() for r in caplog.records] == [
         f"yt-dlp worker exited with status {exit_status}"
         if exit_status
@@ -201,12 +205,15 @@ async def test_video_worker_rejects_an_unknown_failure_label(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     url = "https://video.example/private-id"
-    doc = video.failure(url, "provider message")
-    assert doc.block is not None
-    doc = doc.model_copy(update={"block": doc.block.model_copy(update={"kind": "private lookup"})})
-    monkeypatch.setattr(
-        video, "worker_output", AsyncMock(return_value=(0, doc.model_dump_json().encode()))
-    )
+    # The child sends no label at all: one that tries to is refused, its text unquoted.
+    reply = {"error": "provider message", "kind": "private lookup"}
+    send = AsyncMock(return_value=(0, json.dumps(reply).encode()))
+    monkeypatch.setattr(video, "worker_output", send)
+    with pytest.raises(ValueError, match="unreadable reply") as refused:
+        await video._extract_document(url, 1)
+    assert "private" not in str(refused.value)
+    send.return_value = (0, json.dumps({"error": "hidden lookup"}).encode())
     with caplog.at_level(logging.INFO, logger=video.__name__):
-        assert await video._extract_document(url, 1) == doc
+        result = await video._extract_document(url, 1)
+    assert result.block is not None and result.block.kind == "video_error"
     assert caplog.records[-1].getMessage() == "yt-dlp read failed: video_error"

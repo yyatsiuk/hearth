@@ -6,8 +6,8 @@
     - "decomposing the sound of a musical chord into the intensities of its constituent pitches"
     - "Functions that are localized in the time domain have Fourier transforms that are spread out across the frequency domain"
     - "The Fourier transform of a Gaussian function is another Gaussian function"
-    - "The Fourier transform of a Lebesgue integrable complex-valued function on the real line is the complex valued function"
-    - "In general, the coefficients are complex numbers, which have two equivalent forms (see Euler's formula):"
+    - 'The Fourier transform of a Lebesgue integrable complex-valued function $f(x)$ on the real line is the complex valued function'
+    - 'In general, the coefficients $\hat{f}(\xi)$ are complex numbers, which have two equivalent forms (see Euler''s formula):'
     - "That important work was corrected and expanded upon by others to provide the foundation for the various forms of the Fourier transform"
     - "The Fourier transform is also used in nuclear magnetic resonance (NMR) and in other kinds of spectroscopy"
     - "Spectral analysis is carried out for visual signals as well"

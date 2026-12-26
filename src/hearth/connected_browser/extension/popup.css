@@ -27,7 +27,7 @@ a { color: inherit; text-underline-offset: 3px; }
 main, #access, #settings { padding: 20px 20px 0; }
 body:not([data-view=main]) :is(#stage, #main, #foot),
 body:not([data-view=settings]) #settings, [data-view=settings] #access,
-body:not([data-view=main][data-name=first]) #all-instead, .welcome #all-instead { display: none; }
+body:not([data-view=main]:is([data-name=first], .store[data-name=chosen]:not(.many))) #all-instead, .welcome #all-instead { display: none; }
 
 #status { font-size: 1.25rem; line-height: 1.625rem; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
 #explain { margin-top: 6px; color: var(--soft-ink); text-wrap: pretty; }
@@ -87,7 +87,7 @@ body[data-view=main]:not(.welcome):is([data-name=chosen]:not(.many), [data-name=
 [data-picture=waiting] #explain { min-height: 2.5rem; }
 /* A long address stays on one line, unless the person reads with larger text. */
 @media (min-width: 20.01rem) { [data-picture=reading] #status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #picker.suggesting + #all-instead { margin-top: -32px; align-self: flex-end; } }
+  :is([data-name=chosen] #picker, #picker.suggesting) + #all-instead { margin-top: -32px; align-self: flex-end; } }
 /* Nothing to pause: Chrome has to be quit. */
 [data-name=stuck] #disconnect, [data-name=windows] #foot { display: none; }
 [data-name=windows] main { padding-bottom: 24px; }
@@ -127,7 +127,7 @@ input[type=url]::placeholder { color: var(--soft-ink); opacity: 1; }
 [data-view=main][data-name=first] #points { order: -1; }
 [data-view=main] #sites { margin-top: 10px; }
 [data-view=access] #points { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-[data-view=access] #choose-sites { display: none; }
+[data-view=access] #choose-sites, body:not([data-view=access]) .instead { display: none; }
 [data-view=access] #access, [data-view=settings] #settings { padding-bottom: 24px; }
 
 .bar { display: flex; align-items: center; gap: 6px; margin: -6px 0 14px -10px; }
@@ -165,6 +165,9 @@ body > #notice:not(:empty) { margin: 10px 20px 0; }
 .welcome main { padding: 16px 0 0; }
 /* The steps say it in full. The status is still read out. */
 .welcome:not(.stepping) main { padding-top: 32px; }
+.welcome #reach { margin: 8px 0 12px; padding: 16px 20px 10px; background: var(--well); border-radius: 12px; }
+.welcome #reach p { margin-top: 2px; color: var(--soft-ink); text-wrap: pretty; }
+.welcome #reach button { margin-top: 4px; text-decoration: underline; text-underline-offset: 3px; }
 .welcome.stepping #say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .welcome.stepping :is(#explain, #actions, #command) { display: none; }
 .welcome :is(#foot, #manage, #more-sites, #access) { display: none; }

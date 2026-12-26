@@ -33,8 +33,9 @@ def test_package_is_the_same_bytes_every_time_and_holds_only_listed_files(tmp_pa
         manifest = json.loads(archive.read("manifest.json"))
         binding = json.loads(archive.read("binding.json"))
         worker = archive.read("background.js")
-    assert "key" not in manifest and "host_permissions" not in manifest
-    assert manifest["optional_host_permissions"] == ["http://*/*", "https://*/*"]
+    assert "key" not in manifest and "optional_host_permissions" not in manifest
+    # Chrome's own install warning names all sites, so nothing is left to allow afterwards.
+    assert manifest["host_permissions"] == ["http://*/*", "https://*/*"]
     assert binding == {"host": "com.hearth.reader"}
     # No build number: the worker never reports one, so the daemon never asks it to reload.
     assert b"'HEARTH_STAGED_BUILD'" in worker and "version_name" not in manifest
@@ -44,20 +45,38 @@ def test_package_is_the_same_bytes_every_time_and_holds_only_listed_files(tmp_pa
 @pytest.mark.parametrize(
     ("name", "body", "reason"),
     [
-        ("manifest.json", None, "key"),
         ("binding.json", b'{"host": "com.hearth.reader_0123456789ab"}', "binding.json"),
         ("notes.txt", b"x", "list"),
     ],
 )
-def test_package_refuses_what_the_store_must_not_get(
-    name: str, body: bytes | None, reason: str
+def test_package_refuses_what_the_store_must_not_get(name: str, body: bytes, reason: str) -> None:
+    with pytest.raises(ValueError, match=reason):
+        package.verify(package.files() | {name: body})
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"key": "synthetic"}, "key"),
+        ({"version_name": "0" * 64}, "one computer"),
+        ({"host_permissions": ["https://*/*"]}, "all sites"),
+        ({"host_permissions": ["http://*/*", "https://*/*", "file:///*"]}, "all sites"),
+        ({"optional_host_permissions": ["http://*/*"]}, "all sites"),
+    ],
+)
+def test_package_refuses_a_manifest_with_other_access(
+    change: dict[str, object], reason: str
 ) -> None:
     files = package.files()
-    if body is None:
-        manifest = json.loads(files[name])
-        body = json.dumps(manifest | {"key": "synthetic"}).encode()
+    manifest = json.loads(files["manifest.json"]) | change
     with pytest.raises(ValueError, match=reason):
-        package.verify(files | {name: body})
+        package.verify(files | {"manifest.json": json.dumps(manifest).encode()})
+
+
+def test_the_folder_copy_still_asks_for_sites_later() -> None:
+    manifest = json.loads((staging.EXTENSION_ASSETS / "manifest.json").read_bytes())
+    assert "host_permissions" not in manifest
+    assert manifest["optional_host_permissions"] == ["http://*/*", "https://*/*"]
 
 
 def test_icons_have_their_named_sizes_and_the_store_padding() -> None:
@@ -78,6 +97,8 @@ def test_store_listing_texts_match_the_manifest() -> None:
     assert manifest["name"] in listing and manifest["description"] in listing
     for permission in manifest["permissions"]:
         assert f"`{permission}`" in listing
+    instructions = listing.split("## Test instructions", 1)[1].split("\n## ", 1)[0]
+    assert len(" ".join(instructions.split())) <= 500
 
 
 def _layout(tmp_path: Path, home: str) -> DaemonPaths:

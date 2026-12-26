@@ -145,6 +145,37 @@ pub fn names_no_panel(tree: &Tree, node: Id, heading: Option<Id>) -> bool {
         && (heading.is_some() || tree.walk(node).any(|c| HEADINGS.has(tree.tag(c))))
 }
 
+/// `_ONE_ID.fullmatch(named)`: a selector for exactly one element.
+fn one_id(named: &str) -> Option<&str> {
+    named.strip_prefix('#').filter(|id| !id.is_empty() && !id.chars().any(|c| space(c) || c == '#' || c == ','))
+}
+
+pub fn collapse_target(tree: &Tree, node: Id, heading: Option<Id>) -> String {
+    if !["data-toggle", "data-bs-toggle"].iter().any(|k| tree.attr(node, k) == Some("collapse"))
+        || tree.attr(node, "aria-expanded").unwrap_or("false") != "false"
+        || tree.attr(node, "aria-haspopup").unwrap_or("false") != "false"
+        || !(matches!(tree.name(node), "a" | "button") || tree.attr(node, "role") == Some("button"))
+        || !visible(tree, node)
+        || (heading.is_none() && !tree.walk(node).any(|c| HEADINGS.has(tree.tag(c))))
+    {
+        return String::new();
+    }
+    let named = ["data-bs-target", "data-target"].iter().map(|k| tree.at(node, k)).find(|v| !v.is_empty());
+    one_id(named.unwrap_or_else(|| tree.at(node, "href"))).unwrap_or("").to_string()
+}
+
+/// The named panels that exist once and that no ARIA control has: never a navigation bar.
+pub fn linked(tree: &Tree, named: &Dict<String, Control>, controls: &Dict<String, Control>, targets: &Targets) -> Dict<String, Control> {
+    let mut out: Dict<String, Control> = Dict::default();
+    for (ident, ctl) in named.iter() {
+        let Some((target, _)) = target_of(targets, ident) else { continue };
+        if !controls.has(ident) && !split(tree.at(target, "class")).any(|c| c == "navbar-collapse") {
+            out.insert(ident.clone(), *ctl);
+        }
+    }
+    out
+}
+
 /// `_label(node, limit=limit)`
 pub fn label(tree: &Tree, node: Option<Id>, limit: Option<usize>) -> String {
     let Some(node) = node else { return String::new() };
@@ -490,6 +521,7 @@ pub fn reported_missing(tree: &Tree, missing: &Missing, recovered: &Dict<Id, Id>
 pub fn reading_panels(tree: &mut Tree, root: Id, base: &str, page: &str, include_images: bool, product: bool) -> R<Panels> {
     let mut bodies = Bodies::new();
     let mut controls: Dict<String, Control> = Dict::default();
+    let mut named: Dict<String, Control> = Dict::default();
     let mut empty: Vec<Control> = vec![];
     let mut unlinked: Vec<Control> = vec![];
     let mut parents = Parents::new();
@@ -536,8 +568,14 @@ pub fn reading_panels(tree: &mut Tree, root: Id, base: &str, page: &str, include
             for target_id in split(tree.at(node, "aria-controls")) {
                 controls.insert(target_id.to_string(), control);
             }
-        } else if names_no_panel(tree, node, heading) {
-            unlinked.push(control);
+        } else {
+            let ident = collapse_target(tree, node, heading);
+            if !ident.is_empty() {
+                named.insert(ident, control);
+            }
+            if names_no_panel(tree, node, heading) {
+                unlinked.push(control);
+            }
         }
         if product && let Some((slot, table)) = disclosures::collapsed_product_table(tree, node)? {
             bodies.insert(slot, Some(table));
@@ -558,6 +596,13 @@ pub fn reading_panels(tree: &mut Tree, root: Id, base: &str, page: &str, include
         tab_group(tree, group, &mut bodies, &mut missing, &scripts)?;
     }
     missing_targets(tree, root, &controls, &targets, &parents, &mut Found { bodies: &mut bodies, missing: &mut missing, empty: &mut empty }, product)?;
+    let mut every = linked(tree, &named, &controls, &targets);
+    let bound: HashSet<Id> = every.iter().map(|c| c.1.node).collect();
+    for (ident, ctl) in controls.iter() {
+        every.insert(ident.clone(), *ctl);
+    }
+    let controls = every;
+    unlinked.retain(|c| !bound.contains(&c.node));
     bound_bodies(tree, &controls, &targets, &mut Found { bodies: &mut bodies, missing: &mut missing, empty: &mut empty }, include_images)?;
     unlinked_bodies(tree, &unlinked, &parents, &mut Found { bodies: &mut bodies, missing: &mut missing, empty: &mut empty }, include_images)?;
     let wanted: HashSet<Id> = missing.iter().filter_map(|(k, _)| if let Key::Node(n) = k { Some(*n) } else { None }).collect();
@@ -565,6 +610,12 @@ pub fn reading_panels(tree: &mut Tree, root: Id, base: &str, page: &str, include
     bodies.extend(recovered.iter().map(|(k, v)| (*k, Some(*v))));
     caption_selected(tree, &selected_tabs, &targets, &mut bodies);
     drop_empty_controls(tree, &empty, &parents, &mut bodies, &mut missing)?;
+    // An empty named panel is already listed under the panel itself.
+    let mut kept = Missing::default();
+    for (key, name) in missing.iter().filter(|(k, _)| !matches!(k, Key::Node(n) if bound.contains(n))) {
+        kept.insert(key.clone(), name.clone());
+    }
+    let missing = kept;
     let remaining = reported_missing(tree, &missing, &recovered, &controls, &targets);
     let (names, warnings) = unread_tabs::tab_warnings(tree, &tablists, &parents, &targets, &remaining, base, page)?;
     Ok(Panels { bodies, missing: names, tab_warnings: warnings })
