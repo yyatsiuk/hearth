@@ -58,7 +58,7 @@ def test_decks_read_as_slide_sections_with_tables_and_notes() -> None:
 
 
 def test_sheets_read_as_bounded_tables(monkeypatch) -> None:
-    monkeypatch.setattr("hearth.engine.office.reader.MAX_ROWS", 3)
+    monkeypatch.setattr("hearth.engine.office.limits.MAX_ROWS", 3)
     book = Workbook()
     sheet = book.active
     sheet.title = "Sales"
@@ -112,7 +112,7 @@ def test_sheets_without_a_dimension_record_still_read() -> None:
 
 
 def test_wide_sheets_say_what_was_left_out(monkeypatch) -> None:
-    monkeypatch.setattr("hearth.engine.office.reader.MAX_COLUMNS", 2)
+    monkeypatch.setattr("hearth.engine.office.limits.MAX_COLUMNS", 2)
     book = Workbook()
     book.active.append(["a", "b", "c", "d"])
     buffer = io.BytesIO()

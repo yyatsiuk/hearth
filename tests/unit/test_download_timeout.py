@@ -14,7 +14,7 @@ MB = 1_000_000
 
 def arriving(arrived: int, total: int | None, seconds: float) -> ReadTiming:
     timing = ReadTiming()
-    timing.file = Download(bytearray(arrived), total, time.monotonic() - seconds)
+    timing.file = Download(bytes(arrived), total, time.monotonic() - seconds)
     return timing
 
 

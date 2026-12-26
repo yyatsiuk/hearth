@@ -28,16 +28,18 @@ from hearth.engine.direct.unfinished import (
     unfinished_files,
     whole_or_part,
 )
+from hearth.engine.table.delimited import names_data_file
 from hearth.policy.throttle import asks_to_wait
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.raw_resource import RawResource as RawResource  # noqa: PLC0414 - preserve the reader API
 from hearth.reading.request_budget import current_budget, dispatch_trace, network_slot
 from hearth.reading.request_feedback import RequestFeedback
-from hearth.reading.timing import Download
+from hearth.reading.timing import Download, Gathered
 from hearth.request_context import checking_page_date, plain_sent
 
 PDF_CAP = FILE_CAP
 TEXT_CAP = 5 * 1024 * 1024
+PICTURE_CAP = 32 * 1024 * 1024  # A camera's photo or a scanned page (pdf/image_file.py).
 JSON_ERROR_CAP = 8 * 1024
 # A file that is whole this long before the deadline can still be parsed in part.
 _LATEST_S = 0.7
@@ -52,6 +54,29 @@ ResourceKind = Literal["pdf", "html", "text", "json", "xml", "binary"]
 
 class BodyTooLarge(ValueError):
     """The response exceeded its configured transfer limit."""
+
+
+def size_cap(content_type: str) -> int:
+    """The most a response of this media type may send; a picture drawn in SVG is text."""
+    mime = content_type.partition(";")[0].strip().lower()
+    if mime == "application/pdf":
+        return PDF_CAP
+    return PICTURE_CAP if mime.startswith("image/") and not mime.endswith("xml") else TEXT_CAP
+
+
+class DataFile(BodyTooLarge):
+    """A page read met a data file over its limit: the table reader takes it (ladder/public.py)."""
+
+    def __init__(self) -> None:
+        super().__init__(f"Response exceeds size cap of {TEXT_CAP} bytes (a data file)")
+
+
+def data_file(status: int, headers: Mapping[str, str], url: str) -> bool:
+    return status == 200 and names_data_file(
+        headers.get("content-type", ""),
+        headers.get("content-disposition", ""),
+        urlsplit(url).path,
+    )
 
 
 class UnusablePublicBody(ValueError):
@@ -84,11 +109,18 @@ def looks_direct(url: str) -> bool:
         ".docx",
         ".pptx",
         ".xlsx",
+        ".xls",
+        ".ods",
+        ".odt",
+        ".odp",
+        ".epub",
+        ".ipynb",
         ".zip",
         ".csv.gz",
         ".tsv",
         ".tsv.gz",
         ".txt.gz",
+        *(".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff"),
     )
     return (
         parts.path.lower().endswith(suffixes)
@@ -113,8 +145,10 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
     if content_type.endswith("+xml") or content_type in {"application/xml", "text/xml"}:
         return "xml"
     # SDMX services label CSV application/vnd.sdmx.data+csv; it was saved as binary (OECD).
+    # An old Excel file or a ZIP package called text/csv or text/plain is still binary.
+    packed = body.startswith((b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04"))
     if (
-        content_type.startswith("text/")
+        (content_type.startswith("text/") and not packed)
         or content_type.endswith("+csv")
         or content_type
         in {
@@ -352,7 +386,16 @@ class DirectClient:
                 else b""
             )
         elif self._public_html:
-            return await _public_body(response, max_bytes, self._html_cap)
+            if not data_file(response.status_code, response.headers, str(response.url)):
+                return await _public_body(response, max_bytes, self._html_cap)
+            # Said by the headers, so that a long file is not downloaded once for nothing.
+            size = response.headers.get("content-length", "")
+            if size.isdecimal() and int(size) > TEXT_CAP:
+                raise DataFile
+            try:
+                return await _public_body(response, max_bytes, self._html_cap)
+            except BodyTooLarge as exc:
+                raise DataFile from exc
         else:
             return await _read_body(response, max_bytes, may_stop=max_bytes is None)
 
@@ -437,10 +480,10 @@ async def _read_body(
     defer_mislabeled_html: bool = False,
     may_stop: bool = False,
 ) -> bytes:
-    chunks = bytearray()
+    chunks = Gathered()
     content_type = response.headers.get("content-type", "")
     kind = content_kind(b"", content_type)
-    cap = max_bytes or (PDF_CAP if kind == "pdf" else TEXT_CAP)
+    cap = max_bytes or size_cap(content_type)
     budget = current_budget.get()
     declared = response.headers.get("content-length", "")
     total = int(declared) if declared.isdecimal() else None

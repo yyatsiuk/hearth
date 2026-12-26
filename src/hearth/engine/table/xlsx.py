@@ -12,6 +12,8 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet._reader import WorkSheetParser
 
 from hearth.engine.office.formulas import Formulas
+from hearth.engine.office.sheets import open_book
+from hearth.engine.table.archive import is_book
 from hearth.engine.table.header import LOOKAHEAD
 from hearth.engine.table.query import Query
 
@@ -150,6 +152,28 @@ def _labels(row: Any, shared: dict[str, str]) -> frozenset[str] | None:
     return frozenset(labels)
 
 
+def _book_sheets(
+    path: Path,
+    expired: Callable[[], bool],
+    chosen: Callable[[Sequence[str]], Container[str]],
+) -> Iterator[tuple[str, Iterator[list[object]]]]:
+    """The same for an XLS or ODS file, every row decoded."""
+    book = open_book(path.read_bytes())
+    assert book is not None  # `is_book` said so
+    titles, found = book
+    wanted = chosen(titles)
+
+    def timed(rows: Iterator[list[object]]) -> Iterator[list[object]]:
+        for number, row in enumerate(rows):
+            if number % 256 == 0 and expired():
+                return
+            yield row
+
+    for title, rows in found:
+        if title in wanted:
+            yield title, timed(rows)
+
+
 def sheets(
     path: Path,
     query: Query,
@@ -160,6 +184,9 @@ def sheets(
     chosen: Callable[[Sequence[str]], Container[str]] = tuple,
 ) -> Iterator[tuple[str, Iterator[list[object]]]]:
     """Each sheet `chosen` keeps of the workbook's titles, with its rows."""
+    if is_book(path):
+        yield from _book_sheets(path, expired, chosen)
+        return
     with ZipFile(path) as archive:
         members = archive.infolist()
         if (

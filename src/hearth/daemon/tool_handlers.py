@@ -47,7 +47,7 @@ from hearth.output.render import (
 )
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing, showing
-from hearth.reading.page_pictures import PagePictures, picturing
+from hearth.reading.page_pictures import FilePicture, PagePictures, holding, picturing
 from hearth.search.output import render_search_json
 from hearth.tools import tool
 from hearth.tools.registration import ADDS, READS
@@ -112,7 +112,8 @@ _EVIDENCE_BROWSER = (
 @tool(
     description=(
         "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, "
-        "CSV/XLSX, code, and videos as timestamped transcripts. "
+        "CSV/XLSX, Word, PowerPoint, OpenDocument, EPUB, notebooks, pictures, code and video "
+        "transcripts. "
         "query selects passages (initially up to 4,600 chars), JSON/XML fields or a "
         "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name "
         "(RTE 101 binds 101 to RTE). "
@@ -195,6 +196,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         exporting(export),
         showing(None if whole else (offset or 0) + max_chars),
         picturing(asked := PagePictures(first_page) if screenshots else None),
+        holding(shown := FilePicture()),
     ):
         doc = await call.scrape(request)
     preview = doc.meta.get("table_preview") == "true"
@@ -224,7 +226,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             ),
             failed=not doc.ok,
         )
-    return await with_pictures(call, asked, doc, reply, timeout_s)
+    return await with_pictures(call, asked, shown, doc, reply, timeout_s)
 
 
 @tool(

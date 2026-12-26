@@ -73,7 +73,7 @@ def test_a_page_or_a_log_served_as_text_stays_text(body: str) -> None:
     ("mime", "suffix"), [("image/png; version=1", ".png"), ("application/octet-stream", ".bin")]
 )
 def test_binary_that_is_not_csv_is_saved_with_its_declared_type(mime: str, suffix: str) -> None:
-    body = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" * 20
+    body = b"\x00\x00\x00\x1cftypavif\x00\x00\x00\x00" * 20  # No kind hearth reads.
     document = from_raw(_raw(body, mime))
     assert document is not None and document.status == "unsupported"
     assert document.block is not None and document.block.kind == "binary"

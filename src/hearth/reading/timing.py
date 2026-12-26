@@ -22,6 +22,30 @@ NOT_STARTED = "not_started"
 _AFTER_DOWNLOAD_S = 10
 
 
+class Gathered:
+    """A body as it arrives, kept in its pieces and joined once: `bytes(gathered)`.
+
+    macOS keeps what a growing buffer of this size frees as dirty memory: each PDF of 127 MB
+    read through a `bytearray` left the process 125 MB larger (2026-12-26).
+    """
+
+    __slots__ = ("_pieces", "_size")
+
+    def __init__(self) -> None:
+        self._pieces: list[bytes] = []
+        self._size = 0
+
+    def extend(self, piece: bytes) -> None:
+        self._pieces.append(piece)
+        self._size += len(piece)
+
+    def __len__(self) -> int:
+        return self._size
+
+    def __bytes__(self) -> bytes:
+        return b"".join(self._pieces)
+
+
 @dataclass(frozen=True, slots=True)
 class Download:
     """A file still arriving: the reader's growing buffer, its declared size and its start.
@@ -30,7 +54,7 @@ class Download:
     moment it `stopped`, and is `kept` when the next call goes on with it.
     """
 
-    body: bytearray
+    body: Gathered
     total: int | None
     started: float
     before: int = 0

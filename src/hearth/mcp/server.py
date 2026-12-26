@@ -291,7 +291,7 @@ class _Server(MCPServer[None]):
                 cwd=str(Path.cwd()),
                 arguments=arguments,
                 tool_set=self._tool_set,
-                takes_images=bool(arguments.get("screenshots")),
+                takes_images=name == "scrape",  # A picture file comes unasked.
             )
             reply = await reply_once(name, body)
         except (DaemonUnavailable, ServiceError, ValidationError, ValueError, OSError) as exc:

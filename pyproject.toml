@@ -53,6 +53,8 @@ dependencies = [
     "pypdf>=7.2,<8",
     "pypdfium2>=5,<6",
     "python-pptx>=1.0.2",
+    # Old binary Excel files (MIT).
+    "python-calamine>=0.9.1",
     "pyyaml>=6.0",
     # Windows has no system time-zone database (Apache-2.0).
     "tzdata>=2025.2; sys_platform == 'win32'",

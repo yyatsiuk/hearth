@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import TextIO
 
 from hearth.engine.office.formulas import UNSAVED
-from hearth.engine.table.archive import layout
+from hearth.engine.office.sheets import open_book
+from hearth.engine.table.archive import is_book, layout
 from hearth.engine.table.delimited import PLAIN, Declared
 from hearth.engine.table.header import filled, positional, split_header
 from hearth.engine.table.query import Query
@@ -151,6 +152,18 @@ def _sheets(
 
     from hearth.engine.table.xlsx import sheets  # noqa: PLC0415
 
+    def each() -> Iterator[Sheet]:
+        expired = lambda: time.monotonic() >= stop_at  # noqa: E731
+        for name, rows in sheets(path, Query.parse(""), lambda labels: False, expired):
+            header, rest = split_header(iter(rows))
+            if header:
+                yield name, header, rest
+
+    if is_book(path):
+        # Counted by titles: the sheets are read once, as they are written.
+        book_titles = open_book(path.read_bytes())
+        assert book_titles is not None
+        return len(book_titles[0]), each()
     with path.open("rb") as stream:
         book = load_workbook(stream, read_only=True)
         try:
@@ -161,13 +174,6 @@ def _sheets(
             )
         finally:
             book.close()
-
-    def each() -> Iterator[Sheet]:
-        expired = lambda: time.monotonic() >= stop_at  # noqa: E731
-        for name, rows in sheets(path, Query.parse(""), lambda labels: False, expired):
-            header, rest = split_header(iter(rows))
-            if header:
-                yield name, header, rest
 
     return count, each()
 

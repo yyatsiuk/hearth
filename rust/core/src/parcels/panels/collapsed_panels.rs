@@ -21,12 +21,21 @@ pub struct Clean<'a> {
     pub existing: bool,
     pub caption: &'a str,
     pub include_images: bool,
+    pub wrapper: bool,
+    pub veiled: bool,
+}
+
+pub fn said(tree: &Tree, node: Id) -> Vec<Id> {
+    let says = |c: &Id| tree.name(*c) != "#comment" && (tree.tag(*c) != t::TEXT || !strip(tree.text(*c)).is_empty());
+    tree.kids(node).iter().copied().filter(says).collect()
 }
 
 pub fn clean(tree: &mut Tree, node: Id, how: Clean, depth: usize) -> R<Option<Id>> {
     if depth > DEEPEST {
         return Err(TOO_DEEP);
     }
+    let panel = how.root || how.wrapper;
+    let veiled = how.veiled || (panel && tree.style(node, "visibility") == Some("hidden"));
     let keep_control = how.existing && matches!(tree.name(node), "form" | "input");
     if !keep_control && (chrome(tree, node) || SKIPPED.has(tree.tag(node))) {
         return Ok(None);
@@ -37,8 +46,8 @@ pub fn clean(tree: &mut Tree, node: Id, how: Clean, depth: usize) -> R<Option<Id
             || tree.has(node, "inert")
             || tree.attr(node, "aria-hidden") == Some("true")
             || tree.style(node, "display") == Some("none")
-            || tree.style(node, "visibility") == Some("hidden")
-            || tree.style(node, "opacity") == Some("0")
+            || (tree.style(node, "visibility") == Some("hidden") && !veiled)
+            || (tree.style(node, "opacity") == Some("0") && !panel)
             || HIDDEN_STYLE.is(tree.at(node, "style")))
     {
         return Ok(None);
@@ -46,7 +55,7 @@ pub fn clean(tree: &mut Tree, node: Id, how: Clean, depth: usize) -> R<Option<Id
     if let Some(options) = crate::parcels::options::explicit_option_group(tree, node, how.caption, how.include_images)? {
         return Ok(Some(options));
     }
-    let below = Clean { root: false, caption: "", ..how };
+    let below = Clean { root: false, caption: "", wrapper: panel && said(tree, node).len() == 1, veiled, ..how };
     let mut children = vec![];
     for child in tree.kids(node).to_vec() {
         if let Some(made) = clean(tree, child, below, depth + 1)? {
@@ -96,7 +105,7 @@ pub fn tab_group(tree: &mut Tree, node: Id, bodies: &mut Bodies, missing: &mut M
         return Ok(());
     }
     for (child, heading) in group {
-        let how = Clean { root: true, heading, existing: false, caption: "", include_images: false };
+        let how = Clean { root: true, heading, existing: false, caption: "", include_images: false, wrapper: false, veiled: false };
         let panel = clean(tree, child, how, 0)?;
         if let (Some(panel), Some(heading)) = (panel, heading) {
             if !loaded(tree, panel, Some(heading)) {
@@ -125,6 +134,15 @@ pub fn toggle(tree: &Tree, node: Id, in_heading: bool) -> bool {
         && (in_heading
             || tree.walk(node).any(|c| HEADINGS.has(tree.tag(c)))
             || ["data-toggle", "data-bs-toggle"].iter().any(|k| tree.attr(node, k) == Some("collapse")))
+}
+
+pub fn names_no_panel(tree: &Tree, node: Id, heading: Option<Id>) -> bool {
+    tree.at(node, "aria-controls").is_empty()
+        && tree.attr(node, "aria-expanded") == Some("false")
+        && tree.attr(node, "aria-haspopup").unwrap_or("false") == "false"
+        && (matches!(tree.name(node), "a" | "button") || tree.attr(node, "role") == Some("button"))
+        && visible(tree, node)
+        && (heading.is_some() || tree.walk(node).any(|c| HEADINGS.has(tree.tag(c))))
 }
 
 /// `_label(node, limit=limit)`
@@ -229,6 +247,39 @@ pub fn gallery_tab(tree: &Tree, tab: Id, target: Id) -> bool {
         && tree.walk(target).any(|n| matches!(tree.name(n), "img" | "video" | "picture") || tree.attr(n, "role") == Some("img"))
 }
 
+pub fn closed(tree: &Tree, mut panel: Id) -> bool {
+    let Some(rect) = tree.rect(panel) else { return true };
+    if rect.h >= 1.0 || rect.w == 0.0 {
+        return false;
+    }
+    while tree.style(panel, "opacity") != Some("0") && tree.style(panel, "visibility") != Some("hidden") {
+        let [only] = said(tree, panel)[..] else { return false };
+        panel = only;
+    }
+    !tree.seen(panel)
+}
+
+/// The closed panel right after a control that names none.
+pub fn panel_after(tree: &Tree, control: &Control, parents: &Parents) -> Option<Id> {
+    let mut start = control.caption;
+    while let Some(&parent) = parents.get(&start) {
+        if chrome(tree, parent) {
+            return None;
+        }
+        let said = said(tree, parent);
+        let after = said.iter().position(|c| *c == start)? + 1;
+        if let Some(&panel) = said.get(after) {
+            let closed = matches!(tree.name(panel), "div" | "section" | "p" | "ul" | "ol" | "dl") && !chrome(tree, panel) && closed(tree, panel);
+            return closed.then_some(panel);
+        }
+        if said.len() != 1 {
+            return None;
+        }
+        start = parent;
+    }
+    None
+}
+
 /// What `_body` and `_bound_bodies` write into.
 pub struct Found<'a> {
     pub bodies: &'a mut Bodies,
@@ -242,7 +293,7 @@ pub fn body(tree: &mut Tree, target: Id, control: Control, adjacent: bool, out: 
     if existing && gallery_tab(tree, control.node, target) {
         return Ok(());
     }
-    let how = Clean { root: true, heading: None, existing, caption: &name, include_images };
+    let how = Clean { root: true, heading: None, existing, caption: &name, include_images, wrapper: false, veiled: false };
     let Some(mut panel) = clean(tree, target, how, 0)? else { return Ok(()) };
     if !loaded(tree, panel, leading_heading(tree, panel)) {
         out.bodies.insert(target, None);
@@ -385,9 +436,23 @@ pub fn bound_bodies(tree: &mut Tree, controls: &Dict<String, Control>, targets: 
     events.dedup();
     let before = |x: i64| events.partition_point(|e| *e < x);
     for (ctl, target, pos) in pairs {
-        if !tree.boxed(target) {
+        if closed(tree, target) {
             let adjacent = before(pos) == before(ctl.order) + 1;
             body(tree, target, ctl, adjacent, out, include_images)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn unlinked_bodies(tree: &mut Tree, controls: &[Control], parents: &Parents, out: &mut Found, include_images: bool) -> R<()> {
+    for ctl in controls {
+        let after = panel_after(tree, ctl, parents);
+        if let Some(after) = after {
+            body(tree, after, *ctl, true, out, include_images)?;
+        }
+        let named = ctl.caption != ctl.node || tree.kids(ctl.node).iter().any(|c| HEADINGS.has(tree.tag(*c)));
+        if named && after.is_none_or(|n| !out.bodies.contains_key(&n)) {
+            out.empty.push(*ctl);
         }
     }
     Ok(())
@@ -426,6 +491,7 @@ pub fn reading_panels(tree: &mut Tree, root: Id, base: &str, page: &str, include
     let mut bodies = Bodies::new();
     let mut controls: Dict<String, Control> = Dict::default();
     let mut empty: Vec<Control> = vec![];
+    let mut unlinked: Vec<Control> = vec![];
     let mut parents = Parents::new();
     let mut targets = Targets::default();
     let mut missing = Missing::default();
@@ -470,14 +536,8 @@ pub fn reading_panels(tree: &mut Tree, root: Id, base: &str, page: &str, include
             for target_id in split(tree.at(node, "aria-controls")) {
                 controls.insert(target_id.to_string(), control);
             }
-        } else if tree.at(node, "aria-controls").is_empty()
-            && tree.attr(node, "aria-expanded") == Some("false")
-            && tree.attr(node, "aria-haspopup").unwrap_or("false") == "false"
-            && (matches!(tree.name(node), "a" | "button") || tree.attr(node, "role") == Some("button"))
-            && visible(tree, node)
-            && (heading.is_some() || tree.kids(node).iter().any(|c| HEADINGS.has(tree.tag(*c))))
-        {
-            empty.push(control);
+        } else if names_no_panel(tree, node, heading) {
+            unlinked.push(control);
         }
         if product && let Some((slot, table)) = disclosures::collapsed_product_table(tree, node)? {
             bodies.insert(slot, Some(table));
@@ -499,6 +559,7 @@ pub fn reading_panels(tree: &mut Tree, root: Id, base: &str, page: &str, include
     }
     missing_targets(tree, root, &controls, &targets, &parents, &mut Found { bodies: &mut bodies, missing: &mut missing, empty: &mut empty }, product)?;
     bound_bodies(tree, &controls, &targets, &mut Found { bodies: &mut bodies, missing: &mut missing, empty: &mut empty }, include_images)?;
+    unlinked_bodies(tree, &unlinked, &parents, &mut Found { bodies: &mut bodies, missing: &mut missing, empty: &mut empty }, include_images)?;
     let wanted: HashSet<Id> = missing.iter().filter_map(|(k, _)| if let Key::Node(n) = k { Some(*n) } else { None }).collect();
     let recovered = served_tabs::served_tabs(tree, root, &parents, &wanted)?;
     bodies.extend(recovered.iter().map(|(k, v)| (*k, Some(*v))));

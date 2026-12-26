@@ -28,13 +28,15 @@ from hearth.egress.context import cache_partition
 from hearth.models import Document
 from hearth.raw_resource import RawResource
 from hearth.reading.request_budget import RequestBudget, current_budget
-from hearth.reading.timing import Download
+from hearth.reading.timing import Download, Gathered
 from hearth.request_context import client_session
 
 log = logging.getLogger(__name__)
 
-FILE_CAP = 50 * 1024 * 1024  # The largest PDF either reader downloads.
-_HELD_BYTES = 2 * FILE_CAP
+# The largest PDF either reader downloads: reports and books of 58 to 127 MB are published.
+FILE_CAP = 128 * 1024 * 1024
+# Held for the next call, all files together: one of the largest and a 64 MiB one beside it.
+_HELD_BYTES = FILE_CAP * 3 // 2
 # The end of the file holds the cross-reference table and often the page tree. 0.5 MB opened
 # files of 15 and 21 MB, where 0.25 MB left one of them with a single page (2026-12-26).
 _END_BYTES = 512 * 1024
@@ -134,7 +136,7 @@ class Arrival:
         reserve = _PARSE_S + (_ASK_S + self.end / speed if self.end else 0)
         return deadline - max(self.latest_s, min(reserve, (deadline - self.started) / 2))
 
-    def download(self, body: bytearray) -> Download:
+    def download(self, body: Gathered) -> Download:
         return Download(body, self.total, self.started, before=self.before)
 
 
@@ -162,9 +164,7 @@ def arrival(
 
 
 @asynccontextmanager
-async def cut_in_time(
-    watched: Arrival | None, body: bytearray
-) -> AsyncIterator[Callable[[], None]]:
+async def cut_in_time(watched: Arrival | None, body: Gathered) -> AsyncIterator[Callable[[], None]]:
     """Raise `Cut` with what is in `body` when the download must stop.
 
     The caller calls what it gets after each piece of a PDF; before the first call nothing is cut.
@@ -225,16 +225,17 @@ def _joined(held: RawResource, piece: Piece, got: RawResource) -> RawResource | 
         return None
     assert held.missing is not None
     first, last = held.missing
+    view = memoryview(held.body)
     came = piece.start + len(got.body)
     if piece.start > first:  # The end of the file, which is of use only as a whole.
         if came != last:
             return None
-        body = b"".join((held.body[:first], bytes(piece.start - first), got.body))
+        body = b"".join((view[:first], bytes(piece.start - first), got.body))
         missing: tuple[int, int] | None = (first, piece.start)
     else:
-        rest = held.body[last:]
+        rest = view[last:]
         gap = bytes(last - came) if rest else b""
-        body = b"".join((held.body[:first], got.body, gap, rest))
+        body = b"".join((view[:first], got.body, gap, rest))
         missing = (came, last) if came < last else None
     control = got.headers.get("cache-control", held.headers.get("cache-control", ""))
     headers = {**held.headers, "cache-control": control}

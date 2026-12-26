@@ -402,7 +402,7 @@ whole file. Bookmarks that lie in the gap are not used, so some headings can be 
 
 The reply says which pages were read (or searched, for a query), that the later ones had not arrived, and the
 `first_page` to go on with (`pdf_unfinished`). It is not cached. What arrived stays in
-memory for `cache.open_page_s`, at most 100 MiB together, and the next call asks only for the rest. Two answers are joined
+memory for `cache.open_page_s`, at most 192 MiB together, and the next call asks only for the rest. Two answers are joined
 only with a strong ETag or a settled Last-Modified (`If-Range`), the same size and the same
 path; otherwise the download starts again. A `no-store` file is held for its own session only, and a
 read that used a person's passed check does none of this. Without a validator, a `Content-Length` or ranges, or
@@ -425,7 +425,11 @@ Parsing and OCR use the time left in the call. The early-stop estimate uses the 
 (`pdf_time_limit`, not cached). A query's reply ranks all the text read after the parser has stopped
 (0.6-0.9 s per million characters), so such a read also keeps 1.5 µs back for each character it holds:
 with the fixed 0.5 s margin alone, a 148-152 page OCR reading outlasted the call and returned nothing
-(2026-12-21). Files stop at 50 MiB, other direct reads at 5 MiB.
+(2026-12-21). PDFs stop at 128 MiB, pictures at 32 MiB, other direct reads at 5 MiB. A long PDF is held about twice in the daemon
+while it arrives (the pieces and the joined body) and once or twice in the parser: one file of 127 MB took
+0.8-0.9 GiB at the peak across the processes, two at once about 1.2 GiB, and macOS keeps a few hundred MiB of
+it for reuse (measured 2026-12-26). A body is gathered in pieces and joined once (`reading/timing.py`,
+`Gathered`): a growing buffer left the daemon 125 MB larger after each such read.
 
 **Several processes for a long file.** Laying a page out needs only that page and its bookmarks, and was 4.6-5.5 s of
 the 5.8-6.0 s that 348 and 413 pages took (2026-12-24). For a file of 40 pages or more that is read whole, up to four
@@ -505,6 +509,26 @@ Recognised pages are kept under the hash of the file's bytes (`cache/ocr_pages.p
 `cache/ocr`) for a week, up to 100 MB, so a later call goes on from there; `hearth cache clear`
 removes them. Pages of a download made by a signed-in browser or marked `no-store` are not kept,
 also when a later question is answered from the bytes held for it.
+
+**Other documents** are recognised by their bytes. An OpenDocument or EPUB package states its
+kind in its `mimetype` member (or, for a repacked OpenDocument file, the manifest's root entry);
+an old Excel file is an OLE compound file with a workbook stream (`engine/office/kinds.py`). ODT
+and ODP read in the shape of Word and PowerPoint, XLS (`python-calamine`) and ODS as Excel sheets, on which
+a row query and a save work too (`engine/office/sheets.py`). An EPUB is its spine's chapters
+without the navigation file, at most 16 MB of XHTML. The ZIP ones keep the Office caps; an ODS
+file's one large `content.xml` is exempt from the ratio, as worksheets are, and held at 64 MB.
+No XML entity is expanded. A Jupyter notebook's cached reading is its JSON; each call shows it
+as cells (`engine/office/notebook.py`) unless it asks for `mode=full` or a `$.` path.
+
+**Picture files** (2026-12-26). A PNG, JPEG, GIF, WebP or TIFF, known by its first bytes whatever the server calls
+it, was refused as binary. It is now read (`engine/pdf/image_file.py`, a process of its own with the call's time,
+30 s at most): the reply gives format, pixels and size in one line, then the text the scanned-page OCR recognises,
+marked as recognised, or says that there is none or that this machine has no OCR. `scrape` shows the picture beside
+the text over MCP, unasked, scaled to the PDF picture's limits (1,568 pixels, 1 MB); the CLI writes it under
+`shots/`, unless the response is `no-store`. Batch, evidence and other reads get the text and a line naming
+`scrape`. Upright by its EXIF tag, clear parts on white, an animation's first frame or a TIFF's first page. Over
+64 million pixels, or damaged, it is `unsupported` (`unreadable_picture`) with the saved file. Up to 32 MiB is downloaded. The reading is not cached, because the cache would keep the text without
+the picture. SVG stays XML, and pictures inside web pages stay as they are.
 
 **Office files** are recognised by content type or by the parts inside the ZIP: Word through
 mammoth, PowerPoint as `## Slide N` sections with speaker notes, Excel as one table per sheet
@@ -1032,8 +1056,8 @@ What a control holds now outranks the markup that set its default. Where the rep
 `PageSnapshot` to `ContentTree`; `mode="full"` skips steps 3 to 7.
 1. Keep the text of table cells and of disclosure buttons that hold a heading or link. Keep the visible `<time>` elements of a button, or a button whose whole text is one full date, outside date pickers and calendars (`engine/extract/button_dates.py`): a post's timestamp is often a button. A `<button>` that holds an entry of a list is read as a block (`engine/extract/content_buttons.py`): its shown text makes a heading and a further line, or three lines of 60 characters together (a button that shows a state or is one choice of several, such as a filter, a tab or a plan, needs the three lines), it opens no panel or menu (`aria-expanded`, `aria-haspopup`), and it stands outside code, pickers, feedback forms, navigation, menus, dialogs and consent panels. Drop other controls.
 2. Keep labelled panels in document order. An empty tab can use uniquely matching served component data. Name unread content tabs with their supplied addresses; omit disabled steps and switches between views of the same result.
-   A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them.
-3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar; one right under the title of the main region that lists the versions a thing runs on is a part of the page, and any other there can be a promotion or a cookie banner. A box inside a heading is never placed at an edge, and the bottom of the page is the lowest edge of what holds the box: a page that scrolls inside a container is only as tall as the window by its own account. A table of links at the edge of the page is a side menu only when the page draws text beside it, and one whose first row names two or more columns is never a top or bottom bar (`engine/extract/edge_tables.py`): on a page without a stylesheet every table is as narrow as its text, and a catalogue of 220 linked rows was read as 11 words.
+   A table whose other rows are hidden behind a visible disclosure control keeps those rows (`engine/snapshot/collapsed_tables.py`): the control is `aria-expanded="false"`, a button or link, in the table's caption or first visible row, with no `aria-controls` that points outside the table, and every other row is hidden. The control's own label ("show") is dropped so it is not glued to the caption; a control that is the caption keeps its words. Tables inside navigation, menus, dialogs, consent panels and navigation boxes stay closed, and hidden rows with no such control stay hidden. A rendered read had lost these rows, and the same page read over plain HTTP, without the site's script, had them. A folded panel is also taken from the box right after a control with `aria-expanded="false"` that names none (`collapsed_panels.py`): it has no box, or no height and text that is hidden or faded out. A list of links there is a menu and stays out.
+3. Score blocks for boilerplate: landmarks, fixed position, geometry, link density, hints. An aside that holds the main region is a wrapper left open, not a sidebar; one right under the title of the main region that lists the versions a thing runs on is a part of the page, and any other there can be a promotion or a cookie banner. A box inside a heading is never placed at an edge, and the bottom of the page is the lowest edge of what holds the box: a page that scrolls inside a container is only as tall as the window by its own account. A table of links at the edge of the page is a side menu only when the page draws text beside it, and one whose first row names two or more columns is never a top or bottom bar (`engine/extract/edge_tables.py`): on a page without a stylesheet every table is as narrow as its text, and a catalogue of 220 linked rows was read as 11 words. A box in the page's flow that holds at least nine tenths of its text is the page, whatever its name says. Three or more equal columns side by side that run past the right edge, one of them at least half a screen high, are a board, and its columns at the edges are not side matter.
 4. On articles, remove other-story lists and menus (`engine/extract/story_lists.py`; not on archive pages, nor lists twelve times longer than the text beside them, nor priced items or names shorter than a headline, nor a table whose first row names two or more columns, nor the block around it, nor a list between two paragraphs of seven words or more without links, the first ending in a colon, when fewer than three of its links have five words); everywhere,
    side lists of same-site titles (`engine/extract/side_lists.py`).
 5. Remove appended pages (`engine/extract/appended_pages.py`); choose a main container only if it
@@ -1135,7 +1159,7 @@ jobs than were read says so (`board_list_not_read`).
 | `login_wall` | — | Needs an account |
 | `consent_wall` | — | Needs a consent choice |
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | Gone |
-| `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path |
+| `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary`, `unreadable_picture` | Saved file path |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `empty_body`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `script_error`, `browser_refused`, `policy_refused` | The error in one line |
 | `ok` + warnings | `thin_content`, `document_link`, `still_loading`, `possible_paywall`, `pdf_partial`, `pdf_reply_full`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N`, `http_202_no_content`, `http_204_no_content` | Content, warning on top; the reply prints `PREVIEW ONLY` in place of `ok` for `possible_paywall` |
 
@@ -1829,7 +1853,11 @@ columns. Sparse rows and uncertain keys go through the full decoder.
 `engine/table/bind.py`, `engine/table/keyed_rows.py`). A text body is a table when most of its first 200 records
 share one width under `,`, tab, `;` or `|` (2 when the server calls it CSV, 3 otherwise, so a
 log is not a table). The media types that name CSV or TSV are one list (`DECLARED_TYPES`) for both
-routes: a download, which may be far over the 5 MiB inline cap, and a body read inline. A TSV is
+routes: a download, which may be far over the 5 MiB inline cap, and a body read inline. An address that does not
+say what it serves (a portal's `.../items/ID/csv`) is recognised by the response: a CSV or TSV media type, or a
+generic one with a `.csv`, `.tsv` or `.xlsx` name in `Content-Disposition` or in the final address. Over 5 MiB,
+the page read stops (at the headers, when the length is declared) and the file goes to the table reader
+(`DataFile`, `engine/direct/client.py`), by plain HTTP and from Chrome alike; smaller files are read as before. A TSV is
 what its media type, its attachment name, its address (`.tsv`, `.tsv.gz`) or its zip member says;
 it is read by its tabs when most of the sample splits into one width at them, so commas inside
 its fields ("Doe, Jane") do not make the comma its separator. Any other file is sniffed.

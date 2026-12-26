@@ -68,10 +68,11 @@ from hearth.engine.ladder.recent_checks import RecentChecks, recent_checks
 from hearth.engine.ladder.recent_failures import RecentFailures
 from hearth.engine.ladder.sibling_refusals import SiblingRefused, record_refusal, watching
 from hearth.engine.ladder.signed_in import BulkAfterCheck, after_check, noted
+from hearth.engine.office.notebook import notebook_view
 from hearth.engine.result import ScrapeResult
 from hearth.engine.table.read import needs_source
 from hearth.engine.table.text import cached_workbook, downloaded_rows, has_rows
-from hearth.models import Document, ScrapeOptions
+from hearth.models import Document, Mode, ScrapeOptions
 from hearth.output.warning_text import marked_incomplete
 from hearth.policy.gate import PolicyGate
 from hearth.policy.host_pause import HostCooldown
@@ -318,7 +319,7 @@ class Engine:
                         normalized, options, budget, start, admission, trace
                     )
                 budget.in_hand = None
-                result = await self._project(result, budget.deadline)
+                result = await self._project(_as_notebook(result, options.mode), budget.deadline)
             self._remember(normalized, result.document, options, budget.timing, trace.partition)
             note_pacing(budget.timing.host.seconds)
             return result
@@ -328,7 +329,7 @@ class Engine:
         except Exception as exc:
             if isinstance(exc, TimeoutError) and trace and (held := _held(budget, trace, start)):
                 self._remember(normalized, held.document, options, budget.timing, trace.partition)
-                return held
+                return _as_notebook(held, options.mode)
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
             message = str(exc).splitlines()[0] if str(exc) else "timeout"
@@ -673,6 +674,7 @@ class Engine:
             and not remembered.cached
             and not remembered.meta.get("focused_read")
             and remembered.meta.get("workbook") != "session"
+            and "picture" not in remembered.meta
             and (not marked_incomplete(remembered) or (remembered.ok and result.replaced is None))
             and remembered.tier != "connected_browser"
         ):
@@ -756,6 +758,13 @@ def _held(budget: RequestBudget, trace: RouteTrace, started: float) -> ScrapeRes
     note_pacing(budget.timing.host.seconds)
     document = outcomes.stamped(trace, held.document, started)
     return replace(held, document=mark_remote_shopping(document))
+
+
+def _as_notebook(result: ScrapeResult, mode: Mode) -> ScrapeResult:
+    """A notebook as its cells; the kept bytes and the cache stay the file's JSON."""
+    focus = current_focus.get()
+    view = notebook_view(result.document, mode, focus.query if focus else None)
+    return result if view is result.document else replace(result, document=view)
 
 
 def _selects(result: ScrapeResult) -> bool:

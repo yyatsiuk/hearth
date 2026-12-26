@@ -10,11 +10,13 @@ from hearth.engine.direct import unfinished
 from hearth.engine.direct.client import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.document.assemble import stats
 from hearth.engine.office.reader import OfficeKind, OfficeTooLarge, office_kind, office_markdown
+from hearth.engine.pdf import image_file
 from hearth.engine.pdf.reader import read_pdf, save_bytes
 from hearth.engine.table.column_errors import column_step
 from hearth.engine.table.delimited import Declared, declaration, declared, delimited
 from hearth.models import BlockInfo, Diagnostics, Document
 from hearth.reading.focus import reply_chars, searching_pdf
+from hearth.reading.page_pictures import file_picture
 from hearth.structured.tree import compact, parse
 
 # The 2xx statuses whose defined meaning is an empty body: 204 is success with no content
@@ -92,7 +94,8 @@ def _no_content(raw: RawResource, base: Document) -> Document:
 def from_raw(  # noqa: PLR0911 - one return for each kind of response
     raw: RawResource, *, deadline: float | None = None, first_page: int = 1, keep: bool = True
 ) -> Document | None:
-    kind = content_kind(raw.body, raw.headers.get("content-type", ""))
+    pictured = image_file.is_picture(raw.body)
+    kind = "binary" if pictured else content_kind(raw.body, raw.headers.get("content-type", ""))
     text = decode_text(raw) if kind not in {"pdf", "binary"} else ""
     verdict = detect(
         raw.status,
@@ -174,19 +177,17 @@ def from_raw(  # noqa: PLR0911 - one return for each kind of response
             keep=keep,
         )
         return document if raw.missing is None else unfinished.reading(raw, document)
+    if pictured:
+        return _picture_document(raw, base, deadline)
     if kind == "binary" and (office := office_kind(raw)):
         return _office_document(raw, office, base)
     if kind == "binary" and (table := _table_text(raw)) is not None:
         kind, text = "text", table
     if kind == "binary":
-        media_type = raw.headers.get("content-type", "").partition(";")[0].strip().lower()
-        extension = (
-            mimetypes.guess_extension(media_type) if media_type.startswith("image/") else None
-        )
         return base.model_copy(
             update={
                 "status": "unsupported",
-                "saved_path": str(save_bytes(raw, extension or ".bin")),
+                "saved_path": str(save_bytes(raw, _suffix(raw))),
                 "block": BlockInfo(
                     kind="binary",
                     evidence="Unsupported binary content",
@@ -245,6 +246,54 @@ def json_words(text: str) -> int:
     return content_units(_JSON_SYNTAX.sub(" ", text))
 
 
+def _suffix(raw: RawResource) -> str:
+    """An image keeps its extension, so that another tool can open the saved file."""
+    media_type = raw.headers.get("content-type", "").partition(";")[0].strip().lower()
+    extension = mimetypes.guess_extension(media_type) if media_type.startswith("image/") else None
+    return extension or ".bin"
+
+
+def _picture_document(raw: RawResource, base: Document, deadline: float | None) -> Document:
+    try:
+        found = image_file.read(raw, deadline)
+    except image_file.Unreadable as exc:
+        return base.model_copy(
+            update={
+                "status": "unsupported",
+                "saved_path": str(save_bytes(raw, _suffix(raw))),
+                "block": BlockInfo(
+                    kind="unreadable_picture",
+                    evidence=str(exc),
+                    suggestion="Read the saved file with a suitable tool.",
+                ),
+            }
+        )
+    note = f"; {found.note}" if found.note else ""
+    size = f"{max(1, round(len(raw.body) / 1024)):,} KB"
+    facts = f"{found.format} picture, {found.width}x{found.height} pixels, {size}{note}."
+    if found.text is None:
+        said = [found.without]
+    elif found.text:
+        said = ["Text recognised in it by OCR, which can make mistakes:", found.text]
+    else:
+        said = ["No text was recognised in it."]
+    if (holder := file_picture.get()) is None:  # A batch or evidence read: text alone.
+        said.append("To see the picture, scrape this address on its own.")
+    else:
+        holder.body, holder.url, holder.storable = found.jpeg, raw.url, raw.storable
+        holder.width, holder.height = found.shown
+    text = "\n\n".join([facts, *said])
+    return base.model_copy(
+        update={
+            "markdown": text,
+            "content_type": "text",
+            "stats": stats(text),
+            # A marked reading is not cached: the cache would keep the text without the picture.
+            "meta": {**base.meta, "picture": found.format},
+        }
+    )
+
+
 def _office_document(raw: RawResource, office: OfficeKind, base: Document) -> Document:
     try:
         text = office_markdown(raw, office)
@@ -270,6 +319,10 @@ def _office_document(raw: RawResource, office: OfficeKind, base: Document) -> Do
             "markdown": text,
             "content_type": "office",
             "stats": stats(text),
-            "meta": {**base.meta, "workbook": "xlsx"} if office == "xlsx" else base.meta,
+            # "xlsx" marks a workbook whose bytes are kept for row queries (ladder/open_reads.py),
+            # which XLS and ODS files are read as too.
+            "meta": {**base.meta, "workbook": "xlsx"}
+            if office in {"xlsx", "xls", "ods"}
+            else base.meta,
         }
     )

@@ -55,11 +55,25 @@ fn diagram(tree: &mut Tree, n: Id) -> Option<Id> {
     Some(tree.replace(n, Change { tag: Some("p"), attrs: Some(vec![]), kids: Some(vec![text]), ..Change::default() }))
 }
 /// A button that names the part of the page it shows and hides.
-fn disclosure(tree: &Tree, n: Id, heading: bool) -> bool {
-    if tree.tag(n) != t::BUTTON || !tree.has(n, "aria-expanded") {
+fn disclosure(tree: &Tree, n: Id, heading: bool, title: bool) -> bool {
+    if tree.tag(n) != t::BUTTON {
         return false;
     }
+    if !tree.has(n, "aria-expanded") {
+        return title;
+    }
     heading || tree.walk(n).any(|c| (tree.tag(c) == t::A && !tree.at(c, "href").is_empty()) || HEADING_TAGS.has(tree.tag(c)))
+}
+
+/// Whether all the text of a heading stands in one button.
+fn button_title(tree: &Tree, heading: Id) -> bool {
+    let buttons: Vec<Id> = tree.walk(heading).filter(|n| tree.tag(*n) == t::BUTTON).collect();
+    let [button] = buttons[..] else { return false };
+    if tree.attr(button, "aria-haspopup").unwrap_or("false") != "false" {
+        return false;
+    }
+    let title = squash(&tree.text_content(button));
+    !title.is_empty() && title == squash(&tree.text_content(heading))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -69,6 +83,7 @@ pub struct Context<'p> {
     pub furniture: bool,
     pub deferred_layout: bool,
     pub heading: bool,
+    pub title: bool,
     pub in_link: bool,
     pub in_cell: bool,
     pub in_code: bool,
@@ -88,6 +103,7 @@ impl<'p> Context<'p> {
             furniture: b("furniture"),
             deferred_layout: b("deferred_layout"),
             heading: b("heading"),
+            title: b("title"),
             in_link: b("in_link"),
             in_cell: b("in_cell"),
             in_code: b("in_code"),
@@ -125,6 +141,7 @@ fn child_context<'p>(tree: &Tree, n: Id, ctx: &Context<'p>, reveal: bool, furnit
         furniture,
         deferred_layout,
         heading,
+        title: ctx.title || (HEADING_TAGS.has(tree.tag(n)) && button_title(tree, n)),
         in_link: ctx.in_link || tree.tag(n) == t::A,
         in_cell: ctx.in_cell || is_cell(tree, n),
         in_code: ctx.in_code || tree.tag(n) == t::PRE || code_editable || is_editor_ancestor(tree, n),
@@ -181,7 +198,7 @@ pub fn visible_tree(tree: &mut Tree, mut n: Id, ctx: Context) -> R<(Option<Id>, 
     if !code_editable && code::is_form_contenteditable(tree, n, ctx.in_form)? {
         return Ok((None, 1));
     }
-    let keep_button = (!ctx.in_code && disclosure(tree, n, heading)) || !schedule.is_empty();
+    let keep_button = (!ctx.in_code && disclosure(tree, n, heading, ctx.title)) || !schedule.is_empty();
     if (DROP.has(tag) && !keep_button)
         || filtered_checkbox_row(tree, n)
         || (tag == t::INPUT && tree.attr(n, "type") != Some("checkbox"))

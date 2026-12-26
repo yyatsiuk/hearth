@@ -2,8 +2,9 @@
 
 from collections.abc import Callable
 
-from hearth.engine.direct.client import PDF_CAP, TEXT_CAP
+from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, size_cap
 from hearth.policy.throttle import asks_to_wait
+from hearth.reading.timing import Gathered
 
 
 class HeadersComplete(Exception):
@@ -18,7 +19,7 @@ class HeaderBody:
     ) -> None:
         self.status = 0
         self.headers: dict[str, str] = {}
-        self.body = bytearray()
+        self.body = Gathered()
         self._header_bytes = 0
         self._headers_done = False
         self._max_bytes, self._on_headers = max_bytes, on_headers
@@ -41,12 +42,8 @@ class HeaderBody:
             self._headers_done = True
             if self._on_headers:
                 self._on_headers(self.status, self.headers)
-            if (
-                self._max_bytes is None
-                and self.headers.get("content-type", "").split(";")[0].strip().lower()
-                == "application/pdf"
-            ):
-                self._cap = PDF_CAP
+            if self._max_bytes is None:
+                self._cap = size_cap(self.headers.get("content-type", ""))
             # A rate limit or a redirect needs no body; a 2xx is read whatever its headers.
             if asks_to_wait(self.status, self.headers.get("retry-after"), self.headers) or (
                 300 <= self.status < 400 and "location" in self.headers

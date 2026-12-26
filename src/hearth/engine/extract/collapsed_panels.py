@@ -57,6 +57,7 @@ _FURNITURE = re.compile(
     r"private-content|gated-content|restricted-content|subscriber-only)(?:$|\s|__)",
     re.I,
 )
+_PANEL_TAGS = {"div", "section", "p", "ul", "ol", "dl"}
 _MEDIA = {"img", "picture", "iframe", "canvas", "video", "audio", "input", "select", "form"}
 
 
@@ -79,7 +80,13 @@ def is_furniture(node: Node) -> bool:
     return _chrome(node) or bool(_NAVBOX.search(node.attrs.get("class", "")))
 
 
-def _clean(
+def _said(node: Node) -> tuple[Node, ...]:
+    return tuple(
+        c for c in node.children if c.tag != "#comment" and (c.tag != "#text" or c.text.strip())
+    )
+
+
+def _clean(  # noqa: PLR0913 - what one node hands down to its children
     node: Node,
     *,
     root: bool = False,
@@ -87,7 +94,13 @@ def _clean(
     existing: bool = False,
     caption: str = "",
     include_images: bool = False,
+    wrapper: bool = False,
+    veiled: bool = False,
 ) -> Node | None:
+    # A closed panel hides itself or an only wrapper in it, and every node inside inherits
+    # its "visibility: hidden".
+    panel = root or wrapper
+    veiled = veiled or (panel and node.styles.get("visibility") == "hidden")
     # Previously readable widgets retain their own form/checkbox behaviour. New material
     # never imports a form just because it shares a collapsed container with the answer.
     keep_control = existing and node.tag in {"form", "input"}
@@ -101,8 +114,8 @@ def _clean(
             or "inert" in node.attrs
             or node.attrs.get("aria-hidden") == "true"
             or node.styles.get("display") == "none"
-            or node.styles.get("visibility") == "hidden"
-            or node.styles.get("opacity") == "0"
+            or (node.styles.get("visibility") == "hidden" and not veiled)
+            or (node.styles.get("opacity") == "0" and not panel)
             or HIDDEN_STYLE.search(node.attrs.get("style", ""))
         )
     ):
@@ -111,10 +124,20 @@ def _clean(
     # before dropping its buttons, but only after checking the group's own visibility.
     if options := explicit_option_group(node, caption=caption, include_images=include_images):
         return options
+    alone = panel and len(_said(node)) == 1
     children = [
         c
         for child in node.children
-        if (c := _clean(child, heading=heading, existing=existing, include_images=include_images))
+        if (
+            c := _clean(
+                child,
+                heading=heading,
+                existing=existing,
+                include_images=include_images,
+                wrapper=alone,
+                veiled=veiled,
+            )
+        )
         is not None
     ]
     # Some panels repeat the visible value in a visually hidden span (including table cells).
@@ -225,6 +248,18 @@ def _toggle(node: Node, in_heading: bool) -> bool:
     )
 
 
+def _names_no_panel(node: Node, heading: Node | None) -> bool:
+    attrs = node.attrs
+    return (
+        not attrs.get("aria-controls")
+        and attrs.get("aria-expanded") == "false"
+        and attrs.get("aria-haspopup", "false") == "false"
+        and (node.tag in {"a", "button"} or attrs.get("role") == "button")
+        and visible(node)
+        and (heading is not None or any(c.tag in _HEADINGS for c in walk(node)))
+    )
+
+
 def _label(node: Node | None, *, limit: int | None = 80) -> str:
     if node is None:
         return ""
@@ -314,6 +349,36 @@ def _gallery_tab(tab: Node, target: Node) -> bool:
             for n in walk(target)
         )
     )
+
+
+def _closed(panel: Node) -> bool:
+    """A panel without a box, or one folded to no height whose text is hidden or faded out."""
+    if panel.rect is None:
+        return True
+    if panel.rect.height >= 1 or not panel.rect.width:
+        return False
+    while panel.styles.get("opacity") != "0" and panel.styles.get("visibility") != "hidden":
+        inside = _said(panel)
+        if len(inside) != 1:
+            return False
+        panel = inside[0]
+    return not panel.was_visible  # text seen while the page was read is shown already
+
+
+def _panel_after(control: _Control, parents: Mapping[int, Node]) -> Node | None:
+    """The closed panel right after a control that names none (cloud.google.com's price FAQ)."""
+    start = control.caption
+    while (parent := parents.get(id(start))) is not None and not _chrome(parent):
+        said = _said(parent)
+        after = next(i for i, c in enumerate(said) if c is start) + 1
+        if after < len(said):
+            panel = said[after]
+            closed = panel.tag in _PANEL_TAGS and not _chrome(panel) and _closed(panel)
+            return panel if closed else None
+        if len(said) != 1:
+            return None
+        start = parent
+    return None
 
 
 def _body(
@@ -412,6 +477,24 @@ def has_following_body(
     return False
 
 
+def _unlinked_bodies(
+    controls: list[_Control],
+    parents: Mapping[int, Node],
+    bodies: dict[int, Node | None],
+    missing: dict[int | str, str],
+    empty: list[_Control],
+    *,
+    include_images: bool,
+) -> None:
+    for ctl in controls:
+        after = _panel_after(ctl, parents)
+        if after is not None:
+            _body(after, ctl, True, bodies, missing, empty, include_images=include_images)
+        named = ctl.caption is not ctl.node or any(c.tag in _HEADINGS for c in ctl.node.children)
+        if named and (after is None or id(after) not in bodies):
+            empty.append(ctl)
+
+
 def _drop_empty_controls(
     controls: list[_Control],
     parents: dict[int, Node],
@@ -466,7 +549,7 @@ def _bound_bodies(
     pairs = [(ctl, match) for ident, ctl in controls.items() if (match := targets.get(ident))]
     events = sorted({pos for ctl, (_, pos) in pairs} | {ctl.order for ctl in controls.values()})
     for ctl, (target, pos) in pairs:
-        if not target.rect:
+        if _closed(target):
             adjacent = bisect_left(events, pos) == bisect_left(events, ctl.order) + 1
             _body(target, ctl, adjacent, bodies, missing, empty, include_images=include_images)
 
@@ -495,7 +578,7 @@ def _reported_missing(
     return remaining
 
 
-def reading_panels(
+def reading_panels(  # noqa: PLR0915 - one walk gathers every list
     root: Node,
     *,
     base: str = "",
@@ -511,6 +594,7 @@ def reading_panels(
     missing: dict[int | str, str] = {}
     tablists: list[Node] = []
     selected_tabs: list[Node] = []
+    unlinked: list[_Control] = []
     tab_groups: list[Node] = []
     scripts: set[str] = set()
     pending: list[tuple[Node, Node | None, bool]] = [(root, None, False)]
@@ -545,15 +629,8 @@ def reading_panels(
         if _toggle(node, heading is not None):
             for target_id in node.attrs["aria-controls"].split():
                 controls[target_id] = _Control(node, heading or node, order)
-        elif (
-            not node.attrs.get("aria-controls")
-            and node.attrs.get("aria-expanded") == "false"
-            and node.attrs.get("aria-haspopup", "false") == "false"
-            and (node.tag in {"a", "button"} or node.attrs.get("role") == "button")
-            and visible(node)
-            and (heading or any(c.tag in _HEADINGS for c in node.children))
-        ):
-            empty.append(_Control(node, heading or node, order))
+        elif _names_no_panel(node, heading):
+            unlinked.append(_Control(node, heading or node, order))
         if product and (pair := collapsed_product_table(node)):
             slot, table = pair
             bodies[id(slot)] = table
@@ -572,6 +649,7 @@ def reading_panels(
         _tab_group(group, bodies, missing, scripts)
     _missing_targets(root, controls, targets, parents, missing, empty, product)
     _bound_bodies(controls, targets, bodies, missing, empty, include_images=include_images)
+    _unlinked_bodies(unlinked, parents, bodies, missing, empty, include_images=include_images)
     recovered = served_tabs(root, parents, {k for k in missing if isinstance(k, int)})
     bodies.update(recovered)
     _caption_selected(selected_tabs, targets, bodies)

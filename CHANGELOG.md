@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- EPUB books, OpenDocument files (`.odt`, `.odp`, `.ods`) and old Excel `.xls` files are read instead of answering
+  `UNSUPPORTED (binary)`, and a Jupyter notebook is read as its cells instead of raw JSON (`mode=full` keeps the JSON).
 - A Chrome Web Store package of the extension can be built (`python -m hearth.connected_browser.package`), with icons
   and a button that allows all sites. hearth accepts the store copy; it is not in the store yet.
 - The extension has a new window: one status and one action, pause and resume, the latest page and how it went, and
@@ -17,6 +19,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `hearth setup --from-store` and `hearth browser access on --from-store` set up the Chrome Web Store copy (not in the
   store yet).
 - A site an agent asks for and you have not allowed shows in the extension's window with a button that allows it.
+- The address of a PNG, JPEG, GIF, WebP or TIFF picture is read instead of refused as binary: `scrape` shows the
+  picture (over MCP beside the text, from the command line as a file) with the text recognised in it.
 - `screenshots` on a PDF shows the page itself, as an image beside the text over MCP and as a file from the command line, so
   that a stamp or a character OCR got wrong can be checked. A `scrape` reply made from a scan names the page and the call.
 
@@ -25,6 +29,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A PDF that does not download within the call gives the pages that have arrived, says which they are and that the
   rest had not arrived, and names the next call, which downloads only the rest. Before, such a read ended with
   nothing and the next one started again. The server must support byte ranges.
+- PDFs up to 128 MiB are read (before, 50 MiB), and a CSV, TSV or XLSX file over 5 MiB whose address does not name it
+  is read as a table when the response names it, where the reply was a size error.
 - `hearth setup` asks once for all the agents it finds, with the files it would change; `c` shows each exact entry
   and asks one by one.
 - At a terminal, `hearth browser access on` (and a yes in `hearth setup`) opens Chrome, shows the extension folder
@@ -33,6 +39,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A page whose whole text sits in one box named like a side panel is read, where the reply was empty.
+- Answers folded under a question are read when the page does not link the two, and when the fold hides them by
+  `visibility` or `opacity`. Before, only the questions were in the reply, without a warning.
+- Every column of a board that runs past the screen's edge is read, with column titles that are buttons.
 - A page whose site is down (HTTP 500-599) is answered from the Internet Archive's copy when there is one of the last
   two years, labelled as such. Before, hearth looked for a copy only of blocked and missing pages.
 - A page that reloads or navigates twice while it is read is now read, where the reply was a network error. A page that

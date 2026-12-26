@@ -50,7 +50,7 @@ def size_failure(error: str) -> BlockInfo | None:
 
 
 def table_failure(url: str, error: str) -> BlockInfo | None:
-    if not table_url(url):
+    if not (table_url(url) or error.endswith("(a data file)") or error.startswith("Table ")):
         return None
     if error.startswith(_BROWSER_CAP):
         return BlockInfo(

@@ -28,7 +28,16 @@ from hearth.engine.browser.cdp_targets import Session, TargetGuard
 from hearth.engine.browser.driver import _bounded_close
 from hearth.engine.browser.late_text import PageActivity
 from hearth.engine.detect.verdict import detect
-from hearth.engine.direct.client import PDF_CAP, TEXT_CAP, BodyTooLarge, RawResource, content_kind
+from hearth.engine.direct.client import (
+    PDF_CAP,
+    TEXT_CAP,
+    BodyTooLarge,
+    DataFile,
+    RawResource,
+    content_kind,
+    data_file,
+    size_cap,
+)
 from hearth.engine.direct.unfinished import (
     Arrival,
     Cut,
@@ -46,7 +55,7 @@ from hearth.policy.throttle import asks_to_wait
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.reading.request_budget import RequestBudget, network_slot
 from hearth.reading.request_feedback import RequestFeedback
-from hearth.reading.timing import Download
+from hearth.reading.timing import Download, Gathered
 from hearth.request_context import PUBLIC_REFUSALS, feed_cap, original_redirect, text_only
 from hearth.text.links import clean_url
 
@@ -885,7 +894,7 @@ class BrowserFetch:
         return arrival(status, headers, self._budget, self.download_latest_s)
 
     async def _read_stream(
-        self, handle: str, body: bytearray, cap: int, size: int | None, watched: Arrival | None
+        self, handle: str, body: Gathered, cap: int, size: int | None, watched: Arrival | None
     ) -> None:
         """The response as Chrome receives it, into `body`."""
         assert self.session is not None
@@ -922,10 +931,10 @@ class BrowserFetch:
             "Fetch.takeResponseBodyAsStream", {"requestId": event.requestId}
         )
         handle = result["stream"]
-        body = bytearray()
+        body = Gathered()
         status, missing = event.responseStatusCode or 200, None
         kind = content_kind(b"", headers.get("content-type", ""))
-        cap = PDF_CAP if kind == "pdf" else TEXT_CAP
+        cap = size_cap(headers.get("content-type", ""))
         if kind == "json" and self._feed_cap:
             cap = self._feed_cap  # a named feed (request_context.larger_feed)
         declared = headers.get("content-length", "")
@@ -933,12 +942,19 @@ class BrowserFetch:
         # A body no cap here admits is not read at all, and its size is said: an 87.4 MB
         # workbook read 5 MiB and answered "check the network" (dol.gov, 2026-11-30).
         try:
+            data = data_file(status, headers, event.request.url)
+            if data and size is not None and size > TEXT_CAP:
+                raise DataFile
             if size is not None and size > max(cap, PDF_CAP):
                 raise _too_large(cap, size)
             try:
                 if not (self.piece and sent_whole(self.piece.headers(), status)):
                     await self._read_stream(handle, body, cap, size, self._watched(status, headers))
                 self.downloading = None
+            except BodyTooLarge as exc:
+                if not data:
+                    raise
+                raise DataFile from exc
             except Cut:
                 if self._budget is not None:
                     self._budget.timing.file = self.downloading

@@ -32,11 +32,53 @@ DECLARED_TYPES = _CSV_TYPES | _TSV_TYPES
 _FILENAME = re.compile(r"""filename\*?=[^;]*?\.(?:csv|tsv)["']?\s*(?:;|$)""", re.I)
 _TSV_FILENAME = re.compile(r"""filename\*?=[^;]*?\.tsv["']?\s*(?:;|$)""", re.I)
 _TSV_SUFFIXES = (".tsv", ".tsv.gz")
+_DATA_SUFFIXES = (".csv", ".tsv", ".xlsx", ".csv.gz", ".tsv.gz")
+_DATA_FILENAME = re.compile(
+    r"""filename\*?=[^;]*?\.(?:csv|tsv|xlsx)(?:\.gz)?["']?\s*(?:;|$)""", re.I
+)
+# Media types a data file arrives under besides the ones that name CSV or TSV.
+_GENERIC_TYPES = frozenset(
+    {
+        "",
+        "text/plain",
+        "application/octet-stream",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/zip",
+        "application/x-zip",
+        "application/x-zip-compressed",
+        "application/gzip",
+        "application/x-gzip",
+        # Generic download labels. The Labor Department serves its 66.2 MB childcare archive
+        # as binary/octet-stream (2026-11-30); the first bytes still decide the cap (read.py).
+        "binary/octet-stream",
+        "application/binary",
+        "application/download",
+        "application/x-download",
+        "application/force-download",
+    }
+)
 
 
 def delimited_type(mime: str) -> bool:
     """A media type, parameters removed and lower case, that names CSV or TSV."""
     return mime in DECLARED_TYPES or mime.endswith("+csv")
+
+
+def table_type(mime: str) -> bool:
+    """A media type a data file is read under: one that names CSV or TSV, or a generic one."""
+    return mime in _GENERIC_TYPES or delimited_type(mime)
+
+
+def names_data_file(content_type: str, disposition: str, path: str) -> bool:
+    """A response that says it is a data file, at an address that may not: a portal's
+    `.../items/ID/csv` redirects to storage and names the file in a header."""
+    mime = content_type.partition(";")[0].strip().lower()
+    return table_type(mime) and (
+        delimited_type(mime)
+        or bool(_DATA_FILENAME.search(disposition))
+        or path.lower().endswith(_DATA_SUFFIXES)
+    )
 
 
 def declared(content_type: str, disposition: str = "") -> bool:

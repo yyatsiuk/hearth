@@ -214,7 +214,7 @@ it sees. Page content in every result sits between delimiters that mark it as un
 
 | Tool | What it does |
 |---|---|
-| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read (with `query`, passages come from the text after it). `screenshots` saves the page top and its figures as PNG files; for a PDF it shows the page at `first_page` as a picture. |
+| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read (with `query`, passages come from the text after it). `screenshots` saves the page top and its figures as PNG files; for a PDF it shows the page at `first_page` as a picture. A picture file (PNG, JPEG, GIF, WebP, TIFF; up to 5 MiB) comes as the picture itself, with the text recognised in it where OCR is available; the CLI writes the picture to a file. |
 | `offers` | Finds and compares priced offers behind search forms: flights and fare calendars, hotels, holiday rentals, airport rental cars, a London–Paris train, US cars for sale and their public price and history, US homes for rent or sale, one product's offers across stores, and job postings. It lists the sources and gaps. Listed only in the `all` set. [Travel options](#travel-availability) · [Car options](#us-cars-for-sale) · `hearth offers --help` lists every kind |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
@@ -244,7 +244,7 @@ are the ones each kind of work leans on.
 | Reading code and its discussion | GitHub repositories, files, issues and pull requests, PyPI and npm pages, Stack Exchange questions with answers by score. |
 | Answering a factual question | `evidence` searches, reads the first results and returns the passages that bear on the question, each with its source and any available dates. For supported measurements, release dates and place names, it cites competing values. |
 | Surveying a topic | `batch_search` runs up to ten searches at once, `search` with `deep` reads the first results and shows a passage from each readable page that matches the query. For an explicit three-item comparison, it searches each item and alternates their results. `batch_scrape` asks one question of several pages. |
-| Reading papers and reports | arXiv papers in full with their math and who cites them, long PDFs a window of pages at a time (scanned ones by OCR), and Word, PowerPoint and Excel files. |
+| Reading papers and reports | arXiv papers in full with their math and who cites them, long PDFs a window of pages at a time (scanned ones by OCR), Word, PowerPoint, Excel and OpenDocument files, EPUB books and Jupyter notebooks. |
 | Using talks and threads as sources | Video transcripts with timestamps that link to the moment, and whole Hacker News, Reddit and Stack Exchange threads. |
 | Keeping the sources | `save` and `crawl` write Markdown files the agent can search and cite later. |
 
@@ -270,7 +270,10 @@ browser, Hearth leaves time inside that limit for the extension to close its tab
 | Scripted pages and result lists | The reader waits within its page budget for visible loading placeholders and empty named slots. It reads additional rows from supported virtual grids and data already held by a table widget. The reply header reports known partial row counts and tables that did not render. Recognized result cards keep their names, prices, ratings, details and links together. |
 | Product pages | Public and any-site connected reads recognize catalog product paths automatically. The item's name, price and currency, availability, brand, seller, rating, counts and description when the page supplies them, followed by the page text. The reading names its sources and flags a missing price or a disagreement with the displayed price. |
 | PDFs, text, JSON, XML | Known file URLs and typed responses from `api.` hosts can be read directly. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework on macOS, Tesseract on Linux) and marked as OCR text. |
-| Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |
+| Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. Old `.xls` files read like `.xlsx`. |
+| OpenDocument (`.odt`, `.odp`, `.ods`) | As Word, PowerPoint and Excel. |
+| EPUB | Chapters in reading order with headings and tables; `outline`, `--query` and `--offset` work as on a long page. |
+| Jupyter `.ipynb` | Cells in order, code fenced, outputs shortened, pictures named. `--full` or a `$.` query gives the JSON. |
 | GitHub | A repository homepage as its About facts, README and top-level file names; a folder page as its file names and README; a file as its raw text; issues and pull requests as whole threads. |
 | PyPI and npm | Latest release, publish date, license, repository and weekly downloads when supplied. Project pages also include the README or description. |
 | Research records | DOI and OpenAlex citation counts, author metrics, arXiv listings, European patent claims, SEC ownership filings and Open Library edition contents. [Addresses and examples](../src/hearth/engine/adapters/README.md#research-records) |
@@ -340,6 +343,9 @@ the date field to use for `newest`. The reply shows each record's source path
 and array counts, including the match count when only some matches fit. A large data
 document opens with keys, lengths and samples. Use `--offset 0` to page through
 the raw text, or `-o` to save the full document.
+
+A download whose address does not name the file (`.../items/ID/csv`) is recognised by the
+response's file name or media type.
 
 For a CSV or XLSX download above 5 MiB, give `--query` the row labels and the exact
 column name, for example `--query 'East Bay 2022 weekly_rate'`. The reply includes the

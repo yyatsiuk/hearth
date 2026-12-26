@@ -12,6 +12,7 @@ from hearth.engine.browser.pass_use import PassUse
 from hearth.engine.detect.verdict import detect
 from hearth.engine.direct.client import (
     BodyTooLarge,
+    DataFile,
     DirectClient,
     RawResource,
     UnusablePublicBody,
@@ -154,6 +155,8 @@ class PublicHTMLHTTP:
         try:
             async with RequestBudget(seconds, exclude_queue=bool(budget and budget.exclude_queue)):
                 raw = await self.client.fetch(url, timeout=seconds)
+        except DataFile:
+            raise
         except (
             TimeoutError,
             httpx.TimeoutException,

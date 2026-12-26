@@ -18,7 +18,7 @@ def test_callback_caps_decoded_content_before_adding_chunk():
     body.content(b"abc")
     with pytest.raises(ValueError, match="size cap"):
         body.content(b"123456")
-    assert body.body == b"abc"
+    assert bytes(body.body) == b"abc"
 
 
 def test_headers_are_bounded_across_interim_blocks():
@@ -37,7 +37,7 @@ def test_terminal_headers_stop_before_body(headers):
     body = HeaderBody()
     with pytest.raises(HeadersComplete):
         feed_headers(body, 302 if "location" in headers else 429, **headers)
-    assert body.body == b""
+    assert bytes(body.body) == b""
     assert body.headers[next(iter(headers)).replace("_", "-")] == next(iter(headers.values()))
 
 

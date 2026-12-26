@@ -25,7 +25,8 @@ from hearth.engine.direct.inflate import body_encoding
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.document.assemble import stats
 from hearth.engine.table.archive import GZIP_MAGIC, data_zip, size_text, zip_kind
-from hearth.engine.table.delimited import PLAIN, Declared, declaration, delimited_type
+from hearth.engine.table.delimited import PLAIN, Declared, declaration
+from hearth.engine.table.delimited import table_type as _table_type
 from hearth.engine.table.errors import (
     TRANSFER_LIMIT,
     refused_download,
@@ -62,33 +63,6 @@ __all__ = [
     "table_failure",
 ]
 
-# Media types a data file arrives under besides the ones that name CSV or TSV (delimited.py).
-_GENERIC_TYPES = {
-    "",
-    "text/plain",
-    "application/octet-stream",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/zip",
-    "application/x-zip",
-    "application/x-zip-compressed",
-    "application/gzip",
-    "application/x-gzip",
-    # Generic download labels. The Labor Department serves its 66.2 MB childcare archive
-    # as binary/octet-stream (2026-11-30); the first bytes still decide the cap below.
-    "binary/octet-stream",
-    "application/binary",
-    "application/download",
-    "application/x-download",
-    "application/force-download",
-}
-
-
-def _table_type(mime: str) -> bool:
-    # One list of CSV and TSV types serves this route and the inline one (delimited.py); it
-    # includes SDMX services' application/vnd.sdmx.data+csv (OECD, 2026-11-30).
-    return mime in _GENERIC_TYPES or delimited_type(mime)
-
 
 def _too_large(size: int | None) -> BodyTooLarge:
     cap = TRANSFER_LIMIT
@@ -106,7 +80,9 @@ def _too_large(size: int | None) -> BodyTooLarge:
 class _TableDownload(DirectClient):
     """Borrow the direct reader's connection pool and feedback, changing only body storage."""
 
-    def __init__(self, source: DirectClient, path: Path, *, focused: bool, whole: bool) -> None:
+    def __init__(
+        self, source: DirectClient, path: Path, *, focused: bool, whole: bool, named: bool
+    ) -> None:
         self.gate, self.client = source.gate, source.client
         self._data_only = False
         self._public_html = False
@@ -114,6 +90,7 @@ class _TableDownload(DirectClient):
         self.focused = focused
         # A whole read that may answer with the file's columns instead of its bytes.
         self.streams = focused or whole
+        self.named = named  # The response, not the address, said this is a data file.
         self.hops: list[str] = []
         self.prefix_only = False
 
@@ -124,7 +101,13 @@ class _TableDownload(DirectClient):
     async def _body(self, response: httpx.Response, max_bytes: int | None) -> bytes:
         mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
         if not self.streams or response.status_code != 200 or not _table_type(mime):
-            return await super()._body(response, max_bytes)
+            try:
+                return await super()._body(response, max_bytes)
+            except BodyTooLarge as exc:
+                if not self.named:
+                    raise
+                # The address does not say so, and the reply's next step depends on it.
+                raise BodyTooLarge(f"{exc} (a data file)") from exc
         # A gzip or deflate body is written decoded, under the same caps (engine/direct/inflate.py);
         # its Content-Length counts the bytes on the wire, not the file's size.
         wire = response.headers.get("content-length", "")
@@ -377,8 +360,10 @@ async def fetch_table(  # noqa: PLR0913 - the resources a data file is read with
     *,
     slots: asyncio.Semaphore | None = None,
     held: OpenPages | None = None,
+    named: bool = False,
 ) -> RawResource | Document:
-    if not table_url(url):
+    """`named`: the response said this is a data file, though its address does not."""
+    if not (named or table_url(url)):
         return await source.fetch(url, timeout=options.budget_s)
     store = TableStore(url, cache or CacheSettings())
     root = hearth_home() / "run" / "tables"
@@ -392,13 +377,15 @@ async def fetch_table(  # noqa: PLR0913 - the resources a data file is read with
                 await stack.enter_async_context(slots)
         path = stack.enter_context(scratch_directory(root)) / "input"
         reads_rows = focus is not None or export is not None
-        downloader = _TableDownload(source, path, focused=reads_rows, whole=whole)
+        downloader = _TableDownload(source, path, focused=reads_rows, whole=whole, named=named)
         entry = await _source_or_reply(store, downloader, url, options, held)
         if isinstance(entry, (Document, RawResource)):
             return entry
         resource, origin = entry
         stored = origin != "download"
-        marks = {"open_page": "true"} if origin == "open" else {}
+        marks = {"data_file": "true"} if named else {}
+        if origin == "open":
+            marks["open_page"] = "true"
         if export is not None and resource.kind != "other_office":
             deadline = _scan_deadline(Focus(export.query, 0), options, deadline)
             summary, target = await export_rows_to_file(
@@ -431,9 +418,10 @@ async def needs_source(
     document: Document, url: str, settings: CacheSettings, gate: Gatekeeper
 ) -> bool:
     focus = current_focus.get()
-    if table_url(url) and table_export.get() is not None:
+    data = table_url(url) or document.meta.get("data_file") == "true"
+    if data and table_export.get() is not None:
         return True  # a save writes the file's rows, never a cached reading of it
-    if table_url(url):
+    if data:
         source = await TableStore(url, settings).since(document.fetched_at)
         # A fresh table download supersedes any older rendered response, including a cached 404.
         if source and source.fetched_at > document.fetched_at:

@@ -246,6 +246,11 @@ class _Around(NamedTuple):
     main: bool = False
     heading: bool = False
     parent: Node | None = None
+    # The characters of text on the whole page.
+    page: int = 0
+    # The size of the screen, and whether the node is inside a board that scrolls sideways.
+    screen: tuple[float, float] = (0, 0)
+    board: bool = False
 
     def inside(self, node: Node) -> "_Around":
         box = node.rect
@@ -254,7 +259,30 @@ class _Around(NamedTuple):
             self.main or node.tag == "main" or node.attrs.get("role") == "main",
             self.heading or node.tag in _HEADING_TAGS,
             node,
+            self.page,
+            self.screen,
+            self.board or _board(node, self.screen),
         )
+
+
+_COLUMNS = 3
+
+
+def _board(node: Node, screen: tuple[float, float]) -> bool:
+    """Three or more equal columns that go on past the edge of the screen, one half its height.
+
+    A strip of product cards also goes on past it, but its cards are low.
+    """
+    boxes = [(c.tag, c.rect) for c in node.children if c.rect and c.rect.width and c.tag[0] != "#"]
+    if len(boxes) < _COLUMNS or max(box.height for _, box in boxes) < screen[1] / 2:
+        return False
+    tag, first = boxes[0]
+    right = first.x
+    for other, box in boxes:
+        if other != tag or abs(box.width - first.width) > 1 or box.y != first.y or box.x < right:
+            return False
+        right = box.x + box.width
+    return right > screen[0]
 
 
 _NOWHERE = _Around()
@@ -311,7 +339,10 @@ def _boilerplate(
         return False
     counts = subtree_stats(node)
     shown = counts.stripped
-    if not shown:
+    positioned = node.styles.get("position") in {"fixed", "sticky"}
+    # A box with nearly all of the page's text is the page, whatever its name and place: a map
+    # site keeps its text in a panel called "sidebar", and dropping that left an empty reading.
+    if not shown or (not positioned and shown * 10 >= around.page * 9):
         return False
     density = counts.anchor_chars / shown
     # A standalone download link is content, even near an edge (paper-usenix-raft).
@@ -327,7 +358,6 @@ def _boilerplate(
         n.tag == "fieldset" for n in walk(node)
     ):
         score += 1.5
-    positioned = node.styles.get("position") in {"fixed", "sticky"}
     score += 2 if positioned else 0
     # A short anchored label group is reply UI, not a thread reply (forum-blind-sd-tips).
     if positioned and shown < 80 and any(n.tag == "label" for n in walk(node)):
@@ -339,7 +369,9 @@ def _boilerplate(
     if box and (box.width > 0 or box.height > 0) and not around.heading:
         # Narrow peripheral columns and short top/bottom bars are likely site chrome.
         width, height = snapshot.viewport
-        peripheral = box.width < width * 0.25 and (box.x < width * 0.15 or box.x > width * 0.75)
+        # A column of a board that scrolls sideways stands at an edge by chance (trello.com).
+        narrow = box.width < width * 0.25 and not around.board
+        peripheral = narrow and (box.x < width * 0.15 or box.x > width * 0.75)
         edge_bar = box.height < height * 0.15 and (
             box.y < 80 or box.y > max(snapshot.scroll_size[1], around.bottom) - 100
         )
@@ -418,7 +450,7 @@ def _diagram(node: Node) -> Node | None:
     return replace(node, tag="p", attrs={}, children=(text,))
 
 
-def _disclosure(node: Node, heading: bool) -> bool:
+def _disclosure(node: Node, heading: bool, title: bool) -> bool:
     """A button that names the part of the page it shows and hides, as <summary> does.
 
     Its label is reading material when it is a heading's text (the accordion pattern,
@@ -426,8 +458,10 @@ def _disclosure(node: Node, heading: bool) -> bool:
     operation's method, path link and summary inside one (petstore.swagger.io). A bare label
     ("Newest", "Code", "Share", "English (US)") is a control and stays out.
     """
-    if node.tag != "button" or "aria-expanded" not in node.attrs:
+    if node.tag != "button":
         return False
+    if "aria-expanded" not in node.attrs:
+        return title
     # Bootstrap's accordion puts the heading inside the button: exploratorium.edu/visit's
     # "Museum Hours" and "Store Hours" were dropped, and the two "| Day | Hours |" tables
     # below them read as one place's hours (2026-11-26).
@@ -437,6 +471,15 @@ def _disclosure(node: Node, heading: bool) -> bool:
     )
 
 
+def _button_title(heading: Node) -> bool:
+    """Whether all the text of a heading stands in one button: dropping it loses the title."""
+    buttons = [n for n in walk(heading) if n.tag == "button"]
+    if len(buttons) != 1 or buttons[0].attrs.get("aria-haspopup", "false") != "false":
+        return False
+    title = text_content(buttons[0]).split()
+    return bool(title) and title == text_content(heading).split()
+
+
 class _VisibleContext(NamedTuple):  # built once per element: tuple construction is cheap
     panels: Panels | None = None
     reveal: bool = False
@@ -444,6 +487,8 @@ class _VisibleContext(NamedTuple):  # built once per element: tuple construction
     furniture: bool = False
     deferred_layout: bool = False
     heading: bool = False
+    # In a heading whose whole text stands in one button (a list's name on a Trello board).
+    title: bool = False
     in_link: bool = False
     in_cell: bool = False
     in_code: bool = False
@@ -489,6 +534,7 @@ def _child_context(  # noqa: PLR0913 - what one node hands down to its children
         furniture=furniture,
         deferred_layout=deferred_layout,
         heading=heading,
+        title=ctx.title or (node.tag in _HEADING_TAGS and _button_title(node)),
         in_link=ctx.in_link or node.tag == "a",
         in_cell=ctx.in_cell or is_cell(node),
         in_code=ctx.in_code or node.tag == "pre" or code or is_editor_ancestor(node),
@@ -550,7 +596,7 @@ def _visible_tree(  # noqa: PLR0911, PLR0912 - ordered visibility and inherited 
     code_editable = is_code_contenteditable(node, in_form=ctx.in_form, in_code=ctx.in_code)
     if not code_editable and is_form_contenteditable(node, in_form=ctx.in_form):
         return None, 1
-    keep_button = (not ctx.in_code and _disclosure(node, heading)) or schedule
+    keep_button = (not ctx.in_code and _disclosure(node, heading, ctx.title)) or schedule
     if (
         (node.tag in _DROP and not keep_button)
         or filtered_checkbox_row(node)
@@ -653,6 +699,8 @@ def _prune_chrome(
 ) -> tuple[Node | None, int]:
     if bare_text(node) or node.attrs.get(CARD_LIST) == "true":
         return node, 0
+    if not around.page:
+        around = around._replace(page=subtree_stats(node).stripped, screen=snapshot.viewport)
     if node is not table_aside and _boilerplate(
         node, snapshot, flow.state == "anchored", flow.rect, around
     ):

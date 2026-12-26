@@ -61,7 +61,7 @@ impl From<&V> for Distilled {
 fn visible_tree(t: &mut Tree, root: Id, panels: &Panels, product: bool, options: Options) -> R<(Option<Id>, i64)> {
     let no = || V::Bool(false);
     let context = V::rec("_VisibleContext", vec![
-        ("panels", panels.clone().into()), ("reveal", no()), ("furniture", no()), ("deferred_layout", no()), ("heading", no()), ("in_link", no()),
+        ("panels", panels.clone().into()), ("reveal", no()), ("furniture", no()), ("deferred_layout", no()), ("heading", no()), ("title", no()), ("in_link", no()),
         ("in_cell", no()), ("in_code", no()), ("in_picker", no()), ("in_form", no()), ("in_feedback_form", no()), ("product", product.into()),
         ("include_images", options.images.into()), ("trim_labels", (!options.full).into()),
     ]);

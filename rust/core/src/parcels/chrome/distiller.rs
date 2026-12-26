@@ -96,6 +96,31 @@ pub struct Around {
     main: bool,
     heading: bool,
     parent: Option<Id>,
+    page: i64,
+    screen: (f64, f64),
+    board: bool,
+}
+const COLUMNS: usize = 3;
+/// Three or more equal columns that go on past the edge of the screen, one half its height.
+fn board(tree: &Tree, node: Id, screen: (f64, f64)) -> bool {
+    let boxes: Vec<(Id, Rect)> = tree
+        .kids(node)
+        .iter()
+        .filter(|c| !tree.name(**c).starts_with('#'))
+        .filter_map(|c| tree.rect(*c).filter(|b| b.w != 0.0).map(|b| (*c, b)))
+        .collect();
+    if boxes.len() < COLUMNS || boxes.iter().all(|(_, b)| b.h < screen.1 / 2.0) {
+        return false;
+    }
+    let (tag, first) = (tree.tag(boxes[0].0), boxes[0].1);
+    let mut right = first.x;
+    for (n, b) in boxes {
+        if tree.tag(n) != tag || (b.w - first.w).abs() > 1.0 || b.y != first.y || b.x < right {
+            return false;
+        }
+        right = b.x + b.w;
+    }
+    right > screen.0
 }
 impl Around {
     fn inside(self, tree: &Tree, node: Id) -> Around {
@@ -104,6 +129,9 @@ impl Around {
             main: self.main || tree.tag(node) == t::MAIN || tree.attr(node, "role") == Some("main"),
             heading: self.heading || HEADING_TAGS.has(tree.tag(node)),
             parent: Some(node),
+            page: self.page,
+            screen: self.screen,
+            board: self.board || board(tree, node, self.screen),
         }
     }
 }
@@ -142,6 +170,10 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
     if shown == 0 {
         return Ok(false);
     }
+    let positioned = matches!(tree.style(node, "position"), Some("fixed" | "sticky"));
+    if !positioned && i64::from(shown) * 10 >= around.page * 9 {
+        return Ok(false);
+    }
     let density = f64::from(counts.anchor_chars) / f64::from(shown);
     let mut score = 0.0;
     if density > 0.6 && counts.anchors > 1 {
@@ -157,7 +189,6 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
     if split(&lower(&hints(&named))).any(|w| w == "newsletter") && tree.walk(node).any(|n| tree.tag(n) == t::FIELDSET) {
         score += 1.5;
     }
-    let positioned = matches!(tree.style(node, "position"), Some("fixed" | "sticky"));
     if positioned {
         score += 2.0;
     }
@@ -167,7 +198,7 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
     let mut peripheral = false;
     if let Some(b) = tree.rect(node).filter(|b| (b.w > 0.0 || b.h > 0.0) && !around.heading) {
         let (width, height) = (snapshot.viewport.0 as f64, snapshot.viewport.1 as f64);
-        peripheral = b.w < width * 0.25 && (b.x < width * 0.15 || b.x > width * 0.75);
+        peripheral = b.w < width * 0.25 && !around.board && (b.x < width * 0.15 || b.x > width * 0.75);
         let bottom = (snapshot.scroll.1 as f64).max(around.bottom) - 100.0;
         let mut edge_bar = b.h < height * 0.15 && (b.y < 80.0 || b.y > bottom);
         if tag == t::TABLE && score == 1.5 {
@@ -234,9 +265,13 @@ fn reading_flow(tree: &Tree, node: Id, snapshot: &Page, flow: Flow) -> (Flow, Op
     }
     (flow, None)
 }
-pub fn prune_chrome(tree: &mut Tree, node: Id, snapshot: &Page, table_aside: Option<Id>, flow: Flow, around: Around) -> R<(Option<Id>, usize)> {
+pub fn prune_chrome(tree: &mut Tree, node: Id, snapshot: &Page, table_aside: Option<Id>, flow: Flow, mut around: Around) -> R<(Option<Id>, usize)> {
     if bare_text(tree, node) || tree.attr(node, CARD_LIST) == Some("true") {
         return Ok((Some(node), 0));
+    }
+    if around.page == 0 {
+        around.page = i64::from(tree.stats(node).stripped());
+        around.screen = (snapshot.viewport.0 as f64, snapshot.viewport.1 as f64);
     }
     if Some(node) != table_aside && boilerplate(tree, node, snapshot, flow.state == State::Anchored, flow.rect, around)? {
         return Ok((None, 1));

@@ -5,6 +5,7 @@ import pytest
 from hearth.engine.direct.client import RawResource
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.http_first.extract import layout_free_snapshot
+from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
 from hearth.models import Document, Mode, ScrapeOptions
 
 
@@ -319,3 +320,69 @@ def test_adjacent_control_labels_are_separate_without_splitting_inline_words() -
     )
     assert "Foredeck Afterdeck" in doc.markdown
     assert "Forecastle." in doc.markdown
+
+
+def _folded(answer: Node, *, height: float = 0, name: str = "Which soil?") -> str:
+    """A question that opens the box after it without naming it, as cloud.google.com's do."""
+    line = Rect(300, 300, 700, 40)
+
+    def text(tag: str, words: str) -> Node:
+        return Node(tag, rect=line, children=(Node("#text", text=words, rect=line),))
+
+    button = Node(
+        "div",
+        attrs={"role": "button", "aria-expanded": "false"},
+        rect=line,
+        children=(Node("div", rect=line, children=(text("h4", name),)),),
+    )
+    panel = Node("div", rect=Rect(300, 340, 700, height), children=(answer,))
+    item = Node("div", rect=line, children=(button, panel))
+    page = Node(
+        "body", rect=line, children=(text("h1", "Field guide"), item, text("p", "The end."))
+    )
+    snapshot = PageSnapshot(
+        url="https://example.org/guide",
+        final_url="https://example.org/guide",
+        root=page,
+        viewport=(1280, 900),
+        scroll_size=(1280, 900),
+        title="Field guide",
+        http_status=200,
+        headers={},
+    )
+    return from_snapshot(snapshot, ScrapeOptions(mode="main")).markdown
+
+
+def _answer(styles: dict[str, str], *, inherited: bool = False, seen: bool = False) -> Node:
+    line = Rect(300, 340, 700, 40)
+    words = Node("#text", text="Use fine sand from the quay.", rect=line)
+    kept = {k: v for k, v in styles.items() if k == "visibility"} if inherited else {}
+    inside = Node("p", rect=line, styles=kept, children=(words,))
+    return Node("div", rect=line, styles=styles, was_visible=seen, children=(inside,))
+
+
+def test_a_folded_answer_is_read_after_a_question_that_does_not_name_it() -> None:
+    text = _folded(_answer({"opacity": "0"}))
+    assert text.index("Which soil?") < text.index("Use fine sand") < text.index("The end.")
+
+
+def test_hiding_inherited_from_the_folded_box_does_not_lose_its_answer() -> None:
+    veiled = {"opacity": "0", "visibility": "hidden"}
+    answer = _answer(veiled, inherited=True)
+    assert "Use fine sand" in _folded(Node("div", rect=answer.rect, children=(answer,)))
+
+
+def test_a_menu_of_links_after_a_folded_heading_stays_out() -> None:
+    line = Rect(300, 340, 700, 40)
+    link = Node(
+        "a",
+        attrs={"href": "/harbour"},
+        rect=line,
+        children=(Node("#text", text="Harbour stones", rect=line),),
+    )
+    menu = Node("div", rect=line, styles={"opacity": "0"}, children=(link,))
+    assert "Harbour stones" not in _folded(menu, name="Explore")
+
+
+def test_faded_text_in_a_box_with_a_height_is_not_taken_for_a_folded_answer() -> None:
+    assert "Use fine sand" not in _folded(_answer({"opacity": "0"}), height=40)

@@ -1,5 +1,7 @@
 """What a page says before its main text, beside its headings and in its asides."""
 
+from dataclasses import replace
+
 import pytest
 
 from hearth.engine.extract.distiller import distill
@@ -170,3 +172,62 @@ def test_an_aside_of_versions_under_the_title_is_read() -> None:
         assert "Basalt" not in page(other)
     title, text = _node("h1", "Walnut.Ferry"), _node("div", *_members())
     assert "Basalt" not in _read(_node("main", title, text, _node("aside", basalt)))
+
+
+def _panel(name: str, position: str, *beside: Node) -> str:
+    """A page whose whole text stands in one narrow column with a sidebar's class name."""
+    rows = tuple(_node("li", f"Harbour stone {n} ", *_links(1, f"stone{n}")) for n in range(40))
+    column = _node(
+        "div", _node("h2", "Walnut Ferry"), _node("ul", *rows), box=Rect(0, 60, 280, 8000)
+    )
+    column = replace(column, attrs={"class": name}, styles={"position": position})
+    return _read(column, *beside)
+
+
+def test_a_panel_that_holds_the_whole_page_is_read_whatever_its_name() -> None:
+    text = _panel("sidebar", "relative", _node("div", "Map data"))
+    assert "Walnut Ferry" in text
+    assert "Harbour stone 39" in text
+
+
+def test_a_sidebar_beside_a_text_is_still_left_out() -> None:
+    text = _panel("sidebar", "relative", _node("div", *_members()))
+    assert "Copper lanterns" in text
+    assert "Harbour stone" not in text
+
+
+def test_a_floating_panel_is_no_page() -> None:
+    assert "Harbour stone" not in _panel("sidebar", "fixed", _node("div", "Map data"))
+
+
+def _board(screen_columns: int, height: float) -> str:
+    """Equal columns side by side, each a list of links under a title that is a button."""
+
+    def column(n: int) -> Node:
+        box = Rect(16 + 280 * n, 200, 272, height)
+        title = _node("h2", _node("button", f"Quay {n}", box=box), box=box)
+        cards = [_node("a", f"Crate {n}-{i}", href=f"/c/{n}/{i}", box=box) for i in range(4)]
+        return _node("li", _node("div", title, _node("ol", *cards, box=box), box=box), box=box)
+
+    return _read(
+        _node("ol", *(column(n) for n in range(screen_columns)), box=Rect(0, 200, 1280, 600))
+    )
+
+
+def test_every_column_of_a_board_is_read_with_its_title() -> None:
+    text = _board(9, 600)
+    for n in range(9):
+        assert f"Quay {n}" in text
+        assert f"Crate {n}-3" in text
+
+
+def test_a_strip_of_low_cards_keeps_todays_rule_for_its_ends() -> None:
+    text = _board(9, 200)
+    assert "Crate 2-3" in text
+    assert "Crate 8-3" not in text
+
+
+def test_a_button_beside_a_heading_text_is_still_a_control() -> None:
+    text = _read(_node("div", _node("h2", "Walnut Ferry ", _node("button", "Edit"))), *_members())
+    assert "Walnut Ferry" in text
+    assert "Edit" not in text

@@ -23,7 +23,13 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.plain_pages import whole_check
 from hearth.engine.direct import api_data
-from hearth.engine.direct.client import BodyTooLarge, DirectClient, RawResource, looks_direct
+from hearth.engine.direct.client import (
+    BodyTooLarge,
+    DataFile,
+    DirectClient,
+    RawResource,
+    looks_direct,
+)
 from hearth.engine.direct.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.direct.resources import from_raw
 from hearth.engine.direct.unfinished import UnfinishedFiles, keeping
@@ -237,12 +243,18 @@ class PublicLadder:
             return await self._tiers(url, options, deadline, retry_on_block)
 
     async def _tiers(
-        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        retry_on_block: bool,
+        data: bool = False,
     ) -> ScrapeResult:
+        """`data`: a response said this is a data file, so the table reader takes it."""
         warnings: tuple[str, ...] = ()
         prefetched: RawResource | None = None
         refused: int | None = None  # the status of a plain request the site refused
-        if looks_direct(url):
+        if data or looks_direct(url):
             with step("direct"):
                 download = await fetch_table(
                     self.direct,
@@ -253,6 +265,7 @@ class PublicLadder:
                     self.settings.cache,
                     slots=self._table_slots,
                     held=self._open_pages,
+                    named=data,
                 )
                 if isinstance(download, Document):
                     return ScrapeResult(download)
@@ -285,7 +298,10 @@ class PublicLadder:
                 return ScrapeResult(document, raw=raw)
             refused = raw.status if retry else None
         elif retry_on_block:
-            public = await timed("plain", self._public_html.read(url, options, deadline))
+            try:
+                public = await timed("plain", self._public_html.read(url, options, deadline))
+            except DataFile:
+                return await self._tiers(url, options, deadline, retry_on_block, data=True)
             if public is not None:
                 if public.document is not None and not unfilled_plain_read(public.document):
                     return ScrapeResult(public.document, raw=public.raw)
@@ -297,6 +313,10 @@ class PublicLadder:
                     self._rendered(url, options, deadline, retry_on_block, prefetched, warnings),
                     lambda result: result.document.ok,
                 )
+        except DataFile:
+            if data:
+                raise
+            return await self._tiers(url, options, deadline, retry_on_block, data=True)
         except BodyTooLarge as exc:
             if (named := refused_download(url, refused, exc)) is exc:
                 raise

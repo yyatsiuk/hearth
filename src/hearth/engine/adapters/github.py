@@ -10,6 +10,7 @@ from hearth.engine.adapters.common import document
 from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.source import close_fences, split_front_matter
 from hearth.engine.extract.markdown import fence
+from hearth.engine.office.notebook import notebook_markdown
 from hearth.models import Document, ScrapeOptions
 
 
@@ -130,4 +131,6 @@ def parse_blob(url: str, content: bytes, options: ScrapeOptions) -> Document:
         body = readme_markdown(body, url, include_images=options.include_images)
         front = fence(metadata.rstrip("\n"), "yaml") + "\n\n" if metadata else ""
         return document(url, name, front + body, options)
+    if suffix == ".ipynb" and options.mode != "full" and (cells := notebook_markdown(text)):
+        return document(url, name, cells, options)
     return document(url, name, fence(text, languages.get(suffix, "")), options)

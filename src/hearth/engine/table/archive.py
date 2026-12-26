@@ -8,6 +8,7 @@ from typing import IO
 from zipfile import BadZipFile, ZipFile, ZipInfo, is_zipfile
 
 from hearth.engine.direct import client as direct
+from hearth.engine.office.kinds import OLE, package_kind, zip_package
 from hearth.engine.table.store import TableKind
 
 _DATA = (".csv", ".tsv", ".txt")
@@ -29,8 +30,19 @@ class Archive:
     others: tuple[str, ...]
 
 
+def is_book(path: Path) -> bool:
+    """An XLS or ODS file, whose sheets office/sheets.py reads."""
+    with path.open("rb") as stream:
+        head = stream.read(8)
+    if head == OLE:
+        return package_kind(path.read_bytes()) == "xls"
+    return head.startswith(b"PK\x03\x04") and zip_package(path) == "ods"
+
+
 def layout(path: Path) -> tuple[bool, Archive | None]:
     """Whether the file is a workbook, and the data member when it is a zipped data file."""
+    if is_book(path):
+        return True, None
     if not is_zipfile(path):
         return False, None
     with ZipFile(path) as archive:
