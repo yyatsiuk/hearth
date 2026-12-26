@@ -44,6 +44,7 @@ from hearth.engine.result import ScrapeResult
 from hearth.engine.snapshot.editor_lines import join_editor_lines
 from hearth.engine.snapshot.page import PageSnapshot, capture
 from hearth.engine.snapshot.split_grid import join_split_rows
+from hearth.engine.snapshot.word_buttons import read_word_buttons
 from hearth.models import Document, ScrapeOptions
 from hearth.raw_resource import RawResource
 from hearth.reading.request_budget import current_budget, request_deadline
@@ -362,7 +363,8 @@ async def _observe_once(
         )
         settled = replace(settled, unread_items=unread)
     snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
-    return settled, join_editor_lines(join_split_rows(with_rows)), snapshot_ms
+    whole = read_word_buttons(join_editor_lines(join_split_rows(with_rows)))
+    return settled, whole, snapshot_ms
 
 
 async def _extract_observed_page(

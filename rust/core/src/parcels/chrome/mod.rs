@@ -28,6 +28,7 @@ pub fn call(t: &mut Tree, name: &str, a: &V) -> Option<R<V>> {
             let (kept, removed) = distiller::deduplicate_details(t, n("node"), base(), &mut seen);
             Ok(V::List(vec![kept.into(), removed.into(), distiller::seen_value(seen)]))
         }
+        "fact_boxes.holds_facts" => Ok(fact_boxes::holds_facts(t, n("node")).into()),
         "edge_tables.text_beside" => Ok(edge_tables::text_beside(t, n("table"), n("root")).into()),
         "edge_tables.has_column_headings" => Ok(edge_tables::has_column_headings(t, n("table")).into()),
         "main_table.table_landmark" => Ok(main_table::table_landmark(t, n("root")).into()),
@@ -47,6 +48,7 @@ fn split_address(url: &str) -> R<crate::url::Split> {
 pub mod appended_pages;
 pub mod distiller;
 pub mod edge_tables;
+pub mod fact_boxes;
 pub mod main_table;
 pub mod outside_main;
 pub mod side_lists;

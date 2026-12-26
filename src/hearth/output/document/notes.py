@@ -296,7 +296,7 @@ def _searched_pages(doc: Document) -> str:
     return f" · searched all {pages:,} pages" if pages > 1 else " · searched its only page"
 
 
-def _match_notes(chosen: Selection, absence: str) -> list[str]:
+def _match_notes(chosen: Selection, absence: str, nothing: str) -> list[str]:
     """What a partial selection missed and how the caller can continue."""
     excerpt = chosen.excerpt
     lines = []
@@ -307,7 +307,7 @@ def _match_notes(chosen: Selection, absence: str) -> list[str]:
             else " Showing the page start."
         )
         absent = f": {absence}" if absence else "."
-        lines.append("Nothing matched the query" + absent + (what if excerpt.text else ""))
+        lines.append(nothing + absent + (what if excerpt.text else ""))
         if excerpt.shown_words < excerpt.total_words:
             section_hint = "section (CLI: --section)" if sizing() else arg("section")
             lines.append(

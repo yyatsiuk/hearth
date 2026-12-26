@@ -1,5 +1,5 @@
 //! The parts of `engine.extract.distiller` that choose what of the page stays.
-use super::{edge_tables, outside_main, split_address};
+use super::{edge_tables, fact_boxes, outside_main, split_address};
 use crate::data::distiller::{HEADING_TAGS, LANDMARKS, CELL_HEIGHT, NOTICE_MAX, TITLE_BLOCK_MAX};
 use crate::data::result_cards::CARD_LIST;
 use crate::fail::R;
@@ -231,7 +231,7 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
     if aside {
         return Ok(density > 0.6 || positioned || peripheral);
     }
-    Ok(score >= 3.0)
+    Ok(score >= 3.0 && (positioned || !fact_boxes::holds_facts(tree, node)))
 }
 fn principal_container(tree: &Tree, node: Id) -> Option<Id> {
     let mut candidates = tree.kids(node).iter().filter(|n| matches!(tree.tag(**n), t::ARTICLE | t::DIV | t::SECTION)).peekable();

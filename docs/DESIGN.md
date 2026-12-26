@@ -1007,12 +1007,15 @@ and was read as 7 words (2026-12-26); caught earlier still it showed almost noth
 help texts were read. Both are read again once the shown text grew by 500 characters while the page
 was busy, for up to `settle.max_s`; a short page whose words were all kept is not waited for.
 
-Two things a page draws in pieces are put together right after the capture, on both browser routes.
+Things a page draws in pieces are put together right after the capture, on both browser routes.
 A grid with frozen columns keeps them in a list of rows of their own: rows with the same
 `aria-rowindex` are joined, their cells in the order of `aria-colindex`, and only when every row
 then has the same columns (`engine/snapshot/split_grid.py`). CodeMirror 5 draws each line as a
 `<pre>` of its own: the lines become one (`engine/snapshot/editor_lines.py`). Python reads such a
-page, as it does one with restored rows.
+page, as it does one with restored rows. So it does a page with a word on a button: one followed at
+once by a comma or a full stop, or the last of a list after a comma, becomes text
+(`engine/snapshot/word_buttons.py`), as a journal's name and the authors of a paper do. The place on
+the page decides it, on one line and no farther apart than a space.
 
 A page that shows a CAPTCHA vendor's checkbox (reCAPTCHA, hCaptcha, Turnstile frames) and not one
 word outside that frame is reported as `blocked` (`verification_widget`), not as a short `ok`
@@ -1682,6 +1685,8 @@ focused reply holds the thing asked for, or says plainly that the page does not 
   for a line of links alone, in 1,200 characters of their own after the main passages and under a
   label that says where they stand (`output/document/outside.py`). They never take a main
   passage's room or exceed `max_chars`, and a cookie notice answers only a question about cookies.
+  A field ("**Budget** $25,000,000", "Height: 9 m") needs only its label in the question when the main text lacks
+  that word. When such lines are shown, the first line says that nothing in the *main text* matched and that they follow.
   Only a query pays for it: the second reading adds 97% to the processor time of a page read
   (45 captured pages, Rust read, 2026-12-24: 65 ms a page on average, 585 ms on the slowest). A
   page's capture is not kept, so a page cached by a read without a query has no such lines.

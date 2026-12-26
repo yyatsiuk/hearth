@@ -19,6 +19,7 @@ from hearth.reading.continuation import full_requested, still_loading
 from hearth.structured.tree import exact_path
 from hearth.tools.caller import scrape_step
 
+_OUTSIDE = "matching lines from outside the main text are shown last."
 _TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
 
 
@@ -46,19 +47,23 @@ def _header(  # noqa: PLR0913 - one argument for each thing the first lines stat
     section: str | None,
     opening: str,
     why_whole: str,
+    outside: bool,
 ) -> list[str]:
     """The reply's first lines: how much of the page it shows, and why."""
     excerpt = chosen.excerpt
     scope = _scope(doc)
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
     total = doc.stats.words if section is None else visible_words(doc.markdown)
-    absence = _TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1)
+    read = "main text" if outside else "text read"
+    absence = _TEXT_READ.sub(f"the {read} ({total:,} words)", excerpt.absent, count=1)
+    nothing = "Nothing matched the query"
+    if outside:
+        nothing = "Nothing in the main text matched the query"
+        absence = f"{absence[:-1]}; {_OUTSIDE}" if absence else _OUTSIDE
     if whole:
         why = absence[:1].upper() + absence[1:]
         if not excerpt.matched:
-            why = (
-                f"Nothing matched the query: {absence}" if absence else "Nothing matched the query."
-            )
+            why = f"{nothing}: {absence}" if absence else f"{nothing}."
         # "It is short" is about the finished page, which nobody has seen yet.
         why = why or ("" if still_loading(doc) else why_whole)
         first = _whole_read_line(doc, section, total, copy, why, query, limit)
@@ -71,7 +76,7 @@ def _header(  # noqa: PLR0913 - one argument for each thing the first lines stat
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
         f"showing {counted}{scope}{copy}{searched}.{budget}"
     ]
-    return [*lines, *_match_notes(chosen, absence), *_notices(doc, chosen)]
+    return [*lines, *_match_notes(chosen, absence, nothing), *_notices(doc, chosen)]
 
 
 def _scope(doc: Document) -> str:

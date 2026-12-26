@@ -68,6 +68,7 @@ PARCELS: dict[str, tuple[str, tuple[str, ...]]] = {
         (
             X + "main_table",
             X + "edge_tables",
+            X + "fact_boxes",
             X + "appended_pages",
             X + "story_lists",
             X + "side_lists",

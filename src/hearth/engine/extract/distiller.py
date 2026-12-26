@@ -37,6 +37,7 @@ from hearth.engine.extract.drawn_tables import (
 )
 from hearth.engine.extract.duplicate_blocks import deduplicate_blocks
 from hearth.engine.extract.edge_tables import has_column_headings, text_beside
+from hearth.engine.extract.fact_boxes import holds_facts
 from hearth.engine.extract.gallery_captions import prune_gallery_captions
 from hearth.engine.extract.inline_text import spaced
 from hearth.engine.extract.key_value_rows import normalize_key_value_rows
@@ -418,7 +419,7 @@ def _boilerplate(
     # In-flow asides hold callouts and examples; links, fixed overlays and rails are chrome.
     if aside:
         return density > 0.6 or positioned or peripheral
-    return score >= 3
+    return score >= 3 and (positioned or not holds_facts(node))
 
 
 def _principal_container(node: Node) -> Node | None:

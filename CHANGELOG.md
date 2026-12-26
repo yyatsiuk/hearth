@@ -7,6 +7,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Fixed
+
+- A name on a button inside a line of text is read with the line: PubMed Central papers name their journal, and a
+  list of authors names all of them.
+- A question answered beside the main text no longer gets "the text read does not contain" at the top of the reply. A
+  labelled value ("**Budget** $25,000,000") is found by its label alone.
+- A narrow column of labelled facts beside the text is read with the page instead of being dropped as a menu.
+
 ## 0.1.1 - 2026-12-26
 
 ### Added

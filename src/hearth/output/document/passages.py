@@ -30,6 +30,7 @@ from hearth.output.document.opening import (
     visible_past,
     whole_page,
 )
+from hearth.output.document.outside import answers_outside
 from hearth.output.document.read_on import _omitted, _page_quotes, _read_on
 from hearth.output.link_text import PageLinks, Room, Shortened
 from hearth.output.reply_text import _bounded, _delimiters, _line
@@ -310,6 +311,9 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         named, opening, body = beside(doc.markdown, query, opening, body, limits.ceiling)
         quoted = body
     shown = room.show(body)
+    body_lines, used = _body_lines(
+        doc, query, limits, chosen, shown, opening, named, room, record, section, whole=whole
+    )
     lines = _header(
         doc,
         query,
@@ -320,9 +324,7 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         section=section,
         opening=f"{opening}\n\n{named.text}",
         why_whole=reason,
-    )
-    body_lines, used = _body_lines(
-        doc, query, limits, chosen, shown, opening, named, room, record, section, whole=whole
+        outside=answers_outside(body_lines, doc, query),
     )
     return lines + body_lines, used
 

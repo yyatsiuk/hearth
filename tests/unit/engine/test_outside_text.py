@@ -95,6 +95,34 @@ def test_a_short_label_brings_the_line_that_follows_it() -> None:
     assert "555-0100" not in outside_of("Harbour office\n\n555-0100", "harbour office telephone")
 
 
+@pytest.mark.usefixtures("longer_page")
+def test_a_labelled_value_needs_only_its_label_in_the_question() -> None:
+    facts = "**Depth** 42 m\n**Owner** Reed Trust\nHeight: 9 m\nWe asked about depth."
+    reply = outside_of(facts, "depth and height of the harbour")
+    assert "42 m" in reply and "9 m" in reply
+    assert "Reed Trust" not in reply and "We asked" not in reply
+    # The main text speaks of the tide itself, so one shared word says little.
+    assert not outside_of("**Tide** tables for sale", "tide at the harbour")
+
+
+def reply_to(query: str, lines: str) -> str:
+    document = made("https://example.com/guide", text="# Tide\n\nThe tide turns twice a day.")
+    return render_document(document.model_copy(update={"meta": {META: lines}}), query=query)
+
+
+def test_a_reply_never_denies_what_it_shows_from_outside() -> None:
+    reply = reply_to("depth", "**Depth** 42 m\n**Owner** Reed Trust")
+    assert "42 m" in reply.partition(LABEL)[2]
+    assert "Nothing matched" not in reply
+    assert (
+        'does not contain "depth"; matching lines from outside the main text are shown last.'
+        in reply
+    )
+    # Nothing beside the page holds the word: the denial stands. The label's own words do not count.
+    assert "Nothing matched the query" in reply_to("footer", "**Depth** 42 m")
+    assert "Nothing matched the query" in reply_to("salinity", "**Depth** 42 m")
+
+
 def test_the_text_outside_respects_the_callers_limit() -> None:
     line = "The harbour office opens at 7:45 on weekdays."
     assert outside_of(line, "harbour office opens", 200)
