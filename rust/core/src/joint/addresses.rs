@@ -42,7 +42,7 @@ pub mod text_urls {
     use crate::url::{is_tracking, urlsplit};
 
     pub fn route_fragment(fragment: &str) -> &str {
-        if fragment.starts_with(['/', '!']) { fragment } else { "" }
+        if fragment.starts_with(['/', '!']) || fragment.starts_with("gid=") { fragment } else { "" }
     }
     /// None where Python raises ValueError. Hosts that need IDNA or IP rules are left to Python.
     pub fn normalize_url(url: &str, keep_query: bool, keep_route: bool) -> R<Option<String>> {

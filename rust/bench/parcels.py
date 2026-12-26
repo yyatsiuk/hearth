@@ -273,7 +273,7 @@ MOVED: dict[str, str] = {
         _ROOT_CONTEXT _child_context _visible_tree _visible_children""",
     "chrome": f"""{X}distiller _RUNS_ON _TITLE_BLOCK_MAX _LANDMARKS _HINT _CONSENT
         _CONTAINS _aside_bounds _resource_name _document_resources _hints _holds_main _Around
-        _NOWHERE _under_title _boilerplate _principal_container
+        _NOWHERE _under_title _NOTICE_MAX _cookie_notice _boilerplate _principal_container
         _content_flow _Flow _reading_flow _prune_chrome _separate _select_main
         _non_heading_text _deduplicate_details""",
     "content": f"{X}distiller _BLOCKS _text_content _content _base _links",

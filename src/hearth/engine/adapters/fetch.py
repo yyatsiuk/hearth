@@ -19,6 +19,7 @@ from hearth.config.github_auth import api_origin, github_credentials
 from hearth.engine.adapters import (
     arxiv,
     github,
+    google_files,
     hackernews,
     huggingface,
     official,
@@ -464,6 +465,7 @@ def handles(url: str) -> bool:
         or huggingface.target(url)
         or registries.target(url)
         or official_urls.target(url)
+        or google_files.target(url)
     )
 
 

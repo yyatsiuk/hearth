@@ -18,6 +18,7 @@ from hearth.engine.office import limits
 from hearth.engine.office.formulas import Formulas, marks_in, shown_note
 from hearth.engine.office.kinds import OLE, package_kind
 from hearth.engine.office.limits import OfficeKind as OfficeKind  # noqa: PLC0414
+from hearth.engine.office.limits import OfficeRefused as OfficeRefused  # noqa: PLC0414
 from hearth.engine.office.limits import OfficeTooLarge as OfficeTooLarge  # noqa: PLC0414
 from hearth.engine.office.limits import check_expansion, not_shown, trimmed
 from hearth.raw_resource import RawResource
@@ -62,7 +63,9 @@ def docx_markdown(body: bytes, base: str) -> str:
 
     # Word's Title and Subtitle styles are the document's headings in practice.
     styles = "p[style-name='Title'] => h1:fresh\np[style-name='Subtitle'] => h2:fresh"
-    html = mammoth.convert_to_html(io.BytesIO(body), style_map=styles).value
+    # Picture bytes are never shown; inlined as base64 a 39 MB report took 352 MB to read.
+    unread = mammoth.images.img_element(lambda _: {"src": ""})
+    html = mammoth.convert_to_html(io.BytesIO(body), style_map=styles, convert_image=unread).value
     return html_markdown(html, base)
 
 
@@ -189,7 +192,22 @@ def _open_markdown(raw: RawResource, kind: OfficeKind) -> str:
     return (epub_markdown if kind == "epub" else odt_markdown)(raw.body, raw.final_url)
 
 
+def _old_markdown(body: bytes, kind: OfficeKind) -> str:
+    """Word 97-2003, PowerPoint 97-2003 and RTF."""
+    from hearth.engine.office.doc import doc_markdown  # noqa: PLC0415 - loads for these only
+    from hearth.engine.office.ppt import ppt_markdown  # noqa: PLC0415
+    from hearth.engine.office.rtf import rtf_markdown  # noqa: PLC0415
+
+    if kind == "rtf":
+        return rtf_markdown(body)
+    return (doc_markdown if kind == "doc" else ppt_markdown)(body)
+
+
 def office_markdown(raw: RawResource, kind: OfficeKind) -> str:
+    if kind == "encrypted":
+        raise limits.OfficeEncrypted("The file is password-protected (encrypted)")
+    if kind in {"doc", "ppt", "rtf"}:
+        return _old_markdown(raw.body, kind)
     if kind != "xls":
         check_expansion(raw.body, kind)
     if kind in {"xls", "ods"}:

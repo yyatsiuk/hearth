@@ -305,6 +305,23 @@ def _under_title(node: Node, around: _Around) -> bool:
     return any(item.tag == "h1" for child in children[:at] for item in walk(child))
 
 
+# The longest notice about cookies: a longer pinned box can be the page's own text.
+_NOTICE_MAX = 2_000
+
+
+def _cookie_notice(node: Node, shown: int) -> bool:
+    """Whether a pinned box is a notice about cookies, in any language and under any name.
+
+    Its paragraph looks like an article beside the lists of an index, and those lists then went
+    as further reading (a government site's index of papers).
+    """
+    return (
+        shown <= _NOTICE_MAX
+        and not any(n.tag in {"h1", "main", "article"} for n in walk(node))
+        and "cookie" in text_content(node).lower()
+    )
+
+
 def _boilerplate(
     node: Node,
     snapshot: PageSnapshot,
@@ -362,6 +379,7 @@ def _boilerplate(
     # A short anchored label group is reply UI, not a thread reply (forum-blind-sd-tips).
     if positioned and shown < 80 and any(n.tag == "label" for n in walk(node)):
         score += 1.5
+    score += 1.5 if positioned and _cookie_notice(node, shown) else 0
     box = node.rect
     peripheral = False
     # Content in a closed <details> has an empty box at the origin; that is no position.
@@ -471,13 +489,21 @@ def _disclosure(node: Node, heading: bool, title: bool) -> bool:
     )
 
 
+# "Collapse comment: ..." says what the button does, not what the part below is called.
+_CONTROL_VERBS = frozenset({"collapse", "expand", "hide", "show", "toggle"})
+
+
 def _button_title(heading: Node) -> bool:
     """Whether all the text of a heading stands in one button: dropping it loses the title."""
     buttons = [n for n in walk(heading) if n.tag == "button"]
     if len(buttons) != 1 or buttons[0].attrs.get("aria-haspopup", "false") != "false":
         return False
     title = text_content(buttons[0]).split()
-    return bool(title) and title == text_content(heading).split()
+    return (
+        bool(title)
+        and title[0].casefold() not in _CONTROL_VERBS
+        and title == text_content(heading).split()
+    )
 
 
 class _VisibleContext(NamedTuple):  # built once per element: tuple construction is cheap

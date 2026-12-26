@@ -18,7 +18,12 @@ from hearth.egress.browser_errors import browser_error_label
 from hearth.engine.browser.diagrams import svg_labels
 from hearth.engine.browser.early_reading import answering_early
 from hearth.engine.browser.fetch import BrowserFetch
-from hearth.engine.browser.late_text import LateText, behind_window, without_text
+from hearth.engine.browser.late_text import (
+    LateText,
+    behind_window,
+    only_a_frame,
+    without_text,
+)
 from hearth.engine.browser.navigation_check import PendingCheck, navigate
 from hearth.engine.browser.open_items import read_closed_items
 from hearth.engine.browser.replaced_page import PageKeptReloading, observe_replaced
@@ -35,7 +40,9 @@ from hearth.engine.extract.page_completeness import AWAITING_DATA
 from hearth.engine.ladder.refusal_exit import read_at_once
 from hearth.engine.ladder.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.result import ScrapeResult
+from hearth.engine.snapshot.editor_lines import join_editor_lines
 from hearth.engine.snapshot.page import PageSnapshot, capture
+from hearth.engine.snapshot.split_grid import join_split_rows
 from hearth.models import Document, ScrapeOptions
 from hearth.raw_resource import RawResource
 from hearth.reading.request_budget import current_budget, request_deadline
@@ -132,12 +139,14 @@ async def _with_late_text(
     def deadline() -> float:
         return request_deadline(opened.deadline) - reserve
 
+    def came(document: Document) -> Callable[[float, Callable[[], float]], Awaitable[bool]]:
+        if only_a_frame(document):
+            return late.filled
+        return late.quieted if behind_window(document) else late.came
+
     try:
         while without_text(reading.document) and await timed(
-            "settling",
-            (late.quieted if behind_window(reading.document) else late.came)(
-                reading.captured_at, deadline
-            ),
+            "settling", came(reading.document)(reading.captured_at, deadline)
         ):
             log.debug("Text may have come after an empty reading; reading the open page again")
             reading = await read_once()
@@ -146,7 +155,8 @@ async def _with_late_text(
         label = browser_error_label(exc)
         log.info("Second look at an empty page failed (%s)", label)
         return empty
-    return reading
+    # The frame that was read stays the answer when the page shows a wall or an error after it.
+    return reading if reading.document.ok or not empty.document.ok else empty
 
 
 async def _navigate_with_reserve(
@@ -344,7 +354,7 @@ async def _observe_once(
         )
         settled = replace(settled, unread_items=unread)
     snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
-    return settled, with_rows, snapshot_ms
+    return settled, join_editor_lines(join_split_rows(with_rows)), snapshot_ms
 
 
 async def _extract_observed_page(

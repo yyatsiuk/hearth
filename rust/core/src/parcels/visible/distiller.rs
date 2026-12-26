@@ -65,6 +65,9 @@ fn disclosure(tree: &Tree, n: Id, heading: bool, title: bool) -> bool {
     heading || tree.walk(n).any(|c| (tree.tag(c) == t::A && !tree.at(c, "href").is_empty()) || HEADING_TAGS.has(tree.tag(c)))
 }
 
+/// "Collapse comment: ..." says what the button does, not what the part below is called.
+const CONTROL_VERBS: [&str; 5] = ["collapse", "expand", "hide", "show", "toggle"];
+
 /// Whether all the text of a heading stands in one button.
 fn button_title(tree: &Tree, heading: Id) -> bool {
     let buttons: Vec<Id> = tree.walk(heading).filter(|n| tree.tag(*n) == t::BUTTON).collect();
@@ -73,7 +76,8 @@ fn button_title(tree: &Tree, heading: Id) -> bool {
         return false;
     }
     let title = squash(&tree.text_content(button));
-    !title.is_empty() && title == squash(&tree.text_content(heading))
+    let verb = title.split(' ').next().unwrap_or("").to_lowercase();
+    !title.is_empty() && !CONTROL_VERBS.contains(&verb.as_str()) && title == squash(&tree.text_content(heading))
 }
 
 #[derive(Clone, Copy, Default)]

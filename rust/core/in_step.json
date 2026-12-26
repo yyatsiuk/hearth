@@ -1,5 +1,5 @@
 {
- "interface": 8,
+ "interface": 9,
  "modules": {
   "hearth.config.connected_browser.catalog": "217b165cfd63ba01",
   "hearth.config.connected_browser.identity_markers": "2524df8f88539c88",
@@ -41,10 +41,10 @@
   "hearth.engine.extract.content_images": "1fb5626e1e6114f9",
   "hearth.engine.extract.data_dumps": "87d14aa03a8193ae",
   "hearth.engine.extract.definition_headings": "6eb27c874ffbde56",
-  "hearth.engine.extract.distiller": "00679014b0279b15",
+  "hearth.engine.extract.distiller": "0fe4f4dc45638816",
   "hearth.engine.extract.doc_stats": "dc96d05487fee971",
   "hearth.engine.extract.document_link": "3f0786b62f80329b",
-  "hearth.engine.extract.drawn_tables": "d2f3480e265df357",
+  "hearth.engine.extract.drawn_tables": "2c025ee21381ce28",
   "hearth.engine.extract.duplicate_blocks": "7b77e87f7fe234c6",
   "hearth.engine.extract.edge_tables": "1faf0ea0086d607c",
   "hearth.engine.extract.gallery_captions": "8923fe587437e53a",
@@ -156,6 +156,6 @@
   "hearth.text.period_text": "698fc46abb670013",
   "hearth.text.reference_names": "21c01d2c9b967054",
   "hearth.text.statute": "17892e249cc26580",
-  "hearth.text.urls": "9d8aa903d75438bf"
+  "hearth.text.urls": "2c15f7cf55302062"
  }
 }

@@ -63,15 +63,15 @@ def log_url_host(url: str) -> str:
 
 
 def route_fragment(fragment: str) -> str:
-    """The fragment (without `#`) when it is a client-side route, else an empty string.
+    """The fragment (without `#`) when it names a page of its own, else an empty string.
 
     A fragment that starts `/` or `!` is the address a single-page script routes on
     (`#/north`, `#!/south`): the same document draws a different page for each. Any other
     fragment (`#section`, `#page=2`, `#:~:text=`) only moves to a place in the page it shows.
     A route written as a bare word (`#north`) looks like an anchor and cannot be told from
-    one without running the page.
+    one without running the page. `#gid=` names one sheet of a spreadsheet, read on its own.
     """
-    return fragment if fragment.startswith(("/", "!")) else ""
+    return fragment if fragment.startswith(("/", "!", "gid=")) else ""
 
 
 def normalize_url(url: str, *, keep_query: bool = False, keep_route: bool = False) -> str:

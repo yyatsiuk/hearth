@@ -40,7 +40,37 @@ from hearth.request_context import checking_page_date, plain_sent
 PDF_CAP = FILE_CAP
 TEXT_CAP = 5 * 1024 * 1024
 PICTURE_CAP = 32 * 1024 * 1024  # A camera's photo or a scanned page (pdf/image_file.py).
+# Reports and decks with pictures are 10 to 60 MB; their pictures are never inflated.
+OFFICE_CAP = 64 * 1024 * 1024
 JSON_ERROR_CAP = 8 * 1024
+# XLSX and CSV are left out: the table reader takes them past the text limit.
+_OFFICE_SUFFIXES = (
+    ".docx",
+    ".pptx",
+    ".odt",
+    ".odp",
+    ".ods",
+    ".xls",
+    ".epub",
+    ".doc",
+    ".ppt",
+    ".rtf",
+)
+_OFFICE_TYPES = frozenset(
+    {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.oasis.opendocument.presentation",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.ms-excel",
+        "application/vnd.ms-powerpoint",
+        "application/msword",
+        "application/epub+zip",
+        "application/rtf",
+        "text/rtf",
+    }
+)
 # A file that is whole this long before the deadline can still be parsed in part.
 _LATEST_S = 0.7
 PUBLIC_HTML_ACCEPT = "text/html, application/xhtml+xml"
@@ -56,12 +86,21 @@ class BodyTooLarge(ValueError):
     """The response exceeded its configured transfer limit."""
 
 
-def size_cap(content_type: str) -> int:
-    """The most a response of this media type may send; a picture drawn in SVG is text."""
+def size_cap(content_type: str, url: str = "", disposition: str = "") -> int:
+    """The most a response of this media type may send; a picture drawn in SVG is text.
+
+    Many servers call an office file a generic type, so its address counts too.
+    """
     mime = content_type.partition(";")[0].strip().lower()
     if mime == "application/pdf":
         return PDF_CAP
-    return PICTURE_CAP if mime.startswith("image/") and not mime.endswith("xml") else TEXT_CAP
+    if mime.startswith("image/") and not mime.endswith("xml"):
+        return PICTURE_CAP
+    path = urlsplit(url).path
+    if mime in {"text/html", "application/xhtml+xml"} or names_data_file(mime, disposition, path):
+        return TEXT_CAP
+    office = mime in _OFFICE_TYPES or path.lower().endswith(_OFFICE_SUFFIXES)
+    return OFFICE_CAP if office else TEXT_CAP
 
 
 class DataFile(BodyTooLarge):
@@ -146,7 +185,7 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
         return "xml"
     # SDMX services label CSV application/vnd.sdmx.data+csv; it was saved as binary (OECD).
     # An old Excel file or a ZIP package called text/csv or text/plain is still binary.
-    packed = body.startswith((b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04"))
+    packed = body.startswith((b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04", b"{\\rtf"))
     if (
         (content_type.startswith("text/") and not packed)
         or content_type.endswith("+csv")
@@ -483,7 +522,9 @@ async def _read_body(
     chunks = Gathered()
     content_type = response.headers.get("content-type", "")
     kind = content_kind(b"", content_type)
-    cap = max_bytes or size_cap(content_type)
+    cap = max_bytes or size_cap(
+        content_type, str(response.url), response.headers.get("content-disposition", "")
+    )
     budget = current_budget.get()
     declared = response.headers.get("content-length", "")
     total = int(declared) if declared.isdecimal() else None

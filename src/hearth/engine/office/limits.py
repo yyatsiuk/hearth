@@ -30,8 +30,16 @@ MAX_TOTAL_BYTES = 256 * 1024**2
 MAX_SHEET_BYTES = 768 * 1024**2
 
 
-class OfficeTooLarge(ValueError):
+class OfficeRefused(ValueError):
+    """A file that is not read, for a reason the reply can say."""
+
+
+class OfficeTooLarge(OfficeRefused):
     """The archive would inflate past a cap; the message says which and by how much."""
+
+
+class OfficeEncrypted(OfficeRefused):
+    """The file needs a password."""
 
 
 def check_expansion(body: bytes, kind: OfficeKind) -> None:

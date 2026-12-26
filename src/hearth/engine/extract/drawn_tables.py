@@ -113,7 +113,7 @@ def indexed_window_row(row: Node) -> bool:
     )
 
 
-def _used_text(root: Node, parts: tuple[Node, ...]) -> bool:
+def used_text(root: Node, parts: tuple[Node, ...]) -> bool:
     # A grid may include captions, toolbars or disclosure text. Keep the original
     # rendering when conversion would discard text outside the recognized cells or rows.
     included = {id(node) for node in parts}
@@ -132,12 +132,12 @@ def normalize_grid(grid: Node) -> Node:
     if grid.tag == "table" or grid.attrs.get("role") not in _GRID:
         return grid
     rows = tuple(table_rows(grid))
-    if not rows or not header_row(rows[0]) or not _used_text(grid, rows):
+    if not rows or not header_row(rows[0]) or not used_text(grid, rows):
         return grid
     converted = []
     for row in rows:
         cells = tuple(row_cells(row))
-        if not cells or not _used_text(row, cells):
+        if not cells or not used_text(row, cells):
             return grid
         converted.append(
             replace(row, tag="tr", children=tuple(_native_cell(cell) for cell in cells))
@@ -292,7 +292,7 @@ def _flex_div_table(node: Node) -> tuple[tuple[Node, ...], list[tuple[Node, ...]
     grid = [cells for row in rows if (cells := _div_table_cells(row, css_table=False))]
     if len(grid) != len(rows) or len({len(r) for r in grid}) != 1:
         return None
-    if not (3 <= len(grid[0]) <= 12) or not _used_text(node, rows) or not _aligned_columns(grid):
+    if not (3 <= len(grid[0]) <= 12) or not used_text(node, rows) or not _aligned_columns(grid):
         return None
     all_cells = [c for row in grid for c in row]
     if sum(_link_only(c) for c in all_cells) * 2 >= len(all_cells):
@@ -314,7 +314,7 @@ def normalize_div_table(node: Node) -> Node:
             len(grid) == len(css_rows)
             and len({len(r) for r in grid}) == 1
             and 2 <= len(grid[0]) <= 12
-            and _used_text(node, css_rows)
+            and used_text(node, css_rows)
         ):
             return _as_table(node, css_rows, grid)
     if (flex := _flex_div_table(node)) is not None:

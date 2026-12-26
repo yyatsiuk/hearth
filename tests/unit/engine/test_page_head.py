@@ -227,6 +227,12 @@ def test_a_strip_of_low_cards_keeps_todays_rule_for_its_ends() -> None:
     assert "Crate 8-3" not in text
 
 
+def test_a_heading_that_only_folds_what_is_below_it_is_a_control() -> None:
+    folds = _node("div", _node("h2", _node("button", "Collapse note: Walnut Ferry")))
+    text = _read(folds, *_members())
+    assert "Collapse note" not in text
+
+
 def test_a_button_beside_a_heading_text_is_still_a_control() -> None:
     text = _read(_node("div", _node("h2", "Walnut Ferry ", _node("button", "Edit"))), *_members())
     assert "Walnut Ferry" in text

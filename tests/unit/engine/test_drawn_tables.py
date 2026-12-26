@@ -5,6 +5,7 @@ from dataclasses import replace
 from hearth.engine.document.assemble import from_snapshot
 from hearth.engine.extract.drawn_tables import normalize_div_table
 from hearth.engine.snapshot.page import Node, PageSnapshot, Rect
+from hearth.engine.snapshot.split_grid import join_split_rows
 from hearth.models import ScrapeOptions
 from hearth.output.document import render_header
 
@@ -363,3 +364,65 @@ def test_anonymous_numeric_divs_without_drawn_columns_do_not_make_a_table() -> N
         children=(group("First stop", "Gate 8", "7 PM"), group("Next stop", "Gate 7", "9 AM")),
     )
     assert normalize_div_table(stacked) is stacked
+
+
+def part(index: int, *cells: tuple[int, str], role: str = "gridcell") -> Node:
+    """One half of a grid's row: its cells with the column numbers they carry."""
+    return el(
+        "div",
+        *(el("div", text, role=role, **{"aria-colindex": str(at)}) for at, text in cells),
+        role="row",
+        **{"aria-rowindex": str(index)},
+    )
+
+
+def frozen(*, last: tuple[int, str] = (3, "8")) -> Node:
+    """A grid whose first column stays in place: its names in one list, its values in another."""
+    return el(
+        "div",
+        el(
+            "div",
+            el(
+                "div",
+                el(
+                    "div",
+                    el("input", type="checkbox"),
+                    "Harbour",
+                    role="columnheader",
+                    **{"aria-colindex": "1"},
+                ),
+                role="row",
+                **{"aria-rowindex": "1"},
+            ),
+            role="rowgroup",
+        ),
+        el("div", part(1, (2, "May"), (3, "June"), role="columnheader"), role="rowgroup"),
+        el("div", part(2, (1, "North quay")), part(3, (1, "South quay")), role="rowgroup"),
+        el("div", part(2, (2, "5"), (3, "6")), part(3, (2, "7"), last), role="rowgroup"),
+        role="grid",
+    )
+
+
+def joined(grid: Node) -> str:
+    page = join_split_rows(PageSnapshot(URL, URL, el("body", grid), 200))
+    return from_snapshot(page, ScrapeOptions()).markdown.replace(" ", "")
+
+
+def test_the_halves_of_a_grid_with_a_frozen_column_are_one_table() -> None:
+    markdown = joined(frozen())
+    assert "|Harbour|May|June|" in markdown
+    assert "|Northquay|5|6|" in markdown
+    assert "|Southquay|7|8|" in markdown
+    assert "[]" not in markdown  # The box that selects the first column.
+
+
+def test_a_whole_grid_is_left_as_it_was_captured() -> None:
+    whole = el("div", part(1, (1, "Harbour"), role="columnheader"), part(2, (1, "North quay")))
+    page = PageSnapshot(URL, URL, el("body", replace(whole, attrs={"role": "grid"})), 200)
+    assert join_split_rows(page) is page
+
+
+def test_the_halves_stay_apart_when_their_numbers_do_not_fit() -> None:
+    # Two values for one place, and a row whose last value was not drawn.
+    for last in ((2, "8"), (4, "8")):
+        assert "Southquay|7" not in joined(frozen(last=last))

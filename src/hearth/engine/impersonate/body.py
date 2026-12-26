@@ -16,7 +16,9 @@ class HeaderBody:
         self,
         max_bytes: int | None = None,
         on_headers: Callable[[int, dict[str, str]], None] | None = None,
+        url: str = "",
     ) -> None:
+        self._url = url
         self.status = 0
         self.headers: dict[str, str] = {}
         self.body = Gathered()
@@ -43,7 +45,11 @@ class HeaderBody:
             if self._on_headers:
                 self._on_headers(self.status, self.headers)
             if self._max_bytes is None:
-                self._cap = size_cap(self.headers.get("content-type", ""))
+                self._cap = size_cap(
+                    self.headers.get("content-type", ""),
+                    self._url,
+                    self.headers.get("content-disposition", ""),
+                )
             # A rate limit or a redirect needs no body; a 2xx is read whatever its headers.
             if asks_to_wait(self.status, self.headers.get("retry-after"), self.headers) or (
                 300 <= self.status < 400 and "location" in self.headers

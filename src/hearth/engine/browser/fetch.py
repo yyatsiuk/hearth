@@ -934,7 +934,11 @@ class BrowserFetch:
         body = Gathered()
         status, missing = event.responseStatusCode or 200, None
         kind = content_kind(b"", headers.get("content-type", ""))
-        cap = size_cap(headers.get("content-type", ""))
+        cap = size_cap(
+            headers.get("content-type", ""),
+            event.request.url,
+            headers.get("content-disposition", ""),
+        )
         if kind == "json" and self._feed_cap:
             cap = self._feed_cap  # a named feed (request_context.larger_feed)
         declared = headers.get("content-length", "")

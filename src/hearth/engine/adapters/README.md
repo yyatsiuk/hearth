@@ -201,6 +201,15 @@ SELECT DISTINCT ?pub ?title ?name ?published ?filed WHERE {
 } ORDER BY DESC(?published) LIMIT 8
 ```
 
+## Google files
+
+`google_files.py` reads a publicly shared Doc, Sheet, Slides deck or Drive file from its export
+address. Unlike the adapters above it returns the file's bytes to the ordinary format readers
+(so row queries and saves work), and has no page fallback: the page holds none of the text.
+Accepted addresses end in the file id, `/edit`, `/view`, `/preview`, `/copy`, `/htmlview` or
+`/mobilebasic`, with or without `/u/N/`; `drive.google.com/open?id=` too. `?tab=` is ignored (the
+whole document is read). Published `/d/e/…` and `/pub` addresses stay ordinary pages.
+
 ### Coverage decisions
 
 - Google Scholar directs automated clients to its robots rules, and the measured Semantic Scholar anonymous requests returned 429. Crossref supplies DOI metadata and deposited citation links. Europe PMC focuses on biomedical literature. OpenAlex provided the requested cross-disciplinary citation and author statistics in one index. [Scholar help](https://scholar.google.com/intl/en/scholar/help.html) · [Semantic Scholar API](https://www.semanticscholar.org/product/api) · [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) · [Europe PMC REST service](https://europepmc.org/RestfulWebService)

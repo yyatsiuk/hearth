@@ -10,7 +10,9 @@ from hearth.engine.detect.form_checks import visitor_check_prompt
 from hearth.engine.detect.verdict import detect
 from hearth.engine.document.assemble import from_snapshot, stats
 from hearth.engine.extract.product.listing import listing_text
+from hearth.engine.snapshot.editor_lines import join_editor_lines
 from hearth.engine.snapshot.page import Node, PageSnapshot, decode_snapshot, walk
+from hearth.engine.snapshot.split_grid import join_split_rows
 from hearth.models import Document, ScrapeOptions
 from hearth.origin import normalize_origin
 
@@ -190,7 +192,7 @@ def document_from_capture(
     if document is None:
         product_root = _redact(snapshot.root, product=True)[0] if product_page else None
         document = from_snapshot(
-            replace(snapshot, root=root),
+            join_editor_lines(join_split_rows(replace(snapshot, root=root))),
             options,
             product_root=product_root,
             include_selections=False,

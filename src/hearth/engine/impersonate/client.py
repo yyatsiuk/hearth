@@ -44,7 +44,7 @@ class BrowserHTTPClient(DirectClient):
                 lease.answered()
                 feedback.headers(status, seen, responding_url=redirect_target(url, status, seen))
 
-            body = HeaderBody(max_bytes, headers_seen)
+            body = HeaderBody(max_bytes, headers_seen, url)
             bridge = await ProxyBridge(self.gate).start()
             dispatched = False
 

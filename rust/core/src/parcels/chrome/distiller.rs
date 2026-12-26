@@ -1,6 +1,6 @@
 //! The parts of `engine.extract.distiller` that choose what of the page stays.
 use super::{edge_tables, outside_main, split_address};
-use crate::data::distiller::{HEADING_TAGS, LANDMARKS, TITLE_BLOCK_MAX};
+use crate::data::distiller::{HEADING_TAGS, LANDMARKS, NOTICE_MAX, TITLE_BLOCK_MAX};
 use crate::data::result_cards::CARD_LIST;
 use crate::fail::R;
 use crate::joint::article_body::site_names;
@@ -146,6 +146,11 @@ fn under_title(tree: &Tree, node: Id, around: Around) -> bool {
     before.iter().map(|child| i64::from(tree.stats(*child).stripped())).sum::<i64>() <= TITLE_BLOCK_MAX
         && before.iter().any(|child| tree.walk(*child).any(|item| tree.tag(item) == t::H1))
 }
+fn cookie_notice(tree: &Tree, node: Id, shown: i64) -> bool {
+    shown <= NOTICE_MAX
+        && !tree.walk(node).any(|n| matches!(tree.tag(n), t::H1 | t::MAIN | t::ARTICLE))
+        && lower(&tree.text_content(node)).contains("cookie")
+}
 fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_rect: Option<Rect>, around: Around) -> R<bool> {
     let role = tree.at(node, "role");
     let tag = tree.tag(node);
@@ -193,6 +198,9 @@ fn boilerplate(tree: &Tree, node: Id, snapshot: &Page, in_content: bool, flow_re
         score += 2.0;
     }
     if positioned && shown < 80 && tree.walk(node).any(|n| tree.tag(n) == t::LABEL) {
+        score += 1.5;
+    }
+    if positioned && cookie_notice(tree, node, i64::from(shown)) {
         score += 1.5;
     }
     let mut peripheral = false;

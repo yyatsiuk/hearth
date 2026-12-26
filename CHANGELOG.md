@@ -9,8 +9,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A page that shows only its frame while its table or text is still loading is waited for and read again.
+- A grid with frozen columns is read as one table, with each value beside its row's name.
+- The lines of a CodeMirror editor on a page are read as one block of code.
+- The address of a public Google Doc, Sheet, Slides deck or Drive file gives the file's content instead of a few words
+  from the page; a private file is reported as a login wall.
 - EPUB books, OpenDocument files (`.odt`, `.odp`, `.ods`) and old Excel `.xls` files are read instead of answering
   `UNSUPPORTED (binary)`, and a Jupyter notebook is read as its cells instead of raw JSON (`mode=full` keeps the JSON).
+- Old Word `.doc` and PowerPoint `.ppt` files and RTF are read, and office files over 5 MiB (up to 64 MiB) are no
+  longer refused.
 - A Chrome Web Store package of the extension can be built (`python -m hearth.connected_browser.package`), with icons
   and a button that allows all sites. hearth accepts the store copy; it is not in the store yet.
 - The extension has a new window: one status and one action, pause and resume, the latest page and how it went, and
@@ -39,6 +46,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An index page that is only lists of links is read when a cookie notice is pinned over it. Before, the notice passed
+  for the article and the lists were dropped.
 - A page whose whole text sits in one box named like a side panel is read, where the reply was empty.
 - Answers folded under a question are read when the page does not link the two, and when the fold hides them by
   `visibility` or `opacity`. Before, only the questions were in the reply, without a warning.

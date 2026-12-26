@@ -55,6 +55,7 @@ async def test_reading_a_file_keeps_its_progress_only_while_it_is_unfinished(sta
         200,
         headers={"content-type": "application/pdf", "content-length": "500000"},
         stream=_Stalls(stall),
+        request=httpx.Request("GET", "https://example.org/report.pdf"),
     )
     async with RequestBudget(30, exclude_queue=False) as budget:
         if stall:

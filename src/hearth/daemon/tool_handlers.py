@@ -112,7 +112,7 @@ _EVIDENCE_BROWSER = (
 @tool(
     description=(
         "Fetch and read a web page or file by URL: pages with JavaScript rendered, PDFs, "
-        "CSV/XLSX, Word, PowerPoint, OpenDocument, EPUB, notebooks, pictures, code and video "
+        "CSV/XLSX, Word, PowerPoint, RTF, OpenDocument, EPUB, notebooks, pictures, code and video "
         "transcripts. "
         "query selects passages (initially up to 4,600 chars), JSON/XML fields or a "
         "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name "

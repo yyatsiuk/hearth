@@ -10,8 +10,14 @@ from typing import Any
 import pytest
 
 from hearth.engine.browser import late_text, page_read
-from hearth.engine.browser.late_text import LateText, PageActivity, behind_window, without_text
-from hearth.models import BlockInfo, Document
+from hearth.engine.browser.late_text import (
+    LateText,
+    PageActivity,
+    behind_window,
+    only_a_frame,
+    without_text,
+)
+from hearth.models import BlockInfo, Diagnostics, Document
 
 
 class Session:
@@ -139,3 +145,69 @@ async def test_the_open_page_is_read_again_when_its_text_came_behind_the_window(
 
     result = await page_read._with_late_text(opened, first, 0.0, 8.0, read_again)  # type: ignore[arg-type]
     assert result.document.ok
+
+
+def frame(*warnings: str) -> Document:
+    return reading().model_copy(update={"diagnostics": Diagnostics(warnings=warnings)})
+
+
+def test_a_line_of_a_page_that_shows_more_is_only_its_frame() -> None:
+    assert only_a_frame(frame("thin_content", "distill_low_confidence"))
+    # Read from hidden text: the page showed almost nothing yet.
+    assert only_a_frame(frame("hidden_text"))
+    # A short page whose every word was kept is finished, and so is a long one.
+    assert not without_text(frame("thin_content"))
+    assert not without_text(frame("distill_low_confidence"))
+
+
+class Growing(LateText):
+    """A page whose shown length follows a list, one entry a look."""
+
+    def __init__(self, activity: PageActivity, lengths: list[int]) -> None:
+        super().__init__(None, activity, 1.5)  # type: ignore[arg-type]
+        self.lengths = lengths
+
+    async def _sample(self) -> list[float] | None:
+        return [1.0, self.lengths.pop(0) if len(self.lengths) > 1 else self.lengths[0]]
+
+
+@pytest.mark.parametrize(
+    ("lengths", "filled"), [([900, 1300, 4100], True), ([900, 1300], False), ([900], False)]
+)
+async def test_a_frame_is_read_again_once_it_is_filled(page, quick, lengths, filled) -> None:
+    session, activity = page
+    session.sent("data", "XHR")
+    late = Growing(activity, lengths)
+    assert await late.filled(time.monotonic(), far) is filled
+
+
+async def test_a_frame_may_take_the_whole_settle_time(page, monkeypatch) -> None:
+    session, activity = page
+    session.sent("table", "XHR")
+    monkeypatch.setattr(late_text, "MAX_WAIT_S", 0.2)
+    assert await Growing(activity, [900] * 6 + [4100]).filled(time.monotonic(), far)
+
+
+async def test_a_frame_on_a_quiet_page_is_not_waited_for(page, quick) -> None:
+    _, activity = page
+    assert not await Growing(activity, [900, 4100]).filled(time.monotonic(), far)
+
+
+async def test_a_frame_stays_the_answer_when_a_wall_comes_after_it(
+    page, quick, monkeypatch
+) -> None:
+    session, activity = page
+    session.sent("data", "XHR")
+    opened = SimpleNamespace(page=None, reader=SimpleNamespace(activity=activity), deadline=far())
+    first = page_read._Reading(
+        frame("thin_content", "distill_low_confidence"),
+        None,  # type: ignore[arg-type]
+        time.monotonic(),
+    )
+    monkeypatch.setattr(page_read, "LateText", lambda *_: Growing(activity, [900, 4100]))
+
+    async def read_again() -> page_read._Reading:
+        return page_read._Reading(reading("login_required"), None, time.monotonic())  # type: ignore[arg-type]
+
+    result = await page_read._with_late_text(opened, first, 0.0, 8.0, read_again)  # type: ignore[arg-type]
+    assert result is first

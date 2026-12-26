@@ -9,7 +9,7 @@ from hearth.engine.detect.verdict import detect
 from hearth.engine.direct import unfinished
 from hearth.engine.direct.client import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.document.assemble import stats
-from hearth.engine.office.reader import OfficeKind, OfficeTooLarge, office_kind, office_markdown
+from hearth.engine.office.reader import OfficeKind, OfficeRefused, office_kind, office_markdown
 from hearth.engine.pdf import image_file
 from hearth.engine.pdf.reader import read_pdf, save_bytes
 from hearth.engine.table.column_errors import column_step
@@ -307,7 +307,7 @@ def _office_document(raw: RawResource, office: OfficeKind, base: Document) -> Do
                     kind="unreadable_office",
                     evidence=(
                         f"{exc}, so it was not read"
-                        if isinstance(exc, OfficeTooLarge)
+                        if isinstance(exc, OfficeRefused)
                         else f"{office} could not be parsed ({type(exc).__name__})"
                     ),
                     suggestion="Read the saved file with a suitable tool.",

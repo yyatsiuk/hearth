@@ -425,7 +425,7 @@ Parsing and OCR use the time left in the call. The early-stop estimate uses the 
 (`pdf_time_limit`, not cached). A query's reply ranks all the text read after the parser has stopped
 (0.6-0.9 s per million characters), so such a read also keeps 1.5 µs back for each character it holds:
 with the fixed 0.5 s margin alone, a 148-152 page OCR reading outlasted the call and returned nothing
-(2026-12-21). PDFs stop at 128 MiB, pictures at 32 MiB, other direct reads at 5 MiB. A long PDF is held about twice in the daemon
+(2026-12-21). PDFs stop at 128 MiB, office files, books and RTF at 64 MiB, pictures at 32 MiB, other direct reads at 5 MiB. A long PDF is held about twice in the daemon
 while it arrives (the pieces and the joined body) and once or twice in the parser: one file of 127 MB took
 0.8-0.9 GiB at the peak across the processes, two at once about 1.2 GiB, and macOS keeps a few hundred MiB of
 it for reuse (measured 2026-12-26). A body is gathered in pieces and joined once (`reading/timing.py`,
@@ -519,6 +519,20 @@ without the navigation file, at most 16 MB of XHTML. The ZIP ones keep the Offic
 file's one large `content.xml` is exempt from the ratio, as worksheets are, and held at 64 MB.
 No XML entity is expanded. A Jupyter notebook's cached reading is its JSON; each call shows it
 as cells (`engine/office/notebook.py`) unless it asks for `mode=full` or a `$.` path.
+
+**Old Word, PowerPoint and RTF** (2026-12-26). The stream names at an OLE file's root tell Word, PowerPoint,
+Excel and an encrypted OOXML apart (`engine/office/cfb.py`, hearth's own reader, bounded at every offset).
+Word is read through its piece table, with headings from the built-in heading styles, table rows from the cell
+marks and field results without their instructions (`doc.py`, `doc_paragraphs.py`); page headers are left out.
+PowerPoint is read from the latest saved objects, slide by slide with title, text and notes; a table's cells come
+out as lines and master slides are left out (`ppt.py`). RTF keeps paragraphs, tables, outline headings and
+footnotes, decoded by each font's code page (`rtf.py`). Word 6/95 and encrypted files are `unsupported` with
+the reason.
+
+**File size.** An office file, book or RTF, known by its media type or its address suffix, may be 64 MiB
+(`size_cap`, both routes), since reports with pictures are 10 to 60 MB; XLSX and CSV still go to the table
+reader past 5 MiB. The ZIP expansion caps are unchanged, and `mammoth` is told not to read picture bytes.
+Made files of 39 MB peaked at 125 MB (DOCX) and 181 MB (PPTX) of process memory, from 82 MB after imports.
 
 **Picture files** (2026-12-26). A PNG, JPEG, GIF, WebP or TIFF, known by its first bytes whatever the server calls
 it, was refused as binary. It is now read (`engine/pdf/image_file.py`, a process of its own with the call's time,
@@ -986,6 +1000,19 @@ as an answer, so an empty page that asked for nothing is returned as before. One
 data was just answered is held up to 1.5 s longer, and one whose request never ends about 4 s.
 A glance does not wait.
 
+The same holds for a reading that kept only the frame of a page: fewer than 50 words and less than
+a quarter of what the page shows. One statistics page drew its frame in 3 s and its table 4 s later
+and was read as 7 words (2026-12-26); caught earlier still it showed almost nothing, and its hidden
+help texts were read. Both are read again once the shown text grew by 500 characters while the page
+was busy, for up to `settle.max_s`; a short page whose words were all kept is not waited for.
+
+Two things a page draws in pieces are put together right after the capture, on both browser routes.
+A grid with frozen columns keeps them in a list of rows of their own: rows with the same
+`aria-rowindex` are joined, their cells in the order of `aria-colindex`, and only when every row
+then has the same columns (`engine/snapshot/split_grid.py`). CodeMirror 5 draws each line as a
+`<pre>` of its own: the lines become one (`engine/snapshot/editor_lines.py`). Python reads such a
+page, as it does one with restored rows.
+
 A page that shows a CAPTCHA vendor's checkbox (reCAPTCHA, hCaptcha, Turnstile frames) and not one
 word outside that frame is reported as `blocked` (`verification_widget`), not as a short `ok`
 (`engine/detect/check_window.py`): one shop's own check page was read as 5 words (2026-12-25). Any
@@ -1203,6 +1230,15 @@ whole page and the HTML often challenges an automated browser (decision 8). Shop
 not adapters: they use the HTML reader (section 5, Product pages).
 [src/hearth/engine/adapters/README.md](../src/hearth/engine/adapters/README.md) lists every
 route, field and limit.
+
+Public Google Docs, Sheets, Slides and Drive files (`adapters/google_files.py`) are not rendered:
+the page draws its text where no reader sees it. The copied address is turned into the export
+address Google serves without sign-in (`format=md`, `format=csv&gid=` or `format=xlsx`,
+`export/pptx`, `uc?export=download`), fetched by the direct reader under the same admission,
+pacing, private-network guard and size caps, and read by the reader of its format. No cookie is
+sent. A sign-in redirect is `login_wall`, a 404 `not_found`, a confirm page `download_confirm`;
+no other reader or copy is tried. `open?id=` costs one extra request, to learn the kind from its
+redirect. Google marks exports `no-store`, so they are not written to the disk cache.
 
 | Site | Endpoint | Output |
 |---|---|---|

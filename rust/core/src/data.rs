@@ -201,6 +201,7 @@ pub mod collapsed_panels {
     pub static CHROME: Tags = Tags { names: &["#comment", "aside", "dialog", "footer", "form", "head", "header", "menu", "nav", "noscript", "script", "style", "svg", "template"], bits: [0x00c0_3004_0000_0080, 0x0800_0180_0000_1000, 0x0000_0002_0000_8440, 0x0000_0000_0000_0000] };
     pub static HEADINGS: Tags = Tags { names: &["h1", "h2", "h3", "h4", "h5", "h6"], bits: [0x003f_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000, 0x0000_0000_0000_0000] };
     pub static MEDIA: Tags = Tags { names: &["audio", "canvas", "form", "iframe", "img", "input", "picture", "select", "video"], bits: [0xd000_2000_0004_0100, 0x4002_0000_0000_0000, 0x0000_0000_8000_0000, 0x0000_0000_0000_0000] };
+    pub static PANEL_TAGS: Tags = Tags { names: &["div", "dl", "ol", "p", "section", "ul"], bits: [0x0000_0018_0000_0000, 0x2000_4400_0000_0000, 0x0000_0000_1000_0000, 0x0000_0000_0000_0000] };
     pub static ROLES: &[&str] = &["alertdialog", "banner", "complementary", "contentinfo", "dialog", "listbox", "menu", "menubar", "navigation", "search", "toolbar"];
     pub static SKIPPED: Tags = Tags { names: &["button", "input", "option", "select", "textarea"], bits: [0x8000_0000_0002_0000, 0x4000_1000_0000_0000, 0x0000_0000_0001_0000, 0x0000_0000_0000_0000] };
     pub static SR_ONLY: &[&str] = &["screen-reader-only", "screen-reader-text", "sr-only", "visually-hidden"];
@@ -233,6 +234,7 @@ pub mod data_dumps {
 pub mod distiller {
     use super::Tags;
     pub const DIAGRAM_LABELS: i64 = 3;
+    pub const NOTICE_MAX: i64 = 2000;
     pub const TITLE_BLOCK_MAX: i64 = 400;
     pub static BLOCKS: Tags = Tags { names: &["article", "aside", "blockquote", "body", "dd", "details", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main", "ol", "p", "pre", "section", "summary", "table", "td", "th", "tr", "ul"], bits: [0x023f_0039_1000_c0c0, 0x2004_4400_0000_0090, 0x0000_0000_1088_5100, 0x0000_0000_0000_0000] };
     pub static DIAGRAM_MIN: &[f64] = &[200.0, 100.0];

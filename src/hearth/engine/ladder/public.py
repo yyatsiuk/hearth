@@ -16,6 +16,7 @@ from hearth.config import Settings
 from hearth.egress.browser_errors import browser_error_label
 from hearth.egress.errors import BROWSER_CLOSED, EgressUnavailable, browser_target_gone
 from hearth.egress.selection import selected_route_name
+from hearth.engine.adapters import google_files
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.adapters.fetch import FetchContext
@@ -146,7 +147,10 @@ class PublicLadder:
     ) -> ScrapeResult:
         if video.handles(url):
             return ScrapeResult(await timed("video", video.read(url, self.gate, deadline)))
-        adapted = await timed("adapter", self.adapt(url, options, deadline))
+        if google_files.target(url) and (file := await self._google_file(url, options, deadline)):
+            adapted: _Adapted | None = _Adapted(file, endpoint_failed=False)
+        else:
+            adapted = await timed("adapter", self.adapt(url, options, deadline))
         if adapted is None:
             if retry_on_block:
                 return await self._ordinary(url, options, deadline)
@@ -160,6 +164,15 @@ class PublicLadder:
         return await self._after_endpoint_failure(
             url, options, deadline, retry_on_block, adapted.result
         )
+
+    async def _google_file(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> ScrapeResult | None:
+        read = google_files.read(self.direct, url, options, request_deadline(deadline))
+        if (file := await timed("direct", read)) is None:
+            return None
+        # Nothing else can read the file, so no other reader or copy is asked.
+        return ScrapeResult(file[0], raw=file[1], stop_recovery=True)
 
     async def _ordinary(self, url: str, options: ScrapeOptions, deadline: float) -> ScrapeResult:
         """Only original pages without an adapter, when host policy permits retries."""

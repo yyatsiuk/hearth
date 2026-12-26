@@ -1,6 +1,7 @@
 """Text that comes after a reading that had none (docs/DESIGN.md section 5, Settle).
 
-The same holds for a reading that found only a consent window. Nothing on the page is clicked.
+The same holds for a reading that found only a consent window, or only the frame of a page.
+Nothing on the page is clicked.
 
 A page is settled once its text is still and its load event has fired. A page that a script
 draws can be both while the request for its text is still open: only its menus are on screen,
@@ -18,6 +19,7 @@ from typing import Any
 from playwright.async_api import CDPSession, Error, Page
 
 from hearth.engine.browser.reader_world import reader_world
+from hearth.engine.extract import hidden_text
 from hearth.models import Document
 
 # Requests that can bring a page its text: its data, the scripts that draw it, the page itself.
@@ -30,6 +32,10 @@ MAX_WAIT_S = 4.0
 _SAMPLE_S = 0.1
 # What a settle, a capture and an extraction need after the wait.
 _READ_S = 1.0
+# What a reading says when it kept few words, and less than a quarter of what the page shows.
+_FRAME = frozenset({"thin_content", "distill_low_confidence"})
+# A frame's own texts (a menu, a notice, one more button) change by less than this.
+_FILLED_CHARS = 500
 _SHOWN = "() => [performance.timeOrigin, (document.body?.innerText || '').trim().length]"
 
 
@@ -79,9 +85,18 @@ def behind_window(document: Document) -> bool:
     return document.block is not None and document.block.kind == "consent_required"
 
 
+def only_a_frame(document: Document) -> bool:
+    """A line or two of a page that shows far more, or text it still hides because it shows
+    almost nothing: its frame, whose own text may still come."""
+    warnings = set(document.diagnostics.warnings)
+    return document.ok and (warnings >= _FRAME or hidden_text.WARNING in warnings)
+
+
 def without_text(document: Document) -> bool:
-    return behind_window(document) or (
-        document.block is not None and document.block.kind == "not_rendered"
+    return (
+        behind_window(document)
+        or only_a_frame(document)
+        or (document.block is not None and document.block.kind == "not_rendered")
     )
 
 
@@ -93,13 +108,14 @@ class LateText:
         self._activity = activity
         self._start = time.monotonic()
         self._max_s = max_s
+        self._longest = min(MAX_WAIT_S, max_s)
         self._replaced = False
 
     def _time_left(self, deadline: Callable[[], float]) -> bool:
         now = time.monotonic()
         # A page that gives way to another document is not an empty one.
         self._replaced = self._replaced or self._activity.replacing
-        limit = self._max_s if self._replaced else min(MAX_WAIT_S, self._max_s)
+        limit = self._max_s if self._replaced else self._longest
         return now - self._start < limit and now + _READ_S < deadline()
 
     async def came(self, captured_at: float, deadline: Callable[[], float]) -> bool:
@@ -134,6 +150,26 @@ class LateText:
             and time.monotonic() + _READ_S < deadline()
             and self._activity.answered_since(captured_at)
         )
+
+    async def filled(self, captured_at: float, deadline: Callable[[], float]) -> bool:
+        """Wait while the page is busy; whether its frame was filled and is to be read again.
+
+        One page of statistics drew its frame in 3 s and its table 4 s later (2026-12-26); the
+        frame's own small texts changed in between. A page known to hold more text is worth the
+        whole settle time: just after a start its table took more than MAX_WAIT_S.
+        """
+        if not self._activity.busy:
+            return False
+        self._longest = self._max_s
+        before = await self._sample()
+        while self._activity.busy and self._time_left(deadline):
+            await asyncio.sleep(_SAMPLE_S)
+            shown = await self._sample()
+            if shown is None or before is None:
+                before = before or shown
+            elif shown[0] != before[0] or shown[1] - before[1] >= _FILLED_CHARS:
+                return True
+        return False
 
     async def _sample(self) -> list[float] | None:
         """The document's own start and its text length; None while it is being replaced."""
