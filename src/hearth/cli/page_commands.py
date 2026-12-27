@@ -380,6 +380,14 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             help="Maximum characters of passages or matching CSV/XLSX rows per --scrape page",
         ),
     ] = 6000,
+    max_chars: Annotated[
+        int,
+        typer.Option(
+            min=10_000,
+            max=60_000,
+            help="Maximum characters of the whole reply, shared between the queries",
+        ),
+    ] = 18_000,
     deep: Annotated[
         bool,
         typer.Option(
@@ -401,6 +409,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             "categories": categories,
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
+            "max_chars": max_chars,
             "deep": deep,
             "fallback": fallback,
         },

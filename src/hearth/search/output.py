@@ -1,4 +1,4 @@
-"""Search replies with a shared, display-only budget and passage history."""
+"""How a search reply reads: header, listings, page passages and engine health."""
 
 import json
 from collections.abc import Sequence
@@ -13,7 +13,6 @@ from hearth.models import (
 from hearth.output.document import aggregate_document
 from hearth.output.reply_text import _bounded, _delimiters, _line
 from hearth.reading.timing import HOST_QUEUE, READER_QUEUE
-from hearth.reply_memo import one_reply
 from hearth.search.health import (
     EMPTY_LANGUAGE,
     FORM_PARTIAL_PREFIX,
@@ -27,7 +26,7 @@ from hearth.search.parsing import phrase_warning
 from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, WINDOW, split
 from hearth.search.topic import OFF_TOPIC
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
-from hearth.tools.caller import arg, notice_budget, words
+from hearth.tools.caller import arg, words
 
 
 def _health(engine: EngineHealth) -> str:
@@ -165,86 +164,46 @@ def _header(response: SearchResponse, bounded: bool) -> str:
     return header
 
 
-def _body(response: SearchResponse, limit: int, seen: History, room: int | None) -> list[str]:
+def _body(response: SearchResponse, limit: int, seen: History) -> list[str]:
     lines: list[str] = []
-    marker = "TRUNCATED: search results exceeded the batch output budget."
     request = requested_period(response.query)
     for index, result in enumerate(response.results, 1):
-        listing = _listing(index, result, request)
-        if room is not None:
-            if len(listing) + len(marker) + 2 > room:
-                lines.extend((listing[: max(0, room - len(marker) - 2)], marker))
-                break
-            room -= len(listing) + 1
-        lines.append(listing)
+        lines.append(_listing(index, result, request))
         if result.document:
-            if room is None:
-                lines.append(aggregate_document(result.document, limit, response.query, seen))
-                continue
-            # Commit history only after the complete page and its delimiters fit in the reply.
-            available = room - len(marker) - 2
-            size = min(limit, available)
-            while size > 0:
-                history = seen.copy()
-                with notice_budget():
-                    cost = len(aggregate_document(result.document, size, response.query, history))
-                if cost <= available:
-                    history = seen.copy()
-                    page = aggregate_document(result.document, size, response.query, history)
-                    cost = max(cost, len(page))
-                if cost <= available:
-                    lines.append(page)
-                    seen.update(history)
-                    room -= cost + 1
-                    break
-                size = min(size // 2, size - (cost - available))
-            else:
-                lines.append(marker)
-                break
+            lines.append(aggregate_document(result.document, limit, response.query, seen))
     return lines
 
 
-def _render(response: SearchResponse, limit: int, seen: History, budget: int | None) -> str:
+def _health_line(response: SearchResponse, *, brief: bool = False) -> str:
+    """Every engine's outcome; `brief` counts the engines with nothing to report."""
+    facts = [(engine.name, _health(engine)) for engine in response.engines]
+    plain = [fact for fact in facts if fact[1] == ": ok"] if brief and len(facts) > 1 else []
+    parts = [_line(name) + fact for name, fact in facts if (name, fact) not in plain]
+    if plain:
+        parts.append(f"{len(plain)} {'others ' if parts else 'engines '}ok")
+    if off := engine_choice_note(response):
+        parts.insert(0, off)
+    health = "; ".join(parts) or "unknown; no engine inventory available"
+    return _bounded("Engine health: " + health, 1000)
+
+
+def _failure(response: SearchResponse) -> str:
+    query = _bounded(_line(response.query), 320)
+    note = phrase_warning(response.query, ())
+    warning = f"Warning: {_bounded(note)}\n" if note else ""
     off = engine_choice_note(response)
-    if response.failed:
-        query = _bounded(_line(response.query), 320)
-        note = phrase_warning(response.query, ())
-        warning = f"Warning: {_bounded(note)}\n" if note else ""
-        return f"Status: ERROR\n{response.error}\n{warning}Search: {query}" + (
-            f"\nEngine health: {off}" if off else ""
-        )
-    header = _header(response, budget is not None)
-    opening, closing = _delimiters("search results")
-    health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
-    if off:
-        health = "; ".join(filter(None, (off, health)))
-    health = _bounded(
-        "Engine health: " + (health or "unknown; no engine inventory available"), 1000
+    return f"Status: ERROR\n{response.error}\n{warning}Search: {query}" + (
+        f"\nEngine health: {off}" if off else ""
     )
-    room = None
-    if budget:
-        with notice_budget():
-            head_size = max(len(header), len(_header(response, True)))
-        room = budget - head_size - sum(map(len, (opening, closing, health))) - 3
-    return "\n".join((header, opening, *_body(response, limit, seen, room), closing, health))
+
+
+def _render(response: SearchResponse, limit: int, seen: History, *, bounded: bool) -> str:
+    if response.failed:
+        return _failure(response)
+    opening, closing = _delimiters("search results")
+    body = _body(response, limit, seen)
+    return "\n".join((_header(response, bounded), opening, *body, closing, _health_line(response)))
 
 
 def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
-    return _render(response, max_chars_each, {}, None)
-
-
-@one_reply()
-def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
-    """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
-    if responses and all(
-        r.failed
-        and not r.disabled_engines
-        and r.error == responses[0].error
-        and not phrase_warning(r.query, ())
-        for r in responses
-    ):
-        return f"Status: ERROR\n{responses[0].error}"
-    seen: History = {}
-    return "\n\n".join(
-        _render(r, max_chars_each, seen, 59_000 // len(responses)) for r in responses
-    )
+    return _render(response, max_chars_each, {}, bounded=False)

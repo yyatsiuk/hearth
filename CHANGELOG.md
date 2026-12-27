@@ -7,6 +7,17 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- A `batch_search` reply holds 18,000 characters unless you ask for more (`max_chars`, `--max-chars`, up to 60,000), so
+  programs that cut long replies still show every query. Each query keeps its best results and strongest passage, and one
+  line names what was left out.
+
+### Fixed
+
+- A search engine that keeps refusing hearth is left alone for a while and named in the reply. DuckDuckGo refuses with an
+  empty answer, which used to be reported as "no results" and was asked again with every search.
+
 ## 0.1.2 - 2026-12-26
 
 ### Added

@@ -1584,7 +1584,7 @@ left alone, because it is a file name and a registrable domain at once.
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, checks, comparisons and model records, US homes, one product's store prices, job postings. The reply names its sources, observations and gaps. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s` (default 6 s after search, 30 s for named URLs), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and snippets from several sources, strongest first, within one limit (section 10) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep`, `fallback` | Numbered results with title, URL, snippet and dates, then engine health; `scrape_top` adds passages from the top results |
-| `batch_search` | `queries` (1–10), shared search options | One section per query, bounded to 60,000 characters. Both search tools return an error when the backend answered no request for any query (unreachable, or every response failed). |
+| `batch_search` | `queries` (1–10), shared search options, `max_chars=18000` (10,000–60,000) | One section per query, the whole reply bounded to `max_chars` (Reply size). Both search tools return an error when the backend answered no request for any query (unreachable, or every response failed). |
 | `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback`, `fresh` | One outcome per URL, bounded to 60,000 characters |
 | `save` | `path`, `url` or `urls`; with `url`: `query`, `section`, `mode`, `browser`, `browser_http`, `timeout_s`, `first_page`; `fresh`, `fallback` | Writes one new file (rows as CSV with `query` and a `.csv` path), or for `urls` a folder of whole pages and an index (Read-only marks) |
 | `outline` | `url`, `mode`, `fresh`, `section`, `first_page`, `timeout_s` (up to 120 s) | Numbered headings with token sizes; past 80 sections only the upper levels with counts |
@@ -1626,6 +1626,19 @@ replies can pass the client's limit (`scrape`, `batch_scrape`, `search`, `batch_
 `evidence`, `changes`, `library_search`) declare 64,000 (`tools/registration.LONG_REPLY`): their
 own bound with its headers. A page asked for at a greater length still goes to a file. The field is
 read by the client and is not part of what the model sees.
+
+Other programs, and other settings of the same one, cut sooner. In a session reviewed on 2026-12-26
+one kept about 20,000 characters of a reply: it cut 14 of 26 search replies and 28 of 99 queries were
+nowhere in what the agent got. `batch_search` therefore answers in 18,000 characters unless
+`max_chars` asks for more (`search/batch_output.py`). A batch that fits is printed whole. Otherwise
+the queries share the room equally, and what one leaves goes to those after it. A shortened section
+keeps its heading, engine health, the first results with whole addresses and the first page passage
+(cut to the sentences that match the query), then takes more passages, results, page text and
+longer quotes while they fit. One line names what was left out, and the reply's first line says how
+to get it: `search` with that query alone, whose reply this bound does not touch, or `max_chars`. On
+invented results (10 per query, `deep`, `scrape_top=2`, 4,000 characters each), the first 20,000
+characters held 2 of 5 and 4 of 10 queries before, and all of them after. Text in scripts with about
+one token per character can still pass a limit counted in tokens.
 
 #### Work done once per reply
 
@@ -2369,6 +2382,11 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
   words and its health line says `ok (asked for the plain words)`, a note, not a warning.
 - Warn on zero pages or failure of every requested engine with measured coverage for the script. A failed, suspended, timed-out or cut-off request also warrants a warning
   when fewer distinct pages than requested return, or exactly one engine contributed on-topic pages and another missed its request. Cache healthy, warning-free engine listings for 15 minutes. A hit reads requested pages under current policy. A listing belongs to the service that answered it: its key holds a digest of `search.searxng_url`, so pointing hearth at another service starts from an empty cache.
+- An engine that refuses without saying so rests (`search/resting.py`). DuckDuckGo sent HTTP 202
+  with `{}` to every query on 2026-12-26; SearXNG called it a parsing error or an ordinary empty
+  list and never paused the engine. Three refusals in a row, or empty lists where two other
+  engines found pages for the same plain words, give it 5 minutes, doubled up to an hour after
+  each failed try. Hearth does not change how it asks to get past a refusal.
 - At most two searches are in flight per daemon, and a bucket of two starts refills every
   `search.min_interval_s` (2 s). Batch search has a 110-second deadline.
 - `scrape_top=N` reads the first N results and passes `fallback` as `scrape` takes it.

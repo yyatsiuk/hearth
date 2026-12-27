@@ -666,7 +666,8 @@ those reads appear in the results.
 Single and batch calls share two search slots. After an idle period two searches can start
 together. One more start becomes available every `min_interval_s` seconds, up to two.
 A batch has a 110-second deadline. Finished results are kept and unfinished queries
-report a timeout. Rendered batch output is capped at 60,000 characters.
+report a timeout. The rendered reply holds at most `max_chars` characters
+(`--max-chars`, default 18,000, up to 60,000), shared between the queries; it names what it left out.
 `scrape_top` (`--scrape` in the CLI) reads the first results with the normal reader.
 
 Which engines answer depends on the network: an engine that serves one connection can
@@ -675,6 +676,13 @@ failing engine for 30 s per consecutive failure, up to 15 minutes, and suspends 
 refuses outright (HTTP 403 or 429) for 3 minutes, or an hour after a CAPTCHA, so a blocked
 engine stops costing time on every query. A suspended engine is still listed as failed in
 each response until it is back.
+
+Some engines refuse without saying so. DuckDuckGo answers a client it refuses with an empty
+reply, which SearXNG reports as a parsing error or as no results. After three such answers in
+a row hearth stops asking that engine for 5 minutes, then sends it one search. If that fails
+too, the rest doubles, up to an hour; one answer with results ends it. The other engines go on
+answering, and the reply names the resting engine. Engines you name yourself (`--engines`) are
+always asked.
 
 ### Engines
 

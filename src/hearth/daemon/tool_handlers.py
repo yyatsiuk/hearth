@@ -48,6 +48,7 @@ from hearth.output.render import (
 from hearth.reading.continuation import paginating
 from hearth.reading.focus import Export, exporting, focused, previewing, showing
 from hearth.reading.page_pictures import FilePicture, PagePictures, holding, picturing
+from hearth.search.batch_output import DEFAULT_CHARS, MAX_CHARS, MIN_CHARS
 from hearth.search.output import render_search_json
 from hearth.tools import tool
 from hearth.tools.registration import ADDS, READS
@@ -347,7 +348,9 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 
 
 async def _search_reply(
-    response: SearchResponse | tuple[SearchResponse, ...], max_chars_each: int
+    response: SearchResponse | tuple[SearchResponse, ...],
+    max_chars_each: int,
+    max_chars: int = DEFAULT_CHARS,
 ) -> Reply:
     body = current.get().body
     if body.json_output:
@@ -355,7 +358,7 @@ async def _search_reply(
     elif isinstance(response, SearchResponse):
         text = await asyncio.to_thread(render_search, response, max_chars_each)
     else:
-        text = await asyncio.to_thread(render_batch_search, response, max_chars_each)
+        text = await asyncio.to_thread(render_batch_search, response, max_chars_each, max_chars)
     failed = (
         response.failed if isinstance(response, SearchResponse) else all(r.failed for r in response)
     )
@@ -420,7 +423,7 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
 @tool(
     description=(
         "Run several searches concurrently; deep, scrape_top and fallback work as in "
-        "search, for each query."
+        "search, for each query. The queries share max_chars; what does not fit is named."
     ),
     annotations=READS,
     long_reply=True,
@@ -434,6 +437,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     categories: str | None = None,
     scrape_top: Annotated[int, Field(ge=0, le=5)] = 0,
     max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = 6000,
+    max_chars: Annotated[int, Field(ge=MIN_CHARS, le=MAX_CHARS)] = DEFAULT_CHARS,
     deep: bool = False,
     fallback: bool | None = None,
 ) -> Reply:
@@ -456,7 +460,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     responses = await call.reads.batch_search(
         request, call.request, engine_ranks=call.body.json_output
     )
-    return await _search_reply(responses, max_chars_each)
+    return await _search_reply(responses, max_chars_each, max_chars)
 
 
 @tool(

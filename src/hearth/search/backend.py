@@ -32,6 +32,7 @@ from hearth.search.parsing import (
     engine_queries,
     has_search_syntax,
 )
+from hearth.search.resting import Resting, rested
 
 logger = logging.getLogger(__package__)
 # DuckDuckGo Web and Yandex supplied the most unique top-five results in the
@@ -114,6 +115,7 @@ class SearxngBackend:
         # normal one: what `takes_both` goes by.
         self._asking = 0
         self._willing: frozenset[str] = frozenset()
+        self._resting = Resting(clock)
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -174,7 +176,8 @@ class SearxngBackend:
         Not while another query is running or waiting, so a second form takes no turn from it;
         and not if one of them last failed, so a refusal is heard before it is asked again.
         """
-        return not self._asking and self._willing.issuperset(engines)
+        asked, _ = self._resting.split(engines)
+        return not self._asking and self._willing.issuperset(asked)
 
     async def ask(  # noqa: PLR0913 - the forms of one search share its slots and pacing
         self,
@@ -206,6 +209,10 @@ class SearxngBackend:
         also ends once the time the search has left is used up, and what has not answered by
         then is reported as late.
         """
+        requested = engines
+        if options.engines is None:
+            # An engine the caller named is asked whatever it answered before.
+            engines, _ = self._resting.split(engines)
         queries = engine_queries(query, engines)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
         tasks: list[asyncio.Task[EngineOutcome]] = []
@@ -256,7 +263,7 @@ class SearxngBackend:
                     await asyncio.gather(*tasks, return_exceptions=True)
         except TimeoutError:
             if admitted is None or not tasks:
-                return not_started(engines, QUEUE_LIMIT)
+                return not_started(requested, QUEUE_LIMIT)
             wait_s = loop.time() - admitted
         finally:
             self._asking -= 1
@@ -267,7 +274,10 @@ class SearxngBackend:
             for engine, task in zip(engines, tasks, strict=True)
         )
         self.heard(outcomes)
-        return outcomes
+        narrowed = bool(options.site or options.time_range or site_scoped)
+        self._resting.heard(queries, outcomes, narrowed=narrowed)
+        answers = {o.engine: o for o in outcomes}
+        return tuple(answers.get(engine) or rested(engine) for engine in requested)
 
     def heard(self, outcomes: tuple[EngineOutcome, ...]) -> None:
         """Note who `takes_both` may ask: an answer adds an engine and a failure removes it."""

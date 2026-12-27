@@ -2,7 +2,7 @@
 
 Up to 100 pages at up to `max_chars_each` each could put hundreds of thousands of characters
 into a model's context in one call. The reply is held to `BATCH_CHARS`, the bound
-`batch_search` already keeps (search_output.py). A batch that fits prints exactly what it
+`batch_search` keeps at the most (search/batch_output.py). A batch that fits prints exactly what it
 printed before. One that does not gives the pages, in order, an equal part of the room
 still left: a page that needs less keeps all of it, and what a page leaves goes to the pages
 after it. Every page keeps its status line; a page left without text says so. One line says
@@ -20,7 +20,7 @@ from hearth.output.reply_text import _bounded
 from hearth.reply_memo import one_reply
 from hearth.tools.caller import notice_budget, words
 
-# The bound batch_search keeps for a whole reply.
+# The most a batch_search reply may be asked to hold too.
 BATCH_CHARS = 60_000
 # A page's own limit: scrape's default page size, and the most search and evidence take.
 MAX_CHARS_EACH = 30_000

@@ -23,7 +23,8 @@ from hearth.output.paths import (
 )
 from hearth.output.reply_text import _delimiters, _line
 from hearth.output.warning_text import compact_warning
-from hearth.search.output import render_batch_search, render_search
+from hearth.search.batch_output import render_batch_search
+from hearth.search.output import render_search
 from hearth.tools.caller import arg, command, words
 
 __all__ = [

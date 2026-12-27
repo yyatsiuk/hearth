@@ -202,7 +202,7 @@ def test_batch_query_validation_and_bounded_output() -> None:
     assert all(f"Search: q{i}" in output for i in range(10))
     assert output.count("Engine health:") == 10
     # A single over-long field is cut where it stands, so this batch fits whole.
-    assert output.count("… (truncated)") == 10 and "TRUNCATED" not in output
+    assert output.count("… (truncated)") == 10 and "Left out" not in output
     # Many results still exceed the batch budget: every query and health line survives.
     many = tuple(
         SearchResponse(
@@ -215,7 +215,7 @@ def test_batch_query_validation_and_bounded_output() -> None:
         for i in range(10)
     )
     output = render_batch_search(many)
-    assert len(output) <= 60_000 and "TRUNCATED" in output
+    assert len(output) <= 18_000 and "Left out to fit: results " in output
     assert all(f"Search: q{i}" in output for i in range(10))
     assert output.count("Engine health:") == 10
 

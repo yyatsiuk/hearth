@@ -14,10 +14,11 @@ from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import evidence_answer
 from hearth.models import SearchOptions
 from hearth.policy.gate import PolicyGate
+from hearth.search.batch_output import render_batch_search
 from hearth.search.client import SearxngClient
 from hearth.search.fusion import EngineList
 from hearth.search.health import degraded
-from hearth.search.output import render_batch_search, render_search, render_search_json
+from hearth.search.output import render_search, render_search_json
 from hearth.search.parsing import RawResult, has_quoted_pair, phrase_patterns
 from hearth.search.topic import content_terms, off_topic_engines
 from hearth.tools.caller import replying

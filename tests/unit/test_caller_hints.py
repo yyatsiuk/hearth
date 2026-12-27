@@ -241,7 +241,7 @@ def test_literal_hint_options_in_renderers_are_registered_on_their_commands() ->
             "answers/evidence/compose answers/evidence/pack answers/evidence/pack_views "
             "answers/evidence/reply_notes"
         ): "evidence scrape",
-        "search/output search/budget": "search batch-search scrape",
+        "search/output search/batch_output search/budget": "search batch-search scrape",
         "output/render": "map batch-scrape crawl",
         "changes/target changes/render changes/latest": "changes scrape",
         "engine/extract/posting/board_line daemon/offer_jobs offers/jobs/contracts": ("offers/job"),
