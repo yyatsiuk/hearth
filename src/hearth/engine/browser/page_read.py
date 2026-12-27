@@ -86,6 +86,7 @@ class _Reading:
     document: Document
     snapshot: PageSnapshot
     captured_at: float
+    shown: int | None = None  # characters on the page just before the capture
 
 
 async def read_page(
@@ -112,7 +113,7 @@ async def read_page(
         document, snapshot = await _extract_observed_page(
             opened, settled, snapshot, navigation_ms, snapshot_ms, public
         )
-        return _Reading(document, snapshot, captured_at)
+        return _Reading(document, snapshot, captured_at, settled.shown)
 
     try:
         reading = await read_once()
@@ -148,7 +149,7 @@ async def _with_late_text(
 
     def came(document: Document) -> Callable[[float, Callable[[], float]], Awaitable[bool]]:
         if only_a_frame(document):
-            return late.filled
+            return partial(late.filled, shown=reading.shown)
         if thin(document):
             return late.data_came
         return late.quieted if behind_window(document) else late.came
@@ -159,6 +160,7 @@ async def _with_late_text(
         ):
             log.debug("Text may have come after an empty reading; reading the open page again")
             reading = await read_once()
+            late.read_again()
     except (Error, TimeoutError) as exc:
         # The first reading is still a true account of what the page showed.
         label = browser_error_label(exc)

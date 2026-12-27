@@ -1047,6 +1047,12 @@ a quarter of what the page shows. One statistics page drew its frame in 3 s and 
 and was read as 7 words (2026-12-26); caught earlier still it showed almost nothing, and its hidden
 help texts were read. Both are read again once the shown text grew by 500 characters while the page
 was busy, for up to `settle.max_s`; a short page whose words were all kept is not waited for.
+The growth is measured from what the page showed just before the capture, because text can come
+while the reading is made. The time a grown frame takes to be read again is not counted as waiting
+(up to `settle.max_s` more): one such reading took 6.5 of the 8 s, and the table came 2.1 s after
+the rest. When such a page or an empty one shows its text while a data request to its own site
+is open, the reader waits up to 4 s for that data before it reads: a map page was read with its table and
+without the panels and the list below it (746 of 1,036 words, 2026-12-26).
 
 Things a page draws in pieces are put together right after the capture, on both browser routes.
 A grid with frozen columns keeps them in a list of rows of their own: rows with the same

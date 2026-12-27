@@ -192,6 +192,44 @@ async def test_a_frame_may_take_the_whole_settle_time(page, monkeypatch) -> None
     assert await Growing(activity, [900] * 6 + [4100]).filled(time.monotonic(), far)
 
 
+async def test_text_that_came_while_the_frame_was_read_is_seen_at_the_first_look(
+    page, quick
+) -> None:
+    _, activity = page  # quiet again by then: nothing more comes
+    assert await Growing(activity, [4100]).filled(time.monotonic(), far, shown=900)
+    assert not await Growing(activity, [1300]).filled(time.monotonic(), far, shown=900)
+
+
+async def test_the_time_a_grown_frame_took_to_read_is_not_spent_waiting(page, quick) -> None:
+    session, activity = page
+    session.sent("data", "XHR")
+    late = Growing(activity, [900, 1500])  # its limit is 1.5 s
+    assert await late.filled(time.monotonic(), far)
+    await asyncio.sleep(1.4)
+    late.read_again()
+    late.lengths = [1500] * 5 + [4100]
+    assert await late.filled(time.monotonic(), far)
+    # Once only, up to the limit itself: a page that keeps growing is not held for good.
+    await asyncio.sleep(1.4)
+    late.read_again()
+    late.lengths = [4100] * 5 + [9000]
+    assert not await late.filled(time.monotonic(), far)
+
+
+@pytest.mark.parametrize(("ends", "seconds"), [("came", 0.4), ("open", 0.8)])
+async def test_a_page_that_began_to_draw_is_read_after_its_own_data(
+    page, quick, ends, seconds
+) -> None:
+    session, activity = page
+    session.sent("data", "XHR")
+    looks = iter(["open", "open"])
+    late = Growing(activity, [0, 300])
+    late._own_data = lambda since: next(looks, ends)  # type: ignore[assignment,return-value]
+    start = time.monotonic()
+    assert await late.came(start, far)
+    assert 0.25 < time.monotonic() - start < seconds + 0.2
+
+
 async def test_a_frame_on_a_quiet_page_is_not_waited_for(page, quick) -> None:
     _, activity = page
     assert not await Growing(activity, [900, 4100]).filled(time.monotonic(), far)

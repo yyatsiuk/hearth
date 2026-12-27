@@ -27,6 +27,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A page whose text comes in parts is read after the later parts: hearth no longer counts the seconds it spends reading
+  an unfinished page as waiting, and waits up to 4 s for data the page still asks its own site for.
 - A page that opens a pop-up while hearth reads it can no longer bring hearth's hidden Chrome in front of your windows.
 - Formulas that a page draws with MathJax over hidden MathML, as Wikipedia does, are read.
 - Closed sections of older accordions, whose titles name them by `href` or `data-target` without ARIA attributes,

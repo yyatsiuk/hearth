@@ -59,6 +59,8 @@ class SettleResult:
     pending_at_capture: bool = False
     # The line that names closed items whose text was not read (closed_items.py).
     unread_items: str = ""
+    # The characters the page showed when it was last sampled, for what comes later (late_text.py).
+    shown: int | None = None
 
 
 def is_ready(sample: Sample) -> bool:
@@ -426,8 +428,11 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
             data_pending=data_pending,
             only_external_data=only_external_data,
         )
-        taller = await world.evaluate(
-            "() => (document.documentElement?.scrollHeight ?? 0) > innerHeight"
+        taller, shown = await world.evaluate(
+            """() => {
+                const taller = (document.documentElement?.scrollHeight ?? 0) > innerHeight;
+                return [taller, taller ? null : (document.body?.innerText || '').length];
+            }"""
         )
         if not taller:
             numbers = await finish_numbers(world, scroll=False)
@@ -436,6 +441,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
                 frozenset(),
                 numbers=numbers,
                 awaiting_data=awaiting,
+                shown=shown,
             )
         scroll_start = time.monotonic()
         before = await world.evaluate(_SAMPLE, mode)
@@ -450,6 +456,7 @@ async def settle(  # noqa: PLR0913 - independent waits and reader observations
             scrolled,
             elapsed_ms=int((time.monotonic() - start) * 1000),
             awaiting_data=awaiting,
+            shown=activity.length,
         )
 
 

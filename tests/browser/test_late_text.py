@@ -24,6 +24,15 @@ MENUS = """<title>Ferry times</title><body><div class="header"><button>Try it</b
 # The list stands clear of the top of the window, where links are taken for the site's menu.
 THIN = """<title>Ferry times</title><body><main style="margin-top:60px"><h1>Harbour notes</h1><ul>
 <li><a href="/about">About the harbour</a></li><li><a href="/source">Source</a></li></ul></main>"""
+HELP = " ".join(["Choose a pier, then a day, and the list below shows every crossing."] * 8)
+SHELL = f"""<title>Ferry times</title><body><div id="shell" style="opacity:0"><h1>Ferry times</h1>
+<p>{HELP}</p></div><div id="root"></div><script>
+const get = path => fetch(path).then(r => r.text());
+get('SECOND').then(() => {{ const longer = document.createElement('div');
+    longer.style.minHeight = '9000px'; longer.innerHTML = '<p>{HELP} {HELP}</p>';
+    shell.append(longer); }});
+get('TEXT').then(text => {{ shell.style.opacity = 1; root.innerHTML = text + '<p>{HELP} {HELP}</p>';
+}});</script>"""
 PAGES = {
     # The load event has fired and the menus are still while the article is on its way.
     "/menus": MENUS
@@ -41,9 +50,26 @@ PAGES = {
     "/thin": THIN + "<script>fetch('/article').then(r => r.text()).then(text => {"
     " document.querySelector('main').insertAdjacentHTML('beforeend', text); });</script>",
     "/thin-hangs": THIN + "<script>fetch('/never');</script>",
+    # Its shell stays faded out, grows after a second, and shows its text long after that.
+    "/shell": SHELL.replace("SECOND", "/longer").replace("TEXT", "/ledger"),
+    # The first part of the text is drawn while the rest is still asked for.
+    "/parts": """<title>Ferry times</title><body><div id="root"></div><script>
+        const get = path => fetch(path).then(r => r.text());
+        get('/first').then(text => { root.innerHTML = text + '<div id="more"></div>';
+            get('/article').then(rest => { more.innerHTML = rest; }); });
+        </script>""",
+    # The same after a frame of a few words instead of an empty page.
+    "/frame-parts": f"""<title>Ferry times</title><body><div id="shell" style="opacity:0">
+        <h1>Ferry times</h1><p>{HELP}</p></div><div id="root"></div><script>
+        const get = path => fetch(path).then(r => r.text());
+        get('/first').then(text => {{ shell.style.opacity = 1;
+            root.innerHTML = text + '<p>{HELP}</p><div id="more"></div>';
+            get('/article').then(rest => {{ more.innerHTML = rest; }}); }});</script>""",
+    "/first": f"<h1>Crossings</h1><p>{HELP}</p>",
     "/hangs": "<title>Ferry times</title><body><script>fetch('/never');</script>",
 }
-SECONDS = {"/article": 1.5, "/work": 1.0, "/never": 20.0}
+SECONDS = {"/article": 1.5, "/work": 1.0, "/never": 20.0, "/first": 2.8}
+SECONDS |= {"/longer": 1.5, "/ledger": 10.0}
 OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, timeout_s=20)
 
 
@@ -78,7 +104,9 @@ async def read(url: str) -> tuple[Document, float]:
     return document, time.monotonic() - start
 
 
-@pytest.mark.parametrize("path", ["/menus", "/replaced", "/thin"])
+@pytest.mark.parametrize(
+    "path", ["/menus", "/replaced", "/thin", "/shell", "/parts", "/frame-parts"]
+)
 async def test_text_that_comes_after_an_empty_reading_is_read(
     site: tuple[str, Counter[str]], path: str
 ) -> None:

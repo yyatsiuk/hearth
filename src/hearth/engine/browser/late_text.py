@@ -124,6 +124,20 @@ class LateText:
         self._replaced = False
         self._own_data = own_data
         self._data_waited = False
+        self._grew_at: float | None = None
+        self._extra_s = max_s
+
+    def read_again(self) -> None:
+        """The page was read again: the time that took for a grown frame is not spent waiting.
+
+        It takes seconds (a scroll pass alone up to 4): one such reading left 1.3 s, and the table
+        came 2.1 s later (2026-12-26). Bounded, as a page may keep growing without its text.
+        """
+        if self._grew_at is not None:
+            spent = min(time.monotonic() - self._grew_at, self._extra_s)
+            self._start += spent
+            self._extra_s -= spent
+            self._grew_at = None
 
     def _time_left(self, deadline: Callable[[], float]) -> bool:
         now = time.monotonic()
@@ -143,9 +157,22 @@ class LateText:
             await asyncio.sleep(_SAMPLE_S)
             shown = await self._sample()
             if shown is not None and shown[1] and shown != before:
+                await self._own_data_ends(captured_at, deadline)
                 return True
         # Text can come while the reading was made, before the first look here.
         return self._time_left(deadline) and self._activity.answered_since(captured_at)
+
+    async def _own_data_ends(self, since: float, deadline: Callable[[], float]) -> None:
+        """Wait while a page that has begun to draw still has its own data on the way.
+
+        The first text is not all of it: a map page drew its table and asked for the panels and
+        the list below it, and was read 0.7 s later without them (746 of 1,036 words, 2026-12-26).
+        """
+        latest = time.monotonic() + min(MAX_WAIT_S, self._max_s)
+        while self._own_data(since) == "open" and time.monotonic() < latest:
+            if time.monotonic() + _READ_S >= deadline():
+                return
+            await asyncio.sleep(_SAMPLE_S)
 
     async def quieted(self, captured_at: float, deadline: Callable[[], float]) -> bool:
         """Wait until the page is quiet or its time is up; whether to read it again.
@@ -165,25 +192,39 @@ class LateText:
             and self._activity.answered_since(captured_at)
         )
 
-    async def filled(self, captured_at: float, deadline: Callable[[], float]) -> bool:
+    async def filled(
+        self, captured_at: float, deadline: Callable[[], float], *, shown: int | None = None
+    ) -> bool:
         """Wait while the page is busy; whether its frame was filled and is to be read again.
 
         One page of statistics drew its frame in 3 s and its table 4 s later (2026-12-26); the
         frame's own small texts changed in between. A page known to hold more text is worth the
         whole settle time: just after a start its table took more than MAX_WAIT_S.
+
+        `shown` is what the page showed just before the capture. Text that came while the reading
+        was made is there at the first look, and nothing more comes after it.
         """
-        if not self._activity.busy:
-            return False
         self._longest = self._max_s
         before = await self._sample()
+        if before is not None and shown is not None:
+            if before[1] - shown >= _FILLED_CHARS and self._time_left(deadline):
+                return await self._grown(captured_at, deadline)
+            before[1] = min(before[1], shown)
         while self._activity.busy and self._time_left(deadline):
             await asyncio.sleep(_SAMPLE_S)
-            shown = await self._sample()
-            if shown is None or before is None:
-                before = before or shown
-            elif shown[0] != before[0] or shown[1] - before[1] >= _FILLED_CHARS:
+            now = await self._sample()
+            if now is None or before is None:
+                before = before or now
+            elif now[0] != before[0]:
                 return True
+            elif now[1] - before[1] >= _FILLED_CHARS:
+                return await self._grown(captured_at, deadline)
         return False
+
+    async def _grown(self, since: float, deadline: Callable[[], float]) -> bool:
+        self._grew_at = time.monotonic()
+        await self._own_data_ends(since, deadline)
+        return True
 
     async def data_came(self, captured_at: float, deadline: Callable[[], float]) -> bool:
         """Wait for the data a page of few words asked its own site for; whether it came.
