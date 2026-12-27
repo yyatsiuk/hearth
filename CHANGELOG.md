@@ -20,6 +20,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The first read of a Javadoc, rustdoc, Docutils, Sphinx or Wikimedia page is answered from the HTML the site sends to
   Chrome instead of waiting for the page to render.
+- A page whose site refuses hearth is answered from its archived copy sooner: the copy is looked for while the second
+  browser still waits for the site's check. The live page is still the answer when that browser gets it.
 - A large PDF that a site sends slowly is downloaded over two connections when that is faster.
 - Video pages are read faster, and a creator's captions listed with a track id are preferred to automatic ones.
 - The Chrome Web Store copy of the extension (1.7.0, not in the store yet) gets all sites in Chrome's install warning, so

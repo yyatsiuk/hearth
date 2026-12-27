@@ -47,6 +47,7 @@ from hearth.engine.http_first.checks import (
     NO_RESPONSE,
     RESCUE_FAILED,
     TOO_LARGE,
+    CopyUnreachable,
     document_verdict,
     empty_plain_read,
     plain_verdict,
@@ -362,6 +363,8 @@ class HTTPFirst:
     ) -> Document | None:
         """A plain reading of an archive's stored copy, or None when Chrome has to read it.
 
+        Raises CopyUnreachable when no answer came, or an error of the archive.
+
         The archive serves what it stored, so its record as a host says nothing about the next
         page, and no page adds to it or takes from it. The other checks are the same.
         """
@@ -369,6 +372,8 @@ class HTTPFirst:
             return None
         plain = await timed("plain", self._asked(url, options, deadline, COPY_SHARE, copy=True))
         if plain.document is None:
+            if (plain.reason or "").startswith((NO_RESPONSE, "http_")):
+                raise CopyUnreachable(plain.reason)
             log.info("HTTP-first: an archived copy goes to the browser (%s)", plain.reason)
             return None
         meta = {**plain.document.meta, "html_source": COPY_SOURCE}

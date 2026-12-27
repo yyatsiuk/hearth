@@ -177,11 +177,28 @@ class PageRecovery:
             return result
         # A public HTTP refusal ends the public reader's reads of the origin. An independent
         # copy can still answer.
-        if not refused_public_http(result.document):
+        if refused_public_http(result.document):
+            copied = await timed("copy", self.copies.read(url, options, deadline, result))
+            return replace(copied, note=result.note or copied.note)
+        # The copy is looked for meanwhile, and used only if the recovery brings no page.
+        beside = (
+            self.copies.beside(url, options, deadline, result)
+            if self.challenge.answers(result.document, options)
+            else None
+        )
+        try:
             result = await timed("recovery", self._recover_browser(result, options, deadline))
             if result.stop_recovery or result.document.ok:
                 return result
-        copied = await timed("copy", self.copies.read(url, options, deadline, result))
+            search = (
+                self.copies.after_recovery(beside, url, options, deadline, result)
+                if beside is not None
+                else self.copies.read(url, options, deadline, result)
+            )
+            copied = await timed("copy", search)
+        finally:
+            if beside is not None:
+                self.copies.leave(beside.task)
         return replace(copied, note=result.note or copied.note)
 
     async def _signed_in(

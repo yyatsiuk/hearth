@@ -19,6 +19,10 @@ class RouteTrace:
         if name not in self._routes:
             self._routes.append(name)
 
+    def include(self, other: "RouteTrace") -> None:
+        for name in other._routes:
+            self.record(name)
+
     def stamp(self, document: Document) -> Document:
         return document.model_copy(
             update={

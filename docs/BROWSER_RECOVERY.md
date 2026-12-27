@@ -38,6 +38,9 @@ and uses `AutomationControlled` disabling; the ordinary reader still announces
 automation. Initial navigation uses a small raw CDP guard, then stock Playwright reads
 the rendered page. A challenge that requires interaction remains blocked.
 
+While it runs, an open or archived copy is looked for (docs/DESIGN.md section 5, Copies). The live page is the
+answer when the retry reads it; the copy is used when it does not.
+
 Host admission, `retry_on_block`, pacing, private-address checks and selected egress
 routes apply to both attempts. Rate limits and retained `Retry-After` stop all further
 recovery. Successful documents report `tier=browser_recovery` and retain their actual

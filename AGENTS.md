@@ -68,6 +68,7 @@ Production modules may import their own layer and lower layers.
 | `engine/challenge/` | Retries a visitor check in Hearth’s Chrome |
 | `engine/archive/` | Looks for an open or archived copy |
 | `engine/archive/reader.py` | Admits copy lookups and reads an eligible copy within the original deadline |
+| `engine/archive/beside.py` | The copy search that runs while the recovery browser waits for a check |
 | `engine/core.py`, `rust/` | The page read in Rust: the switch, the only calls to its library, its source, and `rust/release.py`, which builds the packages for PyPI with the library inside. A change of the Python read needs the same change there (`rust/README.md`) |
 | `engine/snapshot/` | `PageSnapshot` and the code that decodes captured DOM and layout |
 | `engine/snapshot/direct_line.py` | Hearth's own DevTools connection to its Chrome on a Mac, beside Playwright's; it also closes pop-ups |

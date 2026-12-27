@@ -51,6 +51,16 @@ class BrowserRecovery:
     def options(self, options: ScrapeOptions) -> ScrapeOptions:
         return options.model_copy(update={"browser_recovery": self.enabled(options)})
 
+    def answers(self, document: Document, options: ScrapeOptions) -> bool:
+        """Whether this refusal is one an attempt is made for, host rules and time allowing."""
+        return (
+            self.enabled(options)
+            and document.status == "blocked"
+            and document.block is not None
+            and document.block.kind in BOT_CHALLENGES
+            and not _asks_to_wait(document)
+        )
+
     async def allowed(self, document: Document) -> bool:
         for url in {document.url, document.final_url}:
             admission = await self.gate.allows(url)
@@ -75,13 +85,7 @@ class BrowserRecovery:
         self, document: Document, options: ScrapeOptions, deadline: float, keep_s: float = 0.0
     ) -> RecoveryRead | None:
         """One attempt, leaving `keep_s` of the read's time for what follows it (a copy)."""
-        if (
-            not self.enabled(options)
-            or document.status != "blocked"
-            or not document.block
-            or document.block.kind not in BOT_CHALLENGES
-            or _asks_to_wait(document)
-        ):
+        if not self.answers(document, options):
             return None
         if not await self.allowed(document) or not self.enabled(options):
             return None

@@ -96,14 +96,26 @@ class Walled(ScriptedPublicEngine):
         return ScrapeResult(wall(url))
 
 
+class ArchivePeer:
+    """The archive's server: a reply without a public address is refused by the client."""
+
+    def get_extra_info(self, name: str) -> tuple[str, int] | None:
+        return ("93.184.216.34", 443) if name == "server_addr" else None
+
+
 def archive(captures: list[str]) -> DirectClient:
-    """The Internet Archive's availability API, with no capture of anything."""
+    """The Internet Archive's availability API and its index, with no capture of anything."""
 
     def answer(request: httpx.Request) -> httpx.Response:
+        extensions = {"network_stream": ArchivePeer()}
+        if request.url.host == "web.archive.org" and request.url.path == "/cdx/search/cdx":
+            return httpx.Response(200, json=[], extensions=extensions)
         assert request.url.host == "archive.org" and request.url.path == "/wayback/available"
         captures.append(request.url.params["url"])
         return httpx.Response(
-            200, json={"url": request.url.params["url"], "archived_snapshots": {}}
+            200,
+            json={"url": request.url.params["url"], "archived_snapshots": {}},
+            extensions=extensions,
         )
 
     return DirectClient(

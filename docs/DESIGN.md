@@ -579,7 +579,8 @@ A single page gets 30 s of reading by default. Waiting for a reader or host paus
 Recoveries run likeliest first: the user's browser for a listed site, the recovery browser
 (the time left less its close and a copy's share, at most 40 s, not started under 10 s,
 waiting at most 8 s for a check, `reader.RECOVERY_CHECK_S`), then a copy (not under
-`[recovery] min_time_s`, 5 s). A skipped recovery is named ("Not tried in the time left: an
+`[recovery] min_time_s`, 5 s). The copy is looked for while the recovery browser runs
+(Copies, below). A skipped recovery is named ("Not tried in the time left: an
 open or archived copy."). A slow close continues in the background. Within the same wall limit, a
 focused CSV or XLSX read gives its scan a fresh budget after the download (`engine/table/read.py`).
 
@@ -908,6 +909,19 @@ instead:` line, the capture date or DOI). A blocked page, or one whose server fa
 On by default; never in crawls, evals or glances, and not for rate limits, login or consent
 walls. A URL goes to OpenAlex or the archive only under the paid fallback's disclosure rule.
 Common Crawl was evaluated and not built: its index failed or missed on every case tried.
+
+While the recovery browser waits for a check, the copy is already looked for (`engine/archive/beside.py`).
+The live page stays the answer whenever the recovery reads it, also with a copy in hand: 73 recoveries in
+the logs that read the page took 11.1 s at the median (3.6 to 15.6 s), those that did not 11.5 s, so the seconds
+name no moment to give up. A copy its HTML cannot answer waits for the recovery to end before Chrome
+opens it. The search has its own clock, its two lookups have 8 s each instead of 5, and it is dropped when
+the recovery ends with a page, a rate limit or another verdict, or when the host's rules changed meanwhile.
+A search the archive's index or its copy did not answer (no connection, an error, too slow) says nothing about
+a copy and is made again after the recovery, as if it had begun only then: without that, three copies of 12
+pages were missed in a live run (2026-12-26). An index that names no capture is not asked again.
+Of 12 refused pages traced on 2026-12-26, 11 waited 8 s for a check that did not pass and the copy then took
+1.9 to 5.8 s more; one that had to be rendered ran into the read's deadline. The price: a page the recovery
+does read has been named to the archive too.
 
 An archived copy is opened by asking the archive for its HTML alone, over plain HTTP
 (`HTTPFirst.stored_copy`, `meta.html_source="http_copy"`). The reading must pass the checks of HTTP

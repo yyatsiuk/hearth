@@ -39,6 +39,12 @@ TOO_LARGE = "too_large"
 # How the reasons begin that say no reading was made: no response came, or the rescue failed.
 NO_RESPONSE = "no_response_"
 RESCUE_FAILED = "rescue_"
+
+
+class CopyUnreachable(ConnectionError):
+    """The archive did not serve a copy it named; another request may be answered."""
+
+
 _EMPTY_LINE = re.compile(EMPTY_RESULT, re.IGNORECASE)
 _SCRIPT = re.compile(rb"<script\b([^>]*)>", re.IGNORECASE)
 # Scripts that are data or templates: they draw nothing in, so a page with only these is static.

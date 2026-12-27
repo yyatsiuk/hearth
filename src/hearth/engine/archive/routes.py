@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, urlsplit
 
 from hearth.config import RecoverySettings
+from hearth.engine.adapters.errors import AdapterEndpointError
 from hearth.engine.archive import wayback, works
 from hearth.models import Document
 
@@ -27,6 +28,8 @@ Read = Callable[[str], Awaitable[Document]]
 
 # For each of the archive's two lookups. 3 of the index's 66 answers took longer (2026-12-25).
 _LOOKUP_S = 5.0
+# The same while the recovery browser still waits for a check, when the time costs nothing.
+LOOKUP_BESIDE_S = 8.0
 # The availability API alone: half its answers came within 0.14 s, one in ten took 5 s or more.
 _HEAD_START_S = 1.0
 # Transient refusals: the page itself is likely readable again soon.
@@ -176,7 +179,9 @@ def _too_old(original: Document, captured: datetime, settings: RecoverySettings)
     return original.fetched_at - captured > timedelta(days=settings.archive_max_age_days)
 
 
-async def _snapshot(url: str, lookup: Lookup) -> wayback.Snapshot | None:
+async def _snapshot(
+    url: str, lookup: Lookup, lookup_s: float = _LOOKUP_S
+) -> wayback.Snapshot | None:
     """The archive's newest capture; its index is asked too when its API names none in a second.
 
     Of 22 pages the archive holds, asked three times each, the API said "no copy" 6 times, again
@@ -185,7 +190,7 @@ async def _snapshot(url: str, lookup: Lookup) -> wayback.Snapshot | None:
 
     async def ask(name: str, question: str, parse: Parse) -> wayback.Snapshot | None:
         try:
-            async with asyncio.timeout(_LOOKUP_S):
+            async with asyncio.timeout(lookup_s):
                 return parse(await lookup(question), url)
         except Exception as exc:
             log.info("Wayback %s lookup failed (%s)", name, type(exc).__name__)
@@ -210,11 +215,16 @@ async def _snapshot(url: str, lookup: Lookup) -> wayback.Snapshot | None:
 
 
 async def archived_copy(
-    url: str, original: Document, lookup: Lookup, read: Read, settings: RecoverySettings
+    url: str,
+    original: Document,
+    lookup: Lookup,
+    read: Read,
+    settings: RecoverySettings,
+    lookup_s: float = _LOOKUP_S,
 ) -> Document | None:
     if not (only_a_copy_answers(original) or _gone(original)):
         return None
-    snapshot = await _snapshot(url, lookup)
+    snapshot = await _snapshot(url, lookup, lookup_s)
     if snapshot is None or _too_old(original, snapshot.captured, settings):
         return None
     copy = await _read(read, snapshot.page_url)
@@ -263,12 +273,26 @@ def skipped(original: Document) -> Document:
     )
 
 
+def unanswered(endpoint: str, error: BaseException) -> bool:
+    """Whether this failed lookup leaves open if there is a copy."""
+    if endpoint.startswith(wayback.AVAILABILITY):
+        return False  # the index is asked too, and what it says counts
+    if endpoint.startswith(wayback.INDEX):
+        return True
+    return not isinstance(error, AdapterEndpointError)  # OpenAlex: 404 is an answer
+
+
 async def recover(
-    url: str, original: Document, lookup: Lookup, read: Read, settings: RecoverySettings
+    url: str,
+    original: Document,
+    lookup: Lookup,
+    read: Read,
+    settings: RecoverySettings,
+    lookup_s: float = _LOOKUP_S,
 ) -> Document | None:
     """An open copy, else an archived copy, else None (the caller keeps the original)."""
     if settings.open_copy and (found := await open_copy(url, original, lookup, read)):
         return found
     if settings.archive:
-        return await archived_copy(url, original, lookup, read, settings)
+        return await archived_copy(url, original, lookup, read, settings, lookup_s)
     return None

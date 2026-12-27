@@ -20,8 +20,8 @@ from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
-_AVAILABLE = "https://archive.org/wayback/available"
-_INDEX = "https://web.archive.org/cdx/search/cdx"
+AVAILABILITY = "https://archive.org/wayback/available"
+INDEX = "https://web.archive.org/cdx/search/cdx"
 _ARCHIVE = "https://web.archive.org/web"
 _STAMP = re.compile(r"^\d{14}$")
 # An archive URL: the 14-digit (or shorter) capture time, an optional mode such as im_ or
@@ -72,13 +72,13 @@ _ROWS = TypeAdapter(list[tuple[str, str]])
 def index_url(url: str) -> str:
     """The newest capture of `url` that recorded HTTP 200."""
     return (
-        f"{_INDEX}?url={quote(url, safe='')}"
+        f"{INDEX}?url={quote(url, safe='')}"
         "&output=json&fl=timestamp,original&filter=statuscode:200&limit=-1"
     )
 
 
 def availability_url(url: str) -> str:
-    return f"{_AVAILABLE}?url={quote(url, safe='')}"
+    return f"{AVAILABILITY}?url={quote(url, safe='')}"
 
 
 def _canonical(url: str) -> tuple[str, str, str]:

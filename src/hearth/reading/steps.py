@@ -90,6 +90,16 @@ def step(name: str) -> Iterator[None]:
         running.finish(time.monotonic())
 
 
+@contextmanager
+def uncounted() -> Iterator[None]:
+    """Work beside another step: the read's time is the other step's, and the wait for this."""
+    token = _steps.set(None)
+    try:
+        yield
+    finally:
+        _steps.reset(token)
+
+
 def stop_task_steps[T](work: asyncio.Future[T]) -> None:
     """Count a discarded task's open steps only until the caller stops waiting for it."""
     if isinstance(work, asyncio.Task):

@@ -38,7 +38,7 @@ async def copied(
     snapshot = wayback.Snapshot(STAMP, PAGE)
     modes: list[bool] = []
 
-    async def named(url: str, lookup: object) -> wayback.Snapshot:
+    async def named(url: str, lookup: object, lookup_s: float) -> wayback.Snapshot:
         return snapshot
 
     monkeypatch.setattr("hearth.engine.archive.routes._snapshot", named)
