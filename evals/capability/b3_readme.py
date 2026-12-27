@@ -1,6 +1,6 @@
 """The README's benchmark 3 block, in plain words, built only from the two summary files.
 
-The later main comparison (b3-1225-summary.json) leads; the 14 December chart of one-tool setups
+The latest main comparison (b3-1226-summary.json) leads; the 14 December chart of one-tool setups
 follows. The bullets about Claude Code's own tools on 14 December go to docs/BENCHMARKS.md.
 
 Every sentence is chosen from the verdicts and the numbers, so it stays true if the data change:
@@ -184,7 +184,7 @@ def readme_block(summary: dict[str, Any], latest: dict[str, Any]) -> str:
         "### One web tool only (14 December 2026)",
         "",
         "Here Claude Code's own web tools and shell were off, so each tool was its only way to"
-        f" the web. {b3_latest.rerun_sentence(latest)}",
+        " the web. All of them ran on 14 December, hearth in that day's version.",
         "",
         picture("benchmark3", headline_alt(summary)),
         "",

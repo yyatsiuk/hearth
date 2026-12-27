@@ -5,36 +5,36 @@
  "claude_code": "2.1.318",
  "tasks": 360,
  "alone": {
-  "correct": 240,
-  "wrong": 17,
+  "correct": 244,
+  "wrong": 13,
   "no_answer": 103,
   "median_seconds": 20.4,
   "median_cost_usd": 0.0486,
   "total_cost_usd": 18.92,
-  "correct_14_december_claude_only": 226,
+  "correct_14_december_claude_only": 232,
   "runs_without_cost": 0
  },
  "with": {
-  "correct": 291,
-  "wrong": 20,
+  "correct": 297,
+  "wrong": 14,
   "no_answer": 49,
   "median_seconds": 12.4,
   "median_cost_usd": 0.0278,
   "total_cost_usd": 14.92,
-  "correct_14_december_claude_only": 270,
+  "correct_14_december_claude_only": 275,
   "runs_without_cost": 1
  },
  "paired": {
   "only_with": 64,
-  "only_alone": 13,
+  "only_alone": 11,
   "p": 0.0
  },
  "hearth_only": {
-  "correct": 286,
-  "correct_14_december_code": 283,
-  "correct_14_december_claude_only": 292,
-  "only_new": 15,
-  "only_old": 12,
-  "p": 0.7011
+  "correct": 295,
+  "correct_14_december_code": 289,
+  "correct_14_december_claude_only": 298,
+  "only_new": 14,
+  "only_old": 8,
+  "p": 0.2863
  }
 }

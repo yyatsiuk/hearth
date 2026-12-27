@@ -1,4 +1,4 @@
-"""The README's results card: three headline numbers from b3-1225-summary.json, on one dark panel.
+"""The README's results card: three headline numbers from b3-1226-summary.json, on one dark panel.
 
 A dark panel reads well on light and dark pages, so the card needs no theme pair. It has a wide
 layout and a narrow one for phones; the README's <picture> picks one by screen width. Every

@@ -171,10 +171,10 @@ def code_hashes(text: str) -> tuple[str, str]:
 
 
 def fenced_hashes(reply: str) -> tuple[str, str] | None:
+    """The one block of the reply; the same block given twice still counts as one."""
     blocks = FENCE.findall(reply.replace("\r\n", "\n").replace("\r", "\n"))
-    if len(blocks) != 1:
-        return None
-    return code_hashes(blocks[0][1])
+    hashes = {code_hashes(body) for _, body in blocks}
+    return hashes.pop() if len(hashes) == 1 else None
 
 
 def exact_code(reply: str, strict: Sequence[str], lenient: Sequence[str]) -> tuple[bool, bool]:

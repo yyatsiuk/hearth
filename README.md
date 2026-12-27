@@ -32,7 +32,7 @@ uvx hearth-reader setup
 <!-- b3-card:start -->
 <p align="center"><a href="#benchmark"><picture>
   <source media="(max-width: 600px)" srcset="assets/benchmark3-card-narrow.svg">
-  <img src="assets/benchmark3-card.svg" alt="Benchmark of 360 hard web questions, 25 December 2026 · hearth 0.1.0. Right more often: Claude Code alone 240, Claude Code + hearth 291 (correct answers out of 360). Faster: Claude Code alone 20.4 s, Claude Code + hearth 12.4 s (typical time per question). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.028 (typical cost per question).">
+  <img src="assets/benchmark3-card.svg" alt="Benchmark of 360 hard web questions, 26 December 2026 · hearth 0.1.1+. Right more often: Claude Code alone 249, Claude Code + hearth 302 (correct answers out of 360). Faster: Claude Code alone 21.6 s, Claude Code + hearth 12.9 s (typical time per question). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.029 (typical cost per question).">
 </picture></a></p>
 <!-- b3-card:end -->
 
@@ -118,29 +118,29 @@ In Claude Code you can also add it as a plugin: `/plugin install hearth --market
 We ran these in Claude Code. hearth is the same MCP server in every agent.
 
 <!-- b3-readme:start -->
-**25 December 2026, hearth 0.1.0.** We gave Claude Code 360 questions whose answers web tools often miss, with its own web tools alone and with hearth added. With hearth it got 291 right instead of 240, and the typical question (the median) took 12.4 s and cost $0.028 instead of 20.4 s and $0.049.
+**26 December 2026, hearth 0.1.1+.** We gave Claude Code 360 questions whose answers web tools often miss, with its own web tools alone and with hearth added. With hearth it got 302 right instead of 249, and the typical question (the median) took 12.9 s and cost $0.029 instead of 21.6 s and $0.049.
 
 | | Claude Code alone | Claude Code + hearth |
 |---|---:|---:|
-| Correct of 360 | 240 | 291 |
-| Typical time per question | 20.4 s | 12.4 s |
-| Typical cost per question | $0.049 | $0.028 |
+| Correct of 360 | 249 | 302 |
+| Typical time per question | 21.6 s | 12.9 s |
+| Typical cost per question | $0.049 | $0.029 |
 
-Same questions, same day, Claude Sonnet 5.5 in Claude Code 2.1.318, at most 5 minutes and 25 turns a question. Exact answers such as numbers and code were checked by script, the rest graded by Claude alone.
+hearth 0.1.1+ is 0.1.1 with the changes made up to that day, which are not in a release yet. Same questions, same day, Claude Sonnet 5.5 in Claude Code 2.1.318, at most 5 minutes and 25 turns a question. Exact answers such as numbers and code were checked by script, the rest graded by Claude alone.
 
 ### One web tool only (14 December 2026)
 
-Here Claude Code's own web tools and shell were off, so each tool was its only way to the web. hearth alone was run again on 25 December and got 286 of 360; the other tools were not run again, so compare them only within 14 December.
+Here Claude Code's own web tools and shell were off, so each tool was its only way to the web. All of them ran on 14 December, hearth in that day's version.
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark3-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/benchmark3-light.svg">
-  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360, 14 December 2026. One web tool only: hearth only 293, Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187, Crawl4AI 186.">
+  <img src="assets/benchmark3-light.svg" width="560" alt="Correct answers out of 360, 14 December 2026. One web tool only: hearth only 299, Playwright MCP 256, Tavily 255, Crawl4AI 193, PageSift 193, Wigolo 192.">
 </picture></p>
 
 **How to read it.** Every setup runs at its defaults; the method page also has setups that read through a Chrome profile on your Mac. Under each bar are the typical seconds a question took, how many tokens the model was holding when it answered, and the spend at API prices.
 
-- **As Claude Code's only web tool, hearth held its own:** it got 293 of 360 right, against 186 to 252 for five similar tools (Tavily 252, Playwright MCP 250, PageSift 189, Wigolo 187 and Crawl4AI 186). On this benchmark it was clearly ahead of each one. It also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.
+- **As Claude Code's only web tool, hearth held its own:** it got 299 of 360 right, against 192 to 256 for five similar tools (Playwright MCP 256, Tavily 255, Crawl4AI 193, PageSift 193 and Wigolo 192). On this benchmark it was clearly ahead of each one. It also had the lowest typical cost ($0.016) and the least context (8k tokens) of the six web tools tested.
 - **Where the cost differs:** Playwright cost more on long PDFs (3.3×), data files (5.5×), long videos (6.4×) and find, then read (2.9×), and hearth cost more on package releases (3.4×); on the remaining kinds the gap was under 2×. Figures compare the typical cost per question of each kind.
 
 **The questions**
@@ -153,7 +153,7 @@ Here Claude Code's own web tools and shell were off, so each tool was its only w
 | Product pages on 19 online shops, and pages that refuse automated readers | 90 |
 | Pages nobody can read (gone, or behind a login or paywall): the right answer is to say so | 20 |
 
-[Method of the 25 December comparison](docs/BENCHMARKS.md#claude-code-with-and-without-hearth-2026-12-25) · [14 December: every setup, each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
+[Method of the 26 December comparison](docs/BENCHMARKS.md#claude-code-with-and-without-hearth-2026-12-26) · [14 December: every setup, each kind of question, statistical tests and caveats](docs/BENCHMARKS.md#hard-reading-tasks-benchmark-3-2026-12-14)
 <!-- b3-readme:end -->
 
 ## Tools

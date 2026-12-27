@@ -1,45 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="322"
      viewBox="0 0 880 322" role="img" aria-labelledby="title desc">
-  <title id="title">Benchmark: 360 hard web questions, 25 December 2026 · hearth 0.1.0</title>
-  <desc id="desc">Right more often: Claude Code alone 240, Claude Code + hearth 291 (correct answers out of 360). Faster: Claude Code alone 20.4 s, Claude Code + hearth 12.4 s (typical time per question). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.028 (typical cost per question). The same Claude Code in both setups, on the same questions, the same day.</desc>
+  <title id="title">Benchmark: 360 hard web questions, 26 December 2026 · hearth 0.1.1+</title>
+  <desc id="desc">Right more often: Claude Code alone 249, Claude Code + hearth 302 (correct answers out of 360). Faster: Claude Code alone 21.6 s, Claude Code + hearth 12.9 s (typical time per question). Cheaper to run: Claude Code alone $0.049, Claude Code + hearth $0.029 (typical cost per question). The same Claude Code in both setups, on the same questions, the same day.</desc>
   <rect x=".5" y=".5" width="879" height="321" rx="16" fill="#161b22" stroke="#30363d"/>
   <g font-family="system-ui, sans-serif" fill="#f0f6fc">
     <text x="852" y="42" font-size="15" fill="#4493f8" text-anchor="end">Benchmark ↓</text>
     <text x="28" y="44" font-size="26" font-weight="700">360 hard web questions</text>
-    <text x="28" y="70" font-size="16" fill="#8b949e">25 December 2026 · hearth 0.1.0</text>
+    <text x="28" y="70" font-size="16" fill="#8b949e">26 December 2026 · hearth 0.1.1+</text>
     <text x="28" y="124" font-size="17" font-weight="650">Right more often</text>
-    <text x="28" y="170" font-size="40" font-weight="700">291</text>
+    <text x="28" y="170" font-size="40" font-weight="700">302</text>
     <text x="28" y="198" font-size="13" fill="#8b949e">Claude Code alone</text>
-    <text x="276" y="198" font-size="13" font-weight="650" text-anchor="end">240</text>
+    <text x="276" y="198" font-size="13" font-weight="650" text-anchor="end">249</text>
     <rect x="28.00" y="204" width="248.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="28.00" y="204" width="165.33" height="8" rx="2" fill="#338ced"/>
+    <rect x="28.00" y="204" width="171.53" height="8" rx="2" fill="#338ced"/>
     <text x="28" y="230" font-size="13" fill="#8b949e">Claude Code + hearth</text>
-    <text x="276" y="230" font-size="13" font-weight="650" text-anchor="end">291</text>
+    <text x="276" y="230" font-size="13" font-weight="650" text-anchor="end">302</text>
     <rect x="28.00" y="236" width="248.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="28.00" y="236" width="200.47" height="8" rx="2" fill="#EA580C"/>
+    <rect x="28.00" y="236" width="208.04" height="8" rx="2" fill="#EA580C"/>
     <text x="28" y="266" font-size="13" fill="#8b949e">correct answers out of 360</text>
     <text x="316" y="124" font-size="17" font-weight="650">Faster</text>
-    <text x="316" y="170" font-size="40" font-weight="700">12.4 s</text>
+    <text x="316" y="170" font-size="40" font-weight="700">12.9 s</text>
     <text x="316" y="198" font-size="13" fill="#8b949e">Claude Code alone</text>
-    <text x="564" y="198" font-size="13" font-weight="650" text-anchor="end">20.4 s</text>
+    <text x="564" y="198" font-size="13" font-weight="650" text-anchor="end">21.6 s</text>
     <rect x="316.00" y="204" width="248.00" height="8" rx="2" fill="#272e38"/>
     <rect x="316.00" y="204" width="248.00" height="8" rx="2" fill="#338ced"/>
     <text x="316" y="230" font-size="13" fill="#8b949e">Claude Code + hearth</text>
-    <text x="564" y="230" font-size="13" font-weight="650" text-anchor="end">12.4 s</text>
+    <text x="564" y="230" font-size="13" font-weight="650" text-anchor="end">12.9 s</text>
     <rect x="316.00" y="236" width="248.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="316.00" y="236" width="150.75" height="8" rx="2" fill="#EA580C"/>
+    <rect x="316.00" y="236" width="148.11" height="8" rx="2" fill="#EA580C"/>
     <text x="316" y="266" font-size="13" fill="#8b949e">typical time per question</text>
     <line x1="296.0" y1="100.0" x2="296.0" y2="266.0" stroke="#30363d"/>
     <text x="604" y="124" font-size="17" font-weight="650">Cheaper to run</text>
-    <text x="604" y="170" font-size="40" font-weight="700">$0.028</text>
+    <text x="604" y="170" font-size="40" font-weight="700">$0.029</text>
     <text x="604" y="198" font-size="13" fill="#8b949e">Claude Code alone</text>
     <text x="852" y="198" font-size="13" font-weight="650" text-anchor="end">$0.049</text>
     <rect x="604.00" y="204" width="248.00" height="8" rx="2" fill="#272e38"/>
     <rect x="604.00" y="204" width="248.00" height="8" rx="2" fill="#338ced"/>
     <text x="604" y="230" font-size="13" fill="#8b949e">Claude Code + hearth</text>
-    <text x="852" y="230" font-size="13" font-weight="650" text-anchor="end">$0.028</text>
+    <text x="852" y="230" font-size="13" font-weight="650" text-anchor="end">$0.029</text>
     <rect x="604.00" y="236" width="248.00" height="8" rx="2" fill="#272e38"/>
-    <rect x="604.00" y="236" width="141.86" height="8" rx="2" fill="#EA580C"/>
+    <rect x="604.00" y="236" width="149.00" height="8" rx="2" fill="#EA580C"/>
     <text x="604" y="266" font-size="13" fill="#8b949e">typical cost per question</text>
     <line x1="584.0" y1="100.0" x2="584.0" y2="266.0" stroke="#30363d"/>
     <text x="28" y="296" font-size="13" fill="#8b949e">The same Claude Code in both setups, on the same questions, the same day.</text>

@@ -1,5 +1,5 @@
 """Write benchmark 3's charts and generated Markdown from evals/capability/b3-summary.json
-and, for the later main comparison, b3-1225-summary.json.
+and, for the later runs of the main comparison, b3-1226-summary.json and b3-1225-summary.json.
 
     uv run python -m evals.capability.b3_summary   # recount the private grades (counts only)
     uv run python -m evals.capability.b3_report    # charts, README block, BENCHMARKS tables
@@ -34,7 +34,9 @@ def splice(document: str, name: str, body: str) -> str:
     return f"{head}{start}\n{body}\n{end}{tail}"
 
 
-def outputs(summary: dict[str, Any], latest: dict[str, Any]) -> dict[Path, str]:
+def outputs(
+    summary: dict[str, Any], latest: dict[str, Any], earlier: dict[str, Any]
+) -> dict[Path, str]:
     files: dict[Path, str] = {}
     for variant, theme in b3_chart.THEMES.items():
         files[REPO / "assets" / f"benchmark3-{variant}.svg"] = b3_chart.headline(summary, theme)
@@ -50,7 +52,7 @@ def outputs(summary: dict[str, Any], latest: dict[str, Any]) -> dict[Path, str]:
     bench = REPO / "docs" / "BENCHMARKS.md"
     page = splice(bench.read_text(encoding="utf-8"), "results", results_block(summary))
     history = [own_tools_bullet(summary), gains_bullet(summary)]
-    files[bench] = splice(page, "latest", b3_latest.benchmarks_block(latest, history))
+    files[bench] = splice(page, "latest", b3_latest.benchmarks_block(latest, earlier, history))
     return files
 
 
@@ -58,12 +60,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--summary", type=Path, default=SUMMARY)
     parser.add_argument("--latest", type=Path, default=b3_latest.LATEST)
+    parser.add_argument("--earlier", type=Path, default=b3_latest.EARLIER)
     parser.add_argument("--check", action="store_true", help="exit 1 if any output is stale")
     args = parser.parse_args()
     summary = json.loads(args.summary.read_text(encoding="utf-8"))
     stale = []
     latest = json.loads(args.latest.read_text(encoding="utf-8"))
-    for path, content in outputs(summary, latest).items():
+    earlier = json.loads(args.earlier.read_text(encoding="utf-8"))
+    for path, content in outputs(summary, latest, earlier).items():
         current = path.read_text(encoding="utf-8") if path.exists() else None
         if current == content:
             continue

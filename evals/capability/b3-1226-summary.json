@@ -1,0 +1,31 @@
+{
+ "date": "2026-12-26",
+ "hearth": "0.1.1+",
+ "build": "0.1.1 with the changes made up to that day, which are not in a release yet",
+ "model": "Claude Sonnet 5.5",
+ "claude_code": "2.1.318",
+ "tasks": 360,
+ "alone": {
+  "correct": 249,
+  "wrong": 12,
+  "no_answer": 99,
+  "median_seconds": 21.6,
+  "median_cost_usd": 0.0486,
+  "total_cost_usd": 20.18,
+  "runs_without_cost": 0
+ },
+ "with": {
+  "correct": 302,
+  "wrong": 16,
+  "no_answer": 42,
+  "median_seconds": 12.9,
+  "median_cost_usd": 0.0292,
+  "total_cost_usd": 16.34,
+  "runs_without_cost": 0
+ },
+ "paired": {
+  "only_with": 60,
+  "only_alone": 7,
+  "p": 0.0
+ }
+}

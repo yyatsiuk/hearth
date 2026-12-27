@@ -66,6 +66,28 @@ def test_code_fences_and_indentation() -> None:
     assert exact_code("run():\n  stop()", [strict], [lenient]) == (False, False)
 
 
+def test_the_same_code_given_twice_counts_as_one_block() -> None:
+    """The prompt asks for the block and for a final `ANSWER:` line, so agents often give both."""
+    strict, lenient = code_hashes("run():\n  stop()")
+    block = "```py\nrun():\n  stop()\n```"
+    twice = f"{block}\n\nANSWER:\n{block}"
+    assert exact_code(twice, [strict], [lenient]) == (True, True)
+    assert exact_code(f"{twice}\n{block}", [strict], [lenient]) == (True, True)
+
+
+@pytest.mark.parametrize("second", ["run():\nstop()", "run():\n  stop()\n  stop()", "other()"])
+def test_two_different_blocks_are_no_exact_answer(second: str) -> None:
+    strict, lenient = code_hashes("run():\n  stop()")
+    reply = f"```\nrun():\n  stop()\n```\nANSWER:\n```\n{second}\n```"
+    assert exact_code(reply, [strict], [lenient]) == (False, False)
+
+
+def test_a_wrong_block_given_twice_stays_wrong() -> None:
+    strict, lenient = code_hashes("run():\n  stop()")
+    wrong = "```\nother()\n```"
+    assert exact_code(f"{wrong}\nANSWER:\n{wrong}", [strict], [lenient]) == (False, False)
+
+
 def test_url_script_requires_one_unambiguous_public_page() -> None:
     gold = ["https://docs.example.test/Widget"]
     assert exact_url("http://www.docs.example.test/Widget/?nav=1#alpha", gold)

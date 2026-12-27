@@ -161,7 +161,8 @@ def test_denied_runs_leave_the_pair_and_the_repeat_is_counted() -> None:
 def test_committed_summary_matches_readme_and_charts() -> None:
     summary = json.loads(b3_report.SUMMARY.read_text(encoding="utf-8"))
     latest = json.loads(b3_latest.LATEST.read_text(encoding="utf-8"))
-    for path, content in b3_report.outputs(summary, latest).items():
+    earlier = json.loads(b3_latest.EARLIER.read_text(encoding="utf-8"))
+    for path, content in b3_report.outputs(summary, latest, earlier).items():
         assert Path(path).read_text(encoding="utf-8") == content, f"rerun b3_report for {path}"
 
 
@@ -288,6 +289,7 @@ def test_rival_prediction_columns_compare_hearth_only_with_the_rival() -> None:
 LATER: dict[str, Any] = {
     "date": "2027-01-05",
     "hearth": "9.9.9",
+    "build": "a build made for this test",
     "model": "Claude Sonnet 9",
     "claude_code": "9.0.0",
     "tasks": 360,
@@ -354,8 +356,9 @@ def test_the_readme_leads_with_the_later_comparison_and_keeps_the_older_one_out(
     assert "| Correct of 360 | 200 | 230 |" in readme
     assert "| Typical time per question | 20.0 s | 12.0 s |" in readme
     assert readme.index("| Correct of 360") < readme.index("### One web tool only")
-    assert "was run again on 5 January and got 222 of 360" in readme
-    assert "compare them only within 14 December" in readme
+    assert "hearth 9.9.9 is a build made for this test." in readme
+    assert "All of them ran on 14 December" in readme
+    assert "222" not in readme and "run again" not in readme  # earlier runs stay on the method page
     assert "Adding hearth" not in readme and "largest gains" not in readme  # 14 December history
 
 
@@ -363,9 +366,12 @@ def test_the_method_page_gives_the_judge_the_check_and_the_older_result() -> Non
     gain = {f"R8-{i:02d}" for i in range(1, 21)}
     summary = _every_setup(gain)
     history = [b3_readme.own_tools_bullet(summary), b3_readme.gains_bullet(summary)]
-    page = b3_latest.benchmarks_block(LATER, history)
+    earlier = {**LATER, "date": "2027-01-04", "hearth": "8.8.8"}
+    page = b3_latest.benchmarks_block(LATER, earlier, history)
     for words in ("5 January 2027", "Claude alone", "Grok", "201 and 229", "0 \u2192 20"):
         assert words in page
+    assert page.index("hearth 9.9.9") < page.index("on 4 January 2027, hearth 8.8.8")
+    assert "Rule changed after the results" in page
 
 
 def test_cheaper_is_said_only_when_the_mean_costs_are_lower() -> None:
