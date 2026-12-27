@@ -23,6 +23,7 @@ from hearth.search.health import (
     engine_choice_note,
 )
 from hearth.search.parsing import phrase_warning
+from hearth.search.quoted_order import Arranged, arrange, brief
 from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, WINDOW, split
 from hearth.search.topic import OFF_TOPIC
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
@@ -164,11 +165,15 @@ def _header(response: SearchResponse, bounded: bool) -> str:
     return header
 
 
-def _body(response: SearchResponse, limit: int, seen: History) -> list[str]:
+def _body(arranged: Arranged, limit: int, seen: History) -> list[str]:
+    response = arranged.response
     lines: list[str] = []
     request = requested_period(response.query)
     for index, result in enumerate(response.results, 1):
-        lines.append(_listing(index, result, request))
+        if index == arranged.above + 1:
+            lines.append(arranged.line)
+        below = index > arranged.above
+        lines.append(_listing(index, brief(result) if below else result, request))
         if result.document:
             lines.append(aggregate_document(result.document, limit, response.query, seen))
     return lines
@@ -201,7 +206,9 @@ def _render(response: SearchResponse, limit: int, seen: History, *, bounded: boo
     if response.failed:
         return _failure(response)
     opening, closing = _delimiters("search results")
-    body = _body(response, limit, seen)
+    arranged = arrange(response)
+    response = arranged.response
+    body = _body(arranged, limit, seen)
     return "\n".join((_header(response, bounded), opening, *body, closing, _health_line(response)))
 
 

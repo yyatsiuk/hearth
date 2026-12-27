@@ -419,6 +419,11 @@ def prefer_phrases(query: str, rows: tuple[SearchResult, ...]) -> tuple[SearchRe
     return tuple(sorted(rows, key=lambda r: missing_phrase(phrases, r.title, r.snippet, r.url)))
 
 
+def phrase_names(query: str) -> tuple[str, ...]:
+    """The quoted phrases as a reply names them."""
+    return tuple("«" + " ".join(text.split()) + "»" for text, _ in _phrases(query))
+
+
 def phrase_warning(query: str, rows: Sequence[SearchResult]) -> str:
     phrases = tuple(_phrases(query))
     if not phrases:
@@ -426,7 +431,7 @@ def phrase_warning(query: str, rows: Sequence[SearchResult]) -> str:
     patterns = tuple(pattern for _, pattern in phrases)
     if any(not missing_phrase(patterns, r.title, r.snippet, r.url) for r in rows):
         return ""
-    names = ", ".join("«" + " ".join(text.split()) + "»" for text, _ in phrases)
+    names = ", ".join(phrase_names(query))
     if len(phrases) == 1:
         return f"No result contains the quoted phrase {names}."
     return f"No result contains all quoted phrases ({names})."

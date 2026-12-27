@@ -7,6 +7,7 @@ ask for more. A batch that fits prints every section whole. In one that does not
 gets an equal part of the room still left and what a query leaves goes to those after it, as
 in `output/batch.py`. A shortened section keeps its heading, engine health, its first results
 with whole addresses and the first page passage, then whatever else fits, and names the rest.
+Results that do not show a quoted search's words (`quoted_order.py`) get the room the others leave.
 """
 
 from collections.abc import Sequence
@@ -28,6 +29,7 @@ from hearth.search.output import (
     format_warning,
 )
 from hearth.search.parsing import phrase_warning
+from hearth.search.quoted_order import Arranged, arrange, brief_parts
 from hearth.search.snippet_parts import PASSAGE_CHARS, SnippetParts, joined, split
 from hearth.temporal import requested_period
 from hearth.tools.caller import arg, notice_budget, words
@@ -108,11 +110,13 @@ def _note(shortened: int, total: int, max_chars: int) -> str:
 def _shortened(response: SearchResponse, limit: int, seen: History, share: int) -> str:
     if response.failed:
         return _bounded(_failure(response), share)
+    arranged = arrange(response)
+    response = arranged.response
     header = _short_header(response, share // 4)
     opening, closing = _delimiters("search results")
     health = _bounded(_health_line(response, brief=True), share // 4)
     fixed = len(header) + len(opening) + len(closing) + len(health) + _LEFT_OUT_CHARS + 5
-    packed = _Packed(response, limit, seen, share - fixed)
+    packed = _Packed(arranged, limit, seen, share - fixed - len(arranged.line) - 1)
     packed.fill()
     left_out = _bounded(packed.left_out(), _LEFT_OUT_CHARS)
     lines = (header, opening, *packed.lines(), closing, left_out, health)
@@ -134,7 +138,8 @@ def _short_header(response: SearchResponse, limit: int) -> str:
 class _Packed:
     """The results of one query that fit its share, the most useful parts first."""
 
-    def __init__(self, response: SearchResponse, limit: int, seen: History, room: int) -> None:
+    def __init__(self, arranged: Arranged, limit: int, seen: History, room: int) -> None:
+        response, self.above, self.line = arranged.response, arranged.above, arranged.line
         self.results = dict(enumerate(response.results, 1))
         self.query = response.query
         self.period = requested_period(response.query)
@@ -144,7 +149,9 @@ class _Packed:
         # some 400 characters: without deep search a small share has room for these alone.
         self.taken: set[int] = set()
         for i, result in self.results.items():
-            if not self.parts[i].passage and (passage := _page_passage(result, self.query)):
+            if i > self.above:
+                self.parts[i] = brief_parts(self.parts[i])
+            elif not self.parts[i].passage and (passage := _page_passage(result, self.query)):
                 self.parts[i] = replace(self.parts[i], passage=passage)
                 self.taken.add(i)
         self.quotes: dict[int, int] = {}
@@ -154,24 +161,26 @@ class _Packed:
 
     def fill(self) -> None:
         ranks = list(self.results)
+        upper = ranks[: self.above]
         # Deep search lists the pages it read first by what they say: the first passage is
         # the strongest. Its place is kept before the other results take the room.
-        lead = next((i for i in ranks if self.parts[i].passage), None)
+        lead = next((i for i in upper if self.parts[i].passage), None)
         if lead:
             self._list(lead)
             self._passage(lead, self.room * 2 // 5)
-        for i in ranks[:_BEFORE_PAGE]:
+        for i in upper[:_BEFORE_PAGE]:
             self._list(i)
-        if lead is None and (page := next((i for i in ranks if self._readable(i)), None)):
+        if lead is None and (page := next((i for i in upper if self._readable(i)), None)):
             self._list(page)
             self._page(page, self.room * 3 // 5)
-        for i in ranks[_BEFORE_PAGE:_FIRST]:
+        for i in upper[_BEFORE_PAGE:_FIRST]:
             self._list(i)
-        for i in ranks:
+        for i in upper:
             self._passage(i, self.room)
-        for i in ranks[:_BEFORE_PAGE]:
+        for i in upper[:_BEFORE_PAGE]:
             self._widen(i)
-        for i in ranks[_FIRST:]:
+        # The results under the quoted-words line come after all of the above.
+        for i in ranks[min(_FIRST, self.above) :]:
             self._list(i)
         for i in ranks:
             self._page(i, self.room)
@@ -179,10 +188,11 @@ class _Packed:
             self._widen(i)
 
     def lines(self) -> list[str]:
+        first_below = min((i for i in self.listings if i > self.above), default=None)
         return [
             text
             for i in sorted(self.listings)
-            for text in (self.listings[i], self.pages.get(i))
+            for text in (self.line if i == first_below else "", self.listings[i], self.pages.get(i))
             if text
         ]
 

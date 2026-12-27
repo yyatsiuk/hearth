@@ -1640,6 +1640,20 @@ invented results (10 per query, `deep`, `scrape_top=2`, 4,000 characters each), 
 characters held 2 of 5 and 4 of 10 queries before, and all of them after. Text in scripts with about
 one token per character can still pass a limit counted in tokens.
 
+#### Quoted words in a text reply
+
+Engines answer a quoted search with pages that hold only some of its words. In a real session 365
+of 504 results under quoted searches did not show them, and the model called the results
+irrelevant. So the text replies of `search` and `batch_search` list first the results that show
+every quoted phrase, in the order they had, then one line saying that those below do not show the
+words and that their pages may still hold them (`search/quoted_order.py`). A phrase counts when
+the title, address, engine quote, page passage or read page holds it, matched as for ranking. A
+result under the line keeps its title, whole address, date facts and about 160 characters of the
+quote, and no passage; page text already read stays. In a shortened `batch_search` section it gets
+the room the others leave. Nothing is dropped, and nothing changes without quoted words or when
+every result or none shows them. A "No result contains" warning made from the listings alone is
+left out of the text when a read page holds the words. The JSON reply is as before.
+
 #### Work done once per reply
 
 A batch over its bound renders each page about twenty times while it shares the room, and every

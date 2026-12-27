@@ -12,6 +12,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `batch_search` reply holds 18,000 characters unless you ask for more (`max_chars`, `--max-chars`, up to 60,000), so
   programs that cut long replies still show every query. Each query keeps its best results and strongest passage, and one
   line names what was left out.
+- Under a search with quoted words, `search` and `batch_search` list the results that show them first. One line divides
+  them from the rest, which are listed with a short quote and no page passage. The JSON reply is as before.
 
 ### Fixed
 
