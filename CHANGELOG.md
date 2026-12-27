@@ -29,6 +29,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A question that names the page it is asked of, by its title or address ("In the paper 'TITLE', which ..."), gets the
+  passage that answers instead of passages that repeat the title.
 - A page whose text comes in parts is read after the later parts: hearth no longer counts the seconds it spends reading
   an unfinished page as waiting, and waits up to 4 s for data the page still asks its own site for.
 - A page that opens a pop-up while hearth reads it can no longer bring hearth's hidden Chrome in front of your windows.

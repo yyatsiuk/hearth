@@ -103,6 +103,11 @@ def _content(words: Sequence[str]) -> list[str]:
     return [w for w in words if w.casefold() not in _STOP]
 
 
+def content_words(query: str) -> list[str]:
+    """The words of a question that say what it asks for."""
+    return _content(asked_words(query))
+
+
 def distinctive(word: str) -> bool:
     # A code or number ("N-400", "4732"), a ticker or acronym ("JQVN"), or a name
     # ("Fenquay", "VindleDB"): words a page either prints or does not.

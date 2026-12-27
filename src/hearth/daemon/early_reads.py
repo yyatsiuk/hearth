@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hearth.answers.passages.blocks import prefix
+from hearth.answers.passages.own_name import asked_of
 from hearth.answers.passages.ranking import lexical_matcher
 from hearth.daemon.documents import for_caller
 from hearth.daemon.tool_support import current
@@ -35,9 +36,10 @@ _HEADING = re.compile(r"^ {0,3}#{1,6}\s.*$", re.M)
 def standing_passage(focus: Focus, document: Document) -> str | None:
     """The best passage of the reply to `focus`, when it is one to answer with."""
     limits = PassageLimits.for_read(focus.rows, focus.limit)
-    chosen, _ = query_selection(document.markdown, focus.query, limits, "", None, None)
-    match = lexical_matcher(focus.query)
-    terms = match(focus.query).terms
+    query = asked_of(document, focus.query)
+    chosen, _ = query_selection(document.markdown, query, limits, "", None, None)
+    match = lexical_matcher(query)
+    terms = match(query).terms
     if not chosen.excerpt.matched or not terms:
         return None
     found, best = 0, None

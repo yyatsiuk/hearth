@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from hearth.answers.passages.blocks import prefix
 from hearth.answers.passages.excerpt import Selection
 from hearth.answers.passages.history import History, remember
+from hearth.answers.passages.own_name import asked_of
 from hearth.answers.passages.page_map import MAP_CHARS
 from hearth.answers.passages.prose_sections import broad_context
 from hearth.answers.passages.ranking import lexical_matcher
@@ -292,9 +293,11 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
     if section is None and (field_lines := _record_field_lines(doc, query, limit, record)):
         return field_lines, UNCHANGED
     citation, links = _cited_links(doc, record, limit, links)
+    # A record's own reader takes its identifiers out of the question or uses them.
+    asked = asked_of(doc, query) if record is None else query
     chosen, limit, room, opening, reason = _choose(
         doc,
-        query,
+        asked,
         limits,
         citation,
         names,
@@ -308,11 +311,11 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
     whole = _is_whole(doc, quoted)
     named = NONE
     if opens and section is None and record is None and not whole and not base_offset(doc):
-        named, opening, body = beside(doc.markdown, query, opening, body, limits.ceiling)
+        named, opening, body = beside(doc.markdown, asked, opening, body, limits.ceiling)
         quoted = body
     shown = room.show(body)
     body_lines, used = _body_lines(
-        doc, query, limits, chosen, shown, opening, named, room, record, section, whole=whole
+        doc, asked, limits, chosen, shown, opening, named, room, record, section, whole=whole
     )
     lines = _header(
         doc,
@@ -324,7 +327,7 @@ def _passage_lines(  # noqa: PLR0913 - the read, its limits and each way the rep
         section=section,
         opening=f"{opening}\n\n{named.text}",
         why_whole=reason,
-        outside=answers_outside(body_lines, doc, query),
+        outside=answers_outside(body_lines, doc, asked),
     )
     return lines + body_lines, used
 

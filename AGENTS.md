@@ -105,6 +105,7 @@ Production modules may import their own layer and lower layers.
 | `answers/evidence/reply_notes.py` | The advice line, the frame, the no-passage notices and the conflicting-figure summary |
 | `answers/passages/` | Pure lexical selection of question-relevant Markdown in source order |
 | `answers/passages/select.py` | The entry points `select` and `selection`, and the focused and fact-led branches |
+| `answers/passages/own_name.py` | Takes the page's own address and title out of a question that only names it as the source |
 | `answers/passages/ranked_select.py` | Ranks the candidate blocks of a page and builds the selection from them |
 | `answers/passages/ranked_matches.py` | Prepares the ranking query, retries already-shown matches and filters duplicate passages |
 | `answers/passages/block_choice.py` | Picks the blocks that fit the budget: pinned groups, ranked candidates, topic follow-on, neighbours |
