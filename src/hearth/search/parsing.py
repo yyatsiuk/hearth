@@ -172,6 +172,36 @@ class SiteFilter:
         return not self.inline or any(on_site(url, host) for host in self.inline)
 
 
+_EXCLUDED_SITE = re.compile(r"(?<![^\s(])-site:([^\s\"')\x00]+)\s*", re.IGNORECASE)
+
+
+def field_filters(query: str, site: str | None = None) -> tuple[str, str | None, tuple[str, ...]]:
+    """For a service with filter fields: the words, one site to keep and the hosts to leave out.
+
+    Several sites stay in the words as `site:` operators, and so does a filter with a path.
+    """
+    excluded: list[str] = []
+
+    def take(match: re.Match[str]) -> str:
+        host = _site_host(match[1])
+        if "." not in host or "/" in match[1]:
+            return match[0]
+        excluded.append(host)
+        return ""
+
+    words = _edit_unquoted(query, _EXCLUDED_SITE, take).strip()
+    hosts = site_filter(words, site).hosts
+    only = hosts[0] if len(hosts) == 1 else None
+    if only:
+        words = _edit_unquoted(
+            words, _HOST_OPERATOR, lambda m: "" if _site_host(m[1]) == only else m[0]
+        ).strip()
+    elif site:
+        words = f"site:{site} {words}"
+    # The service refuses a query of operators alone.
+    return (words, only, tuple(excluded)) if words else (query, None, ())
+
+
 def on_site(url: str, site: str) -> bool:
     """True when `url` is on `site` or a subdomain of it; look-alike hosts return False."""
     try:

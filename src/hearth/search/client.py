@@ -11,7 +11,7 @@ import httpx
 from pydantic import ValidationError
 
 from hearth.cache.store import SQLiteCache
-from hearth.config import SearchSettings
+from hearth.config import KEENABLE_ENGINE, SearchSettings
 from hearth.egress.context import cache_partition, route_partition
 from hearth.models import SearchOptions, SearchResponse
 from hearth.policy.gate import PolicyGate
@@ -36,6 +36,8 @@ from hearth.search.parsing import (
     routed_options,
     site_filter,
 )
+from hearth.search.previews import cut_previews
+from hearth.search.primary import Lead, keenable_first, leads
 from hearth.search.ranker import packaged_model
 from hearth.search.result_copies import collapse
 from hearth.search.topic import listing_word_warning
@@ -62,6 +64,7 @@ class SearxngClient:
         engine: ScrapeEngine | None = None,
         cache: SQLiteCache | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        keenable_transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
         model: Callable[[], TreeModel | None] = packaged_model,
         augment: AugmentSearch | None = None,
@@ -70,9 +73,17 @@ class SearxngClient:
     ) -> None:
         if backend is None:
             backend = SearxngBackend(
-                settings or SearchSettings(), transport=transport, clock=clock, gate=gate
+                settings or SearchSettings(),
+                transport=transport,
+                keenable_transport=keenable_transport,
+                clock=clock,
+                gate=gate,
             )
-        elif transport is not None or clock is not time.monotonic or gate is not None:
+        elif (
+            (transport, keenable_transport) != (None, None)
+            or clock is not time.monotonic
+            or gate is not None
+        ):
             raise ValueError("Pass transport, clock and gate to the supplied backend.")
         self._backend = backend
         self.settings = settings or backend.settings
@@ -134,7 +145,8 @@ class SearxngClient:
             )
         if warning := phrase_warning(query, response.results):
             response = response.model_copy(update={"warnings": (*response.warnings, warning)})
-        return await self._listing.attach(response, options, query)
+        # Cut last: every check above reads the whole preview.
+        return await self._listing.attach(cut_previews(response), options, query)
 
     async def _search(  # noqa: PLR0913 - one search's options and its two listeners
         self,
@@ -152,7 +164,7 @@ class SearxngClient:
         cache_day = datetime.now(UTC).date() if options.time_range else None
         partition = cache_partition() or (route_partition(self._gate) if self._gate else "")
         # The service this client asks: a listing answered by another one is not an answer.
-        endpoint = self._backend.settings.searxng_url
+        endpoint = self._backend.service()
         if self._cache and cacheable:
             cached = await self._cache.get_search(
                 query, options, disabled=disabled, partition=partition, endpoint=endpoint
@@ -218,6 +230,36 @@ class SearxngClient:
         comparison_candidates: bool,
         on_order: Callable[[OrderSoFar], None] | None = None,
     ) -> SearchResponse:
+        def others(lead: Lead | None) -> Awaitable[SearchResponse]:
+            answered = lead.also(on_answer) if lead else on_answer
+            return self._searxng_search(
+                query, options, disabled, answered, comparison_candidates, on_order, lead
+            )
+
+        if not (self._backend.keenable_on() and leads(options)):
+            return await others(None)
+        return await keenable_first(
+            query,
+            options,
+            backend=self._backend,
+            listing=self._listing,
+            disabled=disabled,
+            comparison_candidates=comparison_candidates,
+            on_answer=on_answer,
+            on_order=on_order,
+            others=others,
+        )
+
+    async def _searxng_search(
+        self,
+        query: str,
+        options: SearchOptions,
+        disabled: tuple[str, ...],
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None,
+        comparison_candidates: bool,
+        on_order: Callable[[OrderSoFar], None] | None,
+        lead: Lead | None,
+    ) -> SearchResponse:
         try:
             requested = await self._backend.requested(options, disabled)
         except EngineChoiceMismatch as exc:
@@ -260,7 +302,14 @@ class SearxngClient:
 
         try:
             response = await self._ask_and_fuse(
-                query, options, requested, disabled, answered, comparison_candidates, unfiltered
+                query,
+                options,
+                requested,
+                disabled,
+                answered,
+                comparison_candidates,
+                unfiltered,
+                lead,
             )
         finally:
             for task in ordering:
@@ -283,6 +332,8 @@ class SearxngClient:
     ) -> None:
         """The order these answers alone give, by the ranker the whole search is ordered by."""
         have = {item.engine: SearchPayload(results=item.results) for item in lists}
+        # Keenable's list is among them when it answered before the others were done.
+        requested = (*(e for e in have if e not in requested), *requested)
         outcomes = tuple(EngineOutcome(engine, have.get(engine)) for engine in requested)
         sent = engine_query(query, options)
         response = await self._listing.fuse(
@@ -290,7 +341,7 @@ class SearxngClient:
         )
         on_order(order_so_far(query, collapse(response.results), lists))
 
-    async def _ask_and_fuse(
+    async def _ask_and_fuse(  # noqa: PLR0913, PLR0917 - the parts of one search
         self,
         query: str,
         options: SearchOptions,
@@ -299,6 +350,7 @@ class SearxngClient:
         on_answer: Callable[[tuple[EngineList, ...]], None] | None,
         comparison_candidates: bool,
         unfiltered: frozenset[str] = frozenset(),
+        lead: Lead | None = None,
     ) -> SearchResponse:
         forms = Asking(
             self._backend,
@@ -317,6 +369,8 @@ class SearxngClient:
             outcomes, additional = await forms.both(sent, query, requested, on_answer)
         else:
             outcomes = await forms.first(sent, requested, on_answer)
+        if lead:
+            outcomes, requested = await lead.join(outcomes, requested)
         if all(o.payload is None for o in (*outcomes, *additional)):
             return failed_search(query, requested, outcomes)
 
@@ -341,7 +395,9 @@ class SearxngClient:
         engines = tuple(
             o.engine
             for o in outcomes
-            if o.may_ask_again and all(a.may_ask_again for a in additional if a.engine == o.engine)
+            if o.engine != KEENABLE_ENGINE
+            and o.may_ask_again
+            and all(a.may_ask_again for a in additional if a.engine == o.engine)
         )
         if not engines:
             return response

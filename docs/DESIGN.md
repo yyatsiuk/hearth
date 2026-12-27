@@ -73,7 +73,7 @@ in seconds.
 - OCR of scanned PDF pages on the machine: with Apple's Vision framework on macOS, with an
   installed Tesseract on Linux.
 - `batch_scrape`: several URLs in one call, optionally written to files.
-- `search` and `batch_search`: web search through a local SearXNG, with optional reads
+- `search` and `batch_search`: web search through Keenable, with the engines of a local SearXNG behind it, and optional reads
   of the top results; `evidence`: search, read and quote for one question (section 10).
 - `map`: a site's URLs from sitemaps, a Sphinx inventory and the start page's links.
 - `crawl`: a bounded breadth-first crawl of one site into a directory of Markdown files.
@@ -118,7 +118,7 @@ Each row is a decision with the alternative it beat and the reason.
 | 7 | Route by content type: PDFs, Office files and text never go through the HTML path | One browser path for everything | PDFs were the largest single class of failures in the setup hearth replaced. |
 | 8 | Adapters for sites with a supported data endpoint | Scraping their HTML | Each returns the whole page as data, and several (Stack Overflow, npm, PyPI after a few visits) challenge an automated browser. Reddit refuses anonymous clients on every route, so its adapter uses the OAuth API with the user's own app credentials and reports `blocked` without them. |
 | 9 | SQLite cache | Redis | No server to run. Page text and URLs last 24 h by default, files and published transcripts 7 d, search queries and results 15 min. Blocks, incomplete reads, substitute copies and site 404/410s last up to 10 min. Stock lasts up to 1 min, weather alerts 30 s, forecasts 5 min and other time-sensitive records 1 min, 5 min or 1 h. |
-| 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the release, listing engines explicitly and reporting engine health on every search. |
+| 10 | Keenable first, over a pinned and curated SearXNG (section 10) | Direct engine scraping, paid search APIs | SearXNG is the only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the release, listing engines explicitly and reporting engine health on every search. |
 | 11 | Output budgets with loud truncation and a saved copy (`save`, `-o`) | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a cut result says so at the top and bottom and gives the next `offset`. |
 | 12 | A throwaway browser context per read, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. A throwaway context forgets a passed check, so the cookies a site sets after a person passes its check (`hearth unlock`) are kept as a pass and added to that site's fresh contexts. The recovery browser can also retain its cookie store when `[browser_recovery] profile = "persistent"`. Evals never use passes. |
 | 13 | PDFium (pypdfium2) for PDFs, with pypdf for inspecting conflicting font encodings | PyMuPDF, pure-Python page extraction | Permissive licence and fast. PyMuPDF is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and blocks itself (`engine/pdf/layout.py`) with thresholds measured against MuPDF's output; the PDF eval cases kept their recall and word counts across the move. |
@@ -2288,7 +2288,30 @@ collapses left-out runs. Only `pypi.org`, `registry.npmjs.org`, `api.github.com`
 
 ### Engines and fusion
 
-- Backend: SearXNG's JSON API. On macOS and Linux it is a child process of the
+- Keenable (`search/keenable.py`, `search/primary.py`) is asked first and alone by every search that
+  names no engine and no category but `general`, including each one `evidence`, `batch_search`,
+  deep and comparison searches make. On by default, the owner's decision of 2026-12-27: on 60 harder
+  questions its first five results showed the answer 59 times, the four engines together 44 (55 with
+  its previews cut to their length), at a median of 0.38 s against about 1.3 s; in that run
+  DuckDuckGo failed 60 of 60, Yahoo 36 and Naver 9. `disabled_engines = ["keenable"]` is the whole
+  off switch: nothing is sent, and SearXNG's settings and the search are as before.
+  Alone, its order is kept: no ranker and no quoted-phrase or period reordering. The other engines
+  are asked too when it fails, has no answer 1.2 s after the start (it is still waited for, as a
+  straggler once the others have rows), gives fewer than 3 usable results, or none holds half of the
+  query's topic words. Their answer alone keeps the learned order; with Keenable's rows it is merged
+  by the fusion formula. The reply says why, in a warning, which also keeps it out of the cache.
+  A 429 rests it until `Retry-After`; a spent monthly budget rests it 6 h, then one search probes;
+  other failures rest it as they do any engine (`search/resting.py`). Its requests take five slots
+  of their own, not SearXNG's paced starts. hearth calls the API itself: SearXNG's `json_engine`
+  formats the query into a JSON body without escaping it, and a key would have to be written into
+  the settings file.
+- Keenable's previews are long because they save page reads: on 60 questions the answer stood in the
+  first result's preview 38 times at 250 characters, 49 at 600, 56 at 2,000, and in the first three
+  48, 57 and 59. `search/previews.py` strips markup and control characters on arrival and cuts, last,
+  to 2,000 characters for the first three results shown and 400 for the rest, at a sentence or word
+  end with a mark. Ranking and checks read the longer text. `batch_search` keeps its reply limit and
+  lengthens each query's first preview before the others.
+- The other engines: SearXNG's JSON API. On macOS and Linux it is a child process of the
   daemon (`daemon/searxng.py`): setup installs the pinned commit in an environment of its own, and it
   stays a separate, unmodified AGPL program reached over HTTP. An httpx transport starts it with
   the first request (under a second, about 85 MB, so nothing starts for a session that only reads), sends each

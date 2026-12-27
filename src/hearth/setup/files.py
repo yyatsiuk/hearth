@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from hearth.config import SearchSettings
+from hearth.config import KEENABLE_ENGINE, SearchSettings
 from hearth.config.policy_files import policy_document
 from hearth.system.files import open_to_others, private_mode, set_mode
 from hearth.system.files import replace as replace_file
@@ -97,6 +97,8 @@ def _saved_port(path: Path) -> int | None:
 
 def search_settings_content(disabled: tuple[str, ...]) -> bytes:
     content = files("hearth.setup").joinpath("data", "searxng", "settings.yml").read_bytes()
+    # Keenable is not one of SearXNG's engines: turning it off leaves its settings as they were.
+    disabled = tuple(e for e in disabled if e != KEENABLE_ENGINE)
     if disabled:
         # keep_only limits built-ins; an explicit engine definition can add one back.
         settings = yaml.safe_load(content)

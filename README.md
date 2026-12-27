@@ -162,7 +162,7 @@ Here Claude Code's own web tools and shell were off, so each tool was its only w
 |---|---|
 | `scrape` | Reads a URL or file as Markdown. `query` returns only the matching passages, table rows or fields. |
 | `batch_scrape` | Reads several URLs in one call. |
-| `search` | Searches the web through local SearXNG and reports which engines answered. |
+| `search` | Searches the web through Keenable, with four more engines behind it, and reports which answered. |
 | `evidence` | Searches, reads the first results and returns the passages that answer a question, with sources and dates. |
 | `save` | Writes a read to a new file, or several reads to a folder. |
 | `changes` | Lists a PyPI, npm or GitHub project's releases since a date, with their notes. |
@@ -193,7 +193,7 @@ All your agents and the command line share one process on your computer, with on
 - **Reading a page.** hearth uses a site's API, a file reader or video captions where they fit, and hidden Chrome for the rest. Once a site's plain pages have matched Chrome three times in a row, it reads them over plain HTTP, which is faster.
 - **When a site refuses.** hearth tries your own Chrome if you added the extension, then a separate Chrome, then an open or archived copy, which it labels. If the page stays unread, the reply says why (login wall, bot check, rate limit) and what to do next, instead of coming back empty.
 - **Building the Markdown.** This part is written in **Rust**: it finds the main content and keeps its tables, code, prices and dates. It comes ready built for macOS, Linux and Windows. The rest of hearth is Python, which also builds the Markdown, with the same result, where the Rust part is missing.
-- **Searching.** A search engine of your own ([SearXNG](https://github.com/searxng/searxng)) asks four engines at once, and hearth merges their results into one ranking.
+- **Searching.** hearth asks [Keenable](https://keenable.ai), a hosted search index that needs no account. When its answer falls short, a search engine of your own ([SearXNG](https://github.com/searxng/searxng)) asks four more engines and hearth merges the results. [One setting](docs/CONFIGURATION.md#engines) turns Keenable off.
 
 [Design](docs/DESIGN.md) · [Security](SECURITY.md) · [For site operators](docs/SITE_OPERATORS.md)
 

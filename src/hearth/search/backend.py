@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -10,7 +11,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
-from hearth.config import SearchSettings
+from hearth.config import KEENABLE_ENGINE, SearchSettings
 from hearth.egress.http import BoundedTransport
 from hearth.models import EngineHealth, SearchOptions, SearchResponse
 from hearth.policy.gate import PolicyGate
@@ -23,6 +24,7 @@ from hearth.search.forms import (
 )
 from hearth.search.fusion import EngineList
 from hearth.search.health import GENERAL_ENGINES
+from hearth.search.keenable import Keenable
 from hearth.search.parsing import (
     ConfigPayload,
     EngineChoiceMismatch,
@@ -52,6 +54,7 @@ _FAST_FOUR_GRACE_S = 0.20
 _LOG_ENGINES = frozenset(
     {
         *GENERAL_ENGINES,
+        KEENABLE_ENGINE,
         "brave",
         "google",
         "quark",
@@ -91,6 +94,7 @@ class SearxngBackend:
         settings: SearchSettings,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
+        keenable_transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
         gate: PolicyGate | None = None,
     ) -> None:
@@ -116,13 +120,35 @@ class SearxngBackend:
         self._asking = 0
         self._willing: frozenset[str] = frozenset()
         self._resting = Resting(clock)
+        # Its own transport: `transport` may lead every request to hearth's SearXNG.
+        self._keenable = Keenable(self._resting, transport=keenable_transport)
+        # Its own slots, not SearXNG's: a fallback must not wait for a second start.
+        self._keenable_slots = asyncio.Semaphore(5)
 
     async def close(self) -> None:
         await self._http.aclose()
+        await self._keenable.close()
+
+    def _live(self) -> SearchSettings:
+        return self.gate.settings.search if self.gate else self.settings
 
     def disabled(self) -> tuple[str, ...]:
-        settings = self.gate.settings.search if self.gate else self.settings
-        return settings.disabled_engines
+        """The SearXNG engines the person turned off; Keenable is `keenable_on`'s."""
+        return tuple(e for e in self._live().disabled_engines if e != KEENABLE_ENGINE)
+
+    def keenable_on(self) -> bool:
+        # The variable is for tests and the processes they start: none may reach Keenable.
+        off = "_HEARTH_NO_KEENABLE" in os.environ
+        return not off and KEENABLE_ENGINE not in self._live().disabled_engines
+
+    def service(self) -> str:
+        """Whose listings these are, for the cache."""
+        extra = f" +{KEENABLE_ENGINE}" if self.keenable_on() else ""
+        return self.settings.searxng_url + extra
+
+    def start_keenable(self, query: str, options: SearchOptions) -> asyncio.Task[EngineOutcome]:
+        """The request as a task: the caller's clock runs while it waits for a slot, too."""
+        return asyncio.create_task(self._ask_first(query, options))
 
     async def current_disabled(self) -> tuple[str, ...]:
         if self.gate and not await self.gate.refresh_policy():
@@ -131,12 +157,23 @@ class SearxngBackend:
             )
         return self.disabled()
 
+    async def _ask_first(self, query: str, options: SearchOptions) -> EngineOutcome:
+        async with self._keenable_slots:
+            # It may have waited: the person's choice is read again before sending.
+            current = not self.gate or await self.gate.refresh_policy()
+            if not (current and self.keenable_on()):
+                return EngineOutcome(KEENABLE_ENGINE, reason="turned off while the search waited")
+            return await self._keenable.ask(query, options)
+
     async def enabled(
         self, categories: str | None = None, *, fresh: bool = False
     ) -> tuple[str, ...]:
         config = await self._inventory(fresh=fresh)
         config.verify_exclusions(await self.current_disabled())
-        return config.enabled(categories)
+        names = config.enabled(categories)
+        if (categories or "general") == "general" and self.keenable_on():
+            return (KEENABLE_ENGINE, *names)
+        return names
 
     async def _inventory(self, *, fresh: bool) -> ConfigPayload:
         async with self._config_lock:
@@ -158,6 +195,8 @@ class SearxngBackend:
         config.verify_exclusions(disabled)
         if options.engines:
             installed = {e.name for e in config.engines}
+            if self.keenable_on():
+                installed.add(KEENABLE_ENGINE)
             return tuple(e for e in explicit if e in installed)
         return config.enabled(options.categories)
 
@@ -275,7 +314,9 @@ class SearxngBackend:
         )
         self.heard(outcomes)
         narrowed = bool(options.site or options.time_range or site_scoped)
-        self._resting.heard(queries, outcomes, narrowed=narrowed)
+        # Keenable counts its own failures (keenable.py).
+        theirs = tuple(o for o in outcomes if o.engine != KEENABLE_ENGINE)
+        self._resting.heard(queries, theirs, narrowed=narrowed)
         answers = {o.engine: o for o in outcomes}
         return tuple(answers.get(engine) or rested(engine) for engine in requested)
 
@@ -400,6 +441,8 @@ class SearxngBackend:
             raise EngineChoiceMismatch(
                 "Engine choices changed while this search was running. Retry the search."
             )
+        if engine == KEENABLE_ENGINE and self.keenable_on():
+            return await self._keenable.ask(query, options, windowed=windowed)
         try:
             if disabled:
                 # Keep the opt-out auditable without logging search terms or result URLs.

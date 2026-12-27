@@ -9,6 +9,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Search asks Keenable (keenable.ai) first, and the other engines when its answer does not serve. Your searches now go
+  to it; `disabled_engines = ["keenable"]` sends it nothing. [Engines](docs/CONFIGURATION.md#engines) says what it
+  keeps.
+- Keenable previews are longer: up to 2,000 characters for the first three results, 400 for the rest.
+
 - A `batch_search` reply holds 18,000 characters unless you ask for more (`max_chars`, `--max-chars`, up to 60,000), so
   programs that cut long replies still show every query. Each query keeps its best results and strongest passage, and one
   line names what was left out.

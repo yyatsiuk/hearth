@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from hearth import registry
 from hearth.cache.store import SQLiteCache
-from hearth.config import Settings, hearth_home
+from hearth.config import KEENABLE_ENGINE, Settings, hearth_home
 from hearth.config.daemon_paths import paths
 from hearth.config.github_auth import GitHubAuthStatus
 from hearth.connected_browser.install import installation_state
@@ -404,17 +404,19 @@ async def _scrape_canary() -> Check:
 
 def _search_order(engines: tuple[str, ...], disabled: tuple[str, ...] = ()) -> Check:
     """Say which order default searches get, so a changed engine list is not silent."""
+    others = tuple(e for e in engines if e != KEENABLE_ENGINE)
+    lead = "" if others == engines else "Keenable first, in its own order. When it falls short: "
     model = packaged_model()
     if model is None:
         detail = "Formula order; the ranking model is missing"
-    elif model_applies(model_for_choice(model, disabled), engines, frozenset()):
+    elif model_applies(model_for_choice(model, disabled), others, frozenset()):
         detail = f"Learned order (model trained {model.payload.trained})"
     else:
         detail = (
             "Formula order: the general engines differ from the ones the ranking model "
             f"was trained on ({', '.join(model.engines)})"
         )
-    return Check(name="Search order", passed=True, detail=detail)
+    return Check(name="Search order", passed=True, detail=lead + detail)
 
 
 async def _engine_canaries(client: ServiceClient, engines: tuple[str, ...]) -> list[Check]:
@@ -465,20 +467,22 @@ async def _search_check(
     try:
         async with ServiceClient() as client:
             engines = await client.search_engines()
+            others = tuple(e for e in engines if e != KEENABLE_ENGINE)
             checks = [
                 Check(
-                    name="SearXNG", passed=True, detail=f"Reachable; {len(engines)} general engines"
+                    name="SearXNG", passed=True, detail=f"Reachable; {len(others)} general engines"
                 ),
                 _search_order(engines, settings.search.disabled_engines),
             ]
-            minimum = 1 if settings.search.disabled_engines and len(engines) == 1 else 2
-            if len(engines) < minimum:
+            off = tuple(e for e in settings.search.disabled_engines if e != KEENABLE_ENGINE)
+            minimum = 1 if off and len(others) == 1 else 2
+            if len(others) < minimum:
                 checks.append(
                     Check(
                         name="Web search",
                         passed=False,
                         detail="No eligible general engines after applying disabled_engines."
-                        if settings.search.disabled_engines
+                        if off
                         else "Enable two general engines in SearXNG, then run hearth doctor.",
                     )
                 )

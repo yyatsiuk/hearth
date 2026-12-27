@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from hearth.answers.passages.history import History
+from hearth.config import KEENABLE_ENGINE
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.output.batch import _share
 from hearth.output.document import aggregate_document
@@ -29,6 +30,7 @@ from hearth.search.output import (
     format_warning,
 )
 from hearth.search.parsing import phrase_warning
+from hearth.search.previews import LONG_CHARS, LONG_RESULTS, cut
 from hearth.search.quoted_order import Arranged, arrange, brief_parts
 from hearth.search.snippet_parts import PASSAGE_CHARS, SnippetParts, joined, split
 from hearth.temporal import requested_period
@@ -170,6 +172,9 @@ class _Packed:
             self._passage(lead, self.room * 2 // 5)
         for i in upper[:_BEFORE_PAGE]:
             self._list(i)
+        # Keenable's first preview is what most often saves a page read: it grows first.
+        if upper and self._keenable(upper[0]):
+            self._lengthen(upper[0])
         if lead is None and (page := next((i for i in upper if self._readable(i)), None)):
             self._list(page)
             self._page(page, self.room * 3 // 5)
@@ -220,8 +225,22 @@ class _Packed:
         named = [f"{what} {_ranges(sorted(ranks))}" for what, ranks in missing.items() if ranks]
         return "Left out to fit: " + "; ".join(named) + "." if named else ""
 
+    def _keenable(self, i: int) -> bool:
+        return KEENABLE_ENGINE in self.results[i].engines
+
+    def _whole(self, i: int) -> int:
+        return LONG_CHARS if self._keenable(i) and i <= LONG_RESULTS else _WHOLE_QUOTE
+
     def _quote_cut(self, i: int) -> bool:
-        return self.quotes[i] < min(len(_line(self.parts[i].quote)), _WHOLE_QUOTE)
+        return self.quotes[i] < min(len(_line(self.parts[i].quote)), self._whole(i))
+
+    def _lengthen(self, i: int) -> None:
+        """As much of the quote as there is room for, longest first."""
+        size = self._whole(i)
+        while i in self.listings and self._quote_cut(i) and size > self.quotes[i]:
+            if self._show(i, size, self.passages.get(i, "")):
+                return
+            size = size * 4 // 5
 
     def _readable(self, i: int) -> bool:
         document = self.results[i].document
@@ -230,7 +249,8 @@ class _Packed:
     def _show(self, i: int, quote: int, passage: str) -> bool:
         """List result `i` with this much of its quote and this passage, if there is room."""
         result, parts = self.results[i], self.parts[i]
-        text = _bounded(_line(parts.quote), quote) if quote else ""
+        shorten = cut if self._keenable(i) else _bounded
+        text = shorten(_line(parts.quote), quote) if quote else ""
         snippet = joined(SnippetParts(text, passage, parts.dates, parts.window))
         title = _bounded(_line(result.title), _TITLE)
         shown: SearchResult = result.model_copy(update={"title": title, "snippet": snippet})
@@ -252,7 +272,7 @@ class _Packed:
 
     def _widen(self, i: int) -> None:
         if i in self.listings and self._quote_cut(i):
-            self._show(i, _WHOLE_QUOTE, self.passages.get(i, ""))
+            self._show(i, max(_WHOLE_QUOTE, self.quotes[i]), self.passages.get(i, ""))
 
     def _passage(self, i: int, room: int) -> None:
         passage = self.parts[i].passage

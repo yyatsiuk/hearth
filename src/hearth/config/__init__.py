@@ -393,6 +393,11 @@ class CrawlSettings(_Section):
     min_host_interval_s: float = Field(default=0.25, ge=0.25, allow_inf_nan=False)
 
 
+# The extra engine hearth asks itself, first (search/primary.py). `search.disabled_engines`
+# turns it off like any other.
+KEENABLE_ENGINE = "keenable"
+
+
 class SearchSettings(_Section):
     searxng_url: str = "http://127.0.0.1:8081"
     timeout_s: float = 15.0

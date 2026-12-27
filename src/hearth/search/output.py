@@ -4,6 +4,7 @@ import json
 from collections.abc import Sequence
 
 from hearth.answers.passages.history import History
+from hearth.config import KEENABLE_ENGINE
 from hearth.models import (
     EngineHealth,
     PageRead,
@@ -23,6 +24,7 @@ from hearth.search.health import (
     engine_choice_note,
 )
 from hearth.search.parsing import phrase_warning
+from hearth.search.previews import LONG_CHARS
 from hearth.search.quoted_order import Arranged, arrange, brief
 from hearth.search.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, WINDOW, split
 from hearth.search.topic import OFF_TOPIC
@@ -69,10 +71,10 @@ def _page_read(page: PageRead) -> str:
     return f"Page: unreadable, {page.status}{reason}"
 
 
-def _snippet_lines(snippet: str) -> list[str]:
+def _snippet_lines(snippet: str, quote_chars: int) -> list[str]:
     """The engine's quote, and a deep search's page passage and dates, each bounded alone."""
     parts = split(snippet)
-    lines = [f"   {_bounded(_line(parts.quote), 600)}"] if parts.quote else []
+    lines = [f"   {_bounded(_line(parts.quote), quote_chars)}"] if parts.quote else []
     if parts.passage:
         passage = _bounded(_line(parts.passage), PASSAGE_CHARS)
         lines.append(f"   {PASSAGE}{passage}")
@@ -97,7 +99,8 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
     if result.page:
         details.append(_page_read(result.page))
     lines = [f"{index}. {_bounded(_line(result.title), 320)}", f"   {_bounded(_line(result.url))}"]
-    lines.extend(_snippet_lines(result.snippet))
+    quote_chars = LONG_CHARS if KEENABLE_ENGINE in result.engines else 600
+    lines.extend(_snippet_lines(result.snippet, quote_chars))
     if details:
         lines.append("   " + _bounded(" · ".join(details)))
     return "\n".join(lines)

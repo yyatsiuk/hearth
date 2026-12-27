@@ -236,7 +236,7 @@ timeout_s = 15.0
 min_interval_s = 2.0         # 0 or more; seconds to replenish one of two search starts
 straggler_wait_s = 2.5        # above 0, at most 15; an engine silent this long is given up once most have answered
 cjk_engines = ""              # empty: CJK queries use the default engines
-disabled_engines = []         # SearXNG engine names to exclude; see Search engines
+disabled_engines = []         # engine names to exclude, "keenable" among them; see Engines
 deep_results = 10             # 1 to 20; first results a deep search reads
 deep_timeout_s = 10.0         # above 0, at most 15; seconds for those reads
 
@@ -686,7 +686,36 @@ always asked.
 
 ### Engines
 
-Four general engines are on: Yahoo, DuckDuckGo (its main site), Yandex and Naver.
+A normal search asks [Keenable](https://keenable.ai), a hosted search index, first and alone.
+
+Your searches go to Keenable in the USA, which keeps them with your IP address, states no time
+limit, and may use them to improve its products, as other search engines do. Its
+[terms](https://keenable.ai/terms) apply. It is free without a key, within a per-second, an hourly
+and a monthly limit for each IP address that Keenable may change
+([rate limits](https://docs.keenable.ai/rate-limits)). A key is optional: hearth reads it only from
+the `KEENABLE_API_KEY` environment variable of the daemon, and with it Keenable's limits and prices
+for your account apply. To send it nothing:
+
+```toml
+[search]
+disabled_engines = ["keenable"]
+```
+
+The other engines are asked too, and merged with what Keenable gave, when it fails or refuses, has
+not answered after 1.2 s, returns fewer than 3 usable results, or none of its results holds half of
+the question's topic words. The reply says which, and such an answer is not cached. After a rate
+limit hearth leaves Keenable alone for the time it names (6 hours when the monthly limit is used up,
+then one try) and asks the other engines at once. Engines you name (`--engines`) are asked exactly,
+`keenable` included; the `news`, `code`, `papers` and `images` categories do not use it. `site:` and
+`-site:` go to Keenable's own filters, and a time window to its publication-date filter, which
+leaves out pages with no known date. hearth asks Keenable itself, not through SearXNG and without
+the proxies of `[egress]`, so search works while SearXNG is down.
+
+A Keenable preview is up to 2,000 characters for each of the first three results and 400 for each
+of the others, ending in `… (truncated)` when cut; ten results make about 10,000 characters.
+`batch_search` keeps its limit on the whole reply.
+
+Behind it are four general engines: Yahoo, DuckDuckGo (its main site), Yandex and Naver.
 Yahoo and DuckDuckGo draw on Bing's index, while Yandex and Naver crawl their own.
 `src/hearth/setup/data/searxng/settings.yml` records the measurement behind the list.
 

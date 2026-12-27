@@ -15,6 +15,7 @@ from hearth.search.parsing import has_search_syntax
 STRIKES = 3
 FIRST_REST_S = 300.0
 LONGEST_REST_S = 3600.0
+_PROBE_S = 30.0
 # "suspended" keeps the engine from being asked the second form of the same search (forms.py).
 REASON = "suspended: hearth is resting it after repeated answers without results"
 # Not a refusal: hearth's or SearXNG's own time limit, or a pause SearXNG already made.
@@ -29,6 +30,7 @@ class Resting:
         self._strikes: dict[str, int] = {}
         self._rests: dict[str, int] = {}
         self._until: dict[str, float] = {}
+        self._probing: set[str] = set()
 
     def split(self, engines: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """The engines to ask and those that rest. A search is never left with none to ask."""
@@ -38,6 +40,27 @@ class Resting:
             return engines, ()
         return tuple(e for e in engines if e not in resting), resting
 
+    def rest(self, engine: str, seconds: float, *, probe: bool = False) -> None:
+        """An engine that said how long to wait. With `probe`, one search alone tries it after."""
+        self._until[engine] = self._clock() + seconds
+        if probe:
+            self._probing.add(engine)
+
+    def holds(self, engine: str) -> bool:
+        """Is this engine to be left alone by the search asking now?"""
+        now = self._clock()
+        if self._until.get(engine, now) > now:
+            return True
+        if engine in self._probing:
+            self._until[engine] = now + _PROBE_S  # this search tries it; the others wait
+        return False
+
+    def answered(self, engine: str) -> None:
+        self._probing.discard(engine)
+        self._strikes.pop(engine, None)
+        self._rests.pop(engine, None)
+        self._until.pop(engine, None)
+
     def heard(
         self, queries: Mapping[str, str], outcomes: Sequence[EngineOutcome], *, narrowed: bool
     ) -> None:
@@ -46,9 +69,7 @@ class Resting:
         for outcome in outcomes:
             engine = outcome.engine
             if outcome.payload is not None and outcome.payload.results:
-                self._strikes.pop(engine, None)
-                self._rests.pop(engine, None)
-                self._until.pop(engine, None)
+                self.answered(engine)
             elif _refused(outcome) or (
                 # An empty list says something only when the other engines found pages for
                 # the same plain words.

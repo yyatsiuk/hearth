@@ -45,6 +45,7 @@ DOCUMENTED_NON_FIELDS = {"official_sources.contact"}
 # Keyed by the exact line, because the default is also documented correctly elsewhere.
 ILLUSTRATIVE_DEFAULTS: dict[str, str] = {
     'disabled_engines = ["yandex", "naver"]': "the page's own example of excluding engines",
+    'disabled_engines = ["keenable"]': "the page's example of turning Keenable off",
     'batch = "office"': "the egress example routes bulk jobs through a named proxy",
     'credentials = "keychain:hearth-office-proxy"': "the egress example names a Keychain item",
     'crawl = "office"': "the egress example routes bulk jobs through a named proxy",

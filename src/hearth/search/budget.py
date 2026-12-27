@@ -2,10 +2,12 @@
 
 import json
 
+from hearth.config import KEENABLE_ENGINE
 from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
 from hearth.output.render import _slice
 from hearth.search.listing_filters import window_notes
 from hearth.search.parsing import phrase_warning
+from hearth.search.previews import LONG_CHARS
 from hearth.search.snippet_parts import PASSAGE_CHARS, WINDOW, SnippetParts, joined, split
 from hearth.tools.caller import words
 
@@ -53,12 +55,15 @@ def _excerpt(doc: Document) -> Document:
     )
 
 
-def _snippet(snippet: str) -> str:
+def _snippet(snippet: str, quote_chars: int) -> str:
     """Each part of a deep search's snippet keeps its own bound (snippet_parts.py)."""
     parts = split(snippet)
     return joined(
         SnippetParts(
-            parts.quote[:1000], parts.passage[:PASSAGE_CHARS], parts.dates[:300], parts.window
+            parts.quote[:quote_chars],
+            parts.passage[:PASSAGE_CHARS],
+            parts.dates[:300],
+            parts.window,
         )
     )
 
@@ -92,7 +97,7 @@ def _short_listings(response: SearchResponse) -> tuple[SearchResult, ...]:
         SearchResult(
             title=r.title[:500],
             url=r.url,
-            snippet=_snippet(r.snippet),
+            snippet=_snippet(r.snippet, LONG_CHARS if KEENABLE_ENGINE in r.engines else 1000),
             published=r.published[:100] if r.published else None,
             engines=tuple(engine[:100] for engine in r.engines[:20]),
             engine_ranks={

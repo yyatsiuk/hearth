@@ -14,6 +14,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from hearth.config import KEENABLE_ENGINE
 from hearth.search.features import PageText, listing_features, page_features, query_terms
 from hearth.search.freshness import prefer_period
 from hearth.search.fusion import FusedResult
@@ -97,6 +98,9 @@ def rank(
     formula's order stands and pages that turned out unreadable move below the rest.
     """
     read = pages or {}
+    if tuple(requested) == (KEENABLE_ENGINE,):
+        # Keenable's order as it came: only pages found unreadable move below the rest.
+        return tuple(sorted(fused, key=lambda f: _unreadable(read, f.result.url)))
     ordered = _base_rank(query, fused, requested, failed, read, model)
     ordered = prefer_period(query, ordered, read)
     phrases = phrase_patterns(query)
@@ -108,6 +112,10 @@ def rank(
             key=lambda f: missing_phrase(phrases, f.result.title, f.result.snippet, f.result.url),
         )
     )
+
+
+def _unreadable(read: Mapping[str, PageText], url: str) -> bool:
+    return url in read and not read[url].readable
 
 
 def _base_rank(

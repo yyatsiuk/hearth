@@ -12,6 +12,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from tests.support.platform import WINDOWS
@@ -30,6 +31,9 @@ os.environ["HEARTH_HOME"] = str(_IMPORT_ROOT / "home")
 os.environ["HEARTH_POLICY_FILE"] = str(_IMPORT_ROOT / "machine-policy.toml")
 # A daemon or reader that a test starts must not queue macOS text recognition work.
 os.environ["_HEARTH_NO_OCR_WARM_UP"] = "1"
+# Keenable is on by default. It is off for every test and every process a test starts, so these
+# run today's engines alone; tests of Keenable remove this and give a fake transport.
+os.environ["_HEARTH_NO_KEENABLE"] = "1"
 
 
 _EVALS = Path(__file__).parents[1] / "evals"
@@ -117,3 +121,17 @@ def isolated_configuration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I
         # keep it inside this test's directory, never the machine's /tmp/hearth-<uid>.
         monkeypatch.setattr("hearth.config.daemon_paths.SHORT_ROOT", Path(home))
         yield
+
+
+@pytest.fixture(autouse=True)
+def _keenable_is_never_reached(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A request with no fake transport fails its test, even where hearth catches the error."""
+    reached: list[str] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        reached.append(str(request.url))
+        raise AssertionError("a test tried to reach Keenable")
+
+    monkeypatch.setattr("hearth.search.keenable._network", lambda: httpx.MockTransport(refuse))
+    yield
+    assert not reached, "a test tried to reach Keenable"

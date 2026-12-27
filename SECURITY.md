@@ -53,8 +53,9 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   Before kernel 5.13, with Landlock switched off, or where another sandbox around hearth refuses, SearXNG runs with
   all rights of your account; search works and `hearth doctor` warns.
   To keep it in a container, see [Leave Docker](docs/USAGE.md#leave-docker).
-- **Search queries.** `search`, and `evidence` without URLs, send the query text from the
-  local SearXNG to the enabled engines: by default Yahoo, DuckDuckGo, Yandex and
+- **Search queries.** `search`, and `evidence` without URLs, send the query text to
+  [Keenable](docs/CONFIGURATION.md#engines), and, when its answer does not serve, from the
+  local SearXNG to the other enabled engines: by default Yahoo, DuckDuckGo, Yandex and
   Naver. Set `[search] disabled_engines` in `$HEARTH_HOME/config.toml`, and run `hearth setup` if SearXNG is in a container,
   to remove named engines from the managed server across setups and upgrades. Hearth checks
   those exclusions before dispatching queries, including doctor probes and script-specific
