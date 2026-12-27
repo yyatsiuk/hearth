@@ -49,7 +49,20 @@ class NetworkGuard:
             self.failed.set()
 
     async def command(self, name: str, params: dict[str, Any]) -> dict[str, Any]:
-        return await self.browser.cdp.send(name, params, self.browser.session_id)
+        try:
+            return await self.browser.cdp.send(name, params, self.browser.session_id)
+        except RuntimeError as error:
+            # A replacement navigation can invalidate its paused predecessor before admission
+            # or response continuation. That request has already ended; the new one drives the read.
+            completions = {
+                "Fetch.continueRequest",
+                "Fetch.continueResponse",
+                "Fetch.continueWithAuth",
+                "Fetch.failRequest",
+            }
+            if name not in completions or str(error) != "Invalid InterceptionId.":
+                raise
+            return {}
 
     async def install(self) -> None:
         await self.browser.cdp.send("Browser.setDownloadBehavior", {"behavior": "deny"})
