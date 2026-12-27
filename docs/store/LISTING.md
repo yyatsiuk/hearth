@@ -1,6 +1,8 @@
 # Chrome Web Store listing
 
-A draft is uploaded, not submitted. These are the texts for the store's forms. Build the package with
+Version 1.6.0 is [published](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb).
+Version 1.7.0 was sent on 2026-12-27 and publishes itself once Google approves it. These are the texts
+for the store's forms, written for 1.7.0. Build the package with
 `python -m hearth.connected_browser.package dist`.
 
 ## Name (at most 75 characters)
@@ -102,5 +104,4 @@ artwork 96 high with transparent padding).
 ## Store ID
 
 `mgpffobhheklacjcpcpbbopniofojkmb`, given at the first upload; `STORE_EXTENSION_ID` in
-`src/hearth/connected_browser/protocol.py`. Version 0.1.0 of hearth refuses the store copy, so
-release a newer hearth before the item goes to review.
+`src/hearth/connected_browser/protocol.py`. Version 0.1.0 of hearth refuses the store copy.

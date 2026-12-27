@@ -56,8 +56,10 @@ sends the page's address to the Internet Archive (`archive.org`), or a paper's D
 an access key in it. `archive = false` and `open_copy = false` under `[recovery]` in
 `config.toml` turn this off.
 
-The Chrome Web Store copy may read all sites from its installation, until you press "Choose
-sites instead". The copy loaded from a folder may do so only if you turned any-site access on.
+The Chrome Web Store copy may read all sites once it has that access. Version 1.6.0 gets it
+only if you press "Allow all sites" and confirm, until you press "Remove all-site access". Version
+1.7.0 gets it at installation, until you press "Choose sites instead". The copy loaded from a
+folder may do so only if you turned any-site access on.
 While all sites are allowed and any-site access is on in hearth, agents on your computer that
 use hearth can read unprotected sites as you without asking each time, and hearth may use your
 Chrome on its own when a site refuses its separate public browser. Sites on hearth's

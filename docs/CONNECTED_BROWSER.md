@@ -52,8 +52,12 @@ reads and sites that prohibit retries keep their usual behavior.
 A reply names this command when a site refused hearth's own browser and no Chrome is connected
 ([when it does](USAGE.md#your-own-signed-in-chrome)). `hearth setup` asks about it once.
 
-Run `hearth browser access on`. Chrome loads an extension from a folder only by hand, so at a
-terminal the command does everything around that step:
+Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb), then run
+`hearth browser access on --from-store` and choose your sites in its window
+([store copy](#chrome-web-store-copy)).
+
+To load it from a folder instead, run `hearth browser access on`. Chrome loads an extension from
+a folder only by hand, so at a terminal the command does everything around that step:
 
 - On a Mac it opens `chrome://extensions`, shows the folder `Hearth extension` in Finder and puts
   its path on the clipboard. macOS hands an address to the Chrome that started first. If that is
@@ -178,6 +182,7 @@ still applies. Explicit reads do not spend these slots. Literal path-prefix limi
 apply. Catalog paths select product facts and search cards automatically, and an explicit
 request can open other pages on the shop.
 
+The rest of this section is about the folder copy.
 The installer asks Chrome for HTTP and HTTPS host access in the unpacked manifest.
 Load the printed folder once. If access is withheld in your browser, check
 the Hearth extension's **Site access**. Chrome management restrictions still apply.
@@ -189,7 +194,8 @@ per-site manifest and retain the saved exact grants.
 
 ## Set up a shop
 
-In per-site mode, use the following setup.
+In per-site mode, use the following setup. It loads the extension from a folder; for the store
+copy, see [Chrome Web Store copy](#chrome-web-store-copy).
 
 1. If the shop is already configured, start at step 2. Otherwise add it to
    `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
@@ -557,7 +563,9 @@ preserves the count. An empty limits list is the installation default.
 
 ## Setup
 
-Use `hearth browser access on` for any-site mode. For per-site grants, follow these steps.
+Most people install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb) and run
+`hearth browser access on --from-store` ([store copy](#chrome-web-store-copy)). To load it from a
+folder, use `hearth browser access on` for any-site mode, or follow these steps for per-site grants.
 
 1. Run `hearth browser install`. On macOS and Linux it finds standard Google Chrome,
    Chrome for Testing and Chromium data directories. If it finds several,
@@ -624,11 +632,11 @@ Setup supports macOS and Linux. The integration fixture ran on macOS with Chrome
 Testing 156, and on Ubuntu 24.04 with Google Chrome 158 (2026-12-16): installation, site
 grants, signed-in reads, updates and reconnecting.
 
-## Chrome Web Store copy (not yet available)
+## Chrome Web Store copy
 
-The extension is not in the store yet. Until it is, load the folder as above. Once it is, people
-who install it from the Chrome Web Store run `uv tool install hearth-reader && hearth setup --from-store`,
-or `hearth browser access on --from-store` where hearth is installed. At a terminal both wait up to
+Install [Hearth connected reader](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb) from the
+Chrome Web Store. Then run `uv tool install hearth-reader && hearth setup --from-store`, or
+`hearth browser access on --from-store` where hearth is installed. At a terminal both wait up to
 three minutes for Chrome to connect and show no folder steps.
 
 The store package is the same file for everybody. It talks to the fixed native host
@@ -638,9 +646,17 @@ last of those commands wins, and `hearth browser status` in the others says so. 
 updates the extension; hearth does not reload it, and on a protocol mismatch its window says
 which side to update.
 
-Chrome gives this copy access to all sites when it is added, so there is nothing to allow
-afterwards. Any-site reads need hearth's own setting too; both commands above turn it on.
-Two ways limit the extension:
+Which sites it may read depends on its version, shown on its page in `chrome://extensions`.
+Any-site reads need hearth's own setting too; both commands above turn it on.
+
+**Version 1.6.0, in the store now.** Adding it gives it no access to sites. In its window choose
+**Allow all sites** (Chrome asks you to confirm) or **Choose sites** and add them one by one.
+**Remove all-site access** takes it back. This version does not read files such as PDFs through
+your Chrome and does not report clicked checkboxes to hearth; version 1.7.0 and the folder copy
+do.
+
+**Version 1.7.0, in this repository and not yet in the store.** Chrome gives it access to all
+sites when it is added, so there is nothing to allow afterwards. Two ways limit it:
 
 - **Only sites I choose**, under **Site access** in its window (**Choose sites instead** on its
   welcome page). From then on it reads only the sites you add, and refuses every other address.

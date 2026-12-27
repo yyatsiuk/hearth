@@ -7,6 +7,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-27
+
+### Added
+
+- The extension can be installed from the [Chrome Web Store](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb).
+  Then `hearth setup --from-store` sets up hearth and connects it.
+
 ### Changed
 
 - Search asks Keenable (keenable.ai) first, and the other engines when its answer does not serve. Your searches now go

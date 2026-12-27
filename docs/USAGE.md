@@ -683,11 +683,11 @@ connected, the reply has one line that starts with `For the user:` and names the
 It appears once for each site in an agent's session (on the command line, once in half an hour).
 Hearth never turns this on by itself, and the line tells the agent to leave it to you.
 `hearth browser access off` records a no: the line and the question in `hearth setup` stop.
-The extension is not in the Chrome Web Store yet. Once it is, install it there and run
-`hearth setup --from-store` (or `hearth browser access on --from-store`) instead. That copy has all
-sites from its installation; **Site access**, **Only sites I choose** in its window limits it.
+Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb), then run
+`hearth setup --from-store` (or `hearth browser access on --from-store`). Say in its window which
+sites it may read ([what each version asks](CONNECTED_BROWSER.md#chrome-web-store-copy)).
 
-Run `hearth browser access on` to use your own Chrome without per-site grants. At a terminal it
+To load the extension from a folder instead, run `hearth browser access on`. At a terminal it
 opens what you need, prints the steps left to load the extension once, and waits until Chrome has
 connected ([details](CONNECTED_BROWSER.md#read-any-site-in-your-profile)). Any local agent that can call Hearth
 can then read an unprotected page as you while Chrome runs. `hearth browser access off`

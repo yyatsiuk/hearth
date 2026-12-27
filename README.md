@@ -58,22 +58,22 @@ This installs the `hearth` command, adds web search, finds Claude Code, Codex, C
 
 Some sites, mostly online shops, refuse hearth's own browser but open in yours. With the extension, hearth reads them in a background tab of your Chrome. It can also read pages you are signed in to. It works on macOS and Linux.
 
-Answer `y` when `hearth setup` asks about your Chrome, or run this later:
+If `hearth setup` asks about your Chrome, press Return and do this instead:
 
-```bash
-hearth browser access on
-```
+1. Add [Hearth connected reader](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb) from the Chrome Web Store.
+2. Connect it:
 
-It opens Chrome's Extensions page and a folder named **Hearth extension**. Two things are left for you:
+   ```bash
+   hearth browser access on --from-store
+   ```
 
-1. Turn on **Developer mode** (top right).
-2. Drag the folder onto that page.
+3. In the extension's window, under **Site access**, say what your agent may read: all sites, or only ones you choose.
 
-The terminal says when hearth is working in Chrome. From then on it connects by itself.
+From then on it connects by itself. Without the store, you can [load the extension from a folder](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile).
 
 <p align="center"><img src="assets/extension.png" width="640" alt="The hearth window in Chrome. A line joins your agent, hearth and this Chrome. It says Ready, names the page read last, and has Site access, Pause and Settings."></p>
 
-> **What this allows.** Every agent that uses hearth can then read pages as you, signed in. hearth stays out of a built-in list of banks, mail, health portals and similar sites, but no list knows every private site. You can [allow single sites instead](docs/CONNECTED_BROWSER.md#setup). To turn it off, run `hearth browser access off`.
+> **What this allows.** With all sites allowed, every agent that uses hearth can read pages as you, signed in. hearth stays out of a built-in list of banks, mail, health portals and similar sites, but no list knows every private site. You can [allow single sites instead](docs/CONNECTED_BROWSER.md#setup). To turn it off, run `hearth browser access off`.
 
 ### 3. Try it
 
