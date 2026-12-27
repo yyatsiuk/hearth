@@ -22,12 +22,19 @@ without spaces. A word matches a result's word with the same first five letters
 (inflections: "термопасту", "термопаста"), and an address word whose consonants agree with
 it, so an address written in Latin letters for a Cyrillic or Greek name
 ("antigraviyni-plivki", "mousakas") still counts.
+
+One shared word is not enough when another engine answered the whole question. Measured
+2026-12-26: yahoo answered questions of three or more topic words with ten pages about the
+first word alone ("tomato blight copper spray timing" with the tomato in general). So an engine
+that lists several pages, none holding more than half of three or more topic words and all
+together at most two thirds, is off-topic too when another engine lists pages that hold most.
+Pages in another language can each hold few of the words, but together they hold them all.
 """
 
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from functools import cached_property
 from urllib.parse import unquote, urlsplit
@@ -46,6 +53,13 @@ PHRASE_PAGES = 2
 PHRASE_KEPT = "matched the quoted text only"
 _OPERATOR = re.compile(r"(?i)(?<!\S)(?:site|inurl|intitle|filetype|ext):\S*")
 _STEM = 5
+# An engine that answered part of the question, beside one that answered most of it.
+_PART_TERMS = 3
+_PART_ROWS = 5
+_PART_SHARE = 1 / 2
+_PART_SEEN = 2 / 3
+_WHOLE_SHARE = 0.7
+_WHOLE_ROWS = 2
 # The sounds of Cyrillic and Greek consonants in Latin letters; a vowel gives nothing.
 _CONSONANTS = dict(
     zip(
@@ -155,21 +169,49 @@ def _any_on_topic(terms: tuple[str, ...], results: tuple[RawResult, ...]) -> boo
     return any(on_topic(terms, raw) for raw in results)
 
 
+@per_reply_by_identity
+def _shares(terms: tuple[str, ...], results: tuple[RawResult, ...]) -> tuple[float, ...]:
+    return tuple(topic_share(terms, raw.title, raw.content, raw.url) for raw in results)
+
+
+@per_reply_by_identity
+def _seen(terms: tuple[str, ...], results: tuple[RawResult, ...]) -> float:
+    """How much of the question's words these listings hold together."""
+    return sum(any(on_topic((term,), raw) for raw in results) for term in terms) / len(terms)
+
+
+def _partial_engines(
+    terms: tuple[str, ...], answers: Mapping[str, tuple[RawResult, ...]]
+) -> frozenset[str]:
+    """Engines that answered only part of the question, when another answered most of it."""
+    # Without spaces a word is counted as several character pairs, so half of them says little.
+    if len(terms) < _PART_TERMS or any(unspaced(term) for term in terms):
+        return frozenset()
+    shares = {engine: _shares(terms, results) for engine, results in answers.items()}
+    if not any(sum(s >= _WHOLE_SHARE for s in own) >= _WHOLE_ROWS for own in shares.values()):
+        return frozenset()
+    return frozenset(
+        engine
+        for engine, own in shares.items()
+        if len(own) >= _PART_ROWS
+        and max(own) <= _PART_SHARE
+        and _seen(terms, answers[engine]) <= _PART_SEEN
+    )
+
+
 def off_topic_engines(query: str, lists: Sequence[EngineList]) -> frozenset[str]:
-    """Engines whose every result shares nothing with the query, when another's results do."""
+    """Engines whose results share nothing, or only part, of a query another engine answered."""
     terms = content_terms(query)
     if not terms:
         return frozenset()
-    topical = {
-        item.engine: _any_on_topic(terms, results)
-        for item in lists
-        if (results := tuple(_own(item)))
-    }
+    answers = {item.engine: results for item in lists if (results := tuple(_own(item)))}
+    topical = {engine: _any_on_topic(terms, results) for engine, results in answers.items()}
     # Without an on-topic engine to compare with, a miss proves nothing: the query's words
     # can stand only inside the pages (a data file's rows, a page in another language).
     if not any(topical.values()):
         return frozenset()
-    return frozenset(engine for engine, shares in topical.items() if not shares)
+    nothing = frozenset(engine for engine, shares in topical.items() if not shares)
+    return nothing | _partial_engines(terms, answers)
 
 
 def only_off_topic(item: FusedResult, off_topic: frozenset[str]) -> bool:

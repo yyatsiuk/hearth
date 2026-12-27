@@ -17,6 +17,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A search leaves out an engine that answered only part of a longer question, such as its first word, when another engine
+  answered most of it.
 - A search engine that keeps refusing hearth is left alone for a while and named in the reply. DuckDuckGo refuses with an
   empty answer, which used to be reported as "no results" and was asked again with every search.
 

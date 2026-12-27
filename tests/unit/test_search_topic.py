@@ -99,6 +99,43 @@ def test_inflections_match_and_the_querys_short_words_do_not() -> None:
     assert off_topic_engines(query, [on, about_one_word]) == {"b"}
 
 
+def _rows(*titles: str) -> list[dict[str, str]]:
+    return [{"title": t, "url": f"https://site{n}.example/{n}"} for n, t in enumerate(titles)]
+
+
+def test_ten_pages_about_the_first_word_are_off_topic_beside_a_whole_answer() -> None:
+    query = "walnut table candle wax removal"
+    whole = _rows("Candle wax removal from a walnut table", "Removal of wax: walnut, candle marks")
+    first_word = _rows(*[f"Walnut facts, part {n}" for n in range(9)], "Walnut table shop")
+    lists = [engine_list("a", whole), engine_list("b", first_word)]
+    assert off_topic_engines(query, lists) == {"b"}
+    # One page that holds most of the question shows the engine understood it.
+    better = [*first_word, *_rows("Walnut table: candle marks")]
+    assert off_topic_engines(query, [lists[0], engine_list("b", better)]) == set()
+
+
+def test_a_partial_answer_is_kept_without_a_clearly_better_one() -> None:
+    query = "walnut table candle wax removal"
+    partial = engine_list("b", _rows(*[f"Walnut facts, part {n}" for n in range(9)]))
+    one_whole = engine_list("a", _rows("Candle wax removal from a walnut table"))
+    assert off_topic_engines(query, [one_whole, partial]) == set()
+    # Pages that together hold every word came from the whole question, one part each.
+    parts = _rows("Walnut table", "Candle wax", "Wax removal", "Walnut oil", "Table candle")
+    whole = engine_list("a", _rows("Walnut table candle wax removal", "Candle wax, walnut table"))
+    assert off_topic_engines(query, [whole, engine_list("b", parts)]) == set()
+    # Two or three pages are too few to say how an engine read the question.
+    thin = engine_list("b", _rows("Walnut facts", "Walnut oil"))
+    assert off_topic_engines(query, [whole, thin]) == set()
+    # Character pairs of a script without spaces are parts of words, not words of a question.
+    japanese = "クルミのテーブル 手入れ"
+    pairs = engine_list("a", _rows("クルミのテーブルの手入れ", "クルミのテーブル 手入れ方法"))
+    tables = engine_list("b", _rows(*[f"テーブル {n}" for n in range(9)]))
+    assert off_topic_engines(japanese, [pairs, tables]) == set()
+    # A question of two topic words is half answered by any page about one of them.
+    short = engine_list("a", _rows("Walnut table", "A walnut table"))
+    assert off_topic_engines("walnut table", [short, partial]) == set()
+
+
 def test_hangul_two_and_three_syllable_words_count_as_topic_terms() -> None:
     # Measured 2026-12-01: ordinary Korean queries whose words are 2-3 syllables produced
     # no content_terms under code-point length >= 4, leaving off-topic detection blind.

@@ -2449,7 +2449,7 @@ alternates the lists (`search/comparison.py`).
   script; scripts written without spaces give overlapping character pairs; Latin, Greek and
   Cyrillic lose accents and case. An all-ASCII query keeps the ASCII pattern for itself and
   everything it is matched with, so the ranker sees the features it was trained on.
-- **Off-topic engines** (`search/topic.py`). An engine qualifies when any one of its listings shares a topic word with the query.
+- **Off-topic engines** (`search/topic.py`). An engine qualifies when any one of its listings shares a topic word with the query. One shared word is not enough beside an engine that answered the whole question: with three or more topic words, all from scripts written with spaces, an engine that lists five or more pages, none holding more than half of them and all together at most two thirds, is off-topic when another engine lists two or more pages that hold at least 70%. On 2026-12-26 Yahoo answered many questions with pages about their first word alone.
   If no engine qualifies, all lists stay.
   Stems use up to five letters of a topic word (at least four NFD base letters or a character pair). Transliterated URL words count.
   When another list qualifies, a page unique to an unsupported list stays only if that page
