@@ -481,6 +481,17 @@ def flags(root: Path) -> set[str]:
     return {p.name.removesuffix("-invalid") for p in notes.glob("*-invalid")}
 
 
+def rounded(value: Any) -> Any:
+    """Eight significant digits: more than any table shows, and no long runs of stray digits."""
+    if isinstance(value, float):
+        return float(f"{value:.8g}")
+    if isinstance(value, dict):
+        return {key: rounded(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [rounded(item) for item in value]
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -488,7 +499,8 @@ def main() -> None:
     args = parser.parse_args()
     grades = load_grades(args.root)
     summary = summarise(grades, load_denials(args.root), flags(args.root))
-    args.out.write_text(json.dumps(summary, indent=1, sort_keys=False) + "\n", encoding="utf-8")
+    text = json.dumps(rounded(summary), indent=1, sort_keys=False)
+    args.out.write_text(text + "\n", encoding="utf-8")
     measured = [a for a, v in summary["arms"].items() if v["status"] == "measured"]
     print(f"{len(grades)} valid final grades; measured: {', '.join(measured) or 'none'}")
 

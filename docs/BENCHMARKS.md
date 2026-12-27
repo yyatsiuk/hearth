@@ -7,7 +7,7 @@ name a different build. The [README](../README.md#benchmark) shows the hard read
 ## Claude Code with and without hearth (2026-12-26)
 
 <!-- b3-latest:start -->
-The main comparison of benchmark 3 (below), run again on 26 December 2026 with hearth 0.1.1+ on the same 360 questions. hearth 0.1.1+ is 0.1.1 with the changes made up to that day, which are not in a release yet.
+The main comparison of benchmark 3 (below), run again on 26 December 2026 with hearth 0.1.1+ on the same 360 questions. hearth 0.1.1+ is 0.1.1 with the changes made up to that day, all of them in 0.1.2.
 
 | | Claude Code alone | Claude Code + hearth |
 |---|---:|---:|

@@ -126,7 +126,7 @@ We ran these in Claude Code. hearth is the same MCP server in every agent.
 | Typical time per question | 21.6 s | 12.9 s |
 | Typical cost per question | $0.049 | $0.029 |
 
-hearth 0.1.1+ is 0.1.1 with the changes made up to that day, which are not in a release yet. Same questions, same day, Claude Sonnet 5.5 in Claude Code 2.1.318, at most 5 minutes and 25 turns a question. Exact answers such as numbers and code were checked by script, the rest graded by Claude alone.
+hearth 0.1.1+ is 0.1.1 with the changes made up to that day, all of them in 0.1.2. Same questions, same day, Claude Sonnet 5.5 in Claude Code 2.1.318, at most 5 minutes and 25 turns a question. Exact answers such as numbers and code were checked by script, the rest graded by Claude alone.
 
 ### One web tool only (14 December 2026)
 

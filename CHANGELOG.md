@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-26
+
 ### Added
 
 - `uvx hearth-reader setup` installs hearth and sets it up in one command.

@@ -158,6 +158,18 @@ def test_denied_runs_leave_the_pair_and_the_repeat_is_counted() -> None:
     assert summary["repeat"]["first_pass_same_tasks"]["n"] == 1
 
 
+def test_written_numbers_keep_eight_significant_digits() -> None:
+    value = {"a": [0.029297049999999998, 3], "p": 1.3280368233066497e-11, "n": None, "ok": True}
+    assert b3_summary.rounded(value) == {
+        "a": [0.02929705, 3],
+        "p": 1.3280368e-11,
+        "n": None,
+        "ok": True,
+    }
+    digits = re.findall(r"\d{15,}", b3_report.SUMMARY.read_text(encoding="utf-8"))
+    assert digits == []
+
+
 def test_committed_summary_matches_readme_and_charts() -> None:
     summary = json.loads(b3_report.SUMMARY.read_text(encoding="utf-8"))
     latest = json.loads(b3_latest.LATEST.read_text(encoding="utf-8"))
