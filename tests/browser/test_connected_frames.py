@@ -61,8 +61,8 @@ async def test_only_parent_leaves_chrome(
                 assert probe["captures"] == [{"documents": 1, "marker": False}], (kind, probe)
                 if kind == "write":
                     assert probe["children"] == ["parent URL"]
-            refused = await cli_read(fixture_server + "/raw.txt", connected=True)
-            assert refused.error == "Connected browser: unsupported_document"
+            text = await cli_read(fixture_server + "/raw.txt", connected=True)
+            assert text.ok and text.markdown == "Raw text preserves\n  exact spacing.\n"
             for legacy, reason in (
                 (False, "frame_isolation_failed"),
                 (True, "capture_failed"),

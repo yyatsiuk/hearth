@@ -4,6 +4,7 @@ import {webOrigin} from './origins.js';
 import {projectMainDocument} from './main-document.js';
 import {RequestLog} from './request-log.js';
 import {OwnerCheck} from './owner-check.js';
+import {takeFile} from './tab-file.js';
 
 const STYLES = ['display', 'visibility', 'opacity', 'position', 'font-size', 'font-weight',
   'white-space', 'content-visibility']; // hearth.engine.snapshot.STYLES, in column order
@@ -132,6 +133,8 @@ export class OwnedTab {
     this.clicked = false;
     // Only a daemon that knows the report asks for it.
     this.reportClick = message.click_report === true;
+    // The most bytes of a file the daemon takes; an older one does not ask for files.
+    this.files = Number.isSafeInteger(message.files?.max_bytes) ? message.files : null;
   }
 
   command(method, params = {}) {
@@ -235,6 +238,7 @@ export class OwnedTab {
       if (/^\s*attachment\b/i.test(header('content-disposition') ?? '') ||
           (Math.floor(event.responseStatusCode / 100) !== 3 &&
            !['text/html', 'application/xhtml+xml'].includes(mime))) {
+        if (await takeFile(this, event, header, webOrigin(request.url))) return;
         return this.cancel('unsupported_document');
       }
       await this.command('Fetch.continueRequest', {requestId});
@@ -332,7 +336,7 @@ export class OwnedTab {
     let sampleTime;
     let changedAt = 0;
     while (!this.reason) {
-      if (afterCheck && Date.now() >= this.captureDeadline) return;
+      if (afterCheck && !this.file && Date.now() >= this.captureDeadline) return;
       if (!this.domAt) { await sleep(50); continue; }
       const version = this.navigation;
       const snapshot = await this.command('DOMSnapshot.captureSnapshot', {computedStyles: STYLES});
@@ -548,6 +552,7 @@ export class OwnedTab {
         await chrome.storage.session.remove('ownedTabId');
       }
     }
+    if (this.reason === 'file_sent') return {type: 'file_ready', id: this.id, ...this.fileEnd};
     return this.reason ? {type: 'error', id: this.id, reason: this.reason, ...this.rate} : result;
   }
 }

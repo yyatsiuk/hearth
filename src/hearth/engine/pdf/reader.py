@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import select
 import subprocess
@@ -13,6 +14,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from pypdfium2 import PdfiumError
@@ -29,10 +31,12 @@ from hearth.engine.pdf.heading_series import HeadingSeries, cover_year_line, joi
 from hearth.engine.pdf.ocr_layout import ocr_blocks
 from hearth.engine.pdf.outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf.parser_process import (
+    PIPED,
     counted,
     diagnostic_host,
     exit_reason,
     log_font_warning,
+    piped,
     spawn,
 )
 from hearth.engine.pdf.recognised import KeptPages, Recognised, recognise_page
@@ -440,6 +444,11 @@ def save_bytes(raw: RawResource, suffix: str) -> Path:
     return path
 
 
+def saved_copy(raw: RawResource, suffix: str) -> str | None:
+    """Where a file hearth cannot read was kept for another tool; a private one is not kept."""
+    return None if raw.private else str(save_bytes(raw, suffix))
+
+
 def _base(raw: RawResource) -> Document:
     return Document(
         url=raw.url,
@@ -613,7 +622,7 @@ def _without_text(base: Document, raw: RawResource, read: _Read, pages: str) -> 
             reason,
             suggestion=retry,
         )
-        return doc.model_copy(update={"saved_path": str(save_bytes(raw, ".pdf"))})
+        return doc.model_copy(update={"saved_path": saved_copy(raw, ".pdf")})
     evidence = f"Pages {pages} of the PDF have" if pages else "PDF has"
     evidence += " no extractable text layer"
     if read.wanted_ocr:
@@ -626,7 +635,7 @@ def _unsupported(base: Document, raw: RawResource, kind: str, evidence: str) -> 
     return base.model_copy(
         update={
             "status": "unsupported",
-            "saved_path": str(save_bytes(raw, ".pdf")),
+            "saved_path": saved_copy(raw, ".pdf"),
             "block": BlockInfo(
                 kind=kind,
                 evidence=evidence,
@@ -685,12 +694,14 @@ def read_pdf(
     response; the reading says so, for a later view made from its bytes alone.
     """
     keep = keep and raw.storable and raw.missing is None
-    if (pictures := asked_pictures.get()) is not None and raw.missing is None:
+    if (pictures := asked_pictures.get()) is not None and raw.missing is None and not raw.private:
         pictures.raw = raw
     if deadline is None:
         from hearth.reading.request_budget import request_deadline  # noqa: PLC0415 - adapter reads
 
         deadline = request_deadline(time.monotonic() + PDF_TIMEOUT_S)
+    if raw.private:
+        return _read_piped(raw, deadline, first_page, searching=searching, shown=shown)
     root = paths().home / "run" / "pdf"
     private_directory(root)
     base = _base(raw)
@@ -736,6 +747,65 @@ def read_pdf(
         return document.model_copy(update={"meta": {**document.meta, ocr_pages.UNKEPT: "true"}})
 
 
+def _read_piped(
+    raw: RawResource, deadline: float, first_page: int, *, searching: bool, shown: int | None
+) -> Document:
+    """`read_pdf` for a private file: no scratch folder, no kept pages and no helpers, which
+    find the file by its path."""
+    base = _base(raw)
+    focus = current_focus.get() if searching else None
+    wanted = pdf_named.request(focus.query, first_page) if focus else None
+    with counted(Path(f"piped-{id(raw)}")) as others:  # A name for the count; no such folder.
+        remaining = deadline - time.monotonic() - 0.05
+        task = {
+            "url": raw.url,
+            "final_url": raw.final_url,
+            "status": raw.status,
+            "fetched_at": raw.fetched_at.isoformat(),
+            "first_page": first_page,
+            "stop": time.time() + remaining,
+            "searching": searching,
+            "shown": shown,
+            "named": asdict(wanted) if wanted else None,
+            "others": others,
+        }
+        try:
+            code, output = piped(json.dumps(task).encode(), raw.body, remaining)
+        except subprocess.TimeoutExpired:
+            return _failure(base, "timeout", "PDF parsing timed out")
+    if code or not output:
+        kind, reason = exit_reason(code, Path(os.devnull))
+        logger.warning(
+            "PDF parser failed (%s, exit %d) for %s", kind, code, diagnostic_host(raw.url)
+        )
+        return _failure(base, kind, reason)
+    return Document.model_validate_json(output)
+
+
+def _piped_worker() -> None:
+    task = json.loads(sys.stdin.buffer.readline())
+    raw = RawResource(
+        task["url"],
+        task["final_url"],
+        task["status"],
+        {},
+        sys.stdin.buffer.read(),
+        datetime.fromisoformat(task["fetched_at"]),
+        private=True,
+    )
+    document = _parse_pdf(
+        raw,
+        task["first_page"],
+        task["stop"] - time.time(),
+        searching=task["searching"],
+        shown=task["shown"],
+        named=task["named"] and pdf_named.Request(**task["named"]),
+        spread=True,
+        others=task["others"],
+    )
+    sys.stdout.buffer.write(document.model_dump_json().encode())
+
+
 def _worker(
     directory: Path, stop: float, first_page: int, *, searching: bool, shown: int | None
 ) -> None:
@@ -770,6 +840,9 @@ def _worker(
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == [PIPED]:
+        _piped_worker()
+        sys.exit()
     _worker(
         Path(sys.argv[1]),
         float(sys.argv[2]),

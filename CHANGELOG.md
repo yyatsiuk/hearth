@@ -13,6 +13,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Claude Code plugin: `/plugin install hearth --marketplace yyatsiuk/hearth`.
 - `hearth browser status` says how many Cloudflare checkboxes were clicked in the last 90 days and after how many the
   page opened. The count stays on this computer.
+- A PDF, office document, CSV, JSON, XML or text file is read through your own Chrome too, up to 64 MB, without a
+  download and without a copy on disk (`--browser connected`, or on its own where you allowed that).
 
 ### Changed
 

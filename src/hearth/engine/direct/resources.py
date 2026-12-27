@@ -11,7 +11,7 @@ from hearth.engine.direct.client import JSON_ERROR_CAP, RawResource, content_kin
 from hearth.engine.document.assemble import stats
 from hearth.engine.office.reader import OfficeKind, OfficeRefused, office_kind, office_markdown
 from hearth.engine.pdf import image_file
-from hearth.engine.pdf.reader import read_pdf, save_bytes
+from hearth.engine.pdf.reader import read_pdf, saved_copy
 from hearth.engine.table.column_errors import column_step
 from hearth.engine.table.delimited import Declared, declaration, declared, delimited
 from hearth.models import BlockInfo, Diagnostics, Document
@@ -187,7 +187,7 @@ def from_raw(  # noqa: PLR0911 - one return for each kind of response
         return base.model_copy(
             update={
                 "status": "unsupported",
-                "saved_path": str(save_bytes(raw, _suffix(raw))),
+                "saved_path": saved_copy(raw, _suffix(raw)),
                 "block": BlockInfo(
                     kind="binary",
                     evidence="Unsupported binary content",
@@ -260,7 +260,7 @@ def _picture_document(raw: RawResource, base: Document, deadline: float | None) 
         return base.model_copy(
             update={
                 "status": "unsupported",
-                "saved_path": str(save_bytes(raw, _suffix(raw))),
+                "saved_path": saved_copy(raw, _suffix(raw)),
                 "block": BlockInfo(
                     kind="unreadable_picture",
                     evidence=str(exc),
@@ -302,7 +302,7 @@ def _office_document(raw: RawResource, office: OfficeKind, base: Document) -> Do
             update={
                 "status": "unsupported",
                 "content_type": "office",
-                "saved_path": str(save_bytes(raw, f".{office}")),
+                "saved_path": saved_copy(raw, f".{office}"),
                 "block": BlockInfo(
                     kind="unreadable_office",
                     evidence=(

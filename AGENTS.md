@@ -163,6 +163,7 @@ Production modules may import their own layer and lower layers.
 | `offers/cars/history/values.py` | Reads claim values and interprets dated auction facts |
 | `connected_browser/` | Reads through the user's own signed-in Chrome (an extension and a native host): sites the user grants, or any unprotected site in any-site mode; off by default |
 | `connected_browser/arrival.py` | Waits, just after a start, for the person's Chrome to reconnect before a refused page is given up |
+| `connected_browser/files.py`, `extension/tab-file.js` | A file the person's Chrome was answered with: taken from the paused response, held in memory for its one read, never written to disk |
 | `changes/`, `engine/changes/` | Releases of a package or repository since a date, with their notes; the engine side reads registries and GitHub |
 | `fallback/` | Optional Firecrawl recovery and its credit ledger |
 | `evalkit/`, `evals/` | Eval runner, the cases, the accepted record, the search eval |

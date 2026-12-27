@@ -6,7 +6,7 @@ project runs no server that receives your pages, and the extension sends no anal
 
 ## What the extension does
 
-When hearth on your computer asks for a web page, the extension opens it in a background tab
+When hearth on your computer asks for a web page or a file, the extension opens it in a background tab
 of your Chrome, as you: with the sign-in and access that Chrome already has for that site. It
 closes that tab afterwards. You see Chrome's banner that says the extension is debugging
 the browser while it reads. The visit can appear in your browsing history, the page's own
@@ -25,6 +25,10 @@ Only from the tabs the extension opens for a read:
 - a snapshot of the main document: its text, element attributes, layout and styles. This can
   hold anything the page shows you, including personal, financial or health information and
   private messages. Embedded frames are left out;
+- when the address answers with a file hearth can read (a PDF, an office document, a data or
+  text file) instead of a page: the whole file, and the `content-disposition` header, which can
+  hold its name. Chrome does not show or download the file. For any other kind of file, nothing
+  of its content;
 - for diagnosing slow pages, the origin, path (without the query) and timing of up to 20
   requests that page made.
 
@@ -32,7 +36,8 @@ It does not ask Chrome for your cookies, saved passwords or history, and what yo
 your own tabs is not read. A snapshot can include values written into the page's code, such
 as a pre-filled field or a security token; hearth removes form fields, editable areas and
 token tags before it produces the text. hearth also tries to remove your name and saved
-addresses that a page shows. This removal is best effort: check what you share.
+addresses that a page shows. This removal is best effort: check what you share. Nothing is
+removed from a file.
 
 The extension also tells hearth which sites you allowed, whether it may read all sites, and
 your "Connect when Chrome starts" choice.
@@ -70,7 +75,8 @@ end with the Chrome session.
 
 On your computer, by hearth, in its folder (`~/.hearth` unless you set `HEARTH_HOME`):
 
-- pages read through your Chrome are not cached. A copy is written only where you or your
+- pages and files read through your Chrome are not cached, and a file is held in memory only,
+  until it is read. A copy is written only where you or your
   agent ask hearth to save one (`-o`, `save`);
 - a journal of reads in `logs/reads/`: the site's host name (not the full address), time,
   result, size in words and the programs that asked. Files older than 90 days are deleted;

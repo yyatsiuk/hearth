@@ -834,7 +834,13 @@ account holder's details withheld before anything reads the page
 once in that tab with a trusted mouse event: the extension allows the challenges.cloudflare.com
 frame for that read only, and the page the check leads to is captured. The extension reports a
 click it made (`check_clicked`) when the read asked for it (`click_report`), so
-`connected_browser/clicks.py` counts clicks, not requests for one. For an explicit read, an
+`connected_browser/clicks.py` counts clicks, not requests for one. An address that answers with
+a file hearth reads (PDF, office, data, text) is read too (`connected_browser/files.py`): when the
+read asks (`files`), the extension takes the body at the response stage
+(`Fetch.takeResponseBodyAsStream`), so Chrome neither shows nor downloads it, and sends it in
+parts of 1 MB, at most 64 MB (5 MB for text). The direct reader reads it from memory. Its
+`RawResource` is `private`: it refuses to be saved, no cache or picture may hold it, and the PDF
+parser gets it through a pipe instead of a scratch folder. For an explicit read, an
 opt-in in the extension lets the
 person open the original URL in a separate normal tab after a same-origin Cloudflare
 check persists. Only the person operates that tab. Closing it requests one new GET

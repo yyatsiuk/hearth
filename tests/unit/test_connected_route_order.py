@@ -232,6 +232,33 @@ async def test_failed_preference_tries_chrome_once_then_forgets(
         assert public.calls == [PAGE, SIBLING, PAGE]
 
 
+@pytest.mark.parametrize("public_reads_it", [True, False])
+async def test_a_file_on_a_preferred_site_is_read_publicly_first(
+    monkeypatch: pytest.MonkeyPatch, public_reads_it: bool
+) -> None:
+    file = _doc(SIBLING, "error").model_copy(
+        update={
+            "error": "Connected browser: unsupported_document",
+            "tier": "connected_browser",
+            "markdown": "",
+            "block": None,
+        }
+    )
+    answers = [connected_page(PAGE), file, connected_page(SIBLING), connected_page(PAGE)]
+    if public_reads_it:
+        del answers[2]
+    async with readers(monkeypatch, answers=answers) as (http, public, _, opened):
+        assert (await single(http)).ok
+        if public_reads_it:
+            public.pages[SIBLING] = _doc(SIBLING, markdown=RENDERED)
+        report = await single(http, SIBLING)
+        assert report.ok and (report.markdown == RENDERED) is public_reads_it
+        assert opened == [PAGE, SIBLING] if public_reads_it else [PAGE, SIBLING, SIBLING]
+        # The site stays preferred for its pages.
+        assert (await single(http)).ok and opened[-1] == PAGE
+        assert public.calls == [PAGE, SIBLING]
+
+
 async def test_second_failure_keeps_the_labelled_archive(monkeypatch: pytest.MonkeyPatch) -> None:
     async with readers(monkeypatch, archived=True) as (http, public, services, opened):
         first = await single(http)

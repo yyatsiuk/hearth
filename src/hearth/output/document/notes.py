@@ -36,6 +36,11 @@ _WARNING_NOTES = {
     "connected_browser_incomplete": (
         "The page was still loading when it was read: content it had yet to show may be missing."
     ),
+    # A file read through the person's Chrome (connected_browser/files.py).
+    "connected_file_end_unconfirmed": (
+        "The site did not say how long this file is, so a connection that dropped would not "
+        "show: rows or text at its end may be missing."
+    ),
     "possible_paywall": (
         "Likely subscription preview: the article itself was not read. Say so in your answer, "
         "and use the preview only for what it states."

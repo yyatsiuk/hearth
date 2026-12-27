@@ -147,7 +147,6 @@ def listed_origin(
         or not _asks_nothing(public, mode.enabled)
         or options.screenshots
         or options.wait_for
-        or options.first_page != 1
     ):
         return ""
     try:
@@ -287,7 +286,8 @@ def _complete(document: Document | None, origin: str) -> bool:
 
 
 class AutomaticRead(AfterCheck):
-    """Only for a caller's single auto scrape. At most one connected attempt."""
+    """Only for a caller's single auto scrape. At most one connected attempt, and one more for
+    a file on a site preferred for its pages."""
 
     def __init__(self, browser: ConnectedBrowser, requested_url: str) -> None:
         super().__init__(browser, requested_url)
@@ -305,7 +305,6 @@ class AutomaticRead(AfterCheck):
             or self.attempted is not None
             or options.screenshots
             or options.wait_for
-            or options.first_page != 1
             or mode.protected(urlsplit(url).hostname or "")
         ):
             return None
@@ -328,10 +327,12 @@ class AutomaticRead(AfterCheck):
         doc = outcome.document
         if _complete(doc, origin):
             return doc
-        self.preferences.forget(origin)
-        if doc and doc.block and doc.block.kind == "rate_limited":
-            return doc
-        self.attempted = outcome if doc is None else SignedIn(warning=UNAVAILABLE)
+        # A file goes to the public reader first, and to Chrome again only if that is refused.
+        if outcome is not _A_FILE:
+            self.preferences.forget(origin)
+            if doc and doc.block and doc.block.kind == "rate_limited":
+                return doc
+            self.attempted = outcome if doc is None else SignedIn(warning=UNAVAILABLE)
         return None
 
     async def __call__(
@@ -375,7 +376,9 @@ _MET_LOGIN = SignedIn(
         "site in Chrome, then retry once."
     ),
 )
+_A_FILE = SignedIn(warning=UNAVAILABLE)  # Compared by identity.
 _REFUSED = {
+    "Connected browser: unsupported_document": _A_FILE,
     quota.CEILING: SignedIn(
         warning=quota.CEILING,
         step=(

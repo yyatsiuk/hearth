@@ -17,7 +17,7 @@ Hearth connected reader is the browser half of hearth, a local web reader for AI
 It needs hearth on the same computer (macOS or Linux; free and open source). After you add the
 extension, a page opens with one command to paste. It installs hearth and connects the two.
 
-When you or your agent ask hearth for a page, the extension opens it in a background tab of
+When you or your agent ask hearth for a page or a file such as a PDF, the extension opens it in a background tab of
 your Chrome, lets it load, hands its text to hearth on the same computer and closes the tab.
 It opens the page as you, with the access you already have. A page you cannot open yourself,
 it cannot open either. Sites may still ask you to sign in or to prove you are human.
@@ -37,14 +37,15 @@ What you should know before installing:
 
 ## Single purpose
 
-Let the hearth program on your own computer read a web page that you or your AI agent ask
+Let the hearth program on your own computer read a web page or file that you or your AI agent ask
 for, by opening it in a background tab of your Chrome with the access you already have.
 
 ## Permission reasons
 
 - `debugger`: used only on the tab the extension itself opens for a read. It captures the
   page's document snapshot, holds requests to protected sites so they can be refused,
-  reads the response status and headers, keeps forms from being sent, lets the page render in
+  reads the response status and headers, takes a file (a PDF, a document, a data file) that
+  the address answers with so that Chrome does not download it, keeps forms from being sent, lets the page render in
   a background tab, and clicks a Cloudflare checkbox.
 - `nativeMessaging`: the only way the extension talks to hearth on the same computer, which
   asks for reads and receives the result.
@@ -82,7 +83,7 @@ No. All code is in the package. Scripts it runs in a page are fixed strings in t
 | Location | No | not collected |
 | Web history | Yes | addresses of the pages it opens; the sites you allowed |
 | User activity | No | clicks, keys and your own tabs are not watched |
-| Website content | Yes | the document of each page read |
+| Website content | Yes | the document of each page read, or the file |
 
 Certify all three: data is not sold to third parties; it is not used or transferred for
 purposes unrelated to the single purpose; it is not used to decide creditworthiness or for

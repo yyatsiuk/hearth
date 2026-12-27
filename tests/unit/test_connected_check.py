@@ -136,12 +136,13 @@ def test_a_path_limit_narrows_the_fallback(url: str, expected: str) -> None:
     assert listed_origin(url, ScrapeOptions(), checked(url=url), config) == expected
 
 
-@pytest.mark.parametrize(
-    "options",
-    [ScrapeOptions(screenshots=True), ScrapeOptions(wait_for="#x"), ScrapeOptions(first_page=2)],
-)
+@pytest.mark.parametrize("options", [ScrapeOptions(screenshots=True), ScrapeOptions(wait_for="#x")])
 def test_options_the_connected_reader_lacks_keep_the_public_result(options: ScrapeOptions) -> None:
     assert listed_origin(URL, options, checked(), settings()) == ""
+
+
+def test_later_pages_of_a_pdf_behind_a_check_are_read_too() -> None:
+    assert listed_origin(URL, ScrapeOptions(first_page=301), checked(), settings()) == ORIGIN
 
 
 @pytest.mark.parametrize("value", [ORIGIN + "/products", "*.example-forum.com", ORIGIN + "/"])

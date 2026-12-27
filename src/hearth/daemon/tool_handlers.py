@@ -84,17 +84,17 @@ async def _crawl_reply(report: CrawlReport) -> Reply:
 # The signed-in browser is opt-in (connected_browser.allow_mcp). An install without it does
 # not pay for its instructions on every turn of every session.
 _CONNECTED_BROWSER = (
-    "browser='connected' reads an unprotected HTML page in the owner's Chrome. "
+    "browser='connected' reads an unprotected page or file in the owner's Chrome. "
     "Auto may use it for sign-in, previews and checks, or first where it recently "
     "resolved a check. Use browser='public' for public only."
     if _SETTINGS and _SETTINGS.connected_any_site.enabled and _SETTINGS.connected_mcp
     else (
         "browser='connected' explicitly uses the granted signed-in browser session. This "
-        "experimental HTML read is uncached. Default auto mode tries the public reader first. "
+        "experimental read is uncached. Default auto mode tries the public reader first. "
         "A login page at a configured login_fallback_origins site, or a visitor check at a "
         "connected_check_fallback site with a limits entry, can trigger one signed-in read. Use "
         "browser='public' for public-only reads. Inputs, editable drafts and frames "
-        "are omitted; files and screenshots are unsupported. Page scripts run normally. "
+        "are omitted; screenshots are unsupported. Page scripts run normally. "
         "Each offset re-reads the live page; save(url, path, browser='connected') keeps one copy."
     )
     if _SETTINGS and _SETTINGS.connected_mcp

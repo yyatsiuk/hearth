@@ -23,8 +23,11 @@ from hearth.worker_process import scratch_directory
 
 
 def has_rows(document: Document) -> bool:
+    """Rows a question can look up. The lookup writes them to a scratch file, so never those of
+    a file from the person's own Chrome, whose text is searched instead."""
     return (
         document.ok
+        and document.tier != "connected_browser"
         and document.meta.get("delimited") == "true"
         and document.meta.get("focused_read") != "true"
     )

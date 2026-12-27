@@ -49,6 +49,8 @@ class RawResource:
     # here and the first that is again. `body` holds zeros between them; no page may use those.
     missing: tuple[int, int] | None = None
     resumes: bool = False  # hearth holds this part, and the next call asks for the rest.
+    # A file from the person's own Chrome (connected_browser/files.py): never written to disk.
+    private: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -71,9 +73,13 @@ class RawResource:
         `no-cache` and `max-age=0` allow storing and ask for a check before each reuse; hearth
         answers that with its own lifetimes and `fresh` (docs/DESIGN.md section 5).
         """
-        return "no-store" not in cache_directives(self.headers.get("cache-control", ""))
+        return not self.private and "no-store" not in cache_directives(
+            self.headers.get("cache-control", "")
+        )
 
     def save(self, prefix: Path, *, opener: Callable[[str, int], int] | None = None) -> None:
+        if self.private:
+            raise ValueError("A file from the person's Chrome is not written to disk")
         prefix.parent.mkdir(parents=True, exist_ok=True)
         with open(prefix.with_suffix(".bin"), "wb", opener=opener) as body:
             body.write(self.body)

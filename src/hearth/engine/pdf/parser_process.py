@@ -25,6 +25,8 @@ _CRASHES = {
 }
 _NTSTATUS_ERROR = 0xC0000000
 
+PIPED = "--piped"  # The parser's one argument when its file and its result go through pipes.
+
 _FONT_WARNING = re.compile(
     rb"PDF font inspection disabled on page ([1-9][0-9]{0,9}) "
     rb"\(([A-Za-z_][A-Za-z0-9_]{0,79})\); using PDFium glyphs(?:\r?\n)?"
@@ -96,6 +98,22 @@ def spawn(
         ) as process,
     ):
         yield process
+
+
+def piped(task: bytes, body: bytes, seconds: float) -> tuple[int, bytes]:
+    """The parser's exit code and result for a file that must not be written to disk: the task
+    (one line) and the file go in by a pipe, the document comes out by another. Raises
+    TimeoutExpired once the parser has been killed."""
+    done = subprocess.run(  # noqa: S603 - fixed interpreter/module
+        [python_executable(), "-P", "-m", "hearth.engine.pdf.reader", PIPED],
+        input=b"".join((task, b"\n", body)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=max(0.0, seconds),
+        check=False,
+        **child_context(),
+    )
+    return done.returncode, done.stdout
 
 
 def _signal_reason(number: int) -> str:

@@ -1,7 +1,7 @@
 # Read through a connected browser
 
-`hearth scrape URL --browser connected` reads one HTML page using a Chrome profile's
-existing sign-in. The extension opens an inactive tab, lets JavaScript render, captures
+`hearth scrape URL --browser connected` reads one web page or [file](#files) using a Chrome
+profile's existing sign-in. The extension opens an inactive tab, lets JavaScript render, captures
 the document, closes its tab, and sends the snapshot through Hearth's existing extractor.
 In the default per-site mode, the MCP `scrape` tool accepts `browser="connected"` after the operator enables
 `[connected_browser] allow_mcp = true` in configuration (default false).
@@ -469,8 +469,8 @@ also needs `allow_mcp`) ends `blocked` by a check a person can pass: the kinds
 (`verification_widget`) offers only the human unlock step. A rate limit, a bare HTTP 403, an
 Akamai refusal, a consent dialog, a login page and a missing page do not qualify. The requested URL and the check
 page must be on the listed origin, and the URL must pass the entry's path limit (no
-query string or fragment on a path-limited site). Screenshots and
-`first_page` keep the public result. A host rule with `deny`, `connected_browser = false`,
+query string or fragment on a path-limited site). Screenshots keep
+the public result. A host rule with `deny`, `connected_browser = false`,
 `retry_on_block = false` or an egress pin keeps the page on the public reader.
 
 After a qualifying check the routes run in this order, each only if the one before did
@@ -672,6 +672,37 @@ texts are in [store/LISTING.md](store/LISTING.md), the policy in [PRIVACY.md](PR
 - Closes only the tab it created on success, refusal, timeout, disconnect or cancellation.
   A same-browser-session journal cleans up a leftover owned tab after a worker restart.
 
+## Files
+
+An address can answer with a file instead of a page: a paper, a report, a data export. PDF,
+CSV and TSV, Word, Excel, PowerPoint, OpenDocument, EPUB and RTF files, JSON, XML and plain
+text are read as hearth reads them anywhere else, also when the site sends them as a download.
+The same access, host rules, redirect checks and read limits apply as for a page.
+
+- Chrome neither shows nor downloads the file. The extension takes the answer's body while
+  the request is paused, passes it to hearth in parts and closes the tab.
+- hearth holds it in memory for that one read. It is not cached, not saved for another tool
+  and not written to a temporary file; the PDF parser gets it through a pipe. Each question
+  about it asks the site again. Your name is removed from pages but not from files.
+- A file may have up to 64 MB, and a text, CSV, JSON or XML file up to 5 MB. A larger one is
+  refused with its limit named. The download
+  must finish within the read's time (`--timeout`), less three seconds to read the file.
+- `first_page` and `query` work on a PDF. A `query` on a data file searches the text of the
+  reading, which for a workbook is the first 200 rows of each sheet; it does not scan the
+  whole file as it does for a public one. Pictures of PDF pages (`screenshots`) are not made.
+- The type comes from the answer's headers, or from the file's name when the type says
+  nothing (`application/octet-stream`). Archives, programs, pictures and video are refused as
+  `unsupported_document`, and nothing is taken from them.
+- Many sites do not say how long a file is, and Chrome does not tell a dropped connection from
+  the file's end. A CSV or text file read that way says that its end may be missing. A cut PDF
+  or office file cannot be opened, and is reported as an error.
+- On a site that is read through Chrome first because it recently answered a check there, a
+  file is asked for publicly first, and through Chrome only if that is refused.
+- An error status is reported as that error, whatever its type.
+
+A new hearth asks for files in its read request. An older extension ignores that and refuses
+them as before, and a new extension sends an older hearth none.
+
 ## Deliberate limits
 
 Before navigating, the extension installs a request-stage filter on its own tab. Chrome
@@ -704,8 +735,7 @@ origin check and authorization; every other form request is answered with 204 in
 so the page stays and nothing is sent. Reddit's visitor check submits a hidden GET form on
 load; with all forms blocked the read stayed on its empty page (2026-12-19). Service-worker interception of the document
 is bypassed so a synthesized response cannot skip this CSP. Offline or service-worker-only
-applications, embedded document content, PDFs/downloads and screenshots are
-unsupported in this first version. Very deeply nested DOMs and Unicode hostnames with
+applications, embedded document content and screenshots are unsupported. Very deeply nested DOMs and Unicode hostnames with
 ambiguous policy/browser IDNA identity are refused. Inputs, textareas, selections,
 editable regions and token metadata are removed before extraction, with an omission
 warning. Static text inside forms remains readable. Ordinary article text may still
@@ -730,8 +760,8 @@ documents and inline frame contents such as `srcdoc` and `data:` sources. The fr
 element's class, ID and HTTP(S) source in the parent can still identify a visitor check.
 
 If Chrome's snapshot lacks a unique match for the main frame ID, the extension sends
-only the failure `frame_isolation_failed`. Attachments and non-HTML top-level responses
-return `unsupported_document`.
+only the failure `frame_isolation_failed`. Attachments and non-HTML top-level responses that
+are not one of the [files](#files) hearth reads return `unsupported_document`.
 
 A local Django 5.2.19 admin installation provided a second application check. A fresh
 SQLite database contained one test group. Anonymous access to the groups list
@@ -741,6 +771,10 @@ The group text did not appear in Hearth's runtime files. External account covera
 remains unverified.
 
 ## Evidence and source reuse
+
+`tests/browser/test_connected_files.py` reads a PDF, a PDF larger than one native message, a
+compressed CSV download, a workbook and JSON that a local site gives only to a signed-in
+Chrome, then checks that neither hearth's folder, the profile nor Downloads holds any of it.
 
 `tests/browser/test_connected_frames.py` checks the native message for frame-only
 text before extraction. Its fixtures embed a parent-written frame, inline `srcdoc`,

@@ -22,6 +22,12 @@ from hearth.config.connected_browser.catalog import (
 )
 from hearth.config.connected_browser.limits import ConnectedShop, ProductPages
 from hearth.connected_browser import clicks, lease, presence, quota
+from hearth.connected_browser.files import (
+    MAX_FILE_BYTES,
+    ArrivingFile,
+    FileEvent,
+    document_from_file,
+)
 from hearth.connected_browser.preferences import Preferences
 from hearth.connected_browser.protocol import (
     Authorize,
@@ -32,6 +38,9 @@ from hearth.connected_browser.protocol import (
     CheckClicked,
     Event,
     Failure,
+    FilePart,
+    FileReady,
+    FileStart,
     Hello,
     Profile,
     SiteAccess,
@@ -78,7 +87,7 @@ class _Reviewed:
 class _Read:
     id: str
     url: str
-    result: asyncio.Future[Capture | Failure | _Reviewed | HostCooldown]
+    result: asyncio.Future[Capture | Failure | _Reviewed | HostCooldown | ArrivingFile]
     current_url: str
     options: ScrapeOptions
     deadline: float
@@ -96,6 +105,7 @@ class _Read:
     offer_at: float | None = None
     retry_allowed: bool = True
     click: bool = False
+    file: ArrivingFile | None = None  # Set once the address answered with a file.
     clicked_on: str = ""  # The site whose checkbox the extension clicked.
 
     async def close_lease(self) -> None:
@@ -434,19 +444,49 @@ class ConnectedBrowser:
         elif isinstance(event, BuildReport):
             self.update.observe(event)
         elif self._read and self._read.id == event.id:
-            if isinstance(event, Authorize):
-                read = self._read
-                async with read.authorization:
-                    await self._authorize(event, read)
-            elif isinstance(event, CaptureCandidate):
-                await self._review_capture(self._read, event)
-            elif isinstance(event, CaptureReady):
-                if self._read.reviewed and not self._read.result.done():
-                    self._read.result.set_result(self._read.reviewed)
-            elif isinstance(event, CheckClicked):
-                self._read.clicked_on = urlsplit(self._read.current_url).hostname or ""
+            await self._read_event(self._read, event)
+
+    async def _read_event(
+        self,
+        read: _Read,
+        event: Authorize
+        | Capture
+        | Failure
+        | CaptureCandidate
+        | CaptureReady
+        | CheckClicked
+        | FileEvent,
+    ) -> None:
+        if isinstance(event, Authorize):
+            async with read.authorization:
+                await self._authorize(event, read)
+        elif isinstance(event, CaptureCandidate):
+            await self._review_capture(read, event)
+        elif isinstance(event, CaptureReady):
+            if read.reviewed and not read.result.done():
+                read.result.set_result(read.reviewed)
+        elif isinstance(event, CheckClicked):
+            read.clicked_on = urlsplit(read.current_url).hostname or ""
+        elif isinstance(event, (FileStart, FilePart, FileReady)):
+            self._file_event(read, event)
+        else:
+            self._finish(event)
+
+    def _file_event(self, read: _Read, event: FileEvent) -> None:
+        if read.result.done():
+            return
+        if isinstance(event, FileStart) and read.file is None:
+            if self._permitted_origin(read, event.final_url):
+                read.file = ArrivingFile(event)
             else:
-                self._finish(event)
+                self._finish(Failure(id=read.id, reason="origin_not_granted"))
+            return
+        file = read.file
+        outcome = file.take(event) if file else "capture_failed"
+        if file and outcome == "whole":
+            read.result.set_result(file)
+        elif outcome in ("too_large", "capture_failed"):
+            self._finish(Failure(id=read.id, reason=outcome))
 
     async def _review_capture(self, read: _Read, event: CaptureCandidate) -> None:
         if read.result.done():
@@ -517,6 +557,7 @@ class ConnectedBrowser:
         if (
             self._read is read
             and not read.result.done()
+            and read.file is None  # The check cleared, and a file is arriving.
             and reviewed
             and (_check(reviewed.document) or (read.click and _clickable(reviewed.document)))
         ):
@@ -594,10 +635,10 @@ class ConnectedBrowser:
     async def _preflight(
         self, url: str, options: ScrapeOptions, automatic: bool, after: After
     ) -> Document | None:
-        if options.screenshots or options.wait_for or options.first_page != 1:
+        if options.screenshots or options.wait_for:
             return _failure(
                 url,
-                "Connected reads support HTML only, without screenshots or wait_for",
+                "Connected reads do not support screenshots or wait_for",
                 "unsupported",
             )
         if not self._available():
@@ -762,6 +803,10 @@ class ConnectedBrowser:
                 "id": read.id,
                 "url": read.url,
                 **({"any_site": True} if read.any_site else {}),
+                # Older extensions ignore this and refuse a file; newer ones send it only if asked.
+                # A site preferred for its pages may give its files to anyone, and the public
+                # reader keeps them, finds their rows and makes pictures of their pages.
+                **({} if read.after == "preferred" else {"files": {"max_bytes": MAX_FILE_BYTES}}),
                 "timeout_ms": timeout_ms,
             }
         )
@@ -769,6 +814,8 @@ class ConnectedBrowser:
             result = await read.result
             if isinstance(result, (HostCooldown, Failure)):
                 return self._failure_document(read, result)
+            if isinstance(result, ArrivingFile):
+                return await self._file_document(read, result)
             if isinstance(result, _Reviewed):
                 # Only release the reviewed document after the tab has closed.
                 return await self._capture_refusal(read, result.final_url) or result.document
@@ -803,10 +850,25 @@ class ConnectedBrowser:
                     "meta": {"retry_after": result.retry_after or ""},
                 }
             )
+        if result.reason == "too_large" and read.file is not None:
+            return _failure(url, read.file.too_large, "unsupported")
         status: Status = "blocked" if result.reason == "origin_not_granted" else "error"
         return _failure(url, f"Connected browser: {result.reason}", status)
 
-    async def _document(self, read: _Read, capture: Capture, options: ScrapeOptions) -> Document:
+    async def _file_document(self, read: _Read, file: ArrivingFile) -> Document:
+        if refused := await self._arrival_refusal(read, file.start):
+            return refused
+        document = await asyncio.to_thread(
+            document_from_file, file, read.deadline, read.options.first_page
+        )
+        return (
+            await self._capture_refusal(read, file.start.final_url)
+            or document
+            or _failure(read.url, "Connected browser: unsupported_document")
+        )
+
+    async def _arrival_refusal(self, read: _Read, capture: Capture | FileStart) -> Document | None:
+        """The host rules for what Chrome sent, a page or a file, before any of it is read."""
         if capture.url != read.url or not self._permitted_origin(read, capture.final_url):
             return _failure(read.url, "Final document is outside the site grant", "blocked")
         for url in (read.url, capture.final_url):
@@ -819,6 +881,11 @@ class ConnectedBrowser:
         self.gate.record_cooldown(
             capture.final_url, capture.headers.get("retry-after"), http_status=capture.http_status
         )
+        return None
+
+    async def _document(self, read: _Read, capture: Capture, options: ScrapeOptions) -> Document:
+        if refused := await self._arrival_refusal(read, capture):
+            return refused
         entry = self.gate.settings.connected_limit(normalize_origin(read.url))
         listing = (
             entry.layout_name

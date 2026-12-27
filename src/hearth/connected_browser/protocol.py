@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import Base64Bytes, ConfigDict, Field, TypeAdapter, field_validator
 
 from hearth.models import Frozen
 from hearth.origin import normalize_connected_url, normalize_origin
@@ -143,6 +143,45 @@ class Capture(Message):
         return headers
 
 
+class FileStart(Message):
+    """The read's address answered with a file, not a page. Sent only when the read asked."""
+
+    type: Literal["file_start"]
+    id: str = Field(min_length=1, max_length=64)
+    url: str = Field(min_length=1, max_length=8192)
+    final_url: str = Field(min_length=1, max_length=8192)
+    http_status: int = Field(ge=200, le=599)
+    headers: dict[str, str] = Field(default_factory=dict, max_length=10)
+    body_taken: bool = Field(strict=True)  # Off for an error whose type hearth does not read.
+
+    @field_validator("url", "final_url")
+    @classmethod
+    def read_url(cls, value: str) -> str:
+        normalize_connected_url(value)
+        return value
+
+    @field_validator("headers")
+    @classmethod
+    def safe_headers(cls, values: dict[str, str]) -> dict[str, str]:
+        kept = {"content-type", "content-disposition", "retry-after"}
+        return {k.lower(): v[:1024] for k, v in values.items() if k.lower() in kept}
+
+
+class FilePart(Message):
+    type: Literal["file_part"]
+    id: str = Field(min_length=1, max_length=64)
+    data: Base64Bytes
+
+
+class FileReady(Message):
+    """The whole file was sent and its tab is closed."""
+
+    type: Literal["file_ready"]
+    id: str = Field(min_length=1, max_length=64)
+    size: int = Field(ge=0)
+    sized: bool = Field(strict=True)  # The site gave the length, and it matched.
+
+
 class Failure(Message):
     type: Literal["error"] = "error"
     http_status: int | None = Field(default=None, ge=100, le=599)
@@ -197,7 +236,10 @@ Event = Annotated[
     | Failure
     | CaptureCandidate
     | CaptureReady
-    | CheckClicked,
+    | CheckClicked
+    | FileStart
+    | FilePart
+    | FileReady,
     Field(discriminator="type"),
 ]
 EVENT = TypeAdapter(Event)

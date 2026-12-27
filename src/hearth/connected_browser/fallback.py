@@ -72,7 +72,6 @@ async def after_login(
         or not _same_listed_origin(url, public.final_url, origins)
         or options.screenshots
         or options.wait_for
-        or options.first_page != 1
     ):
         return public
     deadline = started + options.budget_s
@@ -122,7 +121,6 @@ async def account_page(  # noqa: PLR0911 - each refusal preserves the public res
         or "read_instead" in public.meta
         or options.screenshots
         or options.wait_for
-        or options.first_page != 1
     ):
         return None
     try:

@@ -41,6 +41,7 @@ FILES = frozenset(
         "setup.js",
         "situation.js",
         "situations.js",
+        "tab-file.js",
     }
 )
 _ALL_SITES = ["http://*/*", "https://*/*"]
