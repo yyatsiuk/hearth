@@ -646,17 +646,10 @@ last of those commands wins, and `hearth browser status` in the others says so. 
 updates the extension; hearth does not reload it, and on a protocol mismatch its window says
 which side to update.
 
-Which sites it may read depends on its version, shown on its page in `chrome://extensions`.
 Any-site reads need hearth's own setting too; both commands above turn it on.
 
-**Version 1.6.0, in the store now.** Adding it gives it no access to sites. In its window choose
-**Allow all sites** (Chrome asks you to confirm) or **Choose sites** and add them one by one.
-**Remove all-site access** takes it back. This version does not read files such as PDFs through
-your Chrome and does not report clicked checkboxes to hearth; version 1.7.0 and the folder copy
-do.
-
-**Version 1.7.0, in this repository and not yet in the store.** Chrome gives it access to all
-sites when it is added, so there is nothing to allow afterwards. Two ways limit it:
+Chrome gives the extension access to all sites when it is added (version 1.7.0), so there is
+nothing to allow afterwards. Two ways limit it:
 
 - **Only sites I choose**, under **Site access** in its window (**Choose sites instead** on its
   welcome page). From then on it reads only the sites you add, and refuses every other address.
@@ -666,6 +659,10 @@ sites when it is added, so there is nothing to allow afterwards. Two ways limit 
 - Chrome's own setting: **Site access** on the extension's page in `chrome://extensions`. "On
   click" or "On specific sites" ends any-site reads. The window then offers the sites again,
   and Chrome asks you to confirm.
+
+Version 1.6.0, in the store until 29 December 2026, asked for sites in its window instead, and did
+not read files such as PDFs through your Chrome. Your version is shown on the extension's page in
+`chrome://extensions`.
 
 Build the package with `python -m hearth.connected_browser.package`; the store
 texts are in [store/LISTING.md](store/LISTING.md), the policy in [PRIVACY.md](PRIVACY.md).

@@ -67,13 +67,13 @@ If `hearth setup` asks about your Chrome, press Return and do this instead:
    hearth browser access on --from-store
    ```
 
-3. In the extension's window, under **Site access**, say what your agent may read: all sites, or only ones you choose.
+3. That's it: Chrome gives the extension all sites when you add it. To limit it, open its window and pick **Only sites I choose** under **Site access**.
 
 From then on it connects by itself. Without the store, you can [load the extension from a folder](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile).
 
 <p align="center"><img src="assets/extension.png" width="640" alt="The hearth window in Chrome. A line joins your agent, hearth and this Chrome. It says Ready, names the page read last, and has Site access, Pause and Settings."></p>
 
-> **What this allows.** With all sites allowed, every agent that uses hearth can read pages as you, signed in. hearth stays out of a built-in list of banks, mail, health portals and similar sites, but no list knows every private site. You can [allow single sites instead](docs/CONNECTED_BROWSER.md#setup). To turn it off, run `hearth browser access off`.
+> **What this allows.** Unless you limit it, every agent that uses hearth can read pages as you, signed in. hearth stays out of a built-in list of banks, mail, health portals and similar sites, but no list knows every private site. You can [allow single sites instead](docs/CONNECTED_BROWSER.md#setup). To turn it off, run `hearth browser access off`.
 
 ### 3. Try it
 

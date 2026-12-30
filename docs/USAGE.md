@@ -684,8 +684,8 @@ It appears once for each site in an agent's session (on the command line, once i
 Hearth never turns this on by itself, and the line tells the agent to leave it to you.
 `hearth browser access off` records a no: the line and the question in `hearth setup` stop.
 Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb), then run
-`hearth setup --from-store` (or `hearth browser access on --from-store`). Say in its window which
-sites it may read ([what each version asks](CONNECTED_BROWSER.md#chrome-web-store-copy)).
+`hearth setup --from-store` (or `hearth browser access on --from-store`). It may read all
+sites unless you limit it ([how](CONNECTED_BROWSER.md#chrome-web-store-copy)).
 
 To load the extension from a folder instead, run `hearth browser access on`. At a terminal it
 opens what you need, prints the steps left to load the extension once, and waits until Chrome has

@@ -1,8 +1,7 @@
 # Chrome Web Store listing
 
-Version 1.6.0 is [published](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb).
-Version 1.7.0 was sent on 2026-12-27 and publishes itself once Google approves it. These are the texts
-for the store's forms, written for 1.7.0. Build the package with
+Version 1.7.0 is [published](https://chromewebstore.google.com/detail/hearth-connected-reader/mgpffobhheklacjcpcpbbopniofojkmb)
+(since 2026-12-29). These are the texts for the store's forms. Build the package with
 `python -m hearth.connected_browser.package dist`.
 
 ## Name (at most 75 characters)

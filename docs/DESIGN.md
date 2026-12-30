@@ -850,8 +850,7 @@ the original deadline. The extension never captures the person's tab. A second c
 ends the read as blocked. Sites the user lists for a login or check fallback are tried with
 the profile before the recovery browser, because the public readers fail there.
 
-The Chrome Web Store has version 1.6.0 of the extension, which asks for all sites at run time.
-The package built now (1.7.0, `connected_browser/package.py`)
+The Chrome Web Store package (1.7.0, `connected_browser/package.py`)
 is one file for every computer: the fixed native host `com.hearth.reader`, the store's ID
 beside the folder install's (`protocol.STORE_EXTENSION_ID`), no
 build number and so no self-update, and all sites as `host_permissions`, asked in Chrome's

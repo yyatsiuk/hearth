@@ -7,6 +7,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- The Chrome Web Store has version 1.7.0 of the extension. Chrome gives it all sites when you add it, and **Only sites I
+  choose** in its window limits it. It also reads PDFs and other files through your Chrome.
+
 ## 0.1.3 - 2026-12-27
 
 ### Added
