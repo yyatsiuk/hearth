@@ -79,7 +79,7 @@ hearth = "hearth.launch:main"
 hearth-reader = "hearth.launch:main"
 
 [project.optional-dependencies]
-browser-http = ["curl-cffi==0.17.0"]
+browser-http = ["curl-cffi==0.17.1"]
 
 [dependency-groups]
 dev = [
